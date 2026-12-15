@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Whole-program Java semantic engine built on `jdk.compiler` (`JavacTask` + `Trees` API) with topological multi-module analysis, zero external runtime dependencies, and deterministic `TreeMap`/`TreeSet` output.
+- Gradle Settings plugin (`io.github.onemorelint.jakiri`) bundling the engine offline in an isolated worker with `jakiri { }` DSL, `jakiriCheck`, `jakiriFix`, Configuration Cache, and Isolated Projects support, plus Gradle model extraction via ephemeral `jakiri-model.init.gradle`.
+- 19 rules across three profiles, validated on an 11-repository corpus (722 KLOC production Java, 353 hand-labeled findings):
+  - **`slop` (95–100% hand-labeled precision):** `write-only-state`, `unwired-code`, `time-in-test`, `semantic-clone`.
+  - **`architecture`:** `overwide-visibility` (97% precision, autofix), `package-cycle`, `long-file`, `wide-directory`.
+  - **`experimental`:** `pass-through`, `pass-through-layer`, `single-impl-abstraction`, `fake-implementation`, `overwide-contract`, `unused-contract-member`, `inert-config-field`, `exception-cause-erasure`, `silent-exception`, `stringly-matched-exception`, `blocking-in-async`.
+- Mechanical autofixer (`jakiriFix` / `jakiri fix`) for `unwired-code`, `write-only-state`, `overwide-contract`, `overwide-visibility`, and unused suppressions, with clean-tree guard, `--preview`/`--dry-run`, and in-memory `javac` bisection.
+- Rustc-style ANSI text, JSON (`schema_version = 1`), and SARIF 2.1.0 output renderers, symbol-keyed baselines, reason-required suppressions (`// jakiri-ignore[...]`, `// jakiri-ignore-file[...]`, `@SuppressWarnings("jakiri:...")`), and `jakiri.toml` support for the standalone CLI.
+- Standalone distribution (`tar.gz` / `zip`), POSIX `install.sh` with SHA-256 verification, Homebrew formula (`OneMoreLint/tap/jakiri`), and corpus evaluation scripts (`scripts/corpus/`).

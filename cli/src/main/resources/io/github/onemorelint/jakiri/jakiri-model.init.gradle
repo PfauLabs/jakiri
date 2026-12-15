@@ -1,0 +1,365 @@
+// Written by jakiri and passed with --init-script, or applied by the jakiri Gradle plugin;
+// never copied into the project.
+//
+// Registers a `jakiriModel` task in every project that writes the build model jakiri
+// analyzes (Java source sets, their sources, classpath, annotation processors and compiler
+// options) as JSON into the directory given by jakiri.modelDir. It changes no other task,
+// compiles no Java itself (so -Werror never interferes), and only depends on tasks that
+// generate Java sources (or compile non-Java sibling languages in the same source set).
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.tasks.compile.JavaCompile
+
+def extra = gradle.extensions.extraProperties
+def setting = { String name -> extra.has(name) ? extra.get(name) : gradle.startParameter.projectProperties.get(name) }
+def modelDir = setting('jakiri.modelDir')
+def jakiriVersion = setting('jakiri.version')
+if (modelDir == null || extra.has('jakiri.modelRegistered')) {
+    return
+}
+extra.set('jakiri.modelRegistered', true)
+
+def libraryPlugins = [
+    'maven-publish',
+    'java-gradle-plugin',
+    'com.vanniktech.maven.publish',
+    'com.gradle.plugin-publish',
+]
+def androidPlugins = [
+    'com.android.application',
+    'com.android.library',
+    'com.android.dynamic-feature',
+    'com.android.test',
+]
+
+def isBuildProject = { id -> id instanceof ProjectComponentIdentifier && id.build.buildPath == ':' }
+def unitPath = { String projectPath, String sourceSet -> projectPath + '/' + sourceSet }
+
+def manifestNames = { File manifest, String namespace ->
+    if (!manifest.isFile()) {
+        return []
+    }
+    def text = manifest.text
+    def pkg = namespace ?: ((text =~ /\bpackage\s*=\s*["']([^"']+)["']/).with { it.find() ? it.group(1) : '' })
+    def names = []
+    def attribute = /android:(name|backupAgent|targetActivity|manageSpaceActivity|parentActivityName|appComponentFactory)\s*=\s*["']([^"']+)["']/
+    (text =~ attribute).each { all, key, value ->
+        if (value.startsWith('.')) {
+            if (!pkg.isEmpty()) {
+                names << pkg + value
+            }
+        } else if (!value.contains('.')) {
+            if (!pkg.isEmpty()) {
+                names << pkg + '.' + value
+            }
+        } else {
+            names << value
+        }
+    }
+    names
+}
+
+def classpathSpec = { Project project, configuration, sourceSet, compileTask, String ownSourceSet ->
+    def external = configuration.incoming.artifactView { view ->
+        view.lenient(false)
+        view.componentFilter { id -> !isBuildProject(id) }
+    }.files
+    [
+        projectPath   : project.path,
+        ownSourceSet  : ownSourceSet,
+        external      : external,
+        graph         : configuration.incoming.resolutionResult.rootComponent,
+        javaClasspath : (compileTask instanceof JavaCompile) ? compileTask.classpath : sourceSet?.compileClasspath,
+        outputs       : sourceSet == null ? [:] :
+            project.extensions.getByName('sourceSets').collectEntries { [(it.name): it.output] },
+    ]
+}
+
+def resolveClasspath = { Map spec ->
+    def classpath = spec.external.files.collect { it.canonicalPath }
+    def dependencies = new TreeSet()
+    def projectVariants = []
+    def seen = new HashSet()
+    def pending = [spec.graph.get()]
+    while (!pending.isEmpty()) {
+        def component = pending.remove(pending.size() - 1)
+        if (!seen.add(component.id)) {
+            continue
+        }
+        def id = component.id
+        if (isBuildProject(id) && id.projectPath != spec.projectPath) {
+            component.variants.each { v -> projectVariants << [project: id.projectPath, variant: v.displayName] }
+            component.variants.each { v ->
+                def fixtures = v.capabilities.any { c -> c.name.endsWith('-test-fixtures') }
+                dependencies << (id.projectPath + '/' + (fixtures ? 'testFixtures' : 'main'))
+            }
+        }
+        component.dependencies.each { if (it instanceof ResolvedDependencyResult) pending << it.selected }
+    }
+    def direct = []
+    if (spec.javaClasspath != null) {
+        def outputsOf = [:]
+        spec.outputs.each { name, output -> output.files.each { outputsOf[it.canonicalPath] = name } }
+        def known = classpath as TreeSet
+        spec.javaClasspath.files.each { file ->
+            def path = file.canonicalPath
+            def ssName = outputsOf[path]
+            def isJavaClassesDir = path.replace('\\', '/').contains('/classes/java/')
+            if (ssName != null && isJavaClassesDir) {
+                if (ssName != spec.ownSourceSet) {
+                    dependencies << unitPath(spec.projectPath, ssName)
+                }
+            } else if (!known.contains(path)) {
+                direct << path
+                known << path
+            }
+        }
+    }
+    [classpath, direct, dependencies.sort(false), projectVariants]
+}
+
+def isSafeCompilerArg = { String arg ->
+    arg == '--enable-preview' ||
+        arg == '-parameters' ||
+        arg.startsWith('-A') ||
+        arg.startsWith('--add-exports') ||
+        arg.startsWith('--add-opens') ||
+        arg.startsWith('--add-reads') ||
+        arg.startsWith('--add-modules') ||
+        arg.startsWith('--patch-module')
+}
+
+def modelSpec = { Project project ->
+    def model = new TreeMap()
+    model.formatVersion = 1
+    model.jakiriVersion = jakiriVersion
+    model.projectPath = project.path
+    model.projectDir = project.projectDir.canonicalPath
+    model.buildDir = project.layout.buildDirectory.get().asFile.canonicalPath
+    model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+
+    try {
+        def javaExt = project.extensions.findByName('java')
+        def language = javaExt?.toolchain?.languageVersion?.orNull
+        if (language != null) {
+            def launcher = project.extensions.getByName('javaToolchains').launcherFor(javaExt.toolchain).get()
+            model.jdkVersion = language.asInt()
+            model.jdkHome = launcher.metadata.installationPath.asFile.canonicalPath
+        }
+    } catch (Throwable ignored) {
+    }
+
+    def mainClasses = new TreeSet()
+    try {
+        def application = project.extensions.findByName('application')
+        if (application != null && application.mainClass.orNull != null) {
+            mainClasses << application.mainClass.get()
+        }
+    } catch (Throwable ignored) {
+    }
+    try {
+        def springBoot = project.extensions.findByName('springBoot')
+        if (springBoot != null && springBoot.mainClass.orNull != null) {
+            mainClasses << springBoot.mainClass.get()
+        }
+    } catch (Throwable ignored) {
+    }
+    try {
+        def jarTask = project.tasks.findByName('jar')
+        def mc = jarTask?.manifest?.attributes?.get('Main-Class')
+        if (mc != null && !mc.toString().isBlank()) {
+            mainClasses << mc.toString()
+        }
+    } catch (Throwable ignored) {
+    }
+    model.mainClasses = mainClasses.toList()
+
+    def manifestClassNames = new TreeSet()
+    def isAndroid = androidPlugins.any { project.pluginManager.hasPlugin(it) }
+    if (isAndroid) {
+        try {
+            def androidExt = project.extensions.findByName('android')
+            def ns = androidExt?.hasProperty('namespace') ? androidExt.namespace : null
+            def mFile = project.file('src/main/AndroidManifest.xml')
+            manifestClassNames.addAll(manifestNames(mFile, ns))
+        } catch (Throwable ignored) {
+        }
+    }
+    model.manifestClasses = manifestClassNames.toList()
+
+    def spec = [model: model, units: []]
+    spec.artifacts = project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
+        .collectEntries { [(it.name): it.outgoing.artifacts.files] }
+
+    if (!project.pluginManager.hasPlugin('java')) {
+        return spec
+    }
+
+    def buildDirPath = model.buildDir
+    def sourceSets = project.extensions.getByName('sourceSets')
+    sourceSets.each { ss ->
+        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+        def javaDirs = new TreeSet()
+        def generatedDirs = new TreeSet()
+        ss.java.srcDirs.each { File d ->
+            def p = d.canonicalPath
+            if (p.startsWith(buildDirPath + File.separator) || p == buildDirPath) {
+                generatedDirs << p
+            } else {
+                javaDirs << p
+            }
+        }
+        def otherSourceDirs = new TreeSet()
+        ['kotlin', 'groovy', 'scala'].each { lang ->
+            try {
+                def ext = ss.extensions.findByName(lang)
+                if (ext != null && ext.hasProperty('srcDirs')) {
+                    ext.srcDirs.each { File d -> otherSourceDirs << d.canonicalPath }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        def unit = new TreeMap()
+        unit.sourceSet = ss.name
+        unit.javaDirs = javaDirs.toList()
+        unit.generatedDirs = generatedDirs.toList()
+        unit.otherSourceDirs = otherSourceDirs.toList()
+        unit.resourceDirs = ss.resources.srcDirs.collect { it.canonicalPath }.sort(false)
+
+        if (compileTask instanceof JavaCompile) {
+            def rel = compileTask.options.release.orNull
+            unit.release = rel != null ? rel.intValue() : null
+            unit.sourceCompatibility = compileTask.sourceCompatibility
+            unit.targetCompatibility = compileTask.targetCompatibility
+            unit.encoding = compileTask.options.encoding ?: 'UTF-8'
+            def args = []
+            def rawArgs = compileTask.options.allCompilerArgs ?: []
+            for (int i = 0; i < rawArgs.size(); i++) {
+                def a = rawArgs[i].toString()
+                if (isSafeCompilerArg(a)) {
+                    args << a
+                    if ((a == '--add-exports' || a == '--add-opens' || a == '--add-reads'
+                            || a == '--add-modules' || a == '--patch-module') && i + 1 < rawArgs.size()) {
+                        args << rawArgs[++i].toString()
+                    }
+                }
+            }
+            unit.compilerArgs = args
+        } else {
+            unit.release = null
+            unit.sourceCompatibility = null
+            unit.targetCompatibility = null
+            unit.encoding = 'UTF-8'
+            unit.compilerArgs = []
+        }
+
+        def apFiles = null
+        if (compileTask instanceof JavaCompile && compileTask.options.annotationProcessorPath != null) {
+            apFiles = compileTask.options.annotationProcessorPath
+        } else {
+            apFiles = ss.annotationProcessorPath
+        }
+
+        spec.units << [
+            fixed    : unit,
+            apFiles  : apFiles,
+            classpath: classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name),
+        ]
+    }
+    spec
+}
+
+def writeModel = { Map spec, File out ->
+    def model = new TreeMap(spec.model)
+    def units = []
+    spec.units.each { u ->
+        def unit = new TreeMap(u.fixed)
+        def (classpath, direct, dependencies, projectVariants) = resolveClasspath(u.classpath)
+        unit.classpath = classpath
+        unit.directClasspath = direct
+        unit.dependencies = dependencies
+        unit.projectVariants = projectVariants
+        def apPath = []
+        if (u.apFiles != null) {
+            try {
+                apPath = u.apFiles.files.collect { it.canonicalPath }
+            } catch (Throwable ignored) {
+            }
+        }
+        unit.annotationProcessorPath = apPath
+        units << unit
+    }
+    model.units = units
+    def artifacts = new TreeMap()
+    spec.artifacts.each { name, files ->
+        try {
+            artifacts[name] = files.files.collect { it.canonicalPath }.sort(false)
+        } catch (Throwable ignored) {
+            artifacts[name] = []
+        }
+    }
+    model.artifacts = artifacts
+    out.parentFile.mkdirs()
+    out.setText(JsonOutput.prettyPrint(JsonOutput.toJson(model)) + '\n', 'UTF-8')
+}
+
+def modelFile = { String projectPath ->
+    def safe = projectPath == ':' ? 'root' : projectPath.substring(1).replace(':', '_')
+    new File(new File(modelDir.toString()), safe + '.json')
+}
+
+def registerProject = { Project project ->
+    project.tasks.register('jakiriModel') { Task task ->
+        task.group = 'verification'
+        task.description = 'Writes the jakiri build model for this project.'
+        task.inputs.property('jakiriVersion', jakiriVersion.toString())
+        task.outputs.upToDateWhen { false }
+        def outFile = modelFile(project.path)
+        task.outputs.file(outFile)
+
+        // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
+        // in mixed Java+Kotlin modules) without compiling Java itself.
+        task.dependsOn(project.provider {
+            if (!project.pluginManager.hasPlugin('java')) {
+                return []
+            }
+            def deps = []
+            project.extensions.getByName('sourceSets').each { ss ->
+                def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+                if (compileTask instanceof JavaCompile) {
+                    try {
+                        compileTask.source.buildDependencies.getDependencies(compileTask).each { Task dep ->
+                            if (!(dep instanceof JavaCompile)) {
+                                deps << dep
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                def suffix = ss.name == 'main' ? '' : ss.name.capitalize()
+                ['Kotlin', 'Groovy', 'Scala'].each { lang ->
+                    def langTask = project.tasks.findByName("compile${suffix}${lang}")
+                    if (langTask != null) {
+                        deps << langTask
+                    }
+                }
+            }
+            deps
+        })
+
+        // Captured when configuration cache stores the task, resolved at execution time.
+        def spec = project.provider { modelSpec(project) }
+        task.doLast {
+            writeModel(spec.get(), outFile)
+        }
+    }
+}
+
+if (gradle.metaClass.respondsTo(gradle, 'getLifecycle')) {
+    def isolatedActionClass = Class.forName('org.gradle.api.IsolatedAction')
+    gradle.lifecycle.beforeProject(registerProject.asType(isolatedActionClass))
+} else {
+    gradle.allprojects(registerProject)
+}

@@ -1,0 +1,52 @@
+fingerprint	rule	repo	location	label	note
+33872217839f3db9dc46f34b60c563da	exception-cause-erasure	kestra	webserver/src/main/java/io/kestra/webserver/services/ai/agent/tool/KvEntryTools.java:62	FP	intentional user-facing IllegalArgumentException for expired KV entry
+51ad7d8ad11e8296279aa3c1109cdaca	exception-cause-erasure	kestra	core/src/main/java/io/kestra/core/services/KVStoreService.java:93	FP	intentional security boundary translating ResourceAccessDeniedException
+733006220d63aef0b2a194a61865d90b	exception-cause-erasure	kestra	core/src/main/java/io/kestra/core/test/flow/Assertion.java:413	FP	intentional parse translation from TypeConversionException
+7d7f06c4aa9975c3aad6511a7fffddb5	exception-cause-erasure	kora	config/config-common/src/main/java/io/koraframework/config/common/mapper/PeriodConfigValueMapper.java:65	FP	intentional parse translation from NumberFormatException to ConfigValueException
+a931bd044ccd9d64a6138595dab3cc23	exception-cause-erasure	kora	config/config-common/src/main/java/io/koraframework/config/common/mapper/DurationConfigValueMapper.java:95	FP	intentional parse translation from NumberFormatException to ConfigValueException
+e0cfa00f3cdc7ff30d5cef1c8ff5395c	exception-cause-erasure	kestra	jdbc/src/main/java/io/kestra/jdbc/repository/AbstractJdbcTriggerRepository.java:413	FP	intentional parse translation from TypeConversionException
+e671df74f14c1f1dac61647ebcac54d0	exception-cause-erasure	kestra	core/src/main/java/io/kestra/core/runners/pebble/filters/EscapeCharFilter.java:98	FP	intentional enum validation message from IllegalArgumentException
+1b42957fc4fd1bdcafd96485d2cf30b6	fake-implementation	junit	junit-jupiter-params/src/main/java/org/junit/jupiter/params/provider/EmptyArgumentsProvider.java:206	FP	EmptyListIterator.set() intentionally unsupported per ListIterator contract
+3dd5d1d7e2c81600f0328ba9d898aec4	fake-implementation	nullaway	nullaway/src/main/java/com/uber/nullaway/dataflow/NullnessStore.java:274	TP	unimplemented visualize() throwing bare UOE
+5673947f3d4873e17ec90473773203c0	fake-implementation	kestra	core/src/main/java/io/kestra/core/http/HttpRequest.java:327	FP	PassthroughRequestBody intentionally has no materialized content object
+66f39bdef6af861d699974eac892b496	fake-implementation	disruptor	src/main/java/com/lmax/disruptor/FixedSequenceGroup.java:78	FP	FixedSequenceGroup intentionally read-only composite Sequence
+716e9ed06c9f575759f8879ef410234a	fake-implementation	disruptor	src/main/java/com/lmax/disruptor/FixedSequenceGroup.java:87	FP	FixedSequenceGroup intentionally read-only composite Sequence
+7afcecba09678e42e4ad7b15c348c1ac	fake-implementation	junit	junit-jupiter-params/src/main/java/org/junit/jupiter/params/provider/EmptyArgumentsProvider.java:168	FP	EmptyIterator.remove() intentionally unsupported per Iterator contract
+bd68d702b1e20bfa35ad72a97b961b33	fake-implementation	kestra	core/src/main/java/io/kestra/core/cache/NoopCache.java:90	FP	NoopCache.policy() intentionally unsupported on no-op cache
+ce8daff45c6a8e0ec81f5f4cd6329ab3	fake-implementation	disruptor	src/main/java/com/lmax/disruptor/FixedSequenceGroup.java:60	FP	FixedSequenceGroup intentionally read-only composite Sequence
+d2db810def676856f3c39536408f615c	fake-implementation	disruptor	src/main/java/com/lmax/disruptor/FixedSequenceGroup.java:69	FP	FixedSequenceGroup intentionally read-only composite Sequence
+ddf735ec10b8d364cc3adafbc29bd7e2	fake-implementation	junit	junit-jupiter-params/src/main/java/org/junit/jupiter/params/provider/EmptyArgumentsProvider.java:211	FP	EmptyListIterator.add() intentionally unsupported per ListIterator contract
+009e8408c2600f0cceb112483a737bea	silent-exception	kestra	webserver/src/main/java/io/kestra/webserver/services/posthog/PosthogService.java:46	FP	best-effort PostHog analytics initialization
+04c8bdb1f546c91be373d0c2b3f9120a	silent-exception	kestra	worker-controller/src/main/java/io/kestra/controller/grpc/services/WorkerJobDispatcher.java:362	FP	resilient worker re-registration log-and-continue
+052e09e594d99afeb2ee4a094c8ea2fd	silent-exception	kestra	scheduler/src/main/java/io/kestra/scheduler/pubsub/TriggerWorkerJobPublisher.java:106	FP	method logs QueueException and returns boolean false
+06e37ab4fb2da79833d06f89d7819801	silent-exception	kestra	worker/src/main/java/io/kestra/worker/fetchers/WorkerJobFetcher.java:608	FP	error-reporting path itself logging failure before finally
+089839955b46ea24caa8efe2b357e346	silent-exception	kestra	core/src/main/java/io/kestra/core/plugins/PluginInstallJobRegistry.java:139	FP	comment explains job failure already recorded on registry
+09eeffcd085b95b76cecb84fb9e37bff	silent-exception	kestra	core/src/main/java/io/kestra/core/runners/RunContextLogger.java:547	FP	intentional empty catch in logger fallback path with comment
+0a684bc3aae3a4f692f6c7e9f0ca6fdb	silent-exception	kestra	script/src/main/java/io/kestra/plugin/scripts/runner/docker/Docker.java:791	FP	best-effort OOM probe preserving original failure
+0a6b9f67598eb24523c4c500971f3583	silent-exception	kestra	core/src/main/java/io/kestra/core/migration/AbstractV2_1_08UnscheduledTriggerMigration.java:73	FP	migration skips unparseable flow with warning
+0b6b69084f35a282a72cd9aa89657975	silent-exception	kestra	webserver/src/main/java/io/kestra/webserver/services/ai/AiServiceManager.java:372	FP	intentional best-effort startup config header reading
+0be39504effd688c1dd4b1db666e9e71	silent-exception	kestra	worker-controller/src/main/java/io/kestra/controller/grpc/services/GrpcWorkerControllerService.java:289	FP	gRPC handler boundary reconciling before sending response
+0c91cbeb810a673cb59fcf675360d58d	silent-exception	roaringbitmap	roaringbitmap/src/main/java/org/roaringbitmap/buffer/MutableRoaringArray.java:529	FP	CloneNotSupportedException inside anonymous inner class clone()
+0d073e7c632e74e44fffe2433e6f8103	silent-exception	kora	kafka/kafka/src/main/java/io/koraframework/kafka/common/consumer/containers/KafkaSubscribeConsumerContainer.java:238	FP	Kafka consumer start retry loop returning null on failure
+0dc5031e0e89854affe7d3d81b3fcf99	silent-exception	kestra	executor/src/main/java/io/kestra/executor/DefaultExecutor.java:404	FP	periodic leader election loop retrying on next tick
+0dcdc7cc9ea342ba387b5308ed848151	silent-exception	kestra	core/src/main/java/io/kestra/core/plugins/PluginAutoInstallService.java:346	FP	documented best-effort plugin auto-install
+0f189a94877de81a9fc2be313b8b5830	silent-exception	kora	core/application-graph/src/main/java/io/koraframework/application/graph/internal/GraphImpl.java:205	FP	cleanup catch around releaseNodes
+104cdb538ef74e784377b37b3f26c527	silent-exception	kestra	worker/src/main/java/io/kestra/worker/processors/TaskAttemptAssets.java:98	FP	documented deferred validation catch
+10c54097f70b0123746edf30ebb489c6	silent-exception	kestra	webserver/src/main/java/io/kestra/mcp/McpSessionService.java:196	FP	best-effort MCP session event emit
+111968db38d7ff9acabc963fe969b270	silent-exception	kestra	jdbc/src/main/java/io/kestra/jdbc/JdbcVersionProviderFactory.java:87	FP	optional DB version lookup returning null
+134aa45ed96e6ce9193c1d8bdeb58711	silent-exception	kestra	worker/src/main/java/io/kestra/worker/services/ExecutionKilledManager.java:116	FP	cleanup catch around deleteWorkingDirectories
+14318c332c0caeaac2b7cf2964c6d18e	silent-exception	kestra	core/src/main/java/io/kestra/plugin/core/runner/Process.java:278	FP	documented best-effort log consumer fallback
+17feb24fd9ef70b8127a8e71fe5b533b	silent-exception	kestra	jdbc/src/main/java/io/kestra/jdbc/repository/AbstractJdbcFlowRepository.java:696	FP	stream map returning null filtered by Objects::nonNull
+1a1fdd3db7c19eef7509cf0d991909be	silent-exception	kestra	webserver/src/main/java/io/kestra/webserver/controllers/api/ExecutionController.java:1003	FP	documented conservative webhook filter
+1c86b669931f148c1d64160cc14bf677	silent-exception	kestra	core/src/main/java/io/kestra/core/runners/RunVariables.java:459	FP	documented forward-referenced runtime variable catch
+1d98e4c74fcd57ec43d2fd078e05771d	silent-exception	junit	junit-platform-engine/src/main/java/org/junit/platform/engine/support/descriptor/FilePosition.java:107	FP	URI query parser fallback with explicit fall-through comment
+1e2466714699a16cb136b152c7050856	silent-exception	kestra	jdbc/src/main/java/io/kestra/jdbc/repository/ExecutionStatisticsCompactor.java:101	FP	per-key compaction loop retrying on next tick
+1edc6358f3fc3d5e04172e49c3cbeb90	silent-exception	kora	grpc/grpc-client/src/main/java/io/koraframework/grpc/client/channel/ManagedChannelLifecycle.java:109	TP	channel init logs error and continues as if started
+1f6b84d78d18bdf1c9cf9f09652c68ef	silent-exception	kestra	script/src/main/java/io/kestra/plugin/scripts/runner/docker/Docker.java:1004	FP	best-effort kill container cleanup
+215d8e696db0a31803a602241ea9e7ac	silent-exception	kestra	webserver/src/main/java/io/kestra/webserver/controllers/api/ExecutionController.java:916	FP	error path already returning HTTP 500
+22029e5ee26d5970b4e7dd72403e65e5	silent-exception	kestra	worker-controller/src/main/java/io/kestra/controller/discovery/ControllerStorageRegistrar.java:95	FP	periodic heartbeat registrar retrying on next tick
+242401aae4d0d55f77b9c848c50a4d9e	silent-exception	kestra	executor/src/main/java/io/kestra/executor/ExecutorCore.java:193	TP	logs error on executionStateStore.create and proceeds with unpersisted execution
+245de97ff9bbd4d64902341b9e163cc7	silent-exception	kestra	executor/src/main/java/io/kestra/executor/ConcurrencySlotReleaseProcessor.java:142	FP	documented post-commit compensating action
+273f000e80eb6273175efdb54a431c68	silent-exception	kestra	core/src/main/java/io/kestra/core/plugins/PluginResolver.java:101	FP	plugin directory scanner skipping invalid paths
+274dc5000bdf8ee52c83e8ea3e90a56b	silent-exception	kestra	executor/src/main/java/io/kestra/executor/ExecutorService.java:1164	FP	best-effort interrupt of leaf tasks in loop
+4c1dcc29f12c003947c90397d8015a20	pass-through	kestra	core/src/main/java/io/kestra/core/secret/SecretService.java:25	FP	@PostConstruct lifecycle hook delegating to public decode()

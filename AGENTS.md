@@ -1,0 +1,25 @@
+# AGENTS.md — jakiri Engineering Invariants
+
+## Concept & Design Bar
+
+- **Whole-program only:** Every rule should require cross-file/cross-module semantic information or whole-program liveness. Leave single-file style and local bugs to `javac -Xlint`, Error Prone, and Checkstyle.
+- **Precision over recall:** New behavioral rules start in `experimental` and graduate to `slop` only after achieving `>= 0.80` precision over `>= 30` hand-labeled corpus findings (`scripts/corpus/precision.py`).
+- **No partial results:** Compiler errors or stale Gradle models abort immediately with exit code `2`.
+- **Actionable diagnostics:** Every finding includes location, `= evidence:`, concrete `= fix:`, `= legit if:`, stable line-free `fingerprint`, and `docs_url`.
+
+## Repository Invariants
+
+1. **Module boundary:** Only `:semantic` may import `com.sun.source.*`, `javax.tools.*`, or `javax.lang.model.*`. `:cli` consumes pointer-free `Facts.ProgramFacts`. Enforced by `ModuleBoundaryAndDeterminismTest`.
+2. **Determinism:** Use `TreeMap`, `TreeSet`, and explicit sorting everywhere in `:semantic` and `:cli`. `HashMap`/`HashSet` are forbidden unless explicitly annotated `// determinism: lookup only`. Enforced by `ModuleBoundaryAndDeterminismTest`.
+3. **Zero runtime dependencies:** `:engine-api`, `:semantic`, and `:cli` compile with `-Xlint:all -Werror` on Java 21 (`--release 21`) with zero external runtime dependencies.
+4. **Never touch analyzed projects:** Build files, lockfiles, and project roots of analyzed projects and corpus repos remain untouched. Crash dumps and temp init scripts go under `$TMPDIR` or build dirs.
+5. **No environment leakage:** Launchers unset `JAKIRI_OPTS` and `JAKIRI_JAVA_HOME`; `GradleModelLoader` strips all `JAKIRI_*` variables before spawning Gradle.
+6. **Single rule registry:** `Rules.ALL` drives `--help`, config validation, JSON, SARIF, and `docs/rules/<rule>.md`. Every rule must have a matching docs page verified by `RulesAndDocsTest`.
+7. **Release discipline:** Never bump versions or cut `CHANGELOG.md` manually; `.github/workflows/release.yml` owns releases.
+
+## Verification
+
+```sh
+./gradlew check :cli:installDist
+./cli/build/install/jakiri/bin/jakiri check .
+```

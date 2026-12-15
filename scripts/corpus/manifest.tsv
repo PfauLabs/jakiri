@@ -1,0 +1,12 @@
+name	url	commit	kind	exclude	java	note
+kora	https://github.com/kora-projects/kora.git	8f42ecb40d68dc6579916279b04e593d53389f4c	reference-library			Kora Java+Kotlin framework (~100 Gradle modules, annotation processors, JPMS)
+nullaway	https://github.com/uber/NullAway.git	6f15ceb97fd1e415068e8e2659cbaaa05b924373	reference-library	:jar-infer:test-java-lib-jarinfer,:jdk-annotations:test-annotated,:jdk-annotations:test-unannotated,:sample		Null-safety static analyzer (heavy JSpecify/@Nullable usage; toy fixture/sample modules excluded)
+junit	https://github.com/junit-team/junit-framework.git	fcac4a86dcb1e542f642f292eedb31e1452de353	reference-library			JUnit 6 modular Java testing framework
+roaringbitmap	https://github.com/RoaringBitmap/RoaringBitmap.git	d38b8c2857cadd03fb0dc55b7793c509edaf98e4	reference-library	:jmh,:real-roaring-dataset,:simplebenchmark		Compressed bitmap library (Multi-Release JAR --release 8 + module-info.java; benchmark/dataset helper modules excluded)
+disruptor	https://github.com/LMAX-Exchange/disruptor.git	c871ca49826a6be7ada6957f6fbafcfecf7b1f87	reference-library		21	LMAX Disruptor low-latency ring buffer (Gradle 8.10, JDK 21)
+kestra	https://github.com/kestra-io/kestra.git	56b38f089e497cd40987df24bf9828d97f3c9eb4	reference-app			Modern Java 21+ workflow orchestration platform (Micronaut + Lombok, closed-world app)
+javaclaw	https://github.com/ClawRunr/JavaClaw.git	d6c79b098df9cb2e0cffac469c42a4eccf7591b8	agent			Java version of OpenClaw on Spring Boot, Spring AI & JobRunr (Java 25, Gradle 9.3, AGENTS.md, AI commits)
+silentchain	https://github.com/silentchainai/SILENTCHAIN.git	eed72be5c440327a000fa00a5204f5e9754e2265	agent		21	AI-powered vulnerability scanner extension (Java 21, Gradle 8.14, 53% AI commits)
+klag	https://github.com/themoah/klag.git	7d1866c76a2cbef59645792ba9c5f5ac2411d894	agent		21	Kafka lag exporter (Java 21, CLAUDE.md + AGENTS.md, 29% AI commits)
+async-test-lib	https://github.com/PIsberg/async-test-lib.git	979c6ae1b524ebc6549f147d212c28ee69bbf345	agent			@AsyncTest concurrency testing framework (Java 21, Gradle 9.9, CLAUDE.md + AGENTS.md + .claude, 92/100 AI commits)
+solr-mcp	https://github.com/apache/solr-mcp.git	7f9896057f8b27426da6ba6bbb43477e41de561c	agent			Apache Solr MCP Server on Spring Boot (Java 25, Gradle 9.8, CLAUDE.md + AGENTS.md, 93% AI commits)

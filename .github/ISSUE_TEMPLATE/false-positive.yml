@@ -1,0 +1,47 @@
+name: False positive
+description: Report a finding jakiri should not have emitted
+title: "[FP] "
+labels: ["false-positive"]
+body:
+  - type: input
+    id: rule
+    attributes:
+      label: Rule
+      description: Rule name (e.g. unwired-code, single-impl-abstraction)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: jakiri version
+      description: Output of `jakiri --version`
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: JDK and Gradle
+      description: Output of `java -version` and `./gradlew --version`
+    validations:
+      required: false
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal Java / Gradle snippet that triggers the finding
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: Finding
+      description: Exact finding emitted by jakiri
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it is wrong
+      description: Explain why this code is legitimate
+    validations:
+      required: true

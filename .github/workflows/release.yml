@@ -1,0 +1,319 @@
+name: Release
+
+# Releasing is a dispatch, not a tag push. The workflow cuts the changelog entry and stamps
+# the version, runs every check, builds the distribution, smoke-tests it on Linux, macOS, and
+# Windows, and only then commits, tags, and publishes so the tag always points at a commit
+# containing its own changelog entry. Versions X.Y.Z-rc.N are published as prereleases
+# (and skip Homebrew and the Gradle Plugin Portal).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the leading v (for example 0.1.0 or 0.1.0-rc.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Cut changelog & verify
+    runs-on: ubuntu-24.04
+    outputs:
+      base_sha: ${{ steps.meta.outputs.base_sha }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      tar_sha256: ${{ steps.sums.outputs.tar_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate version and record base commit
+        id: meta
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          case "${VERSION}" in
+            v*) echo "::error::Pass the version without the leading v."; exit 1 ;;
+          esac
+          if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+            echo "::error::'${VERSION}' is not X.Y.Z or X.Y.Z-rc.N."
+            exit 1
+          fi
+          echo "base_sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
+          case "${VERSION}" in
+            *-rc.*) echo "prerelease=true" >> "${GITHUB_OUTPUT}" ;;
+            *)      echo "prerelease=false" >> "${GITHUB_OUTPUT}" ;;
+          esac
+
+      - name: Check version is free
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::Tag v${VERSION} already exists."
+            exit 1
+          fi
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "::error::Release v${VERSION} already exists."
+            exit 1
+          fi
+
+      - name: Cut changelog & stamp version
+        run: |
+          sh .github/scripts/cut-changelog.sh "${{ inputs.version }}"
+          sh .github/scripts/set-version.sh "${{ inputs.version }}"
+          sh .github/scripts/release-notes.sh "${{ inputs.version }}" > release-notes.md
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build, test, dogfood & package
+        run: |
+          ./gradlew check :cli:installDist :cli:distTar :cli:distZip --stacktrace
+          ./cli/build/install/jakiri/bin/jakiri check .
+
+      - name: Verify archives and compute SHA-256
+        id: sums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tar_file="cli/build/distributions/jakiri-${VERSION}.tar.gz"
+          zip_file="cli/build/distributions/jakiri-${VERSION}.zip"
+          test -f "${tar_file}"
+          test -f "${zip_file}"
+          sha="$(sha256sum "${tar_file}" | cut -d ' ' -f 1)"
+          echo "tar_sha256=${sha}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload prepared release files
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-patch
+          path: |
+            CHANGELOG.md
+            gradle.properties
+            README.md
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: |
+            cli/build/distributions/jakiri-${{ inputs.version }}.tar.gz
+            cli/build/distributions/jakiri-${{ inputs.version }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  smoke:
+    name: Smoke (${{ matrix.name }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: ubuntu-24.04, Java 21
+            os: ubuntu-24.04
+          - name: macos
+            os: macos-latest
+          - name: windows
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+          path: dist
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Smoke test (Linux + install.sh)
+        if: runner.os == 'Linux'
+        run: |
+          set -eu
+          sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
+          sh .github/scripts/test-install.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
+
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
+
+      - name: Smoke test (Windows launcher)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = "jakiri ${{ inputs.version }}"
+          Expand-Archive "dist/jakiri-${{ inputs.version }}.zip" -DestinationPath "$env:RUNNER_TEMP\jakiri"
+          $dist = "$env:RUNNER_TEMP\jakiri\jakiri-${{ inputs.version }}"
+          $bat = "$dist\bin\jakiri.bat"
+          $actual = (& $bat --version | Out-String).Trim()
+          Write-Host "jakiri reported: $actual"
+          if ($actual -ne $expected) { throw "expected '$expected', got '$actual'" }
+          $errOut = (cmd /c "`"$bat`" no-such-command 2>&1" | Out-String)
+          if ($LASTEXITCODE -ne 2) { throw "unknown path exited $LASTEXITCODE, expected 2: $errOut" }
+          if ($env:JAVA_HOME_17_X64) {
+            $env:JAKIRI_JAVA_HOME = $env:JAVA_HOME_17_X64
+            $oldErr = (cmd /c "`"$bat`" --version 2>&1" | Out-String)
+            if ($LASTEXITCODE -ne 2) { throw "Java 17 exited $LASTEXITCODE, expected 2: $oldErr" }
+            if ($oldErr -notmatch 'Java 21 or newer is required') { throw "Java 17 was not explained: $oldErr" }
+            Remove-Item Env:JAKIRI_JAVA_HOME
+          }
+          $env:JAKIRI_JAVA_HOME = "$env:RUNNER_TEMP\no-such-jdk"
+          $missingErr = (cmd /c "`"$bat`" --version 2>&1" | Out-String)
+          if ($LASTEXITCODE -ne 2) { throw "missing Java exited $LASTEXITCODE, expected 2: $missingErr" }
+          if ($missingErr -notmatch 'Java 21 or newer is required') { throw "missing Java was not explained: $missingErr" }
+          Remove-Item Env:JAKIRI_JAVA_HOME
+          exit 0
+
+  publish-release:
+    name: Commit, tag & GitHub Release
+    needs: [prepare, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-patch
+          path: release-patch
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+          path: release-assets
+
+      - name: Commit changelog & version, and tag
+        env:
+          VERSION: ${{ inputs.version }}
+          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "${BASE_SHA}" ]; then
+            echo "::error::main moved while the release was building; re-run the workflow."
+            exit 1
+          fi
+          cp release-patch/CHANGELOG.md CHANGELOG.md
+          cp release-patch/gradle.properties gradle.properties
+          cp release-patch/README.md README.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add CHANGELOG.md gradle.properties README.md
+          if git diff --cached --quiet; then
+            echo "Changelog and version were already current for ${VERSION}."
+          else
+            git commit -m "Release ${VERSION}"
+            git push origin main
+          fi
+          git tag -a "v${VERSION}" -m "${VERSION}"
+          git push origin "v${VERSION}"
+
+      - name: Add install.sh and checksums
+        run: |
+          cp install.sh release-assets/install.sh
+          cd release-assets
+          sha256sum jakiri-* install.sh > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "${PRERELEASE}" = "true" ]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "v${VERSION}" release-assets/* \
+            --title "v${VERSION}" \
+            --notes-file release-patch/release-notes.md \
+            "${flags[@]}"
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: [prepare, publish-release]
+    if: needs.prepare.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - name: Generate formula
+        run: |
+          sh .github/scripts/homebrew-formula.sh "${{ inputs.version }}" "${{ needs.prepare.outputs.tar_sha256 }}" > jakiri.rb
+          cat jakiri.rb
+      # Write deploy key on OneMoreLint/homebrew-tap; GitHub's host key is pinned rather than trusted on first use.
+      - name: Push formula to OneMoreLint/homebrew-tap
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "${TAP_DEPLOY_KEY}" ]; then
+            echo "::error::HOMEBREW_TAP_DEPLOY_KEY is not set; the release is published, the tap is not."
+            exit 1
+          fi
+          key="${RUNNER_TEMP}/tap_deploy_key"
+          printf '%s\n' "${TAP_DEPLOY_KEY}" > "${key}"
+          chmod 600 "${key}"
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "${RUNNER_TEMP}/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i ${key} -o IdentitiesOnly=yes -o UserKnownHostsFile=${RUNNER_TEMP}/known_hosts"
+          git clone --depth 1 git@github.com:OneMoreLint/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          cp jakiri.rb tap/Formula/jakiri.rb
+          cd tap
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/jakiri.rb
+          if git diff --cached --quiet; then
+            echo "The tap already has jakiri ${VERSION}."
+          else
+            git commit -m "jakiri ${VERSION}"
+            git push origin HEAD
+          fi
+
+  gradle-plugin:
+    name: Publish Gradle plugin
+    needs: [prepare, publish-release]
+    if: needs.prepare.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Publish to Gradle Plugin Portal
+        env:
+          GRADLE_PUBLISH_KEY: ${{ secrets.GRADLE_PUBLISH_KEY }}
+          GRADLE_PUBLISH_SECRET: ${{ secrets.GRADLE_PUBLISH_SECRET }}
+        run: |
+          if [ -z "${GRADLE_PUBLISH_KEY}" ] || [ -z "${GRADLE_PUBLISH_SECRET}" ]; then
+            echo "::notice::GRADLE_PUBLISH_KEY / GRADLE_PUBLISH_SECRET not configured; skipping Gradle Plugin Portal publish."
+            exit 0
+          fi
+          ./gradlew :jakiri-gradle-plugin:publishPlugins
