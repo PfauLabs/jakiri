@@ -230,13 +230,14 @@ final class Fix {
         // Unused suppressions
         for (Finding.Note n : report.notes()) {
             Finding.UnusedSuppression u = n.unusedSuppression();
-            if (u == null || u.isAnnotation()) {
+            if (u == null || u.isAnnotation() || n.pos() == null) {
                 continue;
             }
-            String label = u.pos().file() + ":" + u.pos().line() + ":" + u.pos().column() + ": unused suppression";
+            Pos pos = n.pos();
+            String label = pos.file() + ":" + pos.line() + ":" + pos.column() + ": unused suppression";
             try {
-                SourceFile sf = loadCached(projectRoot, fileCache, u.pos().file());
-                Span sp = FixEdits.deleteCommentDirective(u.pos().file(), sf.lfText(), u.pos());
+                SourceFile sf = loadCached(projectRoot, fileCache, pos.file());
+                Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
                 planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
             } catch (IOException e) {
                 unmatched.add(label);
@@ -251,16 +252,12 @@ final class Fix {
             Finding.Item f
     ) throws IOException {
         return switch (f.autofix()) {
-            case Finding.DeleteDecls del -> {
-                List<Span> spans = new ArrayList<>();
-                for (String key : del.declKeys()) {
-                    DeclEntry de = program.declsByKey.get(key);
-                    if (de == null) continue;
-                    String rel = de.decl().declPos().file();
-                    SourceFile sf = loadCached(projectRoot, fileCache, rel);
-                    spans.add(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
-                }
-                yield spans;
+            case Finding.DeleteDecl del -> {
+                DeclEntry de = program.declsByKey.get(del.declKey());
+                if (de == null) yield List.of();
+                String rel = de.decl().declPos().file();
+                SourceFile sf = loadCached(projectRoot, fileCache, rel);
+                yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
                 DeclEntry de = program.declsByKey.get(dwo.fieldKey());

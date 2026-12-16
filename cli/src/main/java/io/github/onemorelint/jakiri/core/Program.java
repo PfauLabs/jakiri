@@ -19,18 +19,12 @@ public final class Program {
 
     public record FileEntry(UnitFacts unit, FileFact file) {}
 
-    public record RefEntry(UnitFacts unit, RefFact ref) {}
-
-    public record CallEntry(UnitFacts unit, CallFact call) {}
-
     public final ProgramFacts facts;
     public final Map<String, DeclEntry> declsByKey = new TreeMap<>();
     public final Map<String, List<DeclEntry>> declsByOwner = new TreeMap<>();
-    private final Map<String, List<DeclEntry>> declsByFile = new TreeMap<>();
     public final Map<String, FileEntry> filesByPath = new TreeMap<>();
-    public final Map<String, List<RefEntry>> refsByTarget = new TreeMap<>();
-    private final Map<String, List<RefEntry>> refsBySourceDecl = new TreeMap<>();
-    public final Map<String, List<CallEntry>> callsByTarget = new TreeMap<>();
+    public final Map<String, List<RefFact>> refsByTarget = new TreeMap<>();
+    public final Map<String, List<CallFact>> callsByTarget = new TreeMap<>();
     public final Map<String, Set<String>> implementorsBySuperFq = new TreeMap<>();
     public final Map<String, Set<String>> overridesBySuperKey = new TreeMap<>();
     public final Set<String> mockedTypeFqNames = new TreeSet<>();
@@ -44,6 +38,7 @@ public final class Program {
 
     public static Program build(ProgramFacts facts) {
         Program p = new Program(facts);
+        Map<String, List<RefFact>> refsBySourceDecl = new TreeMap<>();
 
         for (UnitFacts u : facts.units()) {
             for (FileFact f : u.files()) {
@@ -58,7 +53,6 @@ public final class Program {
                 if (d.ownerKey() != null) {
                     p.declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
                 }
-                p.declsByFile.computeIfAbsent(d.pos().file(), k -> new ArrayList<>()).add(entry);
                 if (isTypeDecl(d.kind())) {
                     for (String sup : d.supertypes()) {
                         p.implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
@@ -69,21 +63,20 @@ public final class Program {
                 }
             }
             for (RefFact r : u.references()) {
-                RefEntry re = new RefEntry(u, r);
                 if (r.targetKey() != null) {
-                    p.refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(re);
+                    p.refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
                     if (r.kind() == RefKind.ANONYMOUS_IMPL) {
                         var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
                         p.implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                     }
                 }
                 if (r.fromDeclKey() != null) {
-                    p.refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(re);
+                    refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(r);
                 }
             }
             for (CallFact c : u.calls()) {
                 if (c.targetKey() != null) {
-                    p.callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(new CallEntry(u, c));
+                    p.callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(c);
                 }
                 if (c.mockedTypeFqName() != null && !c.mockedTypeFqName().isEmpty()) {
                     p.mockedTypeFqNames.add(c.mockedTypeFqName());
@@ -93,11 +86,11 @@ public final class Program {
 
         // Compute liveness from closed-world entry roots
         p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
-        p.computeLiveness();
+        p.computeLiveness(refsBySourceDecl);
         return p;
     }
 
-    private void computeLiveness() {
+    private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
         Deque<String> queue = new ArrayDeque<>(rootKeys);
         liveKeys.addAll(rootKeys);
 
@@ -201,12 +194,12 @@ public final class Program {
 
                 // If a supertype is live and has subtypes that are framework/root-created, keep those links;
                 // also follow all outgoing references from this declaration
-                for (RefEntry re : refsBySourceDecl.getOrDefault(cur, List.of())) {
-                    String tk = re.ref().targetKey();
+                for (RefFact r : refsBySourceDecl.getOrDefault(cur, List.of())) {
+                    String tk = r.targetKey();
                     if (tk != null && declsByKey.containsKey(tk) && liveKeys.add(tk)) {
                         queue.add(tk);
                     }
-                    String ownerFq = re.ref().targetOwnerFqName();
+                    String ownerFq = r.targetOwnerFqName();
                     if (ownerFq != null && declsByKey.containsKey(ownerFq) && liveKeys.add(ownerFq)) {
                         queue.add(ownerFq);
                     }
@@ -250,12 +243,26 @@ public final class Program {
         return false;
     }
 
-    private static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
+    public static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
         if (d.kind() != DeclKind.METHOD) return false;
         return switch (d.name()) {
             case "equals", "hashCode", "toString", "compareTo", "clone",
                     "readResolve", "writeReplace", "readObject", "writeObject", "close" -> true;
             default -> false;
         };
+    }
+
+    public static int visibilityRank(Visibility v) {
+        return switch (v) {
+            case PRIVATE -> 0;
+            case PACKAGE -> 1;
+            case PROTECTED -> 2;
+            case PUBLIC -> 3;
+        };
+    }
+
+    public static String simpleName(String fq) {
+        var dot = fq.lastIndexOf('.');
+        return dot >= 0 ? fq.substring(dot + 1) : fq;
     }
 }

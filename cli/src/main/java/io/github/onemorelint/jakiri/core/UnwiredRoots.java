@@ -79,7 +79,7 @@ final class UnwiredRoots {
             UnitFacts u = entry.unit();
             DeclFact d = entry.decl();
 
-            // 1. Test units and test methods are roots (they drive execution of tests)
+            // 1. Test units and test methods are roots (keeping directly tested production helpers live)
             if (u.isTest() || (d.body() != null && d.body().isTestMethod())) {
                 roots.add(d.key());
                 continue;
@@ -138,12 +138,6 @@ final class UnwiredRoots {
             }
         }
 
-        // References from generated files or tests that target production decls:
-        // note that test references are NOT added as production roots here so we can distinguish
-        // test-only production code cleanly, EXCEPT test units themselves are already in `roots`
-        // wait: if test units are in `roots`, BFS follows test refs into production code, meaning
-        // production code tested by unit tests stays live (just like kotachi does for unwired-code,
-        // avoiding FPs on helpers tested directly!). Let's keep that consistent with kotachi.
         return roots;
     }
 
@@ -298,8 +292,7 @@ final class UnwiredRoots {
         }
         var owner = d.ownerFqName();
         if (owner == null) return false;
-        var dot = owner.lastIndexOf('.');
-        var simpleOwner = dot >= 0 ? owner.substring(dot + 1) : owner;
+        var simpleOwner = Program.simpleName(owner);
         return simpleOwner.endsWith("Pad") || simpleOwner.endsWith("Padding");
     }
 

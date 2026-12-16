@@ -6,7 +6,6 @@ import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.core.ToolError;
 import io.github.onemorelint.jakiri.rules.*;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
-import io.github.onemorelint.jakiri.semantic.Facts.ProgramFacts;
 import io.github.onemorelint.jakiri.semantic.JavacExtractor;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,15 +32,6 @@ public final class Analyzer {
             Set<Path> deletedFiles
     ) {
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles);
-        return evaluate(facts, config, selectedRules, baselineFingerprints);
-    }
-
-    public static AnalysisResult evaluate(
-            ProgramFacts facts,
-            Config config,
-            Set<String> selectedRules,
-            Set<String> baselineFingerprints
-    ) {
         var program = Program.build(facts);
         var raw = new ArrayList<Finding.Item>();
         for (var rule : Rules.ALL) {
@@ -70,8 +60,7 @@ public final class Analyzer {
         }
 
         active.sort(Comparator
-                .comparing((Finding.Item f) -> f.pos() == null)
-                .thenComparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
+                .comparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(f -> f.rule().name())
                 .thenComparing(Finding.Item::key)
                 .thenComparing(Finding.Item::message));

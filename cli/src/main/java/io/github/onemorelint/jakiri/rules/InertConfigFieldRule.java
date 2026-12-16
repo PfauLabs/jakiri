@@ -3,7 +3,6 @@ package io.github.onemorelint.jakiri.rules;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Program.DeclEntry;
-import io.github.onemorelint.jakiri.core.Program.RefEntry;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.*;
 import java.util.ArrayDeque;
@@ -47,14 +46,9 @@ public final class InertConfigFieldRule {
             if (d.isStatic()) {
                 continue;
             }
-            boolean isValueAnnotated = d.annotations().stream().anyMatch(a ->
-                    a.fqName().equals("org.springframework.beans.factory.annotation.Value")
-                            || a.fqName().equals("io.micronaut.context.annotation.Value")
-                            || a.fqName().equals("org.eclipse.microprofile.config.inject.ConfigProperty"));
             boolean inConfigClass = d.ownerFqName() != null
                     && entry.unit().configClassFqNames().contains(d.ownerFqName());
-
-            if (!isValueAnnotated && !inConfigClass) {
+            if (!inConfigClass) {
                 continue;
             }
             if (program.isExternalApi(entry)) {
@@ -85,10 +79,10 @@ public final class InertConfigFieldRule {
     }
 
     private static boolean isFieldOrAccessorRead(Program program, DeclFact field) {
-        for (RefEntry re : program.refsByTarget.getOrDefault(field.key(), List.of())) {
-            if (re.ref().kind() == RefKind.READ) {
+        for (RefFact r : program.refsByTarget.getOrDefault(field.key(), List.of())) {
+            if (r.kind() == RefKind.READ) {
                 // Ignore read inside its own getter if the getter itself is never called
-                DeclEntry from = re.ref().fromDeclKey() != null ? program.declsByKey.get(re.ref().fromDeclKey()) : null;
+                DeclEntry from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
                 if (from != null && isGetterFor(from.decl(), field)) {
                     if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()) {
                         return true;
@@ -178,8 +172,7 @@ public final class InertConfigFieldRule {
             var fullCamel = prefix + "." + lowerName;
             var fullKebab = prefix + "." + kebabName;
             for (var rk : refKeys) {
-                if (rk.equals(fullCamel) || rk.equals(fullKebab)
-                        || rk.contains(fullCamel) || rk.contains(fullKebab)) {
+                if (rk.contains(fullCamel) || rk.contains(fullKebab)) {
                     return true;
                 }
             }

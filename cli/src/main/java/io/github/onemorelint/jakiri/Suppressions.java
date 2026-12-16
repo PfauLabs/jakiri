@@ -148,7 +148,7 @@ public final class Suppressions {
             var anyRan = e.rules.stream().anyMatch(selectedRules::contains);
             var allRan = e.rules.stream().allMatch(selectedRules::contains);
             if (anyRan) {
-                var removable = allRan ? new Finding.UnusedSuppression(e.pos, e.isAnnotation, e.rules) : null;
+                var removable = allRan ? new Finding.UnusedSuppression(e.isAnnotation) : null;
                 notes.add(new Finding.Note(
                         "unused " + e.label + ": nothing here is reported any more; remove it",
                         e.pos, removable

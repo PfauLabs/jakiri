@@ -28,6 +28,11 @@ public final class StringlyMatchedExceptionRule {
     private static final int MAX_HOPS = 6;
 
     public static List<Finding.Item> check(Program program) {
+        var hasMessageMatches = program.facts.units().stream()
+                .anyMatch(u -> !u.isTest() && !u.messageMatches().isEmpty());
+        if (!hasMessageMatches) {
+            return List.of();
+        }
         var rule = Rules.require("stringly-matched-exception");
 
         var throwsByDecl = new TreeMap<String, List<ThrowFact>>();
@@ -137,14 +142,7 @@ public final class StringlyMatchedExceptionRule {
         var last = mm.caseInsensitive() ? parts.get(parts.size() - 1).toLowerCase(Locale.ROOT) : parts.get(parts.size() - 1);
 
         return switch (mm.matchMethod()) {
-            case "contains", "indexOf", "lastIndexOf" -> {
-                if (normJoined.contains(needle)) yield true;
-                for (var p : parts) {
-                    var np = mm.caseInsensitive() ? p.toLowerCase(Locale.ROOT) : p;
-                    if (np.contains(needle)) yield true;
-                }
-                yield false;
-            }
+            case "contains", "indexOf", "lastIndexOf" -> normJoined.contains(needle);
             case "startsWith" -> first.startsWith(needle);
             case "endsWith" -> last.endsWith(needle);
             case "equals", "equalsIgnoreCase" -> normJoined.equals(needle);

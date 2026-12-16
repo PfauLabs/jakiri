@@ -87,9 +87,7 @@ public final class PassThroughLayerRule {
             var rawFieldType = fieldEntry.decl().fieldType().rawText();
             if (rawFieldType != null && rawFieldType.contains("<")) continue;
 
-            var targetSimple = targetTypeFq.contains(".")
-                    ? targetTypeFq.substring(targetTypeFq.lastIndexOf('.') + 1)
-                    : targetTypeFq;
+            var targetSimple = Program.simpleName(targetTypeFq);
             var sample = new ArrayList<String>();
             for (var i = 0; i < Math.min(4, bestForwarders.size()); i++) {
                 var fw = bestForwarders.get(i);

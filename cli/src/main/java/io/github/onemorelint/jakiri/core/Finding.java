@@ -9,13 +9,9 @@ import java.util.List;
 public final class Finding {
     private Finding() {}
 
-    public sealed interface Autofix permits DeleteDecls, DeleteWriteOnly, StripNullable, NarrowVisibility {}
+    public sealed interface Autofix permits DeleteDecl, DeleteWriteOnly, StripNullable, NarrowVisibility {}
 
-    public record DeleteDecls(List<String> declKeys) implements Autofix {
-        public DeleteDecls {
-            declKeys = List.copyOf(declKeys);
-        }
-    }
+    public record DeleteDecl(String declKey) implements Autofix {}
 
     public record DeleteWriteOnly(String fieldKey, List<Pos> writeStatementPositions) implements Autofix {
         public DeleteWriteOnly {
@@ -27,15 +23,7 @@ public final class Finding {
 
     public record NarrowVisibility(Pos declPos, String targetVisibility) implements Autofix {}
 
-    public record UnusedSuppression(
-            Pos pos,
-            boolean isAnnotation,
-            List<String> ruleNames
-    ) {
-        public UnusedSuppression {
-            ruleNames = List.copyOf(ruleNames);
-        }
-    }
+    public record UnusedSuppression(boolean isAnnotation) {}
 
     public record Item(
             Rules.Rule rule,

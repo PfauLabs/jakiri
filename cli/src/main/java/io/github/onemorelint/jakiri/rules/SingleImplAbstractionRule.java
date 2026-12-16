@@ -9,7 +9,6 @@ import io.github.onemorelint.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * Reports internal interfaces and abstract classes with only a single implementation across the
@@ -59,7 +58,7 @@ public final class SingleImplAbstractionRule {
                 continue;
             }
 
-            Set<String> impls = new TreeSet<>(program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of()));
+            Set<String> impls = program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of());
             if (impls.size() != 1) {
                 continue;
             }
@@ -84,7 +83,7 @@ public final class SingleImplAbstractionRule {
                             "sole implementation across all modules and tests: `" + soleImplFq + "`",
                             "not part of a published API and not mocked in tests"
                     ),
-                    "inline `" + d.name() + "` into `" + simpleName(soleImplFq) + "` and depend on the concrete class directly",
+                    "inline `" + d.name() + "` into `" + Program.simpleName(soleImplFq) + "` and depend on the concrete class directly",
                     "this seam exists for an external plugin, JDK dynamic proxy, or planned second implementation — suppress with `"
                             + rule.suppression() + "`",
                     null
@@ -127,10 +126,5 @@ public final class SingleImplAbstractionRule {
             }
         }
         return false;
-    }
-
-    private static String simpleName(String fq) {
-        int i = fq.lastIndexOf('.');
-        return i >= 0 ? fq.substring(i + 1) : fq;
     }
 }

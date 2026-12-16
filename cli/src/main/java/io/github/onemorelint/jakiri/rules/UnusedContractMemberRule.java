@@ -49,7 +49,7 @@ public final class UnusedContractMemberRule {
 
             if (checkableMembers.isEmpty() || unusedMembers.isEmpty()) continue;
 
-            var implNames = impls.stream().limit(3).map(UnusedContractMemberRule::simpleName).toList();
+            var implNames = impls.stream().limit(3).map(Program::simpleName).toList();
             var implList = String.join(", ", implNames) + (impls.size() > 3 ? " (and " + (impls.size() - 3) + " more)" : "");
 
             if (unusedMembers.size() == checkableMembers.size()) {
@@ -94,8 +94,8 @@ public final class UnusedContractMemberRule {
 
     private static boolean isUsedThroughContract(Program program, String memberKey, Set<String> visited) {
         if (!visited.add(memberKey)) return false;
-        for (var re : program.refsByTarget.getOrDefault(memberKey, List.of())) {
-            var kind = re.ref().kind();
+        for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
+            var kind = r.kind();
             if (kind == RefKind.CALL || kind == RefKind.METHOD_REF) {
                 return true;
             }
@@ -155,10 +155,5 @@ public final class UnusedContractMemberRule {
             }
         }
         return false;
-    }
-
-    private static String simpleName(String fq) {
-        var dot = fq.lastIndexOf('.');
-        return dot >= 0 ? fq.substring(dot + 1) : fq;
     }
 }

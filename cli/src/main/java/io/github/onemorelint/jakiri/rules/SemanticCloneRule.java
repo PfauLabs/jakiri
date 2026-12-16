@@ -6,7 +6,6 @@ import io.github.onemorelint.jakiri.core.Program.DeclEntry;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.DeclFact;
 import io.github.onemorelint.jakiri.semantic.Facts.DeclKind;
-import io.github.onemorelint.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -47,7 +46,7 @@ public final class SemanticCloneRule {
             if (group.size() < 2) continue;
             group.sort(Comparator
                     .comparing((DeclEntry e) -> !program.isExternalApi(e))
-                    .thenComparingInt(e -> -visibilityRank(e.decl().visibility()))
+                    .thenComparingInt(e -> -Program.visibilityRank(e.decl().visibility()))
                     .thenComparing(e -> e.decl().pos()));
 
             var canonical = group.get(0).decl();
@@ -74,14 +73,5 @@ public final class SemanticCloneRule {
             }
         }
         return findings;
-    }
-
-    private static int visibilityRank(Visibility v) {
-        return switch (v) {
-            case PUBLIC -> 3;
-            case PROTECTED -> 2;
-            case PACKAGE -> 1;
-            case PRIVATE -> 0;
-        };
     }
 }
