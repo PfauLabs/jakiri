@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Renamed the Java package, Maven group, and Gradle plugin ID from `io.github.onemorelint.jakiri` to `io.pfaulabs.jakiri`.
+
 ## [0.1.2] - 2026-12-16
 
 ### Changed

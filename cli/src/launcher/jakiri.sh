@@ -60,4 +60,4 @@ exec "$java_bin" \
     "-Djakiri.home=$JAKIRI_HOME_DIR" \
     $opts \
     -cp "$classpath" \
-    io.github.onemorelint.jakiri.Main "$@"
+    io.pfaulabs.jakiri.Main "$@"

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/OneMoreLint/jakiri/releases/latest"><img src="https://img.shields.io/github/v/release/OneMoreLint/jakiri" alt="Latest release"></a>
-  <a href="https://plugins.gradle.org/plugin/io.github.onemorelint.jakiri"><img src="https://img.shields.io/gradle-plugin-portal/v/io.github.onemorelint.jakiri" alt="Gradle plugin"></a>
+  <a href="https://plugins.gradle.org/plugin/io.pfaulabs.jakiri"><img src="https://img.shields.io/gradle-plugin-portal/v/io.pfaulabs.jakiri" alt="Gradle plugin"></a>
   <a href="https://github.com/OneMoreLint/jakiri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OneMoreLint/jakiri/ci.yml?label=CI" alt="CI"></a>
   <a href="#getting-started"><img src="https://img.shields.io/badge/Java%208%2B-JDK%2021%2B-2f81f7" alt="Analyzes Java 8+, runs on JDK 21+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
@@ -28,7 +28,7 @@ Add the settings plugin to `settings.gradle.kts`:
 
 ```kotlin
 plugins {
-    id("io.github.onemorelint.jakiri") version "0.1.2"
+    id("io.pfaulabs.jakiri") version "0.1.2"
 }
 ```
 
