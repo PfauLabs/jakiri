@@ -21,7 +21,7 @@ public final class LongFileRule {
         List<Finding.Item> findings = new ArrayList<>();
 
         for (FileEntry fe : program.filesByPath.values()) {
-            if (fe.unit().isTest() || fe.file().isTestFile() || fe.file().isGenerated()) {
+            if (!Program.isProductionFile(fe)) {
                 continue;
             }
             if (fe.file().codeLines() <= LIMIT) {

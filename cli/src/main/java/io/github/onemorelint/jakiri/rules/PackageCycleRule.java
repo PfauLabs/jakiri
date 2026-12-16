@@ -96,40 +96,30 @@ public final class PackageCycleRule {
         return findings;
     }
 
+    private record TarjanFrame(String node, List<String> neighbors, int edgeIdx) {}
+
     private static List<List<String>> tarjanScc(Map<String, Set<String>> graph) {
         Map<String, Integer> index = new TreeMap<>();
         Map<String, Integer> lowlink = new TreeMap<>();
         Set<String> onStack = new TreeSet<>();
         Deque<String> stack = new ArrayDeque<>();
         List<List<String>> sccs = new ArrayList<>();
-        int[] nextIndex = {0};
-
-        record Frame(String node, List<String> neighbors, int edgeIdx) {}
+        int nextIndex = 0;
 
         for (String start : graph.keySet()) {
             if (index.containsKey(start)) {
                 continue;
             }
-            Deque<Frame> callStack = new ArrayDeque<>();
-            index.put(start, nextIndex[0]);
-            lowlink.put(start, nextIndex[0]);
-            nextIndex[0]++;
-            stack.push(start);
-            onStack.add(start);
-            callStack.push(new Frame(start, List.copyOf(graph.getOrDefault(start, Set.of())), 0));
+            Deque<TarjanFrame> callStack = new ArrayDeque<>();
+            nextIndex = discover(start, nextIndex, graph, index, lowlink, stack, onStack, callStack);
 
             while (!callStack.isEmpty()) {
-                Frame f = callStack.pop();
+                TarjanFrame f = callStack.pop();
                 if (f.edgeIdx() < f.neighbors().size()) {
                     String w = f.neighbors().get(f.edgeIdx());
-                    callStack.push(new Frame(f.node(), f.neighbors(), f.edgeIdx() + 1));
+                    callStack.push(new TarjanFrame(f.node(), f.neighbors(), f.edgeIdx() + 1));
                     if (!index.containsKey(w)) {
-                        index.put(w, nextIndex[0]);
-                        lowlink.put(w, nextIndex[0]);
-                        nextIndex[0]++;
-                        stack.push(w);
-                        onStack.add(w);
-                        callStack.push(new Frame(w, List.copyOf(graph.getOrDefault(w, Set.of())), 0));
+                        nextIndex = discover(w, nextIndex, graph, index, lowlink, stack, onStack, callStack);
                     } else if (onStack.contains(w)) {
                         lowlink.put(f.node(), Math.min(lowlink.get(f.node()), index.get(w)));
                     }
@@ -152,5 +142,23 @@ public final class PackageCycleRule {
             }
         }
         return sccs;
+    }
+
+    private static int discover(
+            String node,
+            int nextIndex,
+            Map<String, Set<String>> graph,
+            Map<String, Integer> index,
+            Map<String, Integer> lowlink,
+            Deque<String> stack,
+            Set<String> onStack,
+            Deque<TarjanFrame> callStack
+    ) {
+        index.put(node, nextIndex);
+        lowlink.put(node, nextIndex);
+        stack.push(node);
+        onStack.add(node);
+        callStack.push(new TarjanFrame(node, List.copyOf(graph.getOrDefault(node, Set.of())), 0));
+        return nextIndex + 1;
     }
 }

@@ -3,6 +3,7 @@ package io.github.onemorelint.jakiri.core;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -135,7 +136,7 @@ public final class Rules {
         for (Rule r : ALL) {
             map.put(r.name(), r);
         }
-        return Map.copyOf(map);
+        return Collections.unmodifiableMap(map);
     }
 
     public static Rule require(String name) {

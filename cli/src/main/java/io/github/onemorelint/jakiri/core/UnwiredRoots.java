@@ -5,6 +5,7 @@ import io.github.onemorelint.jakiri.semantic.Facts.*;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Closed-world root resolution for Java builds: published APIs (respecting JPMS {@code module-info.java}),
@@ -12,6 +13,8 @@ import java.util.TreeSet;
  * Dagger/Guice awareness, reflection/resource references, and tests.
  */
 final class UnwiredRoots {
+    private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
+
     private static final Set<String> INERT_ANNOTATION_PACKAGES = Set.of(
             "java.lang",
             "org.jspecify.annotations",
@@ -196,17 +199,14 @@ final class UnwiredRoots {
             if (d.kind() != DeclKind.ANNOTATION) {
                 continue;
             }
-            boolean hasMetaFramework = false;
-            boolean runtimeRetention = false;
+            boolean activeAnnotation = false;
             for (AnnotationFact a : d.annotations()) {
-                if (a.fqName().equals("java.lang.annotation.Retention")) {
-                    // Conservatively assume runtime if args mention RUNTIME or empty
-                    runtimeRetention = true;
-                } else if (!isInertAnnotationFq(a.fqName())) {
-                    hasMetaFramework = true;
+                if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
+                    activeAnnotation = true;
+                    break;
                 }
             }
-            if (!hasMetaFramework && !runtimeRetention) {
+            if (!activeAnnotation) {
                 inert.add(d.fqName());
             }
         }
@@ -300,8 +300,7 @@ final class UnwiredRoots {
         if (d.kind() != DeclKind.FIELD || d.fieldType() == null || !d.fieldType().isPrimitive()) {
             return false;
         }
-        var n = d.name();
-        return n.matches("(?:p|pad|padding|b|l)[0-9]+") || n.equals("pad") || n.equals("padding");
+        return PADDING_FIELD_NAME.matcher(d.name()).matches();
     }
 
     private static Set<String> findJunitReflectiveMemberRefs(Program program) {
@@ -342,19 +341,8 @@ final class UnwiredRoots {
     }
 
     private static void addJunitRefForHierarchy(Program program, String startFq, String memberName, Set<String> refs) {
-        var visited = new TreeSet<String>();
-        var queue = new java.util.ArrayDeque<String>();
-        queue.add(startFq);
-        while (!queue.isEmpty()) {
-            var cur = queue.poll();
-            if (!visited.add(cur)) continue;
+        for (var cur : program.supertypeClosure(startFq)) {
             refs.add(cur + "#" + memberName);
-            var typeEntry = program.declsByKey.get(cur);
-            if (typeEntry != null) {
-                for (var sup : typeEntry.decl().supertypes()) {
-                    queue.add(sup);
-                }
-            }
         }
     }
 

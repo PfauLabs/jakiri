@@ -24,8 +24,7 @@ public final class SilentExceptionRule {
                 continue;
             }
             for (CatchFact c : u.catches()) {
-                Program.FileEntry fe = program.filesByPath.get(c.pos().file());
-                if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
+                if (!program.isProductionFile(c.pos().file())) {
                     continue;
                 }
                 if (c.inParseProbeHelper()) {

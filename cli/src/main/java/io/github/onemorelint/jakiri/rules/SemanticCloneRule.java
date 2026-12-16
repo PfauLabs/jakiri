@@ -4,7 +4,6 @@ import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Program.DeclEntry;
 import io.github.onemorelint.jakiri.core.Rules;
-import io.github.onemorelint.jakiri.semantic.Facts.DeclFact;
 import io.github.onemorelint.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.Comparator;

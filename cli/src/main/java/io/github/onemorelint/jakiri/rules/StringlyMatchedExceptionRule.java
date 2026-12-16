@@ -56,8 +56,7 @@ public final class StringlyMatchedExceptionRule {
         for (var u : program.facts.units()) {
             if (u.isTest()) continue;
             for (var mm : u.messageMatches()) {
-                var fe = program.filesByPath.get(mm.matchPos().file());
-                if (fe != null && (fe.file().isTestFile() || fe.file().isGenerated())) continue;
+                if (!program.isProductionFile(mm.matchPos().file())) continue;
 
                 var matched = findMatchingThrow(program, mm, throwsByDecl, calleesByDecl);
                 if (matched == null) continue;

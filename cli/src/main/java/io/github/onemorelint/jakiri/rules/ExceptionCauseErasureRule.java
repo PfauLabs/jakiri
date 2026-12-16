@@ -45,8 +45,7 @@ public final class ExceptionCauseErasureRule {
                 if (c.erasedThrowPos() == null) {
                     continue;
                 }
-                Program.FileEntry fe = program.filesByPath.get(c.pos().file());
-                if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
+                if (!program.isProductionFile(c.pos().file())) {
                     continue;
                 }
                 String owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();

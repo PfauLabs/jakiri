@@ -42,8 +42,9 @@ public final class Program {
 
         for (UnitFacts u : facts.units()) {
             for (FileFact f : u.files()) {
-                p.filesByPath.put(f.path(), new FileEntry(u, f));
-                if (!u.isTest() && !f.isTestFile() && !f.isGenerated() && !f.packageName().isEmpty()) {
+                var fe = new FileEntry(u, f);
+                p.filesByPath.put(f.path(), fe);
+                if (isProductionFile(fe) && !f.packageName().isEmpty()) {
                     p.allProdPackages.add(f.packageName());
                 }
             }
@@ -113,12 +114,17 @@ public final class Program {
                             queue.add(sup);
                         }
                     }
+                    var members = declsByOwner.getOrDefault(cur, List.of());
                     // If a live type has fields annotated with framework binding annotations (e.g. Picocli @Option,
                     // JPA @Column, Jackson @JsonProperty, Micronaut @Bindable), keep its no-arg constructor alive.
                     boolean hasFrameworkAnnotatedField = false;
-                    for (DeclEntry member : declsByOwner.getOrDefault(cur, List.of())) {
+                    boolean hasNativeMethod = false;
+                    for (DeclEntry member : members) {
                         DeclFact md = member.decl();
-                        if (md.kind() == DeclKind.FIELD && !md.annotations().isEmpty()) {
+                        if (md.isNative()) {
+                            hasNativeMethod = true;
+                        }
+                        if (!hasFrameworkAnnotatedField && md.kind() == DeclKind.FIELD && !md.annotations().isEmpty()) {
                             for (AnnotationFact a : md.annotations()) {
                                 if (!a.fqName().startsWith("java.lang.")
                                         && !a.fqName().startsWith("org.jspecify.")
@@ -133,47 +139,23 @@ public final class Program {
                         }
                     }
                     boolean isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
-                    // If a live type has annotations or reflective serialization, keep its fields/record components/no-arg ctor
-                    for (DeclEntry member : declsByOwner.getOrDefault(cur, List.of())) {
+                    boolean hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
+                    // If a live type has annotations, reflective serialization, or JNI native methods, keep its relevant members alive
+                    for (DeclEntry member : members) {
                         DeclFact md = member.decl();
-                        if (md.isOverride() || md.kind() == DeclKind.RECORD_COMPONENT
+                        boolean keepMember = md.isOverride()
+                                || md.kind() == DeclKind.RECORD_COMPONENT
                                 || md.kind() == DeclKind.ENUM_CONSTANT
-                                || (d.kind() == DeclKind.ANNOTATION && md.kind() == DeclKind.METHOD)) {
-                            if (liveKeys.add(md.key())) {
-                                queue.add(md.key());
-                            }
-                        }
-                        if (isConfigHolder && md.visibility() == Visibility.PUBLIC
-                                && ((md.kind() == DeclKind.METHOD && md.name().startsWith("set") && md.params().size() == 1)
-                                || (md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty()))) {
-                            if (liveKeys.add(md.key())) {
-                                queue.add(md.key());
-                            }
-                        }
-                        if (hasFrameworkAnnotatedField && md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty()) {
-                            if (liveKeys.add(md.key())) {
-                                queue.add(md.key());
-                            }
-                        }
-                        // Standard Java contract methods (equals, hashCode, toString, compareTo, readResolve, writeReplace)
-                        if (isStandardObjectOrSerializationMethod(md)) {
-                            if (liveKeys.add(md.key())) {
-                                queue.add(md.key());
-                            }
-                        }
-                        if (entry.unit().hasReflectiveSerializer()
-                                && (md.kind() == DeclKind.FIELD || md.kind() == DeclKind.CONSTRUCTOR)) {
-                            if (liveKeys.add(md.key())) {
-                                queue.add(md.key());
-                            }
-                        }
-                        // JNI native methods keep fields of their owner type alive
-                        if (md.isNative()) {
-                            for (DeclEntry sibling : declsByOwner.getOrDefault(cur, List.of())) {
-                                if (sibling.decl().kind() == DeclKind.FIELD && liveKeys.add(sibling.decl().key())) {
-                                    queue.add(sibling.decl().key());
-                                }
-                            }
+                                || (d.kind() == DeclKind.ANNOTATION && md.kind() == DeclKind.METHOD)
+                                || (isConfigHolder && md.visibility() == Visibility.PUBLIC
+                                        && ((md.kind() == DeclKind.METHOD && md.name().startsWith("set") && md.params().size() == 1)
+                                        || (md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty())))
+                                || (hasFrameworkAnnotatedField && md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty())
+                                || isStandardObjectOrSerializationMethod(md)
+                                || (hasReflectiveSerializer && (md.kind() == DeclKind.FIELD || md.kind() == DeclKind.CONSTRUCTOR))
+                                || (hasNativeMethod && md.kind() == DeclKind.FIELD);
+                        if (keepMember && liveKeys.add(md.key())) {
+                            queue.add(md.key());
                         }
                     }
                 }
@@ -216,13 +198,38 @@ public final class Program {
         return UnwiredRoots.isPublishedApi(this, entry);
     }
 
+    public static boolean isProductionFile(FileEntry fe) {
+        return !fe.unit().isTest() && !fe.file().isTestFile() && !fe.file().isGenerated();
+    }
+
+    public boolean isProductionFile(String path) {
+        var fe = filesByPath.get(path);
+        return fe == null || isProductionFile(fe);
+    }
+
     public boolean isProductionDecl(DeclEntry entry) {
-        if (entry.unit().isTest()) return false;
-        FileEntry fe = filesByPath.get(entry.decl().pos().file());
-        if (fe != null && (fe.file().isTestFile() || fe.file().isGenerated())) {
+        if (entry.unit().isTest() || !isProductionFile(entry.decl().pos().file())) {
             return false;
         }
         return !entry.decl().isGenerated() && !entry.decl().isSynthetic();
+    }
+
+    public Set<String> supertypeClosure(String startKey) {
+        var visited = new TreeSet<String>();
+        var queue = new ArrayDeque<String>();
+        visited.add(startKey);
+        queue.add(startKey);
+        while (!queue.isEmpty()) {
+            var cur = queue.poll();
+            var typeEntry = declsByKey.get(cur);
+            if (typeEntry == null) continue;
+            for (var sup : typeEntry.decl().supertypes()) {
+                if (visited.add(sup)) {
+                    queue.add(sup);
+                }
+            }
+        }
+        return visited;
     }
 
     public static boolean isTypeDecl(DeclKind kind) {

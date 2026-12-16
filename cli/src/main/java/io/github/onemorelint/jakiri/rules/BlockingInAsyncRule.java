@@ -29,8 +29,7 @@ public final class BlockingInAsyncRule {
                 if (bc.onBlockingScheduler() || bc.onVirtualThread()) {
                     continue;
                 }
-                Program.FileEntry fe = program.filesByPath.get(bc.pos().file());
-                if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
+                if (!program.isProductionFile(bc.pos().file())) {
                     continue;
                 }
                 String owner = bc.fromDeclKey() != null ? bc.fromDeclKey() : bc.pos().file();
