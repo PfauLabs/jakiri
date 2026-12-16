@@ -33,7 +33,7 @@ import org.gradle.api.tasks.Delete;
 public final class JakiriPlugin implements Plugin<Settings> {
     private static final String INIT_RESOURCE = "/io/github/onemorelint/jakiri/jakiri-model.init.gradle";
     private static final String ENGINE_PREFIX = "/io/github/onemorelint/jakiri/engine/";
-    private static final String PROPS_RESOURCE = "/io/github/onemorelint/jakiri/jakiri-plugin.properties";
+    private static final String PROPS_RESOURCE = "/io/github/onemorelint/jakiri/jakiri.properties";
 
     @Override
     public void apply(Settings settings) {

@@ -7,7 +7,6 @@ public record Request(
         String projectRoot,
         String modelDir,
         String format,
-        String color,
         String profile,
         List<String> only,
         List<String> ignore,
@@ -15,6 +14,5 @@ public record Request(
         String baseline,
         String writeBaseline,
         Configuration dslConfig,
-        Fixing fixing,
-        boolean fromPlugin
+        Fixing fixing
 ) implements Serializable {}

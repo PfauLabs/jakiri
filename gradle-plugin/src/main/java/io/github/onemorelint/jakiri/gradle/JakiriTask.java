@@ -124,7 +124,6 @@ public abstract class JakiriTask extends DefaultTask {
                     getProjectRootPath().get(),
                     getModelDirPath().get(),
                     format,
-                    "never",
                     ruleProfile,
                     splitCsv(only),
                     splitCsv(ignore),
@@ -132,8 +131,7 @@ public abstract class JakiriTask extends DefaultTask {
                     baseline,
                     writeBaseline,
                     getDslConfiguration().getOrNull(),
-                    fixing,
-                    true
+                    fixing
             );
 
             WorkQueue queue = getWorkerExecutor().processIsolation(spec -> {

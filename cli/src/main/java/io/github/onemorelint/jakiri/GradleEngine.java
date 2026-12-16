@@ -20,7 +20,7 @@ public final class GradleEngine implements Engine {
                 isFix,
                 request.projectRoot(),
                 isFix ? "text" : nonBlankOr(request.format(), "text"),
-                isFix ? "auto" : nonBlankOr(request.color(), "auto"),
+                "never",
                 nonBlankOr(request.profile(), null),
                 request.only() == null ? List.of() : request.only(),
                 request.ignore() == null ? List.of() : request.ignore(),
@@ -30,7 +30,7 @@ public final class GradleEngine implements Engine {
                 isFix && request.fixing().dryRun(),
                 isFix && request.fixing().allowDirty()
         );
-        return Main.execute(cli, request.modelDir(), request.dslConfig(), request.fromPlugin());
+        return Main.execute(cli, request.modelDir(), request.dslConfig(), true);
     }
 
     private static String nonBlankOr(String value, String fallback) {
