@@ -2,6 +2,7 @@ package io.github.onemorelint.jakiri;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Rules;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -82,8 +83,8 @@ final class ModuleBoundaryAndDeterminismTest {
         var model = TestModels.singleUnitModel(tempDir);
         var allRules = new TreeSet<>(Rules.BY_NAME.keySet());
 
-        var r1 = Analyzer.analyze(model, Config.EMPTY, allRules, null, Map.of(), Set.of()).report();
-        var r2 = Analyzer.analyze(model, Config.EMPTY, allRules, null, Map.of(), Set.of()).report();
+        var r1 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
+        var r2 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
 
         assertThat(r1.findings()).isNotEmpty();
         assertThat(TextRenderer.render(r1, tempDir, false, false)).isEqualTo(TextRenderer.render(r2, tempDir, false, false));

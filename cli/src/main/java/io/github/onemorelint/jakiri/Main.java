@@ -75,7 +75,7 @@ public final class Main {
 
             Path startPath = Path.of(cli.targetPath() == null ? "." : cli.targetPath());
             Path buildRoot = GradleModelLoader.findBuildRoot(startPath);
-            Config config = Config.resolve(buildRoot, dslConfig);
+            Configuration config = Config.resolve(buildRoot, dslConfig);
             Set<String> selectedRules = Config.selectRules(config, cli.profile(), cli.only(), cli.ignore());
             Set<String> excludedProjects = Config.effectiveExcludes(config, cli.exclude());
 

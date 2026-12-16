@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
 import java.io.IOException;
@@ -57,6 +58,6 @@ final class TestModels {
             ));
         }
         var model = new BuildModel(dir, units, Set.of(), Set.of(), List.of(), List.of(), List.of());
-        return Analyzer.analyze(model, Config.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
+        return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
     }
 }

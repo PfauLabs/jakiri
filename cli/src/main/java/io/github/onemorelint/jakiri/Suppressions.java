@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Rules;
@@ -60,7 +61,7 @@ public final class Suppressions {
 
     public static Result apply(
             Program program,
-            Config config,
+            Configuration config,
             java.util.Set<String> selectedRules,
             List<Finding.Item> rawFindings
     ) {
@@ -69,7 +70,7 @@ public final class Suppressions {
 
         for (var fe : program.filesByPath.values()) {
             var path = fe.file().path();
-            if (fe.file().isGenerated() || config.isPathExcluded(path)) continue;
+            if (fe.file().isGenerated() || Config.isPathExcluded(config, path)) continue;
 
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {

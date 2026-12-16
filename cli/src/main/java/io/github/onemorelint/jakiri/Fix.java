@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.ToolError;
@@ -60,7 +61,7 @@ final class Fix {
     static FixSummary run(
             Path projectRoot,
             BuildModel model,
-            Config config,
+            Configuration config,
             Set<String> selectedRules,
             Set<String> baselineFingerprints,
             boolean dryRun,

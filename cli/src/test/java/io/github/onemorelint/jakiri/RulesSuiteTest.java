@@ -3,6 +3,7 @@ package io.github.onemorelint.jakiri;
 import static io.github.onemorelint.jakiri.TestModels.analyzeSingleProject;
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
 import java.io.IOException;
@@ -618,7 +619,7 @@ final class RulesSuiteTest {
                 List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
-        var report = Analyzer.analyze(model, Config.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)

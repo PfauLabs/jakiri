@@ -3,6 +3,7 @@ package io.github.onemorelint.jakiri;
 import static io.github.onemorelint.jakiri.TestModels.singleUnitModel;
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -41,7 +42,7 @@ final class FixTest {
         var model = singleUnitModel(dir);
         var rules = Set.of("unwired-code", "write-only-state", "overwide-contract");
 
-        var dry = Fix.run(dir, model, Config.EMPTY, rules, null, true, true);
+        var dry = Fix.run(dir, model, Configuration.EMPTY, rules, null, true, true);
         assertThat(dry.dryRun()).isTrue();
         assertThat(dry.fixedFindings()).isEqualTo(3);
         assertThat(dry.removedSuppressions()).isEqualTo(1);
@@ -49,7 +50,7 @@ final class FixTest {
         assertThat(deadFile).exists();
         assertThat(Files.readString(appFile, StandardCharsets.UTF_8)).isEqualTo(crlfBom);
 
-        var applied = Fix.run(dir, model, Config.EMPTY, rules, null, false, true);
+        var applied = Fix.run(dir, model, Configuration.EMPTY, rules, null, false, true);
         assertThat(applied.fixedFindings()).isEqualTo(3);
         assertThat(applied.removedSuppressions()).isEqualTo(1);
         assertThat(Fix.render(applied)).contains("fixed 3 findings", "removed 1 unused suppression");
@@ -81,7 +82,7 @@ final class FixTest {
         var model = singleUnitModel(dir);
 
         // Outside git repo -> refused without --allow-dirty
-        assertThatThrownBy(() -> Fix.run(dir, model, Config.EMPTY, Set.of("unwired-code"), null, false, false))
+        assertThatThrownBy(() -> Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, false))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("git work tree");
 
@@ -94,14 +95,14 @@ final class FixTest {
 
         // Modify tracked file -> dirty tree refused without --allow-dirty
         Files.writeString(appFile, Files.readString(appFile) + "// dirty\n");
-        assertThatThrownBy(() -> Fix.run(dir, model, Config.EMPTY, Set.of("unwired-code"), null, false, false))
+        assertThatThrownBy(() -> Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, false))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("dirty git work tree");
 
         // Commit clean state -> fix succeeds WITHOUT --allow-dirty
         runGit(dir, "add", ".");
         runGit(dir, "commit", "-m", "clean");
-        var summary = Fix.run(dir, model, Config.EMPTY, Set.of("unwired-code"), null, false, false);
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, false);
         assertThat(summary.fixedFindings()).isEqualTo(1);
         assertThat(summary.left().findings()).isEmpty();
     }
@@ -126,7 +127,7 @@ final class FixTest {
                 """);
 
         var model = singleUnitModel(dir);
-        var summary = Fix.run(dir, model, Config.EMPTY, Set.of("unwired-code"), null, false, true);
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
 
         // safeDeadMethod must be deleted while DeadHelper (whose deletion breaks `import demo.DeadHelper;`)
         // is bisected out and reported in `broken`.
@@ -162,7 +163,7 @@ final class FixTest {
                 """);
 
         var model = singleUnitModel(dir);
-        var summary = Fix.run(dir, model, Config.EMPTY, Set.of("overwide-visibility"), null, false, true);
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("overwide-visibility"), null, false, true);
 
         assertThat(summary.fixedFindings()).isEqualTo(3);
         assertThat(summary.broken()).isEmpty();

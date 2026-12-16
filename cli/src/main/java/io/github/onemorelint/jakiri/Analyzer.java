@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Rules;
@@ -25,7 +26,7 @@ public final class Analyzer {
 
     public static AnalysisResult analyze(
             BuildModel model,
-            Config config,
+            Configuration config,
             Set<String> selectedRules,
             Set<String> baselineFingerprints,
             Map<Path, String> fileOverrides,
@@ -42,7 +43,7 @@ public final class Analyzer {
 
         var inScope = new ArrayList<Finding.Item>(raw.size());
         for (var f : raw) {
-            if (f.pos() == null || !config.isPathExcluded(f.pos().file())) {
+            if (f.pos() == null || !Config.isPathExcluded(config, f.pos().file())) {
                 inScope.add(f);
             }
         }

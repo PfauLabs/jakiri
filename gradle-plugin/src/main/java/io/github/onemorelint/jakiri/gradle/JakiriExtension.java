@@ -48,15 +48,14 @@ public abstract class JakiriExtension {
                 ruleMap.put(rc.getName(), en);
             }
         }
-        String prof = getProfile().getOrNull();
-        List<String> only = getOnly().getOrElse(List.of());
-        List<String> ignore = getIgnore().getOrElse(List.of());
-        List<String> exclude = getExclude().getOrElse(List.of());
-        List<String> excludePaths = getExcludePaths().getOrElse(List.of());
-        if (prof == null && only.isEmpty() && ignore.isEmpty() && exclude.isEmpty()
-                && excludePaths.isEmpty() && ruleMap.isEmpty()) {
-            return null;
-        }
-        return new Configuration(prof, only, ignore, exclude, excludePaths, ruleMap);
+        var cfg = new Configuration(
+                getProfile().getOrNull(),
+                getOnly().getOrElse(List.of()),
+                getIgnore().getOrElse(List.of()),
+                getExclude().getOrElse(List.of()),
+                getExcludePaths().getOrElse(List.of()),
+                ruleMap
+        );
+        return cfg.isEmpty() ? null : cfg;
     }
 }
