@@ -178,7 +178,7 @@ final class AstExtractor {
             if (fqName.isEmpty()) {
                 var pos = locator.treePos(node);
                 for (var s : symbols.directSupertypesOf(te)) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), s, s, RefKind.ANONYMOUS_IMPL, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), s, s, RefKind.ANONYMOUS_IMPL, pos, null, false));
                     recordPackageDep(s, pos.line());
                 }
                 return super.visitClass(node, p);
@@ -205,7 +205,7 @@ final class AstExtractor {
             var nPos = locator.namePos(node, te.getSimpleName().toString());
             var supers = symbols.directSupertypesOf(te);
             for (var s : supers) {
-                out.references.add(new RefFact(relPath, key, s, s, RefKind.SUPER, nPos, null, false));
+                out.references.add(new RefFact(key, s, s, RefKind.SUPER, nPos, null, false));
                 recordPackageDep(s, nPos.line());
             }
 
@@ -327,8 +327,8 @@ final class AstExtractor {
                         out.calls.add(new CallFact(null, List.of(), mocked));
                     }
                 }
+                // Matches Spring and Micronaut @Value via simple name
                 if (SymbolKeys.hasAnnotation(annos, "org.springframework.beans.factory.annotation.Value")
-                        || SymbolKeys.hasAnnotation(annos, "io.micronaut.context.annotation.Value")
                         || SymbolKeys.hasAnnotation(annos, "org.eclipse.microprofile.config.inject.ConfigProperty")) {
                     out.configClassFqNames.add(ownerFq);
                 }
@@ -373,7 +373,7 @@ final class AstExtractor {
                 }
                 methodName = ee.getSimpleName().toString();
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.CALL, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), targetKey, ownerFq, RefKind.CALL, pos, null, false));
                     recordPackageDep(ownerFq, pos.line());
                 }
 
@@ -386,7 +386,7 @@ final class AstExtractor {
                         var fk = symbols.symbolKey(ve);
                         if (fk != null) {
                             out.references.add(new RefFact(
-                                    relPath, currentDeclKey(), fk,
+                                    currentDeclKey(), fk,
                                     ve.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "",
                                     RefKind.MUTATE_COLLECTION, pos,
                                     locator.enclosingStatementPos(getCurrentPath()),
@@ -402,7 +402,7 @@ final class AstExtractor {
                 if (reflectiveClass != null) out.stringLiteralFqNames.add(reflectiveClass);
                 out.calls.add(new CallFact(targetKey, argNulls, mockedType));
 
-                var tc = asyncTimeAnalyzer.detectTimeCall(relPath, currentDeclKey(), ownerFq, methodName, node, getCurrentPath(), pos);
+                var tc = asyncTimeAnalyzer.detectTimeCall(currentDeclKey(), ownerFq, methodName, node, getCurrentPath(), pos);
                 if (tc != null) out.timeCalls.add(tc);
                 recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
             }
@@ -429,9 +429,9 @@ final class AstExtractor {
                 var targetKey = symbols.symbolKey(ee);
                 var ownerFq = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.NEW, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), targetKey, ownerFq, RefKind.NEW, pos, null, false));
                     if (!ownerFq.isEmpty()) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), ownerFq, ownerFq, RefKind.TYPE, pos, null, false));
+                        out.references.add(new RefFact(currentDeclKey(), ownerFq, ownerFq, RefKind.TYPE, pos, null, false));
                         recordPackageDep(ownerFq, pos.line());
                     }
                     out.calls.add(new CallFact(targetKey, classifyArgs(node.getArguments()), null));
@@ -447,7 +447,7 @@ final class AstExtractor {
                 var fq = te.getQualifiedName().toString();
                 if (!fq.isEmpty()) {
                     var pos = locator.treePos(node);
-                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
                 }
             }
             return super.visitLambdaExpression(node, p);
@@ -461,7 +461,7 @@ final class AstExtractor {
                 var ownerFq = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                 var methodName = ee.getSimpleName().toString();
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.METHOD_REF, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), targetKey, ownerFq, RefKind.METHOD_REF, pos, null, false));
                     recordPackageDep(ownerFq, pos.line());
                 }
                 recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
@@ -481,7 +481,7 @@ final class AstExtractor {
             if (!asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, methodName, ee)
                     && !isCompletedAllOfJoin(ownerFq, methodName, getCurrentPath())) {
                 out.blockingCalls.add(new BlockingCallFact(
-                        relPath, currentDeclKey(), pos, ownerFq + "." + methodName,
+                        currentDeclKey(), pos, ownerFq + "." + methodName,
                         asyncStack.peek(), blockingSchedulerDepth > 0, virtualThreadDepth > 0
                 ));
             }
@@ -500,7 +500,7 @@ final class AstExtractor {
                 if (tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
                     var fq = te.getQualifiedName().toString();
                     var pos = locator.treePos(node);
-                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.CLASS_LITERAL, pos, null, false));
+                    out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.CLASS_LITERAL, pos, null, false));
                     recordPackageDep(fq, pos.line());
                 }
             } else {
@@ -515,7 +515,7 @@ final class AstExtractor {
             if (tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
                 var fq = te.getQualifiedName().toString();
                 var pos = locator.treePos(node);
-                out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.ANNOTATION, pos, null, false));
+                out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANNOTATION, pos, null, false));
                 recordPackageDep(fq, pos.line());
             }
             return super.visitAnnotation(node, p);
@@ -532,7 +532,7 @@ final class AstExtractor {
         @Override
         public Void visitThrow(ThrowTree node, Void p) {
             if (!isTestUnit) {
-                var tf = CatchAnalyzer.extractThrowFact(node, relPath, currentDeclKey(), locator);
+                var tf = CatchAnalyzer.extractThrowFact(node, currentDeclKey(), locator);
                 if (tf != null) out.throwSites.add(tf);
             }
             return super.visitThrow(node, p);
@@ -542,7 +542,7 @@ final class AstExtractor {
         public Void visitTry(TryTree node, Void p) {
             if (!isTestUnit) {
                 out.messageMatches.addAll(
-                        catchAnalyzer.analyzeTryMessageMatches(node, getCurrentPath(), relPath, currentDeclKey(), locator)
+                        catchAnalyzer.analyzeTryMessageMatches(node, getCurrentPath(), currentDeclKey(), locator)
                 );
             }
             return super.visitTry(node, p);
@@ -550,7 +550,7 @@ final class AstExtractor {
 
         @Override
         public Void visitCatch(CatchTree node, Void p) {
-            var cf = catchAnalyzer.analyze(node, getCurrentPath(), relPath, currentDeclKey(), locator);
+            var cf = catchAnalyzer.analyze(node, getCurrentPath(), currentDeclKey(), locator);
             if (cf != null) out.catches.add(cf);
             return super.visitCatch(node, p);
         }
@@ -575,7 +575,7 @@ final class AstExtractor {
                     var te = (TypeElement) el;
                     var fq = te.getQualifiedName().toString();
                     if (!fq.isEmpty()) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.TYPE, pos, null, false));
+                        out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.TYPE, pos, null, false));
                         recordPackageDep(fq, pos.line());
                     }
                 }
@@ -584,19 +584,17 @@ final class AstExtractor {
                     var key = symbols.symbolKey(ve);
                     var ownerFq = ve.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                     if (key == null) return;
-                    var isWrite = isAssignmentTarget(path);
-                    var isCompound = isCompoundOrUnaryWrite(path);
-                    if (isWrite && !isCompound) {
+                    if (isAssignmentTarget(path)) {
                         var kind = isAliasParameterAssign(path) ? RefKind.ALIAS_WRITE : RefKind.WRITE;
                         out.references.add(new RefFact(
-                                relPath, currentDeclKey(), key, ownerFq,
+                                currentDeclKey(), key, ownerFq,
                                 kind, pos, locator.enclosingStatementPos(path), isWriteStatementPure(path)
                         ));
-                    } else if (isCompound) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
+                    } else if (isCompoundOrUnaryWrite(path)) {
+                        out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
+                        out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
                     } else {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
+                        out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
                     }
                     recordPackageDep(ownerFq, pos.line());
                 }

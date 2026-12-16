@@ -1,10 +1,9 @@
 package io.github.onemorelint.jakiri.semantic;
 
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -19,7 +18,7 @@ public record BuildModel(
 ) {
     public BuildModel {
         units = List.copyOf(units);
-        usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
+        usedByExcluded = Collections.unmodifiableSet(new TreeSet<>(usedByExcluded));
         mainClasses = List.copyOf(mainClasses);
         manifestClasses = List.copyOf(manifestClasses);
     }
@@ -53,13 +52,5 @@ public record BuildModel(
             dependencies = List.copyOf(dependencies);
             compilerArgs = List.copyOf(compilerArgs);
         }
-    }
-
-    static Map<String, UnitModel> indexById(List<UnitModel> units) {
-        Map<String, UnitModel> map = new TreeMap<>();
-        for (UnitModel u : units) {
-            map.put(u.unitId(), u);
-        }
-        return map;
     }
 }

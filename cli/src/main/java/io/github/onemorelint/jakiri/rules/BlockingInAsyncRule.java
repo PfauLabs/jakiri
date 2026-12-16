@@ -29,11 +29,11 @@ public final class BlockingInAsyncRule {
                 if (bc.onBlockingScheduler() || bc.onVirtualThread()) {
                     continue;
                 }
-                Program.FileEntry fe = program.filesByPath.get(bc.file());
+                Program.FileEntry fe = program.filesByPath.get(bc.pos().file());
                 if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
                     continue;
                 }
-                String owner = bc.fromDeclKey() != null ? bc.fromDeclKey() : bc.file();
+                String owner = bc.fromDeclKey() != null ? bc.fromDeclKey() : bc.pos().file();
                 String ctx = bc.asyncContext().name().toLowerCase(Locale.ROOT).replace('_', ' ');
 
                 findings.add(new Finding.Item(

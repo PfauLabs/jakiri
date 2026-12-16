@@ -45,11 +45,11 @@ public final class ExceptionCauseErasureRule {
                 if (c.erasedThrowPos() == null) {
                     continue;
                 }
-                Program.FileEntry fe = program.filesByPath.get(c.file());
+                Program.FileEntry fe = program.filesByPath.get(c.pos().file());
                 if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
                     continue;
                 }
-                String owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.file();
+                String owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
                 String caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
 
                 if (c.reWrapsUnchecked()) {

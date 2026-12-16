@@ -56,14 +56,14 @@ public final class StringlyMatchedExceptionRule {
         for (var u : program.facts.units()) {
             if (u.isTest()) continue;
             for (var mm : u.messageMatches()) {
-                var fe = program.filesByPath.get(mm.file());
+                var fe = program.filesByPath.get(mm.matchPos().file());
                 if (fe != null && (fe.file().isTestFile() || fe.file().isGenerated())) continue;
 
                 var matched = findMatchingThrow(program, mm, throwsByDecl, calleesByDecl);
                 if (matched == null) continue;
 
                 var originLabel = describeDecl(program, matched.fromDeclKey());
-                var key = mm.file() + "#" + (mm.fromDeclKey() != null ? mm.fromDeclKey() : "")
+                var key = mm.matchPos().file() + "#" + (mm.fromDeclKey() != null ? mm.fromDeclKey() : "")
                         + "#" + mm.matchMethod() + ":" + mm.needle();
                 findings.add(new Finding.Item(
                         rule,
@@ -72,7 +72,7 @@ public final class StringlyMatchedExceptionRule {
                                 + mm.needle() + "\"` with `" + mm.matchMethod() + "`",
                         mm.matchPos(),
                         List.of(
-                                "matches thrown message at " + matched.file() + ":" + matched.pos().line() + ":" + matched.pos().column(),
+                                "matches thrown message at " + matched.pos().file() + ":" + matched.pos().line() + ":" + matched.pos().column(),
                                 "exception messages are prose for humans: rewording the message silently breaks this catch branch"
                         ),
                         "throw a dedicated exception subclass (or expose an enum/code field) from `"

@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri.semantic;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -11,6 +12,10 @@ import java.util.TreeSet;
 public final class Facts {
     private Facts() {}
 
+    private static Set<String> sortedSet(Set<String> items) {
+        return Collections.unmodifiableSet(new TreeSet<>(items));
+    }
+
     public record ProgramFacts(
             List<UnitFacts> units,
             Set<String> usedByExcluded,
@@ -21,7 +26,7 @@ public final class Facts {
     ) {
         public ProgramFacts {
             units = List.copyOf(units);
-            usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
+            usedByExcluded = sortedSet(usedByExcluded);
             mainClasses = List.copyOf(mainClasses);
             manifestClasses = List.copyOf(manifestClasses);
             notes = List.copyOf(notes);
@@ -75,8 +80,8 @@ public final class Facts {
             List<MessageMatchFact> messageMatches
     ) {
         public UnitFacts {
-            jpmsExportedPackages = Set.copyOf(new TreeSet<>(jpmsExportedPackages));
-            jpmsServiceProviders = Set.copyOf(new TreeSet<>(jpmsServiceProviders));
+            jpmsExportedPackages = sortedSet(jpmsExportedPackages);
+            jpmsServiceProviders = sortedSet(jpmsServiceProviders);
             files = List.copyOf(files);
             declarations = List.copyOf(declarations);
             references = List.copyOf(references);
@@ -85,7 +90,7 @@ public final class Facts {
             blockingCalls = List.copyOf(blockingCalls);
             timeCalls = List.copyOf(timeCalls);
             packageDeps = List.copyOf(packageDeps);
-            configClassFqNames = Set.copyOf(new TreeSet<>(configClassFqNames));
+            configClassFqNames = sortedSet(configClassFqNames);
             throwSites = List.copyOf(throwSites);
             messageMatches = List.copyOf(messageMatches);
         }
@@ -117,7 +122,6 @@ public final class Facts {
             int coversStartLine,
             int coversEndLine,
             List<String> rules,
-            String reason,
             boolean malformed,
             String malformedNote
     ) {
@@ -264,7 +268,6 @@ public final class Facts {
     }
 
     public record RefFact(
-            String fromFile,
             String fromDeclKey,
             String targetKey,
             String targetOwnerFqName,
@@ -291,7 +294,6 @@ public final class Facts {
     }
 
     public record CatchFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             List<String> caughtTypes,
@@ -330,7 +332,6 @@ public final class Facts {
     }
 
     public record BlockingCallFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             String calleeFqName,
@@ -345,7 +346,6 @@ public final class Facts {
     }
 
     public record TimeCallFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             String calleeFqName,
@@ -360,7 +360,6 @@ public final class Facts {
     ) {}
 
     public record ThrowFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             List<String> literalParts
@@ -371,7 +370,6 @@ public final class Facts {
     }
 
     public record MessageMatchFact(
-            String file,
             String fromDeclKey,
             Pos matchPos,
             String matchMethod,
@@ -393,10 +391,10 @@ public final class Facts {
             Set<String> serviceProviders
     ) {
         public ExternalRefs {
-            resourceFqNames = Set.copyOf(new TreeSet<>(resourceFqNames));
-            stringLiteralFqNames = Set.copyOf(new TreeSet<>(stringLiteralFqNames));
-            otherLangIdentifiers = Set.copyOf(new TreeSet<>(otherLangIdentifiers));
-            serviceProviders = Set.copyOf(new TreeSet<>(serviceProviders));
+            resourceFqNames = sortedSet(resourceFqNames);
+            stringLiteralFqNames = sortedSet(stringLiteralFqNames);
+            otherLangIdentifiers = sortedSet(otherLangIdentifiers);
+            serviceProviders = sortedSet(serviceProviders);
         }
     }
 }

@@ -54,7 +54,6 @@ final class AsyncAndTimeAnalyzer {
     private final SymbolKeys symbols;
 
     TimeCallFact detectTimeCall(
-            String relPath,
             String fromDeclKey,
             String ownerFq,
             String methodName,
@@ -81,7 +80,7 @@ final class AsyncAndTimeAnalyzer {
         } else if (isInsidePollingLoop(callPath) || isInsideWorkerTask(callPath) || isInTimeoutOrNoAssertTest(callPath)) {
             return null;
         }
-        return new TimeCallFact(relPath, fromDeclKey, pos, ownerFq + "." + methodName, kind);
+        return new TimeCallFact(fromDeclKey, pos, ownerFq + "." + methodName, kind);
     }
 
     private static boolean isZeroDurationArg(List<? extends ExpressionTree> args) {

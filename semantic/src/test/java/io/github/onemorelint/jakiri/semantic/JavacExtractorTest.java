@@ -16,19 +16,28 @@ import org.junit.jupiter.api.io.TempDir;
 
 final class JavacExtractorTest {
     private static UnitModel unit(
-            Path root,
             String projectPath,
-            String sourceSet,
             Path javaDir,
             List<Path> resourceDirs,
             List<Path> otherSourceDirs,
-            List<String> deps,
-            boolean isTest
+            List<String> deps
     ) {
         return new UnitModel(
-                projectPath + "/" + sourceSet, projectPath, sourceSet,
-                isTest, false, List.of(javaDir), List.of(), otherSourceDirs, resourceDirs,
+                projectPath + "/main", projectPath, "main",
+                false, false, List.of(javaDir), List.of(), otherSourceDirs, resourceDirs,
                 List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of()
+        );
+    }
+
+    private static BuildModel singleUnitModel(Path root, Path javaDir) {
+        return singleUnitModel(root, javaDir, List.of(), List.of());
+    }
+
+    private static BuildModel singleUnitModel(Path root, Path javaDir, List<Path> resources, List<Path> otherSources) {
+        return new BuildModel(
+                root,
+                List.of(unit(":", javaDir, resources, otherSources, List.of())),
+                Set.of(), List.of(), List.of()
         );
     }
 
@@ -59,8 +68,8 @@ final class JavacExtractorTest {
                     """);
 
             // Pass units in reverse order to verify topological sorting
-            var appUnit = unit(root, ":app", "main", appSrc, List.of(), List.of(), List.of(":core/main"), false);
-            var coreUnit = unit(root, ":core", "main", coreSrc, List.of(), List.of(), List.of(), false);
+            var appUnit = unit(":app", appSrc, List.of(), List.of(), List.of(":core/main"));
+            var coreUnit = unit(":core", coreSrc, List.of(), List.of(), List.of());
             var model = new BuildModel(root, List.of(appUnit, coreUnit), Set.of(), List.of(), List.of());
 
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
@@ -100,11 +109,7 @@ final class JavacExtractorTest {
                     }
                     """);
 
-            var model = new BuildModel(
-                    root,
-                    List.of(unit(root, ":", "main", src, List.of(), List.of(), List.of(), false)),
-                    Set.of(), List.of(), List.of()
-            );
+            var model = singleUnitModel(root, src);
 
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
             var uf = facts.units().get(0);
@@ -150,11 +155,7 @@ final class JavacExtractorTest {
                     }
                     """);
 
-            var model = new BuildModel(
-                    root,
-                    List.of(unit(root, ":", "main", src, List.of(res), List.of(kt), List.of(), false)),
-                    Set.of(), List.of(), List.of()
-            );
+            var model = singleUnitModel(root, src, List.of(res), List.of(kt));
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
             var uf = facts.units().get(0);
 
@@ -185,11 +186,7 @@ final class JavacExtractorTest {
             var file = src.resolve("Broken.java").toAbsolutePath().normalize();
             Files.writeString(file, "package demo; public class Broken { int x = \"oops\"; }\n");
 
-            var model = new BuildModel(
-                    root,
-                    List.of(unit(root, ":", "main", root.resolve("src/main/java"), List.of(), List.of(), List.of(), false)),
-                    Set.of(), List.of(), List.of()
-            );
+            var model = singleUnitModel(root, root.resolve("src/main/java"));
 
             assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of()))
                     .isInstanceOf(CompilationException.class)
@@ -230,11 +227,7 @@ final class JavacExtractorTest {
                     }
                     """);
 
-            var model = new BuildModel(
-                    root,
-                    List.of(unit(root, ":", "main", root.resolve("src/main/java"), List.of(), List.of(), List.of(), false)),
-                    Set.of(), List.of(), List.of()
-            );
+            var model = singleUnitModel(root, root.resolve("src/main/java"));
             var uf = JavacExtractor.extract(model, Map.of(), Set.of()).units().get(0);
 
             assertThat(uf.declarations())

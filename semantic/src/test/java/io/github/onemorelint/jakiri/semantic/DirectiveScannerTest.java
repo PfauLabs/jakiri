@@ -30,7 +30,6 @@ final class DirectiveScannerTest {
             assertThat(d.malformed()).isFalse();
             assertThat(d.kind()).isEqualTo(DirectiveKind.LINE);
             assertThat(d.rules()).containsExactly("unwired-code", "pass-through");
-            assertThat(d.reason()).isEqualTo("reflective plugin hook");
             assertThat(d.coversStartLine()).isEqualTo(4);
             assertThat(d.coversEndLine()).isEqualTo(8);
         }

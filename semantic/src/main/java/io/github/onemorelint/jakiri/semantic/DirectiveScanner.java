@@ -281,7 +281,7 @@ final class DirectiveScanner {
                         return null;
                     }
                     return new DirectiveFact(
-                            kind, pos, lineNum, lineNum, List.of(), "", true,
+                            kind, pos, lineNum, lineNum, List.of(), true,
                             tag + "[" + bracketed.trim() + "] has invalid rule name `" + r + "` and is ignored"
                     );
                 }
@@ -290,7 +290,7 @@ final class DirectiveScanner {
         }
         if (rules.isEmpty()) {
             return new DirectiveFact(
-                    kind, pos, lineNum, lineNum, List.of(), "", true,
+                    kind, pos, lineNum, lineNum, List.of(), true,
                     tag + " names no rule and is ignored; write `// " + tag + "[<rule>]: <reason>`"
             );
         }
@@ -301,7 +301,7 @@ final class DirectiveScanner {
         }
         if (reason.isEmpty()) {
             return new DirectiveFact(
-                    kind, pos, lineNum, lineNum, rules, "", true,
+                    kind, pos, lineNum, lineNum, rules, true,
                     tag + "[" + String.join(", ", rules) + "] has no reason and is ignored; write `: <why>` after it"
             );
         }
@@ -319,7 +319,7 @@ final class DirectiveScanner {
             coversStart = span[0];
             coversEnd = span[1];
         }
-        return new DirectiveFact(kind, pos, coversStart, coversEnd, rules, reason, false, null);
+        return new DirectiveFact(kind, pos, coversStart, coversEnd, rules, false, null);
     }
 
     private static int[] computeCoveredLines(String[] lines, int directiveLine) {

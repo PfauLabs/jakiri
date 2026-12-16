@@ -55,7 +55,6 @@ final class CatchAnalyzer {
 
     static ThrowFact extractThrowFact(
             ThrowTree node,
-            String relPath,
             String fromDeclKey,
             SourceLocator locator
     ) {
@@ -69,13 +68,12 @@ final class CatchAnalyzer {
         if (parts.isEmpty()) {
             return null;
         }
-        return new ThrowFact(relPath, fromDeclKey, locator.treePos(node), parts);
+        return new ThrowFact(fromDeclKey, locator.treePos(node), parts);
     }
 
     List<MessageMatchFact> analyzeTryMessageMatches(
             TryTree tryNode,
             TreePath tryPath,
-            String relPath,
             String fromDeclKey,
             SourceLocator locator
     ) {
@@ -105,7 +103,7 @@ final class CatchAnalyzer {
 
             @Override
             public Void visitThrow(ThrowTree tt, Void p) {
-                var tf = extractThrowFact(tt, relPath, fromDeclKey, locator);
+                var tf = extractThrowFact(tt, fromDeclKey, locator);
                 if (tf != null) directThrows.add(tf);
                 return super.visitThrow(tt, p);
             }
@@ -182,7 +180,7 @@ final class CatchAnalyzer {
 
                     if (needle != null && needle.length() >= 2 && isInBranchingOrCondition(miPath)) {
                         results.add(new MessageMatchFact(
-                                relPath, fromDeclKey, locator.treePos(mi),
+                                fromDeclKey, locator.treePos(mi),
                                 method, needle, caseInsensitive, calleeList, directThrows
                         ));
                     }
@@ -290,7 +288,6 @@ final class CatchAnalyzer {
     CatchFact analyze(
             CatchTree node,
             TreePath catchPath,
-            String relPath,
             String fromDeclKey,
             SourceLocator locator
     ) {
@@ -422,7 +419,7 @@ final class CatchAnalyzer {
                 && isCleanupOrBoundaryContext(catchPath);
 
         return new CatchFact(
-                relPath, fromDeclKey, locator.treePos(node), caughtTypes, varName,
+                fromDeclKey, locator.treePos(node), caughtTypes, varName,
                 isEmpty, emptyHasIntentComment, onlyLogs, hasLoggingCall, logsExceptionObject, printsToConsole,
                 returnsFallback, fallbackText, restoresInterrupt,
                 rethrows, isInterrupted, erasedThrowPos, erasedThrownType, reWrapsUnchecked,

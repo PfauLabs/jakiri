@@ -163,7 +163,7 @@ public final class OverwideVisibilityRule {
 
     private static boolean hasCrossPackageRef(Program program, String declPkg, List<RefFact> refs) {
         for (var r : refs) {
-            var fe = program.filesByPath.get(r.fromFile());
+            var fe = program.filesByPath.get(r.pos().file());
             var fromPkg = fe != null ? fe.file().packageName() : "";
             if (!declPkg.equals(fromPkg)) {
                 return true;
@@ -232,7 +232,7 @@ public final class OverwideVisibilityRule {
                 if (ownerFq == null || ownerFq.isEmpty()) continue;
                 var ownerEntry = program.declsByKey.get(ownerFq);
                 if (ownerEntry == null) continue;
-                var fe = program.filesByPath.get(ref.fromFile());
+                var fe = program.filesByPath.get(ref.pos().file());
                 var fromPkg = fe != null ? fe.file().packageName() : "";
                 if (!ownerEntry.decl().packageName().equals(fromPkg)) {
                     exposed.add(ownerFq);

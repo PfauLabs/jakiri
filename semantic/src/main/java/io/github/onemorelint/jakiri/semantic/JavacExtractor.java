@@ -1,10 +1,8 @@
 package io.github.onemorelint.jakiri.semantic;
 
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Trees;
 import io.github.onemorelint.jakiri.semantic.BuildModel.UnitModel;
-import io.github.onemorelint.jakiri.semantic.Facts.ExternalRefs;
 import io.github.onemorelint.jakiri.semantic.Facts.ProgramFacts;
 import io.github.onemorelint.jakiri.semantic.Facts.UnitFacts;
 import java.io.File;
@@ -26,7 +24,6 @@ import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
 /**
@@ -105,8 +102,9 @@ public final class JavacExtractor {
             Set<String> stringLiteralsOut,
             List<String> notes
     ) throws IOException {
-        var ordered = topologicalOrder(model.units());
-        var byId = BuildModel.indexById(ordered);
+        var byId = indexById(model.units());
+        var directDeps = buildDirectDeps(model.units(), byId);
+        var ordered = topologicalOrder(byId, directDeps);
         var jpmsScratch = hasAnyModuleInfo(ordered, deletedFiles)
                 ? Files.createTempDirectory("jakiri-jpms-")
                 : null;
@@ -115,7 +113,7 @@ public final class JavacExtractor {
             var unitClassDirs = new TreeMap<String, Path>();
 
             for (var unit : ordered) {
-                var depIds = transitiveDependencyIds(unit, byId);
+                var depIds = transitiveDependencyIds(unit.unitId(), directDeps);
                 var upstream = new TreeMap<String, byte[]>();
                 var upstreamDirs = new ArrayList<Path>();
                 for (var depId : depIds) {
@@ -494,24 +492,43 @@ public final class JavacExtractor {
         return false;
     }
 
-    private static Set<String> transitiveDependencyIds(UnitModel unit, Map<String, UnitModel> byId) {
-        var needed = new TreeSet<String>();
-        var queue = new ArrayList<>(unit.dependencies());
-        if (!unit.sourceSet().equals("main")) {
-            var mainId = unit.projectPath() + "/main";
-            if (byId.containsKey(mainId)) {
-                queue.add(mainId);
-            }
+    private static Map<String, UnitModel> indexById(List<UnitModel> units) {
+        var map = new TreeMap<String, UnitModel>();
+        for (var u : units) {
+            map.put(u.unitId(), u);
         }
+        return map;
+    }
+
+    private static Map<String, Set<String>> buildDirectDeps(List<UnitModel> units, Map<String, UnitModel> byId) {
+        var deps = new TreeMap<String, Set<String>>();
+        for (var u : units) {
+            var d = new TreeSet<String>();
+            for (var dep : u.dependencies()) {
+                if (byId.containsKey(dep) && !dep.equals(u.unitId())) {
+                    d.add(dep);
+                }
+            }
+            if (!u.sourceSet().equals("main")) {
+                var ownMain = u.projectPath() + "/main";
+                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) {
+                    d.add(ownMain);
+                }
+            }
+            deps.put(u.unitId(), d);
+        }
+        return deps;
+    }
+
+    private static Set<String> transitiveDependencyIds(String unitId, Map<String, Set<String>> directDeps) {
+        var needed = new TreeSet<String>();
+        var queue = new ArrayList<>(directDeps.getOrDefault(unitId, Set.of()));
         while (!queue.isEmpty()) {
             var dep = queue.remove(queue.size() - 1);
             if (!needed.add(dep)) {
                 continue;
             }
-            var depUnit = byId.get(dep);
-            if (depUnit != null) {
-                queue.addAll(depUnit.dependencies());
-            }
+            queue.addAll(directDeps.getOrDefault(dep, Set.of()));
         }
         return needed;
     }
@@ -545,30 +562,15 @@ public final class JavacExtractor {
         }
     }
 
-    static List<UnitModel> topologicalOrder(List<UnitModel> units) {
-        Map<String, UnitModel> byId = BuildModel.indexById(units);
-        Map<String, Set<String>> deps = new TreeMap<>();
-        for (UnitModel u : units) {
-            Set<String> d = new TreeSet<>();
-            for (String dep : u.dependencies()) {
-                if (byId.containsKey(dep) && !dep.equals(u.unitId())) {
-                    d.add(dep);
-                }
-            }
-            if (!u.sourceSet().equals("main")) {
-                String ownMain = u.projectPath() + "/main";
-                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) {
-                    d.add(ownMain);
-                }
-            }
-            deps.put(u.unitId(), d);
-        }
-
-        List<UnitModel> result = new ArrayList<>(units.size());
-        Set<String> emitted = new TreeSet<>();
+    private static List<UnitModel> topologicalOrder(
+            Map<String, UnitModel> byId,
+            Map<String, Set<String>> deps
+    ) {
+        var result = new ArrayList<UnitModel>(byId.size());
+        var emitted = new TreeSet<String>();
         while (result.size() < byId.size()) {
             String ready = null;
-            for (String id : byId.keySet()) {
+            for (var id : byId.keySet()) {
                 if (emitted.contains(id)) continue;
                 if (emitted.containsAll(deps.get(id))) {
                     ready = id;
@@ -577,7 +579,7 @@ public final class JavacExtractor {
             }
             if (ready == null) {
                 // Break any cycle deterministically by unitId
-                for (String id : byId.keySet()) {
+                for (var id : byId.keySet()) {
                     if (!emitted.contains(id)) {
                         ready = id;
                         break;
