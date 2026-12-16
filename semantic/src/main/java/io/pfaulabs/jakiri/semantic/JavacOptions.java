@@ -650,11 +650,9 @@ final class JavacOptions {
             if (isLombokJarName(name)) {
                 return true;
             }
-            FileMeta meta = runCaches != null ? runCaches.stat(p) : null;
-            boolean existsJar = meta != null ? (meta.exists() && !meta.isDirectory()) : Files.isRegularFile(p);
-            if (existsJar) {
-                List<String> services = runCaches != null ? runCaches.readApServices(p) : inspectApJar(p);
-                for (String proc : services) {
+            FileMeta meta = runCaches.stat(p);
+            if (meta.exists() && !meta.isDirectory()) {
+                for (String proc : runCaches.readApServices(p)) {
                     if (proc.startsWith("lombok.")) {
                         return true;
                     }

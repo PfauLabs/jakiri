@@ -550,17 +550,13 @@ final class UnitFactsCodec {
     private static void writeClassStructureFact(BodyWriter w, ClassStructureFact cs) throws IOException {
         w.writeStr(cs.classKey());
         w.out.writeBoolean(cs.extendsObject());
-        w.out.writeBoolean(cs.isStaticNested());
         w.out.writeBoolean(cs.isInnerNonStatic());
-        w.out.writeBoolean(cs.isFinal());
         w.out.writeBoolean(cs.isSealed());
         w.out.writeBoolean(cs.hasSynchronizedMembers());
         w.out.writeBoolean(cs.hasCustomSerialization());
         w.out.writeBoolean(cs.hasInstanceInitializerBlock());
         w.out.writeBoolean(cs.hasNativeMethods());
-        w.out.writeBoolean(cs.hasMainMethod());
         writeStringSet(w, cs.lombokAnnotations());
-        writeStringSet(w, cs.classAnnotations());
         writeList(w, cs.instanceFields(), (bw, f) -> {
             bw.writeStr(f.name());
             bw.writeStr(f.key());
@@ -570,10 +566,8 @@ final class UnitFactsCodec {
             bw.out.writeBoolean(f.isVolatile());
             bw.out.writeBoolean(f.isTransient());
             bw.out.writeBoolean(f.hasInitializer());
-            bw.out.writeBoolean(f.isNonNullAnnotated());
             writeStringSet(bw, f.lombokAnnotations());
             writeStringSet(bw, f.otherAnnotations());
-            writePos(bw, f.pos());
         });
         w.out.writeInt(cs.staticFieldCount());
         w.out.writeInt(cs.staticMethodCount());
@@ -596,14 +590,12 @@ final class UnitFactsCodec {
             bw.out.writeBoolean(c.isEmptyBody());
             bw.out.writeBoolean(c.isUnsupportedThrowOnly());
             bw.out.writeBoolean(c.isPureFieldAssignment());
-            writeList(bw, c.assignedFieldNames(), BodyWriter::writeStr);
             bw.out.writeBoolean(c.assignsAllRequiredFieldsInOrder());
             bw.out.writeBoolean(c.assignsAllLombokFieldsInOrder());
             bw.out.writeBoolean(c.recordCompatibleCanonical());
             bw.out.writeBoolean(c.recordCompatibleDelegating());
         });
         writeList(w, cs.accessors(), (bw, a) -> {
-            bw.writeStr(a.methodKey());
             bw.writeStr(a.methodName());
             bw.writeStr(a.fieldName());
             writeEnum(bw.out, a.style());
@@ -617,7 +609,6 @@ final class UnitFactsCodec {
         w.out.writeBoolean(cs.hasBoilerplateEquals());
         writePos(w, cs.equalsPos());
         w.out.writeBoolean(cs.hasBoilerplateHashCode());
-        writePos(w, cs.hashCodePos());
         w.out.writeBoolean(cs.hasBoilerplateToString());
         writePos(w, cs.toStringPos());
         writeList(w, cs.builderCandidates(), (bw, b) -> {
@@ -626,7 +617,6 @@ final class UnitFactsCodec {
             writePos(bw, b.pos());
             bw.out.writeInt(b.matchingFieldCount());
             bw.out.writeInt(b.setterMethodCount());
-            bw.out.writeBoolean(b.hasBuildMethod());
         });
     }
 
@@ -640,10 +630,6 @@ final class UnitFactsCodec {
                 r.in.readBoolean(),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.in.readBoolean(),
-                readStringSet(r),
                 readStringSet(r),
                 readList(r, br -> new FieldStructureFact(
                         br.readStr(),
@@ -654,10 +640,8 @@ final class UnitFactsCodec {
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
-                        br.in.readBoolean(),
                         readStringSet(br),
-                        readStringSet(br),
-                        readPos(br)
+                        readStringSet(br)
                 )),
                 r.in.readInt(),
                 r.in.readInt(),
@@ -680,14 +664,12 @@ final class UnitFactsCodec {
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
-                        readList(br, BodyReader::readStr),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean()
                 )),
                 readList(r, br -> new AccessorFact(
-                        br.readStr(),
                         br.readStr(),
                         br.readStr(),
                         readEnum(br.in, ACCESSOR_STYLES),
@@ -701,7 +683,6 @@ final class UnitFactsCodec {
                 r.in.readBoolean(),
                 readPos(r),
                 r.in.readBoolean(),
-                readPos(r),
                 r.in.readBoolean(),
                 readPos(r),
                 readList(r, br -> new BuilderCandidateFact(
@@ -709,8 +690,7 @@ final class UnitFactsCodec {
                         br.readStr(),
                         readPos(br),
                         br.in.readInt(),
-                        br.in.readInt(),
-                        br.in.readBoolean()
+                        br.in.readInt()
                 ))
         );
     }

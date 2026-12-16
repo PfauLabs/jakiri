@@ -4,6 +4,7 @@ import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.BuilderCandidateFact;
 import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
 import java.util.HashMap; // determinism: lookup only
@@ -18,6 +19,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -39,6 +41,20 @@ final class BoilerplateMethodMatcher {
 
     private final Trees trees;
     private final SymbolKeys symbols;
+
+    boolean isHandWrittenField(VariableTree vt, VariableElement ve, List<AnnotationFact> annos, SourceLocator locator) {
+        return symbols.isExplicit(ve)
+                && !SymbolKeys.hasAnnotation(annos, "lombok.Generated")
+                && locator.hasFieldDeclaration(locator.startOffset(vt), locator.endOffset(vt), ve.getSimpleName().toString());
+    }
+
+    boolean isHandWrittenMethodOrCtor(
+            MethodTree mt, ExecutableElement ee, List<AnnotationFact> annos, String displayName, SourceLocator locator
+    ) {
+        return symbols.isExplicit(ee)
+                && !SymbolKeys.hasAnnotation(annos, "lombok.Generated")
+                && locator.hasMethodOrCtorHeader(locator.startOffset(mt), locator.endOffset(mt), displayName);
+    }
 
     boolean isEqualsSignature(ExecutableElement ee) {
         return ee.getSimpleName().contentEquals("equals")
@@ -65,38 +81,17 @@ final class BoilerplateMethodMatcher {
         var expectedFields = nonTransientFieldNames(instanceFields);
         if (expectedFields.isEmpty()) return false;
         var ownerFq = owner.getQualifiedName().toString();
-        var state = new boolean[]{false, false}; // [hasTypeCheck, disallowed]
-        var referencedFields = new HashSet<String>();
+        var hasTypeCheck = new boolean[]{false};
 
-        new TreePathScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (state[1]) return null;
-                if (isDisallowedBoilerplateTree(tree, true)) {
-                    state[1] = true;
-                    return null;
-                }
-                return super.scan(tree, p);
-            }
-
-            @Override
-            public Void visitAssignment(AssignmentTree n, Void p) {
-                if (resolveOwnInstanceField(n.getVariable(), getCurrentPath(), owner) != null) {
-                    state[1] = true;
-                    return null;
-                }
-                return super.visitAssignment(n, p);
-            }
-
+        var scanner = new BoilerplateBodyScanner(owner, true, true) {
             @Override
             public Void visitInstanceOf(InstanceOfTree n, Void p) {
-                var typeTree = n.getType();
-                if (typeTree != null) {
-                    var tm = trees.getTypeMirror(new TreePath(getCurrentPath(), typeTree));
-                    if (tm != null && symbols.erasedTypeName(tm).equals(ownerFq)) state[0] = true;
-                } else if (n.getPattern() instanceof BindingPatternTree bp) {
-                    var tm = trees.getTypeMirror(new TreePath(getCurrentPath(), bp.getVariable()));
-                    if (tm != null && symbols.erasedTypeName(tm).equals(ownerFq)) state[0] = true;
+                var targetTree = n.getType() != null
+                        ? n.getType()
+                        : (n.getPattern() instanceof BindingPatternTree bp ? bp.getVariable() : null);
+                if (targetTree != null) {
+                    var tm = trees.getTypeMirror(new TreePath(getCurrentPath(), targetTree));
+                    if (tm != null && symbols.erasedTypeName(tm).equals(ownerFq)) hasTypeCheck[0] = true;
                 }
                 return super.visitInstanceOf(n, p);
             }
@@ -105,29 +100,17 @@ final class BoilerplateMethodMatcher {
             public Void visitMethodInvocation(MethodInvocationTree n, Void p) {
                 if (trees.getElement(getCurrentPath()) instanceof ExecutableElement ee) {
                     var name = ee.getSimpleName().toString();
-                    if (name.equals("getClass")) state[0] = true;
+                    if (name.equals("getClass")) hasTypeCheck[0] = true;
                     if (!EQUALS_ALLOWED_METHODS.contains(name)) {
-                        state[1] = true;
+                        disallowed = true;
                         return null;
                     }
                 }
                 return super.visitMethodInvocation(n, p);
             }
-
-            @Override
-            public Void visitIdentifier(IdentifierTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitIdentifier(n, p);
-            }
-
-            @Override
-            public Void visitMemberSelect(MemberSelectTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitMemberSelect(n, p);
-            }
-        }.scan(new TreePath(methodPath, mt.getBody()), null);
-
-        return !state[1] && state[0] && referencedFields.containsAll(expectedFields);
+        };
+        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        return !scanner.disallowed && hasTypeCheck[0] && scanner.referencedFields.containsAll(expectedFields);
     }
 
     boolean isBoilerplateHashCode(
@@ -135,53 +118,20 @@ final class BoilerplateMethodMatcher {
     ) {
         var expectedFields = nonTransientFieldNames(instanceFields);
         if (expectedFields.isEmpty()) return false;
-        var disallowed = new boolean[]{false};
-        var referencedFields = new HashSet<String>();
 
-        new TreePathScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (disallowed[0]) return null;
-                if (isDisallowedBoilerplateTree(tree, true)) {
-                    disallowed[0] = true;
-                    return null;
-                }
-                return super.scan(tree, p);
-            }
-
-            @Override
-            public Void visitAssignment(AssignmentTree n, Void p) {
-                if (resolveOwnInstanceField(n.getVariable(), getCurrentPath(), owner) != null) {
-                    disallowed[0] = true;
-                    return null;
-                }
-                return super.visitAssignment(n, p);
-            }
-
+        var scanner = new BoilerplateBodyScanner(owner, true, true) {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree n, Void p) {
                 if (trees.getElement(getCurrentPath()) instanceof ExecutableElement ee
                         && !HASHCODE_ALLOWED_METHODS.contains(ee.getSimpleName().toString())) {
-                    disallowed[0] = true;
+                    disallowed = true;
                     return null;
                 }
                 return super.visitMethodInvocation(n, p);
             }
-
-            @Override
-            public Void visitIdentifier(IdentifierTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitIdentifier(n, p);
-            }
-
-            @Override
-            public Void visitMemberSelect(MemberSelectTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitMemberSelect(n, p);
-            }
-        }.scan(new TreePath(methodPath, mt.getBody()), null);
-
-        return !disallowed[0] && referencedFields.containsAll(expectedFields);
+        };
+        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        return !scanner.disallowed && scanner.referencedFields.containsAll(expectedFields);
     }
 
     boolean isBoilerplateToString(
@@ -190,25 +140,15 @@ final class BoilerplateMethodMatcher {
         var expectedFields = nonTransientFieldNames(instanceFields);
         if (expectedFields.isEmpty()) return false;
         var simpleName = owner.getSimpleName().toString();
-        var flags = new boolean[]{false, false, false}; // [hasClassName, hasEqualsSep, disallowed]
-        var referencedFields = new HashSet<String>();
+        var hasClassName = new boolean[]{false};
+        var hasEqualsSep = new boolean[]{false};
 
-        new TreePathScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (flags[2]) return null;
-                if (isDisallowedBoilerplateTree(tree, false)) {
-                    flags[2] = true;
-                    return null;
-                }
-                return super.scan(tree, p);
-            }
-
+        var scanner = new BoilerplateBodyScanner(owner, false, false) {
             @Override
             public Void visitLiteral(LiteralTree n, Void p) {
                 if (n.getValue() instanceof String s) {
-                    if (s.contains(simpleName)) flags[0] = true;
-                    if (s.contains("=")) flags[1] = true;
+                    if (s.contains(simpleName)) hasClassName[0] = true;
+                    if (s.contains("=")) hasEqualsSep[0] = true;
                 }
                 return super.visitLiteral(n, p);
             }
@@ -220,31 +160,20 @@ final class BoilerplateMethodMatcher {
                     var calleeOwner = ee.getEnclosingElement() instanceof TypeElement te
                             ? te.getQualifiedName().toString() : "";
                     if (name.equals("getSimpleName")) {
-                        flags[0] = true;
+                        hasClassName[0] = true;
                     } else if (!name.equals("toString") && !name.equals("getClass")
                             && !TOSTRING_ALLOWED_OWNERS.contains(calleeOwner)) {
-                        flags[2] = true;
+                        disallowed = true;
                         return null;
                     }
                 }
                 return super.visitMethodInvocation(n, p);
             }
-
-            @Override
-            public Void visitIdentifier(IdentifierTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitIdentifier(n, p);
-            }
-
-            @Override
-            public Void visitMemberSelect(MemberSelectTree n, Void p) {
-                recordOwnFieldRead(getCurrentPath(), owner, referencedFields);
-                return super.visitMemberSelect(n, p);
-            }
-        }.scan(new TreePath(methodPath, mt.getBody()), null);
-
-        return !flags[2] && flags[0] && flags[1] && !referencedFields.isEmpty()
-                && referencedFields.size() >= (expectedFields.size() + 1) / 2;
+        };
+        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        return !scanner.disallowed && hasClassName[0] && hasEqualsSep[0]
+                && !scanner.referencedFields.isEmpty()
+                && scanner.referencedFields.size() >= (expectedFields.size() + 1) / 2;
     }
 
     BuilderCandidateFact detectBuilderCandidate(
@@ -282,12 +211,8 @@ final class BoilerplateMethodMatcher {
                     || ve.getModifiers().contains(Modifier.STATIC)) {
                 continue;
             }
-            var fAnnos = symbols.extractAnnotations(vt.getModifiers(), ve);
+            if (!isHandWrittenField(vt, ve, symbols.extractAnnotations(vt.getModifiers(), ve), locator)) continue;
             var name = ve.getSimpleName().toString();
-            if (!symbols.isExplicit(ve) || SymbolKeys.hasAnnotation(fAnnos, "lombok.Generated")
-                    || !locator.hasFieldDeclaration(locator.startOffset(vt), locator.endOffset(vt), name)) {
-                continue;
-            }
             builderFields.put(name, ve);
             var enclosingType = enclosingFieldTypes.get(name);
             if (enclosingType != null && enclosingType.equals(symbols.erasedTypeName(ve.asType()))) {
@@ -311,9 +236,7 @@ final class BoilerplateMethodMatcher {
                 continue;
             }
             var mName = ee.getSimpleName().toString();
-            var mAnnos = symbols.extractAnnotations(mt.getModifiers(), ee);
-            if (!symbols.isExplicit(ee) || SymbolKeys.hasAnnotation(mAnnos, "lombok.Generated")
-                    || !locator.hasMethodOrCtorHeader(locator.startOffset(mt), locator.endOffset(mt), mName)) {
+            if (!isHandWrittenMethodOrCtor(mt, ee, symbols.extractAnnotations(mt.getModifiers(), ee), mName, locator)) {
                 continue;
             }
             if (mName.equals("build") && ee.getParameters().isEmpty()
@@ -329,28 +252,18 @@ final class BoilerplateMethodMatcher {
         if (setterCount < 2 || !hasBuild) return null;
         return new BuilderCandidateFact(
                 symbols.symbolKey(nestedTe), builderName, locator.namePos(nestedCt, builderName),
-                matchingFieldCount, setterCount, true
+                matchingFieldCount, setterCount
         );
     }
 
     VariableElement resolveOwnInstanceField(ExpressionTree expr, TreePath parentPath, TypeElement owner) {
         if (expr instanceof IdentifierTree id) {
-            if (trees.getElement(new TreePath(parentPath, id)) instanceof VariableElement ve
-                    && ve.getKind() == ElementKind.FIELD
-                    && !ve.getModifiers().contains(Modifier.STATIC)
-                    && owner.equals(ve.getEnclosingElement())) {
-                return ve;
-            }
-            return null;
+            return ownInstanceFieldAt(new TreePath(parentPath, id), owner);
         }
         if (expr instanceof MemberSelectTree ms
                 && ms.getExpression() instanceof IdentifierTree recv
-                && recv.getName().contentEquals("this")
-                && trees.getElement(new TreePath(parentPath, ms)) instanceof VariableElement ve
-                && ve.getKind() == ElementKind.FIELD
-                && !ve.getModifiers().contains(Modifier.STATIC)
-                && owner.equals(ve.getEnclosingElement())) {
-            return ve;
+                && recv.getName().contentEquals("this")) {
+            return ownInstanceFieldAt(new TreePath(parentPath, ms), owner);
         }
         return null;
     }
@@ -360,6 +273,16 @@ final class BoilerplateMethodMatcher {
             return resolvesToElement(pt.getExpression(), new TreePath(exprPath, pt.getExpression()), expected);
         }
         return expected.equals(trees.getElement(exprPath));
+    }
+
+    private VariableElement ownInstanceFieldAt(TreePath path, TypeElement owner) {
+        if (trees.getElement(path) instanceof VariableElement ve
+                && ve.getKind() == ElementKind.FIELD
+                && !ve.getModifiers().contains(Modifier.STATIC)
+                && owner.equals(ve.getEnclosingElement())) {
+            return ve;
+        }
+        return null;
     }
 
     private boolean isBuilderSetter(
@@ -384,24 +307,56 @@ final class BoilerplateMethodMatcher {
         return resolvesToElement(at.getExpression(), new TreePath(atPath, at.getExpression()), ee.getParameters().get(0));
     }
 
-    private void recordOwnFieldRead(TreePath path, TypeElement owner, Set<String> out) {
-        if (trees.getElement(path) instanceof VariableElement ve
-                && ve.getKind() == ElementKind.FIELD
-                && !ve.getModifiers().contains(Modifier.STATIC)
-                && owner.equals(ve.getEnclosingElement())) {
-            out.add(ve.getSimpleName().toString());
-        }
-    }
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private class BoilerplateBodyScanner extends TreePathScanner<Void, Void> {
+        private final TypeElement owner;
+        private final boolean forbidNewClass;
+        private final boolean forbidFieldWrite;
+        final Set<String> referencedFields = new HashSet<>();
+        boolean disallowed;
 
-    private static boolean isDisallowedBoilerplateTree(Tree tree, boolean forbidNewClass) {
-        return tree instanceof ForLoopTree
-                || tree instanceof EnhancedForLoopTree
-                || tree instanceof WhileLoopTree
-                || tree instanceof DoWhileLoopTree
-                || tree instanceof TryTree
-                || tree instanceof ThrowTree
-                || tree instanceof LambdaExpressionTree
-                || (forbidNewClass && tree instanceof NewClassTree);
+        @Override
+        public Void scan(Tree tree, Void p) {
+            if (disallowed) return null;
+            if (tree instanceof ForLoopTree
+                    || tree instanceof EnhancedForLoopTree
+                    || tree instanceof WhileLoopTree
+                    || tree instanceof DoWhileLoopTree
+                    || tree instanceof TryTree
+                    || tree instanceof ThrowTree
+                    || tree instanceof LambdaExpressionTree
+                    || (forbidNewClass && tree instanceof NewClassTree)) {
+                disallowed = true;
+                return null;
+            }
+            return super.scan(tree, p);
+        }
+
+        @Override
+        public Void visitAssignment(AssignmentTree n, Void p) {
+            if (forbidFieldWrite && resolveOwnInstanceField(n.getVariable(), getCurrentPath(), owner) != null) {
+                disallowed = true;
+                return null;
+            }
+            return super.visitAssignment(n, p);
+        }
+
+        @Override
+        public Void visitIdentifier(IdentifierTree n, Void p) {
+            recordField(getCurrentPath());
+            return super.visitIdentifier(n, p);
+        }
+
+        @Override
+        public Void visitMemberSelect(MemberSelectTree n, Void p) {
+            recordField(getCurrentPath());
+            return super.visitMemberSelect(n, p);
+        }
+
+        private void recordField(TreePath path) {
+            var ve = ownInstanceFieldAt(path, owner);
+            if (ve != null) referencedFields.add(ve.getSimpleName().toString());
+        }
     }
 
     private static Set<String> nonTransientFieldNames(List<FieldStructureFact> fields) {

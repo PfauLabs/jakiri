@@ -435,10 +435,8 @@ public final class Facts {
             boolean isVolatile,
             boolean isTransient,
             boolean hasInitializer,
-            boolean isNonNullAnnotated,
             Set<String> lombokAnnotations,
-            Set<String> otherAnnotations,
-            Pos pos
+            Set<String> otherAnnotations
     ) {
         public FieldStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
@@ -465,19 +463,13 @@ public final class Facts {
             boolean isEmptyBody,
             boolean isUnsupportedThrowOnly,
             boolean isPureFieldAssignment,
-            List<String> assignedFieldNames,
             boolean assignsAllRequiredFieldsInOrder,
             boolean assignsAllLombokFieldsInOrder,
             boolean recordCompatibleCanonical,
             boolean recordCompatibleDelegating
-    ) {
-        public CtorStructureFact {
-            assignedFieldNames = List.copyOf(assignedFieldNames);
-        }
-    }
+    ) {}
 
     public record AccessorFact(
-            String methodKey,
             String methodName,
             String fieldName,
             AccessorStyle style,
@@ -500,24 +492,19 @@ public final class Facts {
             String builderSimpleName,
             Pos pos,
             int matchingFieldCount,
-            int setterMethodCount,
-            boolean hasBuildMethod
+            int setterMethodCount
     ) {}
 
     public record ClassStructureFact(
             String classKey,
             boolean extendsObject,
-            boolean isStaticNested,
             boolean isInnerNonStatic,
-            boolean isFinal,
             boolean isSealed,
             boolean hasSynchronizedMembers,
             boolean hasCustomSerialization,
             boolean hasInstanceInitializerBlock,
             boolean hasNativeMethods,
-            boolean hasMainMethod,
             Set<String> lombokAnnotations,
-            Set<String> classAnnotations,
             List<FieldStructureFact> instanceFields,
             int staticFieldCount,
             int staticMethodCount,
@@ -528,14 +515,12 @@ public final class Facts {
             boolean hasBoilerplateEquals,
             Pos equalsPos,
             boolean hasBoilerplateHashCode,
-            Pos hashCodePos,
             boolean hasBoilerplateToString,
             Pos toStringPos,
             List<BuilderCandidateFact> builderCandidates
     ) {
         public ClassStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
-            classAnnotations = sortedSet(classAnnotations);
             instanceFields = List.copyOf(instanceFields);
             loggerFields = List.copyOf(loggerFields);
             constructors = List.copyOf(constructors);

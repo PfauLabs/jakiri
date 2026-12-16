@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.BoilerplateRulesSupport.DataClassKind;
 import io.pfaulabs.jakiri.semantic.Facts.AccessorFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
@@ -37,9 +36,7 @@ public final class LombokAccessorRule {
             var cs = program.classStructuresByKey.get(d.key());
             if (cs == null || cs.accessors().isEmpty()) continue;
 
-            if (BoilerplateRulesSupport.isRecordCandidate(program, entry, cs)
-                    || BoilerplateRulesSupport.isUtilityClassCandidate(program, entry, cs)
-                    || BoilerplateRulesSupport.classifyDataClass(program, entry, cs) != DataClassKind.NONE) {
+            if (BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
                 continue;
             }
 

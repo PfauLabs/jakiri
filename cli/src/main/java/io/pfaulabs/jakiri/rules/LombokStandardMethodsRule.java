@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.BoilerplateRulesSupport.DataClassKind;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,10 +24,8 @@ public final class LombokStandardMethodsRule {
             var cs = program.classStructuresByKey.get(d.key());
             if (cs == null) continue;
 
-            if (BoilerplateRulesSupport.isJpaEntity(cs)
-                    || BoilerplateRulesSupport.isRecordCandidate(program, entry, cs)
-                    || BoilerplateRulesSupport.isUtilityClassCandidate(program, entry, cs)
-                    || BoilerplateRulesSupport.classifyDataClass(program, entry, cs) != DataClassKind.NONE) {
+            if (BoilerplateRulesSupport.isJpaEntity(d)
+                    || BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
                 continue;
             }
 

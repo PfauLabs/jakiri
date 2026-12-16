@@ -4,7 +4,6 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.HashMap; // determinism: lookup only
-import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -130,17 +129,17 @@ final class BoilerplateRulesSupport {
             "Slf4j", "Log4j2", "Log", "CommonsLog", "JBossLog", "CustomLog", "Flogger", "XSlf4j"
     );
 
-    static boolean isJpaEntity(ClassStructureFact cs) {
-        for (var a : cs.classAnnotations()) {
-            if (JPA_ANNOTATIONS.contains(a)) return true;
+    static boolean isJpaEntity(DeclFact d) {
+        for (var a : d.annotations()) {
+            if (JPA_ANNOTATIONS.contains(a.fqName())) return true;
         }
         return false;
     }
 
     static boolean isFrameworkBeanOrEntity(DeclFact d, ClassStructureFact cs) {
-        if (d.isConfigClass() || isJpaEntity(cs)) return true;
-        for (var a : cs.classAnnotations()) {
-            if (FRAMEWORK_CLASS_ANNOTATIONS.contains(a)) return true;
+        if (d.isConfigClass() || isJpaEntity(d)) return true;
+        for (var a : d.annotations()) {
+            if (FRAMEWORK_CLASS_ANNOTATIONS.contains(a.fqName())) return true;
         }
         for (var f : cs.instanceFields()) {
             for (var a : f.otherAnnotations()) {
@@ -181,7 +180,7 @@ final class BoilerplateRulesSupport {
     static boolean isRecordCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         var d = entry.decl();
         if (entry.unit().effectiveLanguageLevel() < 16) return false;
-        if (d.kind() != DeclKind.CLASS || d.isAbstract() || cs.isInnerNonStatic() || cs.isSealed()) return false;
+        if (cs.isInnerNonStatic() || cs.isSealed()) return false;
         if (!cs.extendsObject() || hasSubclasses(program, d)) return false;
         if (cs.instanceFields().isEmpty()) return false;
         if (cs.hasSynchronizedMembers() || cs.hasCustomSerialization()
@@ -222,7 +221,7 @@ final class BoilerplateRulesSupport {
         }
 
         // Genuine data carrier: every instance field exposed via non-private getter OR public final
-        var gettersByField = validGettersByField(cs);
+        var gettersByField = validAccessorsByField(cs, true);
         var usesBeanGetter = false;
         for (var f : cs.instanceFields()) {
             var getter = gettersByField.get(f.name());
@@ -247,10 +246,10 @@ final class BoilerplateRulesSupport {
     static boolean isUtilityClassCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         if (!entry.unit().hasLombok()) return false;
         var d = entry.decl();
-        if (d.kind() != DeclKind.CLASS || d.isAbstract() || cs.isInnerNonStatic()) return false;
+        if (cs.isInnerNonStatic()) return false;
         if (!cs.extendsObject() || !d.supertypes().isEmpty()) return false;
         if (cs.lombokAnnotations().contains("UtilityClass")) return false;
-        if (cs.hasMainMethod() || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(d, cs)) return false;
+        if (hasMainMethod(program, d) || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(d, cs)) return false;
         if (cs.staticFieldCount() + cs.staticMethodCount() == 0) return false;
         if (!cs.instanceFields().isEmpty() || cs.instanceMethodCount() > 0) return false;
         if (hasSubclasses(program, d)) return false;
@@ -263,14 +262,27 @@ final class BoilerplateRulesSupport {
                     && (ctor.isEmptyBody() || ctor.isUnsupportedThrowOnly());
         }
         return cs.constructors().isEmpty()
-                && cs.isFinal()
+                && d.isFinal()
                 && !program.instantiatedTypeFqNames.contains(d.fqName());
     }
 
+    static boolean isHandledByHigherPriorityRule(Program program, DeclEntry entry, ClassStructureFact cs) {
+        return isRecordCandidate(program, entry, cs)
+                || isUtilityClassCandidate(program, entry, cs)
+                || classifyDataClassUnchecked(program, entry, cs) != DataClassKind.NONE;
+    }
+
     static DataClassKind classifyDataClass(Program program, DeclEntry entry, ClassStructureFact cs) {
+        if (isRecordCandidate(program, entry, cs)) {
+            return DataClassKind.NONE;
+        }
+        return classifyDataClassUnchecked(program, entry, cs);
+    }
+
+    private static DataClassKind classifyDataClassUnchecked(Program program, DeclEntry entry, ClassStructureFact cs) {
         if (!entry.unit().hasLombok()) return DataClassKind.NONE;
         var d = entry.decl();
-        if (d.kind() != DeclKind.CLASS || d.isAbstract() || cs.isInnerNonStatic() || cs.isSealed()) {
+        if (cs.isInnerNonStatic() || cs.isSealed()) {
             return DataClassKind.NONE;
         }
         if (cs.lombokAnnotations().contains("Data") || cs.lombokAnnotations().contains("Value")) {
@@ -284,23 +296,15 @@ final class BoilerplateRulesSupport {
         if (isFrameworkBeanOrEntity(d, cs) || hasResourceOrConcurrencyField(cs)) {
             return DataClassKind.NONE;
         }
-        if (isRecordCandidate(program, entry, cs) || isUtilityClassCandidate(program, entry, cs)) {
-            return DataClassKind.NONE;
-        }
 
-        var getters = validGettersByField(cs);
-        var setters = validSettersByField(cs);
-        var allFinal = true;
+        var getters = validAccessorsByField(cs, true);
         var nonFinalCount = 0;
         for (var f : cs.instanceFields()) {
-            if (!f.isFinal()) {
-                allFinal = false;
-                nonFinalCount++;
-            }
+            if (!f.isFinal()) nonFinalCount++;
         }
 
         // Case A: @Value for immutable data carrier that cannot be a record
-        if (allFinal && !hasSubclasses(program, d)) {
+        if (nonFinalCount == 0 && !hasSubclasses(program, d)) {
             var eligibleFields = true;
             for (var f : cs.instanceFields()) {
                 if (f.isVolatile() || f.isTransient() || f.hasInitializer()
@@ -317,6 +321,7 @@ final class BoilerplateRulesSupport {
 
         // Case B: @Data for mutable data carrier with boilerplate getters & setters covering fields
         if (nonFinalCount > 0) {
+            var setters = validAccessorsByField(cs, false);
             var coveredGetters = 0;
             var coveredSetters = 0;
             for (var f : cs.instanceFields()) {
@@ -331,24 +336,24 @@ final class BoilerplateRulesSupport {
         return DataClassKind.NONE;
     }
 
-    static Map<String, AccessorFact> validGettersByField(ClassStructureFact cs) {
+    private static Map<String, AccessorFact> validAccessorsByField(ClassStructureFact cs, boolean getters) {
         var map = new HashMap<String, AccessorFact>();
         for (var a : cs.accessors()) {
-            if (a.isGetter() && isEligibleAccessor(a)) {
+            if (a.isGetter() == getters && isEligibleAccessor(a)) {
                 map.putIfAbsent(a.fieldName(), a);
             }
         }
         return map;
     }
 
-    static Map<String, AccessorFact> validSettersByField(ClassStructureFact cs) {
-        var map = new HashMap<String, AccessorFact>();
-        for (var a : cs.accessors()) {
-            if (!a.isGetter() && isEligibleAccessor(a)) {
-                map.putIfAbsent(a.fieldName(), a);
+    private static boolean hasMainMethod(Program program, DeclFact owner) {
+        for (var m : program.declsByOwner.getOrDefault(owner.key(), List.of())) {
+            var md = m.decl();
+            if (md.kind() == DeclKind.METHOD && md.body() != null && md.body().isMainMethod()) {
+                return true;
             }
         }
-        return map;
+        return false;
     }
 
     static boolean isEligibleAccessor(AccessorFact a) {

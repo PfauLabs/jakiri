@@ -67,16 +67,12 @@ final class ClassBoilerplateAnalyzer {
             SourceLocator locator
     ) {
         var extendsObject = isExtendsObject(te);
-        var isMember = te.getNestingKind() == NestingKind.MEMBER;
-        var isStaticNested = isMember && te.getModifiers().contains(Modifier.STATIC);
-        var isInnerNonStatic = isMember && !isStaticNested;
-        var isFinal = te.getModifiers().contains(Modifier.FINAL);
+        var isInnerNonStatic = te.getNestingKind() == NestingKind.MEMBER
+                && !te.getModifiers().contains(Modifier.STATIC);
         var isSealed = te.getModifiers().contains(Modifier.SEALED);
 
         var lombokAnnos = new TreeSet<String>();
-        var allClassAnnos = new TreeSet<String>();
         for (var a : classAnnos) {
-            allClassAnnos.add(a.fqName());
             if (a.fqName().startsWith("lombok.")) lombokAnnos.add(a.simpleName());
         }
 
@@ -84,10 +80,11 @@ final class ClassBoilerplateAnalyzer {
         var hasSynchronized = false;
         var hasInstanceInitBlock = false;
         var hasNative = false;
-        var hasMain = false;
 
         var instanceFields = new ArrayList<FieldStructureFact>();
         var instanceFieldEls = new HashMap<String, VariableElement>();
+        var requiredFieldNames = new ArrayList<String>();
+        var allLombokFieldNames = new ArrayList<String>();
         var loggerFields = new ArrayList<LoggerFieldFact>();
         var staticFieldCount = 0;
 
@@ -104,7 +101,7 @@ final class ClassBoilerplateAnalyzer {
                 continue;
             }
             var annos = symbols.extractAnnotations(vt.getModifiers(), ve);
-            if (!isHandWrittenField(vt, ve, annos, locator)) continue;
+            if (!methodMatcher.isHandWrittenField(vt, ve, annos, locator)) continue;
 
             if (ve.getModifiers().contains(Modifier.STATIC)) {
                 staticFieldCount++;
@@ -127,29 +124,24 @@ final class ClassBoilerplateAnalyzer {
                     if (a.fqName().startsWith("lombok.")) fieldLombok.add(a.simpleName());
                     else fieldOther.add(a.fqName());
                 }
+                var isFinal = ve.getModifiers().contains(Modifier.FINAL);
+                var hasInit = vt.getInitializer() != null;
+                if (!hasInit && (isFinal || nonNull)) requiredFieldNames.add(fieldName);
+                if (!(isFinal && hasInit)) allLombokFieldNames.add(fieldName);
                 instanceFields.add(new FieldStructureFact(
                         fieldName,
                         symbols.symbolKey(ve),
                         symbols.erasedTypeName(ve.asType()),
                         SymbolKeys.visibilityOf(ve.getModifiers()),
-                        ve.getModifiers().contains(Modifier.FINAL),
+                        isFinal,
                         ve.getModifiers().contains(Modifier.VOLATILE),
                         ve.getModifiers().contains(Modifier.TRANSIENT),
-                        vt.getInitializer() != null,
-                        nonNull,
+                        hasInit,
                         fieldLombok,
-                        fieldOther,
-                        locator.namePos(vt, fieldName)
+                        fieldOther
                 ));
                 instanceFieldEls.put(fieldName, ve);
             }
-        }
-
-        var requiredFieldNames = new ArrayList<String>();
-        var allLombokFieldNames = new ArrayList<String>();
-        for (var f : instanceFields) {
-            if (!f.hasInitializer() && (f.isFinal() || f.isNonNullAnnotated())) requiredFieldNames.add(f.name());
-            if (!(f.isFinal() && f.hasInitializer())) allLombokFieldNames.add(f.name());
         }
 
         var constructors = new ArrayList<CtorStructureFact>();
@@ -160,7 +152,6 @@ final class ClassBoilerplateAnalyzer {
         var hasBoilerplateEquals = false;
         Pos equalsPos = null;
         var hasBoilerplateHashCode = false;
-        Pos hashCodePos = null;
         var hasBoilerplateToString = false;
         Pos toStringPos = null;
 
@@ -172,7 +163,7 @@ final class ClassBoilerplateAnalyzer {
                 var annos = symbols.extractAnnotations(mt.getModifiers(), ee);
                 var isCtor = ee.getKind() == ElementKind.CONSTRUCTOR;
                 var displayName = isCtor ? te.getSimpleName().toString() : ee.getSimpleName().toString();
-                if (!isHandWrittenMethodOrCtor(mt, ee, annos, displayName, locator)) continue;
+                if (!methodMatcher.isHandWrittenMethodOrCtor(mt, ee, annos, displayName, locator)) continue;
 
                 if (ee.getModifiers().contains(Modifier.SYNCHRONIZED) || containsSynchronizedBlock(mt.getBody())) {
                     hasSynchronized = true;
@@ -185,7 +176,6 @@ final class ClassBoilerplateAnalyzer {
                     ));
                 } else if (ee.getModifiers().contains(Modifier.STATIC)) {
                     staticMethodCount++;
-                    if (isMainMethod(ee)) hasMain = true;
                 } else {
                     instanceMethodCount++;
                     if (SERIALIZATION_METHODS.contains(displayName)) hasCustomSerialization = true;
@@ -200,7 +190,6 @@ final class ClassBoilerplateAnalyzer {
                         } else if (BoilerplateMethodMatcher.isHashCodeSignature(ee)
                                 && methodMatcher.isBoilerplateHashCode(mt, memberPath, te, instanceFields)) {
                             hasBoilerplateHashCode = true;
-                            hashCodePos = locator.namePos(mt, "hashCode");
                         } else if (methodMatcher.isToStringSignature(ee)
                                 && methodMatcher.isBoilerplateToString(mt, memberPath, te, instanceFields)) {
                             hasBoilerplateToString = true;
@@ -218,27 +207,13 @@ final class ClassBoilerplateAnalyzer {
         }
 
         return new ClassStructureFact(
-                classKey, extendsObject, isStaticNested, isInnerNonStatic, isFinal, isSealed,
-                hasSynchronized, hasCustomSerialization, hasInstanceInitBlock, hasNative, hasMain,
-                lombokAnnos, allClassAnnos, instanceFields, staticFieldCount, staticMethodCount, instanceMethodCount,
+                classKey, extendsObject, isInnerNonStatic, isSealed,
+                hasSynchronized, hasCustomSerialization, hasInstanceInitBlock, hasNative,
+                lombokAnnos, instanceFields, staticFieldCount, staticMethodCount, instanceMethodCount,
                 loggerFields, constructors, accessors,
-                hasBoilerplateEquals, equalsPos, hasBoilerplateHashCode, hashCodePos,
+                hasBoilerplateEquals, equalsPos, hasBoilerplateHashCode,
                 hasBoilerplateToString, toStringPos, builderCandidates
         );
-    }
-
-    private boolean isHandWrittenField(VariableTree vt, VariableElement ve, List<AnnotationFact> annos, SourceLocator locator) {
-        return symbols.isExplicit(ve)
-                && !SymbolKeys.hasAnnotation(annos, "lombok.Generated")
-                && locator.hasFieldDeclaration(locator.startOffset(vt), locator.endOffset(vt), ve.getSimpleName().toString());
-    }
-
-    private boolean isHandWrittenMethodOrCtor(
-            MethodTree mt, ExecutableElement ee, List<AnnotationFact> annos, String displayName, SourceLocator locator
-    ) {
-        return symbols.isExplicit(ee)
-                && !SymbolKeys.hasAnnotation(annos, "lombok.Generated")
-                && locator.hasMethodOrCtorHeader(locator.startOffset(mt), locator.endOffset(mt), displayName);
     }
 
     private LoggerKind detectLoggerKind(VariableTree vt, TreePath varPath, VariableElement ve, TypeElement enclosing) {
@@ -414,7 +389,6 @@ final class ClassBoilerplateAnalyzer {
                 isEmptyBody,
                 isUnsupportedThrowOnly,
                 pureOk,
-                assignedFieldNames,
                 pureOk && !requiredFieldNames.isEmpty() && assignedFieldNames.equals(requiredFieldNames),
                 pureOk && !allLombokFieldNames.isEmpty() && assignedFieldNames.equals(allLombokFieldNames),
                 recordCanonical,
@@ -445,7 +419,7 @@ final class ClassBoilerplateAnalyzer {
             var style = classifyGetterStyle(methodName, fieldName, fieldEl);
             if (style == null) return null;
             return new AccessorFact(
-                    symbols.symbolKey(ee), methodName, fieldName, style, vis, isOverride, hasCustomAnnos,
+                    methodName, fieldName, style, vis, isOverride, hasCustomAnnos,
                     isSync, types.isSameType(ee.getReturnType(), fieldEl.asType()), locator.namePos(mt, methodName)
             );
         }
@@ -473,7 +447,7 @@ final class ClassBoilerplateAnalyzer {
             }
             if (style == null) return null;
             return new AccessorFact(
-                    symbols.symbolKey(ee), methodName, fieldName, style, vis, isOverride, hasCustomAnnos,
+                    methodName, fieldName, style, vis, isOverride, hasCustomAnnos,
                     isSync, types.isSameType(paramEl.asType(), fieldEl.asType()), locator.namePos(mt, methodName)
             );
         }
@@ -591,14 +565,6 @@ final class ClassBoilerplateAnalyzer {
             if (!a.fqName().equals("java.lang.Override") && !a.simpleName().equals("Override")) return true;
         }
         return false;
-    }
-
-    private boolean isMainMethod(ExecutableElement ee) {
-        return ee.getSimpleName().contentEquals("main")
-                && ee.getModifiers().contains(Modifier.PUBLIC)
-                && ee.getReturnType().getKind() == TypeKind.VOID
-                && ee.getParameters().size() == 1
-                && symbols.erasedTypeName(ee.getParameters().get(0).asType()).equals("java.lang.String[]");
     }
 
     private static String capitalize(String s) {
