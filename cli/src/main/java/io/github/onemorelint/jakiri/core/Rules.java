@@ -110,7 +110,7 @@ public final class Rules {
             new Rule("inert-config-field", Profile.EXPERIMENTAL, Severity.ERROR, "Dead & hollow layers",
                     "Configuration class field that is populated but never read"),
             new Rule("silent-exception", Profile.EXPERIMENTAL, Severity.ERROR, "Error discipline",
-                    "Caught exception silently dropped, logged-and-swallowed, or InterruptedException without restoring interrupt status"),
+                    "Caught exception silently dropped, printed/logged without the throwable, or InterruptedException without restoring interrupt"),
             new Rule("exception-cause-erasure", Profile.EXPERIMENTAL, Severity.ERROR, "Error discipline",
                     "Catch block throwing a new exception without chaining the caught cause, or pointlessly re-wrapping unchecked exceptions"),
             new Rule("stringly-matched-exception", Profile.EXPERIMENTAL, Severity.WARNING, "Error discipline",

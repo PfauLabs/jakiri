@@ -2,9 +2,7 @@
 
 **Profile:** experimental · **Severity:** error · **Category:** Hollow layers
 
-Method that forwards its arguments unchanged to another method.
-
-Flags internal methods whose body is a single call delegating all parameters verbatim in the same order with the same return type, adding no validation, translation, logging, synchronization, or framework behavior.
+Internal method whose body is a single call forwarding all parameters unchanged in the same order with the same return type.
 
 ```text
 error[pass-through]: method `com.example.UserFacade.findById` only forwards its arguments unchanged to `UserRepository.findById`
@@ -18,19 +16,23 @@ error[pass-through]: method `com.example.UserFacade.findById` only forwards its 
   = legit if: this wrapper is an intentional facade or future extension point — suppress with `// jakiri-ignore[pass-through]: <reason>`
 ```
 
+## Fix
+
+Call the target method directly at call sites and delete the wrapper.
+
 ## When it stays silent
 
 - Published library APIs and cross-module facades.
-- `@Override` methods, constructors, record accessors, `synchronized` methods, and methods carrying behavioral, DI, or lifecycle framework annotations (`@Bean`, `@Produces`, `@Provides`, `@PostConstruct`, `@PreDestroy`, `@Transactional`, `@Cacheable`, `@Async`, `@PreAuthorize`, `@Retryable`, `@CircuitBreaker`).
-- Visibility-widening wrappers exposing a narrower (`private` / package-private) helper.
-- Domain-named encapsulations around `java.*` / `javax.*` operations (e.g. `isEmpty()` wrapped as `isDelete()`).
+- `@Override` methods, constructors, record accessors, `synchronized` methods, and methods with behavioral/DI/lifecycle annotations (`@Bean`, `@Produces`, `@Provides`, `@PostConstruct`, `@PreDestroy`, `@Transactional`, `@Cacheable`, `@Async`, `@PreAuthorize`, `@Retryable`, `@CircuitBreaker`).
+- Visibility-widening wrappers around a narrower (`private`/package-private) helper.
+- Domain-named wrappers around `java.*`/`javax.*` operations (e.g. `isDelete()` calling `isEmpty()`).
 - Methods referenced as method references (`Foo::bar`).
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[pass-through]: stable entry point shielding callers from repo refactor
 public User findById(long id) { return repo.findById(id); }
 ```
 
-Use `// jakiri-ignore-file[pass-through]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[pass-through]: <reason>` and `@SuppressWarnings("jakiri:pass-through")` with an adjacent `// <reason>` comment.

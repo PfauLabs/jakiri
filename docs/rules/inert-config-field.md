@@ -2,9 +2,7 @@
 
 **Profile:** experimental · **Severity:** error · **Category:** Dead & hollow layers
 
-Configuration class field that is populated but never read.
-
-Agents often add configuration knobs to `@ConfigurationProperties`, `@ConfigMapping`, `@ConfigProperties`, or `@Value`-injected fields and forget to wire them into runtime logic. `inert-config-field` checks both direct field reads and calls to JavaBean/record/Lombok accessors (`getX()`, `isX()`, `x()`).
+Field or record component on a configuration type (`@ConfigurationProperties`, `@ConfigMapping`, `@ConfigProperties`, or `@Value`-bearing class) with zero direct reads and zero calls to its getter/accessor across the build.
 
 ```text
 error[inert-config-field]: config field `com.example.AppProperties.maxRetries` is populated but never read
@@ -17,16 +15,21 @@ error[inert-config-field]: config field `com.example.AppProperties.maxRetries` i
   = legit if: bound for external configuration validation or documentation — suppress with `// jakiri-ignore[inert-config-field]: <reason>`
 ```
 
+## Fix
+
+Wire the setting into the behavior it configures, or delete the unused field.
+
 ## When it stays silent
 
-- Fields read directly anywhere in the build, accessed via a called getter/record accessor (including transitive super-interfaces), or referenced by framework property bindings (`@ConditionalOnProperty` including split `prefix`/`name`, `@Requires`, `@Value`, `@Property`, `@ConfigProperty`, `@Scheduled`).
+- Fields read directly anywhere in the build or via a called JavaBean/record/Lombok accessor (`getX()`, `isX()`, `x()`), including through super-interfaces.
+- Properties referenced by framework annotations (`@ConditionalOnProperty` including split `prefix`/`name`, `@Requires`, `@Value`, `@Property`, `@ConfigProperty`, `@Scheduled`).
 - Published library APIs, `static` constants, and generated code.
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[inert-config-field]: kept so old config files remain schema-valid during migration
 private int legacyTimeoutSeconds;
 ```
 
-Use `// jakiri-ignore-file[inert-config-field]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[inert-config-field]: <reason>` and `@SuppressWarnings("jakiri:inert-config-field")` with an adjacent `// <reason>` comment.

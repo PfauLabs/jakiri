@@ -2,9 +2,7 @@
 
 **Profile:** experimental · **Severity:** warning · **Category:** Overwide interfaces
 
-Interface member implemented by classes that no code uses through the interface.
-
-Flags methods declared on an internal interface that has concrete implementing classes when no code anywhere (production or tests) invokes that member through the interface (or a sub-interface). When no member of the interface is used through the interface at all, the rule reports the interface itself. Implementing classes may still call the member directly on concrete types: the contract is wider than its polymorphic use.
+Method on an internal interface with concrete implementations that no code (production or tests) ever invokes through the interface or a sub-interface. When no member of the interface is called polymorphically, reports the interface itself.
 
 ```text
 warning[unused-contract-member]: contract member `Store.flush` is never used through `Store`
@@ -18,19 +16,23 @@ warning[unused-contract-member]: contract member `Store.flush` is never used thr
   = legit if: external callers or reflection depend on `flush` on `Store` — suppress with `// jakiri-ignore[unused-contract-member]: <reason>`
 ```
 
+## Fix
+
+Remove the member from the interface (keep it on concrete classes if callers invoke it there directly).
+
 ## When it stays silent
 
 - Published library APIs and JPMS-exported interfaces.
-- Interfaces with no concrete implementing classes (e.g. proxy-only interfaces like Spring Data/Feign).
-- Interfaces mocked in tests (`Mockito.mock`, `@Mock`, `Proxy.newProxyInstance`) or serialized with Jackson/Gson annotations.
-- Members inherited from an external super-interface (such as `AutoCloseable.close` or `Runnable.run`) or a project super-interface whose member is used through that super-interface.
-- Members called through the interface, a sub-interface, or via a method reference (`Store::flush`).
+- Proxy-only interfaces with 0 concrete implementations (e.g. Spring Data, Feign).
+- Interfaces mocked in tests (`Mockito.mock`, `@Mock`, `Proxy.newProxyInstance`) or annotated for Jackson/Gson serialization.
+- Members inherited from an external super-interface (`AutoCloseable.close`, `Runnable.run`) or a project super-interface whose member is used polymorphically.
+- Members invoked through the interface, a sub-interface, or a method reference (`Store::flush`).
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[unused-contract-member]: invoked reflectively by plugin bridge
 void flush();
 ```
 
-Use `// jakiri-ignore-file[unused-contract-member]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[unused-contract-member]: <reason>` and `@SuppressWarnings("jakiri:unused-contract-member")` with an adjacent `// <reason>` comment.

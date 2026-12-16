@@ -1,10 +1,8 @@
 # write-only-state
 
-**Profile:** slop · **Severity:** error · **Category:** State · **Precision:** 1.00 (39 TP / 0 FP, 95% CI [0.91, 1.00] across 5 corpus repos)
+**Profile:** slop · **Severity:** error · **Category:** State · **Precision:** 1.00 (39/39, 95% CI [0.91, 1.00]) · **Autofix:** yes
 
-Field or collection written to but never read.
-
-Catches fields, caches, counters, and internal `Map`/`List`/`Set`/`AtomicReference` instances that receive assignments or mutations (`put`, `add`, `set`) across the build while nothing ever reads them.
+Fields and internal collections (`Map`, `List`, `Set`, `AtomicReference`) written or mutated across the build but never read anywhere, tests included.
 
 ```text
 error[write-only-state]: field `com.example.Cache.auditLog` is written 3 time(s) but never read
@@ -17,22 +15,24 @@ error[write-only-state]: field `com.example.Cache.auditLog` is written 3 time(s)
   = legit if: read reflectively by a serializer, ORM, or debugger/JMX tool — suppress with `// jakiri-ignore[write-only-state]: <reason>`
 ```
 
-## Fixing automatically
+## Fix
 
-When the field is `private` and its initializer and all write statements are side-effect free, `jakiri fix` deletes both the field declaration and every dead write statement, verifying with `javac`.
+Delete the field and its dead writes, or read the stored value where it was meant to be used.
+
+**Autofix:** `jakiri fix` deletes `private` fields and all their dead write statements when the initializer and every write are side-effect free, verified with `javac`.
 
 ## When it stays silent
 
-- Fields on dead classes (reported once on the class by `unwired-code`).
-- Published API fields, `serialVersionUID`, annotated fields (DI/ORM/JSON), config classes (covered by `inert-config-field`), and classes with `native` (JNI) methods.
-- Mutable collections/objects passed in from a caller via constructor/method parameter and mutated (observed by the caller).
+- Fields on unreachable classes (reported once on the class by `unwired-code`).
+- Published API fields, `serialVersionUID`, framework-annotated fields (DI/ORM/JSON), config classes (covered by `inert-config-field`), and classes with `native` (JNI) methods.
+- Mutable collections/objects passed in from a caller via a constructor or method parameter and mutated there.
 - Compound updates (`x += 1`, `x++`), which both read and write.
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[write-only-state]: inspected by JMX agent at runtime
 private volatile long lastReloadEpoch;
 ```
 
-Use `// jakiri-ignore-file[write-only-state]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[write-only-state]: <reason>` and `@SuppressWarnings("jakiri:write-only-state")` with an adjacent `// <reason>` comment.

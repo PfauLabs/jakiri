@@ -1,10 +1,8 @@
 # overwide-contract
 
-**Profile:** experimental · **Severity:** error · **Category:** Overwide interfaces
+**Profile:** experimental · **Severity:** error · **Category:** Overwide interfaces · **Autofix:** yes
 
-`@Nullable` or `Optional` parameter/return that is always non-null or always present.
-
-Agents frequently mark internal parameters or return types `@Nullable` or wrap them in `Optional<T>` "just in case", forcing every caller or callee into defensive null/presence handling that can never trigger. `overwide-contract` checks every call site and return path across the entire build.
+Internal `@Nullable` or `Optional<T>` parameter or return type where every call site passes a non-null / `Optional.of(...)` value, or every return path is always non-null / `Optional.of(...)`.
 
 ```text
 error[overwide-contract]: parameter `user` of `com.example.Greeter.greet` is `@Nullable` but every caller passes a non-null value
@@ -17,22 +15,24 @@ error[overwide-contract]: parameter `user` of `com.example.Greeter.greet` is `@N
   = legit if: a caller outside this build or future caller may pass null — suppress with `// jakiri-ignore[overwide-contract]: <reason>`
 ```
 
-## Fixing automatically
+## Fix
 
-`jakiri fix` strips redundant `@Nullable` annotations and verifies the resulting code with `javac`.
+Remove `@Nullable` or unwrap `Optional<T>` to `T`, and delete dead null/presence branches.
+
+**Autofix:** `jakiri fix` strips redundant `@Nullable` annotations and verifies with `javac`.
 
 ## When it stays silent
 
-- Published library APIs, overrides, and methods overridden by subtypes.
-- Methods referenced via method references (where arguments cannot be inspected at call sites).
-- Parameters where at least one caller passes `null`, a `@Nullable` value, or an expression of unknown nullability.
-- `Optional` parameters/returns where any call passes `Optional.empty()` / `Optional.ofNullable(...)` or any return path may be empty.
+- Published library APIs, `@Override` methods, and methods overridden by subtypes.
+- Methods referenced as method references (`Foo::bar`), where call arguments cannot be inspected.
+- Parameters where any caller passes `null`, a nullable expression, or an expression of unknown nullability.
+- `Optional<T>` parameters/returns where any call may pass `Optional.empty()`/`Optional.ofNullable(...)` or any return path may be empty.
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[overwide-contract]: null represents anonymous user for upcoming guest mode
 static String greet(@Nullable String user) { ... }
 ```
 
-Use `// jakiri-ignore-file[overwide-contract]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[overwide-contract]: <reason>` and `@SuppressWarnings("jakiri:overwide-contract")` with an adjacent `// <reason>` comment.

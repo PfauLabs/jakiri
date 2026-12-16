@@ -2,9 +2,7 @@
 
 **Profile:** experimental · **Severity:** warning · **Category:** Hollow layers
 
-Concrete class whose public methods mostly forward unchanged to a single internal dependency.
-
-Flags concrete, non-API, undecorated production classes with at least 3 non-private instance methods where at least 70% of those methods only forward their arguments unchanged to the same internal project field. Inherited and `@Override` methods remain in the denominator and never count as forwarders, so adapting an interface or superclass stays silent.
+Concrete, undecorated internal class with at least 3 non-private instance methods where ≥ 70% only forward arguments unchanged to the same internal project field.
 
 ```text
 warning[pass-through-layer]: `com.example.UserService` is a pass-through layer over `UserRepo`
@@ -18,19 +16,23 @@ warning[pass-through-layer]: `com.example.UserService` is a pass-through layer o
   = legit if: `UserService` is an intentional architectural boundary callers must go through — suppress with `// jakiri-ignore[pass-through-layer]: <reason>`
 ```
 
+## Fix
+
+Have callers use the underlying dependency directly and delete the wrapper class, or move real behavior (validation, caching, error mapping) into it.
+
 ## When it stays silent
 
-- Fewer than 3 non-private instance methods, or fewer than 70% forwarding unchanged.
-- Classes implementing an interface or extending a base class (contract adapters).
-- Classes carrying framework annotations (such as `@Service`, `@Component`, `@RestController`, `@Transactional`).
-- Classes wrapping an external library type (anti-corruption layer) or specializing a generic dependency field (`Repo<User>`).
+- Fewer than 3 non-private instance methods, or fewer than 70% forwarding unchanged (`@Override`/inherited methods stay in the denominator and never count as forwarders).
+- Classes implementing an interface or extending a base class.
+- Classes carrying framework annotations (`@Service`, `@Component`, `@RestController`, `@Transactional`, etc.).
+- Wrappers around external library types or specialized generic fields (`Repo<User>`).
 - Published library API facades.
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[pass-through-layer]: explicit module boundary between web and persistence
 class UserService { ... }
 ```
 
-Use `// jakiri-ignore-file[pass-through-layer]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[pass-through-layer]: <reason>` and `@SuppressWarnings("jakiri:pass-through-layer")` with an adjacent `// <reason>` comment.

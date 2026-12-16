@@ -2,9 +2,7 @@
 
 **Profile:** architecture · **Severity:** warning · **Category:** Architecture
 
-Circular dependency cycle between production packages.
-
-Uses Tarjan's strongly connected components algorithm over production package references across all modules. Reports each cycle of two or more packages with concrete cross-package edge locations.
+Circular dependency between two or more production packages across the build, detected via Tarjan's strongly connected components.
 
 ```text
 warning[package-cycle]: package cycle across 2 packages: com.example.a <-> com.example.b
@@ -18,15 +16,19 @@ warning[package-cycle]: package cycle across 2 packages: com.example.a <-> com.e
   = legit if: these packages are intentionally mutually recursive — suppress with `// jakiri-ignore[package-cycle]: <reason>`
 ```
 
+## Fix
+
+Move shared types into a lower-level package or invert one dependency behind an interface.
+
 ## When it stays silent
 
 - Test source sets and generated files.
-- Dependencies on external libraries (`java.*`, `javax.*`, `jakarta.*`, third-party JARs).
+- External library dependencies (`java.*`, `javax.*`, `jakarta.*`, third-party JARs).
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[package-cycle]: AST nodes and visitors are mutually recursive by design
 ```
 
-Use `// jakiri-ignore-file[package-cycle]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[package-cycle]: <reason>`.
