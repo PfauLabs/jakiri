@@ -105,13 +105,18 @@ public final class InertConfigFieldRule {
     }
 
     private static boolean isFieldOrAccessorRead(Program program, DeclFact field) {
+        var ext = program.facts.externalRefs();
+        if (ext.bytecodeFields().contains(field.key())) {
+            return true;
+        }
         String cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
         for (RefFact r : program.refsByTarget.getOrDefault(field.key(), List.of())) {
             if (r.kind() == RefKind.READ) {
                 // Ignore read inside its own getter if the getter itself is never called
                 DeclEntry from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
                 if (from != null && isGetterFor(from.decl(), field, cap)) {
-                    if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()) {
+                    if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()
+                            || ext.bytecodeMethods().contains(from.decl().key())) {
                         return true;
                     }
                 } else {
@@ -124,10 +129,17 @@ public final class InertConfigFieldRule {
             String directSuffix = "#" + field.name() + "()";
             String getSuffix = "#get" + cap + "()";
             String isSuffix = "#is" + cap + "()";
+            var bytecodeMethods = ext.bytecodeMethods();
             for (var ownerKey : program.supertypeClosure(field.ownerKey())) {
-                if (!program.refsByTarget.getOrDefault(ownerKey + directSuffix, List.of()).isEmpty()
-                        || !program.refsByTarget.getOrDefault(ownerKey + getSuffix, List.of()).isEmpty()
-                        || !program.refsByTarget.getOrDefault(ownerKey + isSuffix, List.of()).isEmpty()) {
+                var directKey = ownerKey + directSuffix;
+                var getKey = ownerKey + getSuffix;
+                var isKey = ownerKey + isSuffix;
+                if (!program.refsByTarget.getOrDefault(directKey, List.of()).isEmpty()
+                        || !program.refsByTarget.getOrDefault(getKey, List.of()).isEmpty()
+                        || !program.refsByTarget.getOrDefault(isKey, List.of()).isEmpty()
+                        || bytecodeMethods.contains(directKey)
+                        || bytecodeMethods.contains(getKey)
+                        || bytecodeMethods.contains(isKey)) {
                     return true;
                 }
             }

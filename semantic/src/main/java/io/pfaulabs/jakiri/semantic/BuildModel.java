@@ -32,6 +32,7 @@ public record BuildModel(
             List<Path> javaDirs,
             List<Path> generatedDirs,
             List<Path> otherSourceDirs,
+            List<Path> otherClassesDirs,
             List<Path> resourceDirs,
             List<Path> classpath,
             List<Path> annotationProcessorPath,
@@ -46,6 +47,7 @@ public record BuildModel(
             javaDirs = List.copyOf(javaDirs);
             generatedDirs = List.copyOf(generatedDirs);
             otherSourceDirs = List.copyOf(otherSourceDirs);
+            otherClassesDirs = List.copyOf(otherClassesDirs);
             resourceDirs = List.copyOf(resourceDirs);
             classpath = List.copyOf(classpath);
             annotationProcessorPath = List.copyOf(annotationProcessorPath);

@@ -72,6 +72,11 @@ public final class SingleImplAbstractionRule {
             if (implEntry != null && !implEntry.unit().projectPath().equals(entry.unit().projectPath())) {
                 continue;
             }
+            // Skip if sole implementation comes from non-Java sibling bytecode (cannot inline into Kotlin/Groovy/Scala)
+            if (implEntry == null && program.facts.externalRefs().bytecodeImplementorsBySuperFq()
+                    .getOrDefault(d.fqName(), Set.of()).contains(soleImplFq)) {
+                continue;
+            }
 
             String kindLabel = d.kind() == DeclKind.INTERFACE ? "interface" : "abstract class";
             findings.add(new Finding.Item(

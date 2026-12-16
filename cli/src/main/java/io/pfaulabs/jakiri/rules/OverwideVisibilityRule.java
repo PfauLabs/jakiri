@@ -232,6 +232,7 @@ public final class OverwideVisibilityRule {
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
             var usedCrossPkg = program.isExternalApi(entry)
+                    || (Program.isTypeDecl(d.kind()) && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
                     || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()));
             if (!usedCrossPkg) continue;
             if (Program.isTypeDecl(d.kind())) {

@@ -17,7 +17,7 @@ final class TestModels {
     static BuildModel singleUnitModel(Path dir) {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main",
-                false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
+                false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         return new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
@@ -41,7 +41,7 @@ final class TestModels {
         var units = new ArrayList<BuildModel.UnitModel>();
         units.add(new BuildModel.UnitModel(
                 ":/main", ":", "main",
-                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(),
+                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         ));
         if (!testFiles.isEmpty()) {
@@ -53,7 +53,7 @@ final class TestModels {
             }
             units.add(new BuildModel.UnitModel(
                     ":/test", ":", "test",
-                    true, false, List.of(testSrc), List.of(), List.of(), List.of(),
+                    true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),
                     List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of()
             ));
         }

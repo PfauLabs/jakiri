@@ -2,7 +2,9 @@ package io.pfaulabs.jakiri.semantic;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -14,6 +16,14 @@ public final class Facts {
 
     private static Set<String> sortedSet(Set<String> items) {
         return Collections.unmodifiableSet(new TreeSet<>(items));
+    }
+
+    private static Map<String, Set<String>> sortedSetMap(Map<String, Set<String>> map) {
+        var copy = new TreeMap<String, Set<String>>();
+        for (var e : map.entrySet()) {
+            copy.put(e.getKey(), sortedSet(e.getValue()));
+        }
+        return Collections.unmodifiableMap(copy);
     }
 
     public record ProgramFacts(
@@ -388,13 +398,24 @@ public final class Facts {
             Set<String> resourceFqNames,
             Set<String> stringLiteralFqNames,
             Set<String> otherLangIdentifiers,
-            Set<String> serviceProviders
+            Set<String> serviceProviders,
+            Set<String> bytecodeTypes,
+            Set<String> bytecodeCrossPackageTypes,
+            Set<String> bytecodeMethods,
+            Set<String> bytecodeFields,
+            Map<String, Set<String>> bytecodeImplementorsBySuperFq,
+            boolean scannedOtherBytecode
     ) {
         public ExternalRefs {
             resourceFqNames = sortedSet(resourceFqNames);
             stringLiteralFqNames = sortedSet(stringLiteralFqNames);
             otherLangIdentifiers = sortedSet(otherLangIdentifiers);
             serviceProviders = sortedSet(serviceProviders);
+            bytecodeTypes = sortedSet(bytecodeTypes);
+            bytecodeCrossPackageTypes = sortedSet(bytecodeCrossPackageTypes);
+            bytecodeMethods = sortedSet(bytecodeMethods);
+            bytecodeFields = sortedSet(bytecodeFields);
+            bytecodeImplementorsBySuperFq = sortedSetMap(bytecodeImplementorsBySuperFq);
         }
     }
 }

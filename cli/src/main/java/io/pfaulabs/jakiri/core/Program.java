@@ -129,6 +129,11 @@ public final class Program {
             }
         }
 
+        // Merge non-Java bytecode implementors (Kotlin/Groovy/Scala subclasses & SAM lambdas)
+        for (var e : facts.externalRefs().bytecodeImplementorsBySuperFq().entrySet()) {
+            implementorsBySuperFq.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
+        }
+
         List<Map.Entry<String, FileEntry>> sortedFiles = new ArrayList<>(tempFiles.entrySet());
         sortedFiles.sort(Map.Entry.comparingByKey());
         Map<String, FileEntry> filesByPath = LinkedHashMap.newLinkedHashMap(sortedFiles.size());

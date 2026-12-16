@@ -290,9 +290,10 @@ def modelSpec = { Project project ->
         }
 
         spec.units << [
-            fixed    : unit,
-            apFiles  : apFiles,
-            classpath: classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name),
+            fixed      : unit,
+            apFiles    : apFiles,
+            classesDirs: ss.output.classesDirs,
+            classpath  : classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name),
         ]
     }
     spec
@@ -317,6 +318,19 @@ def writeModel = { Map spec, File out ->
             }
         }
         unit.annotationProcessorPath = apPath
+        def otherClassesDirs = new TreeSet()
+        if (u.classesDirs != null) {
+            try {
+                u.classesDirs.files.each { File d ->
+                    def p = canon(d)
+                    if (!p.replace('\\', '/').contains('/classes/java/')) {
+                        otherClassesDirs << p
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        unit.otherClassesDirs = otherClassesDirs.toList()
         units << unit
     }
     model.units = units

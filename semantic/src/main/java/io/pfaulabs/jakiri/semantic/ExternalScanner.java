@@ -53,7 +53,19 @@ final class ExternalScanner {
         }
         otherLangIdents.addAll(otherLangIdentBuf);
 
-        return new ExternalRefs(resourceFqNames, stringLiteralFqNames, otherLangIdents, serviceProviders);
+        var bytecode = BytecodeRefScanner.scan(model);
+        return new ExternalRefs(
+                resourceFqNames,
+                stringLiteralFqNames,
+                otherLangIdents,
+                serviceProviders,
+                bytecode.types(),
+                bytecode.crossPackageTypes(),
+                bytecode.methods(),
+                bytecode.fields(),
+                bytecode.implementorsBySuperFq(),
+                bytecode.scannedOtherBytecode()
+        );
     }
 
     static void extractFqNamesFromLiteral(String literal, Set<String> out) {

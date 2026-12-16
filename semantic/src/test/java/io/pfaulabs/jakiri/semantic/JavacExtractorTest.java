@@ -33,7 +33,7 @@ final class JavacExtractorTest {
     ) {
         return new UnitModel(
                 projectPath + "/main", projectPath, "main",
-                false, false, List.of(javaDir), List.of(), otherSourceDirs, resourceDirs,
+                false, false, List.of(javaDir), List.of(), otherSourceDirs, List.of(), resourceDirs,
                 List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of()
         );
     }
@@ -555,7 +555,7 @@ final class JavacExtractorTest {
                     "package demo.u0; public interface Base { int id(); }\n");
             var u0 = new UnitModel(
                     ":u0/main", ":u0", "main", false, false,
-                    List.of(baseSrc), List.of(), List.of(), List.of(),
+                    List.of(baseSrc), List.of(), List.of(), List.of(), List.of(),
                     List.of(), List.of(emptyApJar), List.of(),
                     21, "21", "21", "UTF-8", List.of()
             );
@@ -577,7 +577,7 @@ final class JavacExtractorTest {
                                 + "public class Impl" + i + " implements Base { public int id() { return " + i + "; } }\n");
                 units.add(new UnitModel(
                         ":u" + i + "/main", ":u" + i, "main", false, false,
-                        List.of(src), List.of(), List.of(), List.of(),
+                        List.of(src), List.of(), List.of(), List.of(), List.of(),
                         List.of(), List.of(metadataApJar), List.of(":u0/main"),
                         21, "21", "21", "UTF-8", List.of()
                 ));
