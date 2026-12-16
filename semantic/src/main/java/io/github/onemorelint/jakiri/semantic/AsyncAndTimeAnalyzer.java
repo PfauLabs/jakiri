@@ -48,13 +48,7 @@ final class AsyncAndTimeAnalyzer {
             "java.sql.Statement",
             "java.sql.PreparedStatement",
             "java.sql.CallableStatement",
-            "java.sql.Connection",
-            "java.util.concurrent.CountDownLatch",
-            "java.util.concurrent.Semaphore",
-            "java.util.concurrent.BlockingQueue",
-            "java.util.concurrent.Future",
-            "java.util.concurrent.CompletableFuture",
-            "java.net.http.HttpClient"
+            "java.util.concurrent.BlockingQueue"
     );
 
     private final SymbolKeys symbols;
@@ -70,27 +64,19 @@ final class AsyncAndTimeAnalyzer {
     ) {
         var argCount = node.getArguments().size();
         TimeCallKind kind = null;
-        String fq = null;
-        if (ownerFq.equals("java.lang.Thread") && methodName.equals("sleep")) {
+        if ((ownerFq.equals("java.lang.Thread") || ownerFq.equals("java.util.concurrent.TimeUnit"))
+                && methodName.equals("sleep")) {
             if (isZeroDurationArg(node.getArguments())) return null;
             kind = TimeCallKind.SLEEP;
-            fq = ownerFq + "." + methodName;
-        } else if (ownerFq.equals("java.util.concurrent.TimeUnit") && methodName.equals("sleep")) {
-            if (isZeroDurationArg(node.getArguments())) return null;
-            kind = TimeCallKind.SLEEP;
-            fq = ownerFq + "." + methodName;
         } else if (ownerFq.equals("java.util.concurrent.locks.LockSupport")
                 && (methodName.equals("parkNanos") || methodName.equals("parkUntil"))) {
             kind = TimeCallKind.SLEEP;
-            fq = ownerFq + "." + methodName;
-        } else if (WALL_CLOCK_TYPES.contains(ownerFq) && methodName.equals("now") && argCount == 0) {
+        } else if ((WALL_CLOCK_TYPES.contains(ownerFq) && methodName.equals("now") && argCount == 0)
+                || (ownerFq.equals("java.lang.System") && methodName.equals("currentTimeMillis"))) {
             kind = TimeCallKind.WALL_CLOCK;
-            fq = ownerFq + ".now";
-        } else if (ownerFq.equals("java.lang.System") && methodName.equals("currentTimeMillis")) {
-            kind = TimeCallKind.WALL_CLOCK;
-            fq = "java.lang.System.currentTimeMillis";
         }
         if (kind == null) return null;
+        var fq = ownerFq + "." + methodName;
 
         var inAssertion = isInsideAssertion(callPath);
         var inPollingLoop = isInsidePollingLoop(callPath);
@@ -328,25 +314,25 @@ final class AsyncAndTimeAnalyzer {
         return false;
     }
 
+    private static AsyncContext detectReactiveType(String fqName) {
+        if (fqName.equals("reactor.core.publisher.Mono") || fqName.equals("reactor.core.publisher.Flux")) {
+            return AsyncContext.REACTOR;
+        }
+        if (fqName.startsWith("io.reactivex.")) return AsyncContext.RXJAVA;
+        if (fqName.startsWith("io.smallrye.mutiny.")) return AsyncContext.MUTINY;
+        return null;
+    }
+
     AsyncContext detectMethodAsyncContext(ExecutableElement ee, List<String> overridden) {
         for (var ov : overridden) {
             if (ov.startsWith("io.netty.channel.")) return AsyncContext.NETTY;
         }
-        var ret = symbols.erasedTypeName(ee.getReturnType());
-        if (ret.equals("reactor.core.publisher.Mono") || ret.equals("reactor.core.publisher.Flux")) {
-            return AsyncContext.REACTOR;
-        }
-        if (ret.startsWith("io.reactivex.")) return AsyncContext.RXJAVA;
-        if (ret.startsWith("io.smallrye.mutiny.")) return AsyncContext.MUTINY;
-        return null;
+        return detectReactiveType(symbols.erasedTypeName(ee.getReturnType()));
     }
 
     AsyncContext detectInvocationAsyncContext(String ownerFq, String methodName, MethodInvocationTree node) {
-        if (ownerFq.equals("reactor.core.publisher.Mono") || ownerFq.equals("reactor.core.publisher.Flux")) {
-            return AsyncContext.REACTOR;
-        }
-        if (ownerFq.startsWith("io.reactivex.")) return AsyncContext.RXJAVA;
-        if (ownerFq.startsWith("io.smallrye.mutiny.")) return AsyncContext.MUTINY;
+        var reactive = detectReactiveType(ownerFq);
+        if (reactive != null) return reactive;
         if (ownerFq.equals("java.util.concurrent.CompletableFuture") && node.getArguments().size() == 1) {
             if (methodName.equals("supplyAsync") || methodName.equals("runAsync")
                     || methodName.startsWith("thenApply") || methodName.startsWith("thenAccept")

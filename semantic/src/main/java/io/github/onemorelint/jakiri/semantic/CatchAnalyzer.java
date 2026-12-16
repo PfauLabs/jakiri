@@ -53,9 +53,8 @@ final class CatchAnalyzer {
     private final Trees trees;
     private final SymbolKeys symbols;
 
-    ThrowFact extractThrowFact(
+    static ThrowFact extractThrowFact(
             ThrowTree node,
-            TreePath throwPath,
             String relPath,
             String fromDeclKey,
             SourceLocator locator
@@ -70,9 +69,7 @@ final class CatchAnalyzer {
         if (parts.isEmpty()) {
             return null;
         }
-        var tm = trees.getTypeMirror(new TreePath(throwPath, nc));
-        var thrownType = symbols.erasedTypeName(tm);
-        return new ThrowFact(relPath, fromDeclKey, locator.treePos(node), thrownType, parts);
+        return new ThrowFact(relPath, fromDeclKey, locator.treePos(node), parts);
     }
 
     List<MessageMatchFact> analyzeTryMessageMatches(
@@ -108,7 +105,7 @@ final class CatchAnalyzer {
 
             @Override
             public Void visitThrow(ThrowTree tt, Void p) {
-                var tf = extractThrowFact(tt, getCurrentPath(), relPath, fromDeclKey, locator);
+                var tf = extractThrowFact(tt, relPath, fromDeclKey, locator);
                 if (tf != null) directThrows.add(tf);
                 return super.visitThrow(tt, p);
             }
@@ -127,7 +124,6 @@ final class CatchAnalyzer {
             var block = ct.getBlock();
             if (param == null || block == null) continue;
             var catchVar = param.getName().toString();
-            var catchPos = locator.treePos(ct);
             var messageVars = new TreeSet<String>();
             var caseFoldedVars = new TreeSet<String>();
 
@@ -157,44 +153,46 @@ final class CatchAnalyzer {
                     var args = mi.getArguments();
                     var recv = ms.getExpression();
 
+                    ExpressionTree msgExpr = null;
                     String needle = null;
                     boolean caseInsensitive = false;
 
                     if (MESSAGE_MATCH_METHODS.contains(method) && args.size() == 1) {
-                        if (isExceptionMessageExpr(recv, catchVar, messageVars)
-                                && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                            needle = s;
-                            caseInsensitive = method.equals("equalsIgnoreCase") || isCaseFolded(recv, caseFoldedVars);
+                        if ((needle = stringLiteralIfMsg(recv, args.get(0))) != null) {
+                            msgExpr = recv;
                         } else if ((method.equals("equals") || method.equals("equalsIgnoreCase"))
-                                && recv instanceof LiteralTree lt && lt.getValue() instanceof String s
-                                && isExceptionMessageExpr(args.get(0), catchVar, messageVars)) {
-                            needle = s;
-                            caseInsensitive = method.equals("equalsIgnoreCase") || isCaseFolded(args.get(0), caseFoldedVars);
+                                && (needle = stringLiteralIfMsg(args.get(0), recv)) != null) {
+                            msgExpr = args.get(0);
                         }
-                    } else if (method.equals("equals") && args.size() == 2
-                            && recv.toString().endsWith("Objects")) {
-                        if (isExceptionMessageExpr(args.get(0), catchVar, messageVars)
-                                && args.get(1) instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                            needle = s;
-                            caseInsensitive = isCaseFolded(args.get(0), caseFoldedVars);
-                        } else if (isExceptionMessageExpr(args.get(1), catchVar, messageVars)
-                                && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                            needle = s;
-                            caseInsensitive = isCaseFolded(args.get(1), caseFoldedVars);
+                        if (msgExpr != null) {
+                            caseInsensitive = method.equals("equalsIgnoreCase") || isCaseFolded(msgExpr, caseFoldedVars);
                         }
-                    } else if (method.equals("matches") && args.size() == 2
-                            && recv.toString().endsWith("Pattern")
-                            && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof String s
-                            && isExceptionMessageExpr(args.get(1), catchVar, messageVars)) {
-                        needle = s;
+                    } else if (method.equals("equals") && args.size() == 2 && recv.toString().endsWith("Objects")) {
+                        if ((needle = stringLiteralIfMsg(args.get(0), args.get(1))) != null) {
+                            msgExpr = args.get(0);
+                        } else if ((needle = stringLiteralIfMsg(args.get(1), args.get(0))) != null) {
+                            msgExpr = args.get(1);
+                        }
+                        if (msgExpr != null) {
+                            caseInsensitive = isCaseFolded(msgExpr, caseFoldedVars);
+                        }
+                    } else if (method.equals("matches") && args.size() == 2 && recv.toString().endsWith("Pattern")) {
+                        needle = stringLiteralIfMsg(args.get(1), args.get(0));
                     }
 
                     if (needle != null && needle.length() >= 2 && isInBranchingOrCondition(miPath)) {
                         results.add(new MessageMatchFact(
-                                relPath, fromDeclKey, catchPos, locator.treePos(mi),
+                                relPath, fromDeclKey, locator.treePos(mi),
                                 method, needle, caseInsensitive, calleeList, directThrows
                         ));
                     }
+                }
+
+                private String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
+                    return candidateLit instanceof LiteralTree lt
+                            && lt.getValue() instanceof String s
+                            && isExceptionMessageExpr(candidateMsg, catchVar, messageVars)
+                            ? s : null;
                 }
             }.scan(new TreePath(new TreePath(tryPath, ct), block), null);
         }
@@ -307,17 +305,12 @@ final class CatchAnalyzer {
         var isInterrupted = false;
         var allUnchecked = true;
 
-        var paramType = param.getType();
-        if (paramType instanceof UnionTypeTree ut) {
-            for (var alt : ut.getTypeAlternatives()) {
-                var tm = trees.getTypeMirror(new TreePath(new TreePath(catchPath, param), alt));
-                var name = symbols.erasedTypeName(tm);
-                if (!name.isEmpty()) caughtTypes.add(name);
-                if (name.equals("java.lang.InterruptedException")) isInterrupted = true;
-                if (!symbols.isUncheckedException(tm)) allUnchecked = false;
-            }
-        } else {
-            var tm = trees.getTypeMirror(new TreePath(catchPath, param));
+        var paramPath = new TreePath(catchPath, param);
+        List<TreePath> typePaths = param.getType() instanceof UnionTypeTree ut
+                ? ut.getTypeAlternatives().stream().map(alt -> new TreePath(paramPath, alt)).toList()
+                : List.of(paramPath);
+        for (var tp : typePaths) {
+            var tm = trees.getTypeMirror(tp);
             var name = symbols.erasedTypeName(tm);
             if (!name.isEmpty()) caughtTypes.add(name);
             if (name.equals("java.lang.InterruptedException")) isInterrupted = true;
@@ -483,17 +476,7 @@ final class CatchAnalyzer {
     }
 
     private static boolean referencesIdent(Tree tree, String varName) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (node.getName().contentEquals(varName)) {
-                    found[0] = true;
-                }
-                return null;
-            }
-        }.scan(tree, null);
-        return found[0];
+        return referencesAnyIdent(tree, Set.of(varName));
     }
 
     private static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
@@ -522,13 +505,7 @@ final class CatchAnalyzer {
             Set<String> causeVars
     ) {
         for (var arg : args) {
-            if (arg instanceof IdentifierTree id && causeVars.contains(id.getName().toString())) {
-                return true;
-            }
-            if (arg instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms
-                    && ms.getIdentifier().contentEquals("getCause")
-                    && ms.getExpression() instanceof IdentifierTree id
-                    && causeVars.contains(id.getName().toString())) {
+            if (isCauseVarOrGetCause(arg, causeVars)) {
                 return true;
             }
             if (referencesAnyIdent(arg, causeVars)) {
@@ -539,6 +516,17 @@ final class CatchAnalyzer {
             }
         }
         return false;
+    }
+
+    private static boolean isCauseVarOrGetCause(ExpressionTree expr, Set<String> causeVars) {
+        if (expr instanceof IdentifierTree id && causeVars.contains(id.getName().toString())) {
+            return true;
+        }
+        return expr instanceof MethodInvocationTree mi
+                && mi.getMethodSelect() instanceof MemberSelectTree ms
+                && ms.getIdentifier().contentEquals("getCause")
+                && ms.getExpression() instanceof IdentifierTree id
+                && causeVars.contains(id.getName().toString());
     }
 
     private static boolean referencesAnyIdent(Tree tree, Set<String> names) {
@@ -627,13 +615,7 @@ final class CatchAnalyzer {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 for (var arg : node.getArguments()) {
-                    if (arg instanceof IdentifierTree id && causeVars.contains(id.getName().toString())) {
-                        found[0] = true;
-                    } else if (arg instanceof MethodInvocationTree nested
-                            && nested.getMethodSelect() instanceof MemberSelectTree ms
-                            && ms.getIdentifier().contentEquals("getCause")
-                            && ms.getExpression() instanceof IdentifierTree id
-                            && causeVars.contains(id.getName().toString())) {
+                    if (isCauseVarOrGetCause(arg, causeVars)) {
                         found[0] = true;
                     }
                 }

@@ -540,7 +540,7 @@ final class AstExtractor {
         @Override
         public Void visitThrow(ThrowTree node, Void p) {
             if (!isTestUnit) {
-                var tf = catchAnalyzer.extractThrowFact(node, getCurrentPath(), relPath, currentDeclKey(), locator);
+                var tf = CatchAnalyzer.extractThrowFact(node, relPath, currentDeclKey(), locator);
                 if (tf != null) out.throwSites.add(tf);
             }
             return super.visitThrow(node, p);

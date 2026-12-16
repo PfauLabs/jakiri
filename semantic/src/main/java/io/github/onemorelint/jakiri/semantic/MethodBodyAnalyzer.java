@@ -94,7 +94,7 @@ final class MethodBodyAnalyzer {
 
         if (!hasBody || isCtor || isRecordAccessor) {
             return new BodyFact(
-                    hasBody, false, null, null, false, null, null, false, null,
+                    hasBody, false, null, null, null, false, null,
                     ReturnNullability.UNKNOWN, hasClockParam, isTestMethod, isMainMethod, null
             );
         }
@@ -103,9 +103,7 @@ final class MethodBodyAnalyzer {
         var isPassThrough = false;
         String ptTargetKey = null;
         String ptTargetName = null;
-        var ptSameFile = false;
         String ptReceiverFieldKey = null;
-        String ptReceiverTypeFq = null;
         if (!isOverride
                 && !ee.getModifiers().contains(Modifier.SYNCHRONIZED)
                 && !SymbolKeys.hasAnyAnnotation(annos, BEHAVIORAL_WRAPPER_ANNOTATIONS)
@@ -134,11 +132,9 @@ final class MethodBodyAnalyzer {
                             ptTargetName = targetEe.getEnclosingElement() instanceof TypeElement te
                                     ? te.getSimpleName() + "." + targetEe.getSimpleName()
                                     : targetEe.getSimpleName().toString();
-                            ptSameFile = targetEe.getEnclosingElement().equals(owner);
                             var recvField = resolveReceiverField(call.getMethodSelect(), callPath);
                             if (recvField != null) {
                                 ptReceiverFieldKey = symbols.symbolKey(recvField);
-                                ptReceiverTypeFq = symbols.erasedTypeName(recvField.asType());
                             }
                         }
                     }
@@ -194,8 +190,8 @@ final class MethodBodyAnalyzer {
         var retNull = analyzeReturnNullability(ee, body, methodPath);
         CloneFact cloneFact = (!isTestUnit && !isTestMethod) ? cloneFingerprinter.fingerprint(node, methodPath, ee) : null;
         return new BodyFact(
-                true, isPassThrough, ptTargetKey, ptTargetName, ptSameFile,
-                ptReceiverFieldKey, ptReceiverTypeFq,
+                true, isPassThrough, ptTargetKey, ptTargetName,
+                ptReceiverFieldKey,
                 isFake, fakeReason, retNull, hasClockParam, isTestMethod, isMainMethod, cloneFact
         );
     }

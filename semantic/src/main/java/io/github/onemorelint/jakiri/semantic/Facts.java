@@ -221,9 +221,7 @@ public final class Facts {
             boolean isPassThrough,
             String passThroughTargetKey,
             String passThroughTargetName,
-            boolean passThroughSameFile,
             String passThroughReceiverFieldKey,
-            String passThroughReceiverTypeFq,
             boolean isFakeImpl,
             String fakeReason,
             ReturnNullability returnNullability,
@@ -396,7 +394,6 @@ public final class Facts {
             String file,
             String fromDeclKey,
             Pos pos,
-            String thrownTypeFqName,
             List<String> literalParts
     ) {
         public ThrowFact {
@@ -407,7 +404,6 @@ public final class Facts {
     public record MessageMatchFact(
             String file,
             String fromDeclKey,
-            Pos catchPos,
             Pos matchPos,
             String matchMethod,
             String needle,
