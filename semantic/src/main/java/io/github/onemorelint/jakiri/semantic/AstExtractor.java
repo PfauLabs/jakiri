@@ -478,7 +478,7 @@ final class AstExtractor {
         }
 
         private void recordBlockingCallIfAsync(String ownerFq, String methodName, ExecutableElement ee, Pos pos) {
-            if (!asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, methodName, ee)
+            if (!isTestUnit && !asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, methodName, ee)
                     && !isCompletedAllOfJoin(ownerFq, methodName, getCurrentPath())) {
                 out.blockingCalls.add(new BlockingCallFact(
                         currentDeclKey(), pos, ownerFq + "." + methodName,
@@ -550,8 +550,10 @@ final class AstExtractor {
 
         @Override
         public Void visitCatch(CatchTree node, Void p) {
-            var cf = catchAnalyzer.analyze(node, getCurrentPath(), currentDeclKey(), locator);
-            if (cf != null) out.catches.add(cf);
+            if (!isTestUnit) {
+                var cf = catchAnalyzer.analyze(node, getCurrentPath(), currentDeclKey(), locator);
+                if (cf != null) out.catches.add(cf);
+            }
             return super.visitCatch(node, p);
         }
 

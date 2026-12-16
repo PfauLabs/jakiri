@@ -352,15 +352,14 @@ final class CatchAnalyzer {
                 if (expr instanceof NewClassTree nc) {
                     var thrownPath = new TreePath(new TreePath(new TreePath(catchPath, block), tt), expr);
                     var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
-                    var usesMessage = argsUseExceptionText(nc.getArguments(), varName);
                     if (!passesVar
-                            && (usesMessage || !nc.getArguments().isEmpty())
+                            && !nc.getArguments().isEmpty()
                             && !block.toString().contains(".initCause(" + varName + ")")) {
                         var thrownTm = trees.getTypeMirror(thrownPath);
                         if (symbols.hasThrowableCauseConstructor(thrownTm)) {
                             erasedThrowPos = locator.treePos(tt);
                             erasedThrownType = symbols.erasedTypeName(thrownTm);
-                            erasedUsesMessage = usesMessage;
+                            erasedUsesMessage = argsUseExceptionText(nc.getArguments(), varName);
                         }
                     } else if (passesVar && allUnchecked && nc.getArguments().size() == 1
                             && nc.getArguments().get(0) instanceof IdentifierTree) {

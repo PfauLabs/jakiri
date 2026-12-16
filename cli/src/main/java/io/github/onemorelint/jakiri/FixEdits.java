@@ -58,24 +58,13 @@ final class FixEdits {
         return sf;
     }
 
-    private static int clamp(int v, int lo, int hi) {
-        return Math.max(lo, Math.min(v, hi));
-    }
-
     private static int lineStart(String text, int pos) {
-        int i = pos;
-        while (i > 0 && text.charAt(i - 1) != '\n') {
-            i--;
-        }
-        return i;
+        return text.lastIndexOf('\n', pos - 1) + 1;
     }
 
     private static int lineEnd(String text, int pos) {
-        int i = pos;
-        while (i < text.length() && text.charAt(i) != '\n') {
-            i++;
-        }
-        return i;
+        int nl = text.indexOf('\n', pos);
+        return nl >= 0 ? nl : text.length();
     }
 
     /**
@@ -84,8 +73,8 @@ final class FixEdits {
      * and the trailing newline.
      */
     static Span expandDeclarationDelete(String relPath, String lfText, Pos pos, boolean includeLeadingComments) {
-        int start = clamp(pos.startOffset(), 0, lfText.length());
-        int end = clamp(pos.endOffset(), start, lfText.length());
+        int start = Math.clamp(pos.startOffset(), 0, lfText.length());
+        int end = Math.clamp(pos.endOffset(), start, lfText.length());
 
         int ls = lineStart(lfText, start);
         boolean wholeLine = lfText.substring(ls, start).isBlank();
@@ -107,8 +96,8 @@ final class FixEdits {
     }
 
     static Span deleteCommentDirective(String relPath, String lfText, Pos pos) {
-        int start = clamp(pos.startOffset(), 0, lfText.length());
-        int end = clamp(pos.endOffset(), start, lfText.length());
+        int start = Math.clamp(pos.startOffset(), 0, lfText.length());
+        int end = Math.clamp(pos.endOffset(), start, lfText.length());
 
         int ls = lineStart(lfText, start);
         int le = lineEnd(lfText, end);
@@ -126,8 +115,8 @@ final class FixEdits {
     }
 
     static Span stripAnnotation(String relPath, String lfText, Pos annotationPos) {
-        int start = clamp(annotationPos.startOffset(), 0, lfText.length());
-        int end = clamp(annotationPos.endOffset(), start, lfText.length());
+        int start = Math.clamp(annotationPos.startOffset(), 0, lfText.length());
+        int end = Math.clamp(annotationPos.endOffset(), start, lfText.length());
         // If annotation sits alone on its own line, delete the whole line; else delete annotation + trailing space
         int ls = lineStart(lfText, start);
         int le = lineEnd(lfText, end);
@@ -147,8 +136,8 @@ final class FixEdits {
      * comments, and string literals) and replaces it with {@code ""} (package-private) or {@code "private "}.
      */
     static Span narrowVisibility(String relPath, String lfText, Pos declPos, String targetVisibility) {
-        int start = clamp(declPos.startOffset(), 0, lfText.length());
-        int end = clamp(declPos.endOffset(), start, lfText.length());
+        int start = Math.clamp(declPos.startOffset(), 0, lfText.length());
+        int end = Math.clamp(declPos.endOffset(), start, lfText.length());
         int i = start;
         int parenDepth = 0;
         while (i < end) {
@@ -277,8 +266,8 @@ final class FixEdits {
             StringBuilder sb = new StringBuilder(sf.lfText().length());
             int cursor = 0;
             for (Span s : merged) {
-                int st = clamp(s.start(), cursor, sf.lfText().length());
-                int en = clamp(s.end(), st, sf.lfText().length());
+                int st = Math.clamp(s.start(), cursor, sf.lfText().length());
+                int en = Math.clamp(s.end(), st, sf.lfText().length());
                 sb.append(sf.lfText(), cursor, st);
                 sb.append(s.replacement());
                 cursor = en;
