@@ -1,10 +1,8 @@
 # semantic-clone
 
-**Profile:** slop · **Severity:** error · **Category:** Duplication · **Precision:** 0.95 (42 TP / 2 FP, 95% CI [0.85, 0.99] across 7 corpus repos)
+**Profile:** slop · **Severity:** error · **Category:** Duplication · **Precision:** 0.95 (42/44, 95% CI [0.85, 0.99])
 
-Methods whose bodies match once local names are renamed and symbols resolve to the same declarations.
-
-Flags live production methods whose parameter types, return type, and normalized body AST are identical to another method in the build after alpha-renaming parameters and local variables, and where every non-local call, field, and type resolves to the same semantic symbol. The rule keeps the canonical copy (preferring published API, then wider visibility, then first source location) and reports the duplicates.
+Live production methods with identical signatures and normalized AST bodies once parameters and locals are renamed and every non-local call, field, and type resolves to the same declaration. Keeps the canonical copy (preferring published API, wider visibility, then first location) and reports duplicates.
 
 ```text
 error[semantic-clone]: `com.example.CartHelper.showTotal` repeats the logic of `com.example.PriceFormatter.formatPrice` in src/main/java/com/example/PriceFormatter.java
@@ -18,18 +16,22 @@ error[semantic-clone]: `com.example.CartHelper.showTotal` repeats the logic of `
   = legit if: the two copies are meant to evolve independently — suppress with `// jakiri-ignore[semantic-clone]: <reason>`
 ```
 
+## Fix
+
+Call the canonical method directly and delete the duplicate, or extract a shared helper.
+
 ## When it stays silent
 
-- Identical text that resolves calls, fields, or types to different declarations.
-- Small methods (fewer than 20 AST nodes or fewer than 3 statements) that can match by coincidence.
-- Standard boilerplate methods (`equals`, `hashCode`, `toString`, `compareTo`), constructors, record accessors, and test methods.
-- Methods differing in operators (e.g. unary `+` vs `-`), literals, or target types in casts/`instanceof`.
+- Identical source text whose calls, fields, or types resolve to different declarations.
+- Small bodies (< 20 AST nodes or < 3 statements).
+- Constructors, record accessors, test methods, and standard boilerplate (`equals`, `hashCode`, `toString`, `compareTo`).
+- Bodies differing in operators, literals, or cast/`instanceof` target types.
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[semantic-clone]: intentionally decoupled billing copy
 static String showTotal(int cents, String unit) { ... }
 ```
 
-Use `// jakiri-ignore-file[semantic-clone]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[semantic-clone]: <reason>` and `@SuppressWarnings("jakiri:semantic-clone")` with an adjacent `// <reason>` comment.

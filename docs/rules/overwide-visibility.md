@@ -1,10 +1,8 @@
 # overwide-visibility
 
-**Profile:** architecture · **Severity:** warning · **Category:** Architecture · **Precision:** 0.97 (39 TP / 1 FP, 95% CI [0.87, 1.00] across 6 corpus repos)
+**Profile:** architecture · **Severity:** warning · **Category:** Architecture · **Precision:** 0.97 (39/40, 95% CI [0.87, 1.00]) · **Autofix:** yes
 
-Public declaration in a closed-world module only used within its own package or class.
-
-Flags live `public` types, methods, constructors, and fields in non-published modules (or unexported JPMS packages) when every reference across the entire build—tests included—stays inside the declaration's own package (can be package-private) or inside its enclosing class (can be `private`).
+Live `public` types, methods, constructors, and fields in closed-world modules (or unexported JPMS packages) referenced only within their own package or enclosing class, tests included.
 
 ```text
 warning[overwide-visibility]: `com.example.internal.ScoreCalculator.scale` is `public`, but only its enclosing class uses it
@@ -18,23 +16,25 @@ warning[overwide-visibility]: `com.example.internal.ScoreCalculator.scale` is `p
   = legit if: external callers or reflection access `com.example.internal.ScoreCalculator.scale` across packages — suppress with `// jakiri-ignore[overwide-visibility]: <reason>`
 ```
 
-## Fixing automatically
+## Fix
 
-`jakiri fix` mechanically narrows `public` to `private` or removes `public` (package-private), verifies the build with `javac` in memory, and bisects out any change that breaks compilation.
+Narrow the declaration to `private` or package-private (remove `public`).
+
+**Autofix:** `jakiri fix` rewrites `public` to `private` or removes `public`, verifying with `javac` in memory and bisecting out any breaking edit.
 
 ## When it stays silent
 
-- Published library APIs (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) unless hidden behind unexported packages in `module-info.java`.
-- Entry points (`main`, SPI providers, `AndroidManifest`, framework-annotated classes/members, cross-language Kotlin/Groovy/Scala references).
-- `@Override` methods, `abstract`/`native` methods, interface members, record components, enum constants, and standard `Object`/serialization methods.
-- Types exposed in the signatures (return type, parameters, fields, supertypes) of declarations used across packages.
-- Unused declarations (handled by `unwired-code`).
+- Published library APIs (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) unless in an unexported JPMS package.
+- Entry points (`main`, SPI providers, `AndroidManifest`, framework-annotated declarations, cross-language Kotlin/Groovy/Scala references).
+- `@Override`, `abstract`, `native`, interface members, record components, enum constants, and `Object`/serialization contract methods.
+- Types exposed in the signatures (return, parameter, field, or supertype) of cross-package declarations.
+- Unused declarations (covered by `unwired-code`).
 
-## When the finding is wrong
+## Suppression
 
 ```java
 // jakiri-ignore[overwide-visibility]: accessed reflectively by template engine
 public int scale(int raw) { ... }
 ```
 
-Use `// jakiri-ignore-file[overwide-visibility]: <reason>` to suppress the rule for an entire file.
+Also supports `// jakiri-ignore-file[overwide-visibility]: <reason>` and `@SuppressWarnings("jakiri:overwide-visibility")` with an adjacent `// <reason>` comment.

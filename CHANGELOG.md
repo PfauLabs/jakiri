@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Declared Gradle Configuration Cache and Isolated Projects compatibility in the `io.github.onemorelint.jakiri` Gradle plugin metadata (`com.gradle.plugin-publish` 2.2.1) and enabled stricter `validatePlugins` checks.
+- Tightened and standardized all 19 rule documentation pages (`docs/rules/*.md`) and updated the `silent-exception` summary in `--help`.
+
 ## [0.1.1] - 2026-12-16
 
 ### Changed

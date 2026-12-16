@@ -1,3 +1,5 @@
+import org.gradle.plugin.compatibility.compatibility
+
 plugins {
     id("jakiri.java-conventions")
     `java-gradle-plugin`
@@ -68,6 +70,16 @@ gradlePlugin {
             displayName = "jakiri Java whole-program linter"
             description = "Whole-program deterministic Java linter against AI slop."
             tags.set(listOf("java", "lint", "static-analysis", "onemorelint"))
+            compatibility {
+                features {
+                    configurationCache = true
+                    isolatedProjects = true
+                }
+            }
         }
     }
+}
+
+tasks.validatePlugins {
+    enableStricterValidation.set(true)
 }
