@@ -28,7 +28,7 @@ Add the settings plugin to `settings.gradle.kts`:
 
 ```kotlin
 plugins {
-    id("io.github.onemorelint.jakiri") version "0.1.0"
+    id("io.github.onemorelint.jakiri") version "0.1.1"
 }
 ```
 

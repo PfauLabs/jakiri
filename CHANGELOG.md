@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
 ### Changed
 
 - Simplified `:semantic`, `:cli`, `:engine-api`, and `:jakiri-gradle-plugin` internals: removed dead fact fields and wrapper records, unified CLI and Gradle plugin execution onto `engine-api` `Request` and `Configuration`, and consolidated shared traversal and production-file helpers.
