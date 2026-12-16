@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-16
+
 ### Changed
 
 - Declared Gradle Configuration Cache and Isolated Projects compatibility in the `io.github.onemorelint.jakiri` Gradle plugin metadata (`com.gradle.plugin-publish` 2.2.1) and enabled stricter `validatePlugins` checks.
