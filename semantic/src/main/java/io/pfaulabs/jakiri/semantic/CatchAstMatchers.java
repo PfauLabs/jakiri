@@ -108,13 +108,7 @@ final class CatchAstMatchers {
     }
 
     private static boolean isExceptionRef(ExpressionTree expr, String varName) {
-        if (expr instanceof ParenthesizedTree pt) return isExceptionRef(pt.getExpression(), varName);
-        if (expr instanceof IdentifierTree id && id.getName().contentEquals(varName)) return true;
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("getCause") && mi.getArguments().isEmpty()) {
-            return isExceptionRef(ms.getExpression(), varName);
-        }
-        return false;
+        return isExceptionRef(expr, Set.of(varName));
     }
 
     static boolean isExceptionRef(ExpressionTree expr, Set<String> vars) {
@@ -258,23 +252,7 @@ final class CatchAstMatchers {
     }
 
     static boolean referencesIdent(Tree tree, String varName) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
-            @Override
-            public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (node.getName().contentEquals(varName)) {
-                    found[0] = true;
-                }
-                return null;
-            }
-        }.scan(tree, null);
-        return found[0];
+        return referencesAnyIdent(tree, Set.of(varName));
     }
 
     static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
@@ -361,7 +339,7 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (containsIgnoreCase(node.getName(), "interrupt")) {
+                if (node.getName().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
                     found[0] = true;
                 }
                 return null;
@@ -369,7 +347,7 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                if (containsIgnoreCase(node.getIdentifier(), "interrupt")) {
+                if (node.getIdentifier().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
                     found[0] = true;
                     return null;
                 }
@@ -378,7 +356,7 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitVariable(VariableTree node, Void p) {
-                if (containsIgnoreCase(node.getName(), "interrupt")) {
+                if (node.getName().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
                     found[0] = true;
                     return null;
                 }
@@ -387,7 +365,7 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitLiteral(LiteralTree node, Void p) {
-                if (node.getValue() instanceof String s && containsIgnoreCase(s, "interrupt")) {
+                if (node.getValue() instanceof String s && s.toLowerCase(Locale.ROOT).contains("interrupt")) {
                     found[0] = true;
                 }
                 return null;
@@ -441,13 +419,10 @@ final class CatchAstMatchers {
         while (cur != null) {
             if (cur instanceof MemberSelectTree ms) {
                 var recv = ms.getExpression();
-                if (recv instanceof IdentifierTree id
-                        && (endsWithIgnoreCase(id.getName(), "log") || endsWithIgnoreCase(id.getName(), "logger"))) {
+                if (recv instanceof IdentifierTree id && isLoggerName(id.getName().toString())) {
                     return true;
                 }
-                if (recv instanceof MemberSelectTree recvMs
-                        && (endsWithIgnoreCase(recvMs.getIdentifier(), "log")
-                        || endsWithIgnoreCase(recvMs.getIdentifier(), "logger"))) {
+                if (recv instanceof MemberSelectTree recvMs && isLoggerName(recvMs.getIdentifier().toString())) {
                     return true;
                 }
                 cur = recv;
@@ -522,40 +497,8 @@ final class CatchAstMatchers {
         return found[0];
     }
 
-    private static boolean containsIgnoreCase(CharSequence haystack, String lowerNeedle) {
-        int nLen = lowerNeedle.length();
-        int limit = haystack.length() - nLen;
-        if (limit < 0) return false;
-        char first = lowerNeedle.charAt(0);
-        for (int i = 0; i <= limit; i++) {
-            if (toLowerAscii(haystack.charAt(i)) == first) {
-                boolean match = true;
-                for (int j = 1; j < nLen; j++) {
-                    if (toLowerAscii(haystack.charAt(i + j)) != lowerNeedle.charAt(j)) {
-                        match = false;
-                        break;
-                    }
-                }
-                if (match) return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean endsWithIgnoreCase(CharSequence text, String lowerSuffix) {
-        int sLen = lowerSuffix.length();
-        int tLen = text.length();
-        if (tLen < sLen) return false;
-        int offset = tLen - sLen;
-        for (int i = 0; i < sLen; i++) {
-            if (toLowerAscii(text.charAt(offset + i)) != lowerSuffix.charAt(i)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static char toLowerAscii(char c) {
-        return c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
+    private static boolean isLoggerName(String name) {
+        var lower = name.toLowerCase(Locale.ROOT);
+        return lower.endsWith("log") || lower.endsWith("logger");
     }
 }

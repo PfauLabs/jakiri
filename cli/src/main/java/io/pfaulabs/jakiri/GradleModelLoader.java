@@ -593,7 +593,7 @@ final class GradleModelLoader {
     private static Path ensureInitScript(Path tmpBase) throws IOException {
         InitScript init = loadInitScript();
         Path target = tmpBase.resolve(
-                "jakiri-init-" + sanitizeFilename(Version.CURRENT) + "-" + init.shortHash() + ".gradle");
+                "jakiri-init-" + Version.CURRENT.replaceAll("[^a-zA-Z0-9._-]", "_") + "-" + init.shortHash() + ".gradle");
         if (Files.isRegularFile(target)) {
             try {
                 if (Arrays.equals(Files.readAllBytes(target), init.bytes())) {
@@ -650,12 +650,7 @@ final class GradleModelLoader {
     }
 
     private static boolean isBuildDefinitionFile(String rel, String name) {
-        if (name.equals("settings.gradle")
-                || name.equals("settings.gradle.kts")
-                || name.equals("build.gradle")
-                || name.equals("build.gradle.kts")
-                || name.equals("gradle.properties")
-                || name.equals("libs.versions.toml")
+        if (name.equals("gradle.properties")
                 || name.equals("gradle.lockfile")
                 || name.equals("gradle-wrapper.properties")
                 || name.endsWith(".gradle")
@@ -690,20 +685,6 @@ final class GradleModelLoader {
     private static String rootHash(Path canonicalRoot) {
         byte[] digest = sha256().digest(canonicalRoot.toString().getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(digest, 0, 8);
-    }
-
-    private static String sanitizeFilename(String s) {
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-                    || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_') {
-                sb.append(c);
-            } else {
-                sb.append('_');
-            }
-        }
-        return sb.toString();
     }
 
     private static MessageDigest sha256() {

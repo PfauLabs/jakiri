@@ -202,12 +202,12 @@ final class JavacExtractorTest {
                     .satisfies(ex -> assertThat(((CompilationException) ex).errors()).isNotEmpty());
 
             // In-memory fix overlay resolves the compiler error without modifying disk
-            var overlayErrors = JavacExtractor.diagnose(
+            var overlayFacts = JavacExtractor.extract(
                     model,
                     Map.of(file, "package demo; public class Broken { int x = 42; }\n"),
                     Set.of()
             );
-            assertThat(overlayErrors).isEmpty();
+            assertThat(overlayFacts.units()).hasSize(1);
             assertThat(Files.readString(file)).contains("\"oops\"");
         }
 

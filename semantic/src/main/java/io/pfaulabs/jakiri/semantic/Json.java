@@ -187,17 +187,6 @@ public final class Json {
         }
     }
 
-    private static final String SPACES = " ".repeat(64);
-
-    private static void appendIndent(StringBuilder sb, int indent) {
-        int remaining = indent;
-        while (remaining > 0) {
-            int chunk = Math.min(remaining, SPACES.length());
-            sb.append(SPACES, 0, chunk);
-            remaining -= chunk;
-        }
-    }
-
     private static void write(Value value, StringBuilder sb, int indent) {
         switch (value) {
             case Null ignored -> sb.append("null");
@@ -214,13 +203,10 @@ public final class Json {
                     if (i > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n');
-                    appendIndent(sb, indent + 2);
+                    sb.append('\n').append(" ".repeat(indent + 2));
                     write(a.items().get(i), sb, indent + 2);
                 }
-                sb.append('\n');
-                appendIndent(sb, indent);
-                sb.append(']');
+                sb.append('\n').append(" ".repeat(indent)).append(']');
             }
             case Obj o -> {
                 if (o.fields().isEmpty()) {
@@ -233,15 +219,12 @@ public final class Json {
                     if (i++ > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n');
-                    appendIndent(sb, indent + 2);
+                    sb.append('\n').append(" ".repeat(indent + 2));
                     writeString(e.getKey(), sb);
                     sb.append(": ");
                     write(e.getValue(), sb, indent + 2);
                 }
-                sb.append('\n');
-                appendIndent(sb, indent);
-                sb.append('}');
+                sb.append('\n').append(" ".repeat(indent)).append('}');
             }
         }
     }

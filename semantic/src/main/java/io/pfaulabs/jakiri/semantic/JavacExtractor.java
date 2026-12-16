@@ -78,55 +78,6 @@ public final class JavacExtractor {
     }
 
     /**
-     * Fast diagnostics-only compilation over an in-memory source overlay, used to verify candidate
-     * edits without touching disk or Gradle.
-     */
-    static List<String> diagnose(
-            BuildModel model,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles
-    ) {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            return List.of("No system Java compiler available");
-        }
-        var normOverrides = normalizeOverrides(fileOverrides);
-        var normDeleted = normalizeDeleted(deletedFiles);
-        var graph = BuildGraph.of(model.units());
-        var runCaches = new RunCaches();
-        try {
-            JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                    compiler,
-                    model.rootDir(),
-                    graph.ordered(),
-                    graph.byId(),
-                    graph.directDeps(),
-                    graph.reverseDeps(),
-                    graph.transDeps(),
-                    graph.hasCycle(),
-                    Map.of(),
-                    null,
-                    normOverrides,
-                    normDeleted,
-                    false,
-                    false,
-                    false,
-                    null,
-                    runCaches,
-                    isFullApMode()
-            ));
-            return List.of();
-        } catch (CompilationException ce) {
-            return ce.errors();
-        } catch (IllegalStateException ise) {
-            if (ise.getCause() instanceof IOException ioe) {
-                return List.of("Cannot create JPMS scratch directory: " + ioe.getMessage());
-            }
-            throw ise;
-        }
-    }
-
-    /**
      * Opens a reusable incremental extraction session over {@code model}. The initial whole-program
      * extraction retains baseline per-unit sources, facts, and non-leaf bytecode indices so
      * subsequent {@link Session#diagnose} and {@link Session#reextract} calls only recompile the

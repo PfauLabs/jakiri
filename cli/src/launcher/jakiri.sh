@@ -1,16 +1,21 @@
 #!/bin/sh
 set -eu
 
+resolve_symlink() {
+    p="$1"
+    while [ -L "$p" ]; do
+        dir="$(cd -P "$(dirname "$p")" && pwd)"
+        target="$(readlink "$p")"
+        case "$target" in
+            /*) p="$target" ;;
+            *)  p="$dir/$target" ;;
+        esac
+    done
+    printf '%s\n' "$p"
+}
+
 # Resolve symlinks to find the installation home.
-script="$0"
-while [ -L "$script" ]; do
-    dir="$(cd -P "$(dirname "$script")" && pwd)"
-    target="$(readlink "$script")"
-    case "$target" in
-        /*) script="$target" ;;
-        *)  script="$dir/$target" ;;
-    esac
-done
+script="$(resolve_symlink "$0")"
 JAKIRI_HOME_DIR="$(cd -P "$(dirname "$script")/.." && pwd)"
 
 java_home=""
@@ -37,15 +42,7 @@ else
     if [ -r "$cand" ]; then
         release_file="$cand"
     elif [ -L "$java_bin" ]; then
-        resolved_java="$java_bin"
-        while [ -L "$resolved_java" ]; do
-            jdir="$(cd -P "$(dirname "$resolved_java")" && pwd)"
-            jtarget="$(readlink "$resolved_java")"
-            case "$jtarget" in
-                /*) resolved_java="$jtarget" ;;
-                *)  resolved_java="$jdir/$jtarget" ;;
-            esac
-        done
+        resolved_java="$(resolve_symlink "$java_bin")"
         cand="$(dirname "$(dirname "$resolved_java")")/release"
         if [ -r "$cand" ]; then
             release_file="$cand"

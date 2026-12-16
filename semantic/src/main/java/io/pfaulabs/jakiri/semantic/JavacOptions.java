@@ -81,7 +81,7 @@ final class JavacOptions {
             boolean canPoolFileManager
     ) {}
 
-    record FmKey(boolean compileModuleInfo, Integer releaseFlag, String encoding) {}
+    record FmKey(Integer releaseFlag, String encoding) {}
 
     static final class FmPool implements AutoCloseable {
         private final ConcurrentHashMap<Long, Map<FmKey, StandardJavaFileManager>> perThread =
@@ -344,11 +344,13 @@ final class JavacOptions {
 
         // Smart annotation processing selection + metadata-only AP fast path.
         var existingApPaths = new ArrayList<Path>();
+        var existingApStrings = new ArrayList<String>();
         boolean anyApDir = false;
         for (Path p : unit.annotationProcessorPath()) {
             FileMeta meta = runCaches.stat(p);
             if (meta.exists()) {
                 existingApPaths.add(p);
+                existingApStrings.add(p.toString());
                 if (meta.isDirectory()) {
                     anyApDir = true;
                 }
@@ -358,67 +360,59 @@ final class JavacOptions {
         boolean userSpecifiesProc = hasExplicitProcessorArgs(unit.compilerArgs());
         boolean hasProcessorPath = false;
         boolean apFiltered = false;
+        List<String> filteredProcessors = null;
 
-        if (existingApPaths.isEmpty()) {
-            opts.add("-proc:none");
-        } else if (anyApDir || userSpecifiesProc) {
-            opts.add("-processorpath");
-            opts.add(joinPaths(existingApPaths));
-            opts.add("-proc:full");
-            hasProcessorPath = true;
-        } else {
-            var allProcessors = new ArrayList<String>();
-            var seen = new TreeSet<String>();
-            boolean unreadableJar = false;
-            for (Path jar : existingApPaths) {
-                List<String> declared = runCaches.readApServices(jar);
-                if (declared == UNREADABLE_AP_JAR) {
-                    unreadableJar = true;
-                    break;
-                }
-                for (String proc : declared) {
-                    if (seen.add(proc)) {
-                        allProcessors.add(proc);
-                    }
-                }
-            }
-            if (unreadableJar) {
-                opts.add("-processorpath");
-                opts.add(joinPaths(existingApPaths));
-                opts.add("-proc:full");
-                hasProcessorPath = true;
-            } else if (allProcessors.isEmpty()) {
-                opts.add("-proc:none");
-            } else if (forceFullAp) {
-                opts.add("-processorpath");
-                opts.add(joinPaths(existingApPaths));
-                opts.add("-proc:full");
+        if (!existingApPaths.isEmpty()) {
+            if (anyApDir || userSpecifiesProc) {
                 hasProcessorPath = true;
             } else {
-                var remaining = new ArrayList<String>(allProcessors.size());
-                for (String proc : allProcessors) {
-                    if (!isMetadataOnlyProcessor(proc)) {
-                        remaining.add(proc);
+                var allProcessors = new ArrayList<String>();
+                var seen = new TreeSet<String>();
+                boolean unreadableJar = false;
+                for (Path jar : existingApPaths) {
+                    List<String> declared = runCaches.readApServices(jar);
+                    if (declared == UNREADABLE_AP_JAR) {
+                        unreadableJar = true;
+                        break;
+                    }
+                    for (String proc : declared) {
+                        if (seen.add(proc)) {
+                            allProcessors.add(proc);
+                        }
                     }
                 }
-                if (remaining.size() == allProcessors.size()) {
-                    opts.add("-processorpath");
-                    opts.add(joinPaths(existingApPaths));
-                    opts.add("-proc:full");
+                if (unreadableJar || (forceFullAp && !allProcessors.isEmpty())) {
                     hasProcessorPath = true;
-                } else if (remaining.isEmpty()) {
-                    opts.add("-proc:none");
-                    apFiltered = true;
-                } else {
-                    opts.add("-processorpath");
-                    opts.add(joinPaths(existingApPaths));
-                    opts.add("-processor");
-                    opts.add(String.join(",", remaining));
-                    opts.add("-proc:full");
-                    hasProcessorPath = true;
-                    apFiltered = true;
+                } else if (!allProcessors.isEmpty()) {
+                    var remaining = new ArrayList<String>(allProcessors.size());
+                    for (String proc : allProcessors) {
+                        if (!isMetadataOnlyProcessor(proc)) {
+                            remaining.add(proc);
+                        }
+                    }
+                    if (remaining.size() == allProcessors.size()) {
+                        hasProcessorPath = true;
+                    } else if (remaining.isEmpty()) {
+                        apFiltered = true;
+                    } else {
+                        hasProcessorPath = true;
+                        apFiltered = true;
+                        filteredProcessors = remaining;
+                    }
                 }
             }
+        }
+
+        if (hasProcessorPath) {
+            opts.add("-processorpath");
+            opts.add(String.join(File.pathSeparator, existingApStrings));
+            if (filteredProcessors != null) {
+                opts.add("-processor");
+                opts.add(String.join(",", filteredProcessors));
+            }
+            opts.add("-proc:full");
+        } else {
+            opts.add("-proc:none");
         }
 
         boolean canPool = !unitHasModuleInfo;
@@ -462,17 +456,6 @@ final class JavacOptions {
             }
         }
         return false;
-    }
-
-    private static String joinPaths(List<Path> paths) {
-        var sb = new StringBuilder();
-        for (int i = 0, n = paths.size(); i < n; i++) {
-            if (i > 0) {
-                sb.append(File.pathSeparatorChar);
-            }
-            sb.append(paths.get(i).toString());
-        }
-        return sb.toString();
     }
 
     private static List<String> inspectApJar(Path jarPath) {

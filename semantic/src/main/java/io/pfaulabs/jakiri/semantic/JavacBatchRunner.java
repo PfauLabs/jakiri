@@ -497,7 +497,7 @@ final class JavacBatchRunner {
         boolean pooled = opts.canPoolFileManager();
         StandardJavaFileManager stdFm;
         if (pooled) {
-            stdFm = fmPool.acquire(req.compiler(), new FmKey(false, opts.releaseFlag(), encodingName), charset);
+            stdFm = fmPool.acquire(req.compiler(), new FmKey(opts.releaseFlag(), encodingName), charset);
             try {
                 if (!opts.hasClasspath()) {
                     stdFm.setLocation(StandardLocation.CLASS_PATH, List.of());

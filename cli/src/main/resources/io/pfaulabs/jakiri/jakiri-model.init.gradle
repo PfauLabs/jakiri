@@ -160,16 +160,13 @@ def isSafeCompilerArg = { String arg ->
         arg.startsWith('--patch-module')
 }
 
+def newCanon = {
+    def cache = new HashMap<File, String>()
+    return { File f -> cache.computeIfAbsent(f) { it.canonicalPath } }
+}
+
 def modelSpec = { Project project ->
-    def canonCache = new HashMap<File, String>()
-    def canon = { File f ->
-        String p = canonCache.get(f)
-        if (p == null) {
-            p = f.canonicalPath
-            canonCache.put(f, p)
-        }
-        p
-    }
+    def canon = newCanon()
     def model = new TreeMap()
     model.formatVersion = 1
     model.jakiriVersion = jakiriVersion
@@ -302,15 +299,7 @@ def modelSpec = { Project project ->
 }
 
 def writeModel = { Map spec, File out ->
-    def canonCache = new HashMap<File, String>()
-    def canon = { File f ->
-        String p = canonCache.get(f)
-        if (p == null) {
-            p = f.canonicalPath
-            canonCache.put(f, p)
-        }
-        p
-    }
+    def canon = newCanon()
     def model = new TreeMap(spec.model)
     def units = []
     spec.units.each { u ->

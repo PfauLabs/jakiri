@@ -57,53 +57,39 @@ public final class OverwideVisibilityRule {
             boolean allWithinTopLevel = ownerTop != null;
             String declPkg = d.packageName();
 
+            Set<String> subtree = null;
+            List<String> targetKeys;
             if (isType) {
-                var subtree = new HashSet<String>();
+                subtree = new HashSet<>();
                 collectSubtreeKeys(program, d.key(), subtree);
-                List<String> orderedKeys;
                 if (subtree.size() == 1) {
-                    orderedKeys = List.of(d.key());
+                    targetKeys = List.of(d.key());
                 } else {
-                    orderedKeys = new ArrayList<>(subtree);
-                    Collections.sort(orderedKeys);
-                }
-                outer:
-                for (var k : orderedKeys) {
-                    for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
-                        var from = r.fromDeclKey();
-                        if (from != null && subtree.contains(from)) continue;
-                        var fe = program.filesByPath.get(r.pos().file());
-                        var fromPkg = fe != null ? fe.file().packageName() : "";
-                        if (!declPkg.equals(fromPkg)) {
-                            hasCrossPkg = true;
-                            break outer;
-                        }
-                        if (firstRef == null) firstRef = r.pos();
-                        refCount++;
-                        if (allWithinTopLevel) {
-                            if (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache))) {
-                                allWithinTopLevel = false;
-                            }
-                        }
-                    }
+                    targetKeys = new ArrayList<>(subtree);
+                    Collections.sort(targetKeys);
                 }
             } else {
-                var memberKey = d.key();
-                for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
+                targetKeys = List.of(d.key());
+            }
+
+            outer:
+            for (var k : targetKeys) {
+                for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
                     var from = r.fromDeclKey();
-                    if (memberKey.equals(from)) continue;
+                    if (subtree != null ? (from != null && subtree.contains(from)) : d.key().equals(from)) {
+                        continue;
+                    }
                     var fe = program.filesByPath.get(r.pos().file());
                     var fromPkg = fe != null ? fe.file().packageName() : "";
                     if (!declPkg.equals(fromPkg)) {
                         hasCrossPkg = true;
-                        break;
+                        break outer;
                     }
                     if (firstRef == null) firstRef = r.pos();
                     refCount++;
-                    if (allWithinTopLevel) {
-                        if (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache))) {
-                            allWithinTopLevel = false;
-                        }
+                    if (allWithinTopLevel
+                            && (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache)))) {
+                        allWithinTopLevel = false;
                     }
                 }
             }

@@ -290,7 +290,7 @@ final class UnitCache {
         return cacheDir.resolve(key.substring(0, 2)).resolve(key + ".jku");
     }
 
-    private static MessageDigest sha256() {
+    static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
@@ -302,7 +302,7 @@ final class UnitCache {
         return sha256().digest(input);
     }
 
-    private static final class HashWriter {
+    static final class HashWriter {
         private final MessageDigest md;
         private final byte[] tmp = new byte[8];
 
@@ -363,6 +363,10 @@ final class UnitCache {
 
         void writeBytes(byte[] bytes) {
             writeInt(bytes.length);
+            md.update(bytes);
+        }
+
+        void writeRaw(byte[] bytes) {
             md.update(bytes);
         }
     }

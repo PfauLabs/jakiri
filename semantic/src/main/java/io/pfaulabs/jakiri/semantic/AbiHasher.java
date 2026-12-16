@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.semantic;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
@@ -41,12 +40,12 @@ final class AbiHasher {
     private AbiHasher() {}
 
     static String hash(Map<String, byte[]> bytecode) {
-        MessageDigest md = sha256();
+        MessageDigest md = UnitCache.sha256();
         if (bytecode != null && !bytecode.isEmpty()) {
             Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm
                     ? tm
                     : new TreeMap<>(bytecode);
-            var out = new DigestSink(md);
+            var out = new UnitCache.HashWriter(md);
             for (var entry : sorted.entrySet()) {
                 out.writeString(entry.getKey());
                 byte[] classBytes = entry.getValue();
@@ -62,15 +61,7 @@ final class AbiHasher {
         return HexFormat.of().formatHex(md.digest());
     }
 
-    private static MessageDigest sha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
-    }
-
-    private static void hashCanonicalClass(byte[] bytes, DigestSink out) throws AbiParseException {
+    private static void hashCanonicalClass(byte[] bytes, UnitCache.HashWriter out) throws AbiParseException {
         var r = new ByteReader(bytes);
         if (r.s4() != CLASSFILE_MAGIC) {
             throw new AbiParseException("Invalid classfile magic");
@@ -103,47 +94,8 @@ final class AbiHasher {
             classBuf.writeBytes(cp.className(iface));
         }
 
-        // Fields
-        int fieldsCount = r.u2();
-        classBuf.writeByte((byte) 'F');
-        for (int i = 0; i < fieldsCount; i++) {
-            int fFlags = r.u2();
-            int fName = r.u2();
-            int fDesc = r.u2();
-            int fAttrCount = r.u2();
-            boolean skip = (fFlags & (ACC_PRIVATE | ACC_SYNTHETIC)) == (ACC_PRIVATE | ACC_SYNTHETIC);
-            if (skip) {
-                skipAttributes(r, fAttrCount);
-            } else {
-                classBuf.writeByte((byte) 1);
-                classBuf.writeShort(fFlags);
-                classBuf.writeBytes(cp.utf8(fName));
-                classBuf.writeBytes(cp.utf8(fDesc));
-                hashAttributes(r, fAttrCount, cp, classBuf);
-            }
-        }
-        classBuf.writeByte((byte) 0);
-
-        // Methods
-        int methodsCount = r.u2();
-        classBuf.writeByte((byte) 'M');
-        for (int i = 0; i < methodsCount; i++) {
-            int mFlags = r.u2();
-            int mName = r.u2();
-            int mDesc = r.u2();
-            int mAttrCount = r.u2();
-            boolean skip = (mFlags & (ACC_PRIVATE | ACC_SYNTHETIC)) == (ACC_PRIVATE | ACC_SYNTHETIC);
-            if (skip) {
-                skipAttributes(r, mAttrCount);
-            } else {
-                classBuf.writeByte((byte) 1);
-                classBuf.writeShort(mFlags);
-                classBuf.writeBytes(cp.utf8(mName));
-                classBuf.writeBytes(cp.utf8(mDesc));
-                hashAttributes(r, mAttrCount, cp, classBuf);
-            }
-        }
-        classBuf.writeByte((byte) 0);
+        hashMembers(r, cp, classBuf, (byte) 'F');
+        hashMembers(r, cp, classBuf, (byte) 'M');
 
         // Class attributes
         int classAttrCount = r.u2();
@@ -151,6 +103,29 @@ final class AbiHasher {
         hashAttributes(r, classAttrCount, cp, classBuf);
 
         out.writeRaw(classBuf.buf.toByteArray());
+    }
+
+    private static void hashMembers(ByteReader r, ConstantPool cp, ByteSink classBuf, byte marker)
+            throws AbiParseException {
+        int count = r.u2();
+        classBuf.writeByte(marker);
+        for (int i = 0; i < count; i++) {
+            int flags = r.u2();
+            int name = r.u2();
+            int desc = r.u2();
+            int attrCount = r.u2();
+            boolean skip = (flags & (ACC_PRIVATE | ACC_SYNTHETIC)) == (ACC_PRIVATE | ACC_SYNTHETIC);
+            if (skip) {
+                skipAttributes(r, attrCount);
+            } else {
+                classBuf.writeByte((byte) 1);
+                classBuf.writeShort(flags);
+                classBuf.writeBytes(cp.utf8(name));
+                classBuf.writeBytes(cp.utf8(desc));
+                hashAttributes(r, attrCount, cp, classBuf);
+            }
+        }
+        classBuf.writeByte((byte) 0);
     }
 
     private static void skipAttributes(ByteReader r, int count) throws AbiParseException {
@@ -382,29 +357,8 @@ final class AbiHasher {
             out.writeBytes(reqVer == 0 ? null : cp.utf8(reqVer));
         }
 
-        int exportsCount = r.u2();
-        out.writeInt(exportsCount);
-        for (int i = 0; i < exportsCount; i++) {
-            out.writeBytes(cp.packageName(r.u2()));
-            out.writeShort(r.u2());
-            int toCount = r.u2();
-            out.writeInt(toCount);
-            for (int j = 0; j < toCount; j++) {
-                out.writeBytes(cp.moduleName(r.u2()));
-            }
-        }
-
-        int opensCount = r.u2();
-        out.writeInt(opensCount);
-        for (int i = 0; i < opensCount; i++) {
-            out.writeBytes(cp.packageName(r.u2()));
-            out.writeShort(r.u2());
-            int toCount = r.u2();
-            out.writeInt(toCount);
-            for (int j = 0; j < toCount; j++) {
-                out.writeBytes(cp.moduleName(r.u2()));
-            }
-        }
+        hashModulePackageTargets(r, cp, out);
+        hashModulePackageTargets(r, cp, out);
 
         int usesCount = r.u2();
         out.writeInt(usesCount);
@@ -640,34 +594,18 @@ final class AbiHasher {
         }
     }
 
-    private static final class DigestSink {
-        private final MessageDigest md;
-        private final byte[] tmp4 = new byte[4];
-
-        DigestSink(MessageDigest md) {
-            this.md = md;
-        }
-
-        void writeByte(byte b) {
-            md.update(b);
-        }
-
-        void writeInt(int v) {
-            tmp4[0] = (byte) (v >>> 24);
-            tmp4[1] = (byte) (v >>> 16);
-            tmp4[2] = (byte) (v >>> 8);
-            tmp4[3] = (byte) v;
-            md.update(tmp4, 0, 4);
-        }
-
-        void writeString(String s) {
-            byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
-            writeInt(bytes.length);
-            md.update(bytes);
-        }
-
-        void writeRaw(byte[] bytes) {
-            md.update(bytes);
+    private static void hashModulePackageTargets(ByteReader r, ConstantPool cp, ByteSink out)
+            throws AbiParseException {
+        int count = r.u2();
+        out.writeInt(count);
+        for (int i = 0; i < count; i++) {
+            out.writeBytes(cp.packageName(r.u2()));
+            out.writeShort(r.u2());
+            int toCount = r.u2();
+            out.writeInt(toCount);
+            for (int j = 0; j < toCount; j++) {
+                out.writeBytes(cp.moduleName(r.u2()));
+            }
         }
     }
 
