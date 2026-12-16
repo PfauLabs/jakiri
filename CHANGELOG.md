@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Scan compiled non-Java sibling bytecode directories (`build/classes/{kotlin,groovy,scala}/`) via a zero-dependency streaming JVM `.class` Constant Pool reader so cross-language references, interface calls, field accesses, and subclasses/SAM lambdas in mixed-language builds no longer trigger false positives in `unused-contract-member`, `unwired-code`, `write-only-state`, `inert-config-field`, `overwide-visibility`, and `single-impl-abstraction` (#7, #8).
+
+### Changed
+
+- Major whole-program analysis speedup without changing diagnostics (#9): added bounded DAG-parallel `javac` compilation, ABI-hashed per-unit disk fact cache (`JAKIRI_NO_CACHE=1` to bypass), smart annotation-processor filtering with automatic `-proc:full` fallback (`JAKIRI_FULL_AP=1`), pooled `StandardJavaFileManager`s, leaf no-`generate()` bytecode eviction, incremental `JavacExtractor.Session` for `jakiri fix`, `O(1)` lookup indices in `:cli`, faster Gradle model loading (`--parallel`, compact JSON, external model cache), and `UP-TO-DATE` inputs/stamp on `jakiriCheck`.
+
 ## [0.2.1] - 2026-12-16
 
 ### Changed
