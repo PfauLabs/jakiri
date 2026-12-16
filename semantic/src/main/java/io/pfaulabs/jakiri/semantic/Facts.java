@@ -6,13 +6,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.experimental.UtilityClass;
 
 /**
  * Versioned, pointer-free, totally ordered semantic facts extracted by the frontend.
  * Only {@code semantic/} constructs these from javac trees; {@code cli/} consumes them purely.
  */
+@UtilityClass
 public final class Facts {
-    private Facts() {}
 
     private static Set<String> sortedSet(Set<String> items) {
         return Collections.unmodifiableSet(new TreeSet<>(items));

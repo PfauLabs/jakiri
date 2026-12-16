@@ -13,13 +13,14 @@ import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports non-API, non-override methods that simply forward their arguments unchanged to another
  * method without adding validation, translation, logging, or framework behavior.
  */
+@UtilityClass
 public final class PassThroughRule {
-    private PassThroughRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("pass-through");

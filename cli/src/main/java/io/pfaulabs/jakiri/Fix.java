@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.experimental.UtilityClass;
 
 /**
  * Mechanical autofixer ({@code jakiri fix}) matching the OneMoreLint safety contract:
@@ -29,6 +30,7 @@ import java.util.TreeMap;
  * overlap/containment handling, in-memory javac verification with recursive bisection,
  * and {@code --dry-run} support without modifying disk.
  */
+@UtilityClass
 final class Fix {
     private static final List<String> FIX_ORDER = List.of(
             "unwired-code",
@@ -37,7 +39,6 @@ final class Fix {
             "overwide-visibility"
     );
 
-    private Fix() {}
 
     record BrokenCandidate(String label, String error) {}
 

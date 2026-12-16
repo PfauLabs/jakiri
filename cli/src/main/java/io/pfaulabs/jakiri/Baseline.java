@@ -11,14 +11,15 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reads and writes OneMoreLint v1 baseline files ({@code { "version": 1, "findings": [...] }}).
  */
+@UtilityClass
 final class Baseline {
     private static final int VERSION = 1;
 
-    private Baseline() {}
 
     static Set<String> readFingerprints(Path path) {
         if (!Files.isRegularFile(path)) {

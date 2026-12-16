@@ -9,13 +9,14 @@ import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports fields (and internal collections/atomics) that are written to or mutated across the
  * build but never read anywhere.
  */
+@UtilityClass
 public final class WriteOnlyStateRule {
-    private WriteOnlyStateRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("write-only-state");

@@ -7,14 +7,15 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports production Java source files exceeding 800 lines of non-comment code.
  */
+@UtilityClass
 public final class LongFileRule {
     private static final int LIMIT = 800;
 
-    private LongFileRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("long-file");

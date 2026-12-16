@@ -32,11 +32,13 @@ import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
+import lombok.experimental.UtilityClass;
 
 /**
  * Compiler option assembly, annotation-processor filtering, source collection/overlay helpers,
  * file-manager pooling, JPMS helpers, and stdout redirection shared by {@link JavacBatchRunner}.
  */
+@UtilityClass
 final class JavacOptions {
     private static final int MAX_REPORTED_ERRORS = 30;
     private static final int HOST_JAVA_FEATURE = Runtime.version().feature();
@@ -62,7 +64,6 @@ final class JavacOptions {
     private static int stdoutRedirectDepth = 0;
     private static PrintStream savedStdout = null;
 
-    private JavacOptions() {}
 
     record SourceEntry(
             Path path,

@@ -7,13 +7,14 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports internal methods/constructors whose {@code @Nullable} or {@code Optional<T>} parameters
  * or return types are never actually null/empty across every call site or return path in the build.
  */
+@UtilityClass
 public final class OverwideContractRule {
-    private OverwideContractRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("overwide-contract");

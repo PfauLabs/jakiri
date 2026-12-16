@@ -24,6 +24,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Content-addressed per-unit disk cache storing {@link UnitFacts}, string literal FQ names,
@@ -34,15 +36,12 @@ import java.util.stream.Stream;
  * {@code $TMPDIR/jakiri-units-v1}). Disabled when {@code -Djakiri.noCache=true} or
  * {@code JAKIRI_NO_CACHE=1}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class UnitCache {
     static final int CACHE_FORMAT_VERSION = 2;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final Path cacheDir; // null when disabled
-
-    private UnitCache(Path cacheDir) {
-        this.cacheDir = cacheDir;
-    }
 
     static UnitCache defaultInstance() {
         if (isDisabledByEnvOrProperty()) {
@@ -302,13 +301,10 @@ final class UnitCache {
         return sha256().digest(input);
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     static final class HashWriter {
         private final MessageDigest md;
         private final byte[] tmp = new byte[8];
-
-        HashWriter(MessageDigest md) {
-            this.md = md;
-        }
 
         void writeByte(byte b) {
             md.update(b);

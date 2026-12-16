@@ -9,14 +9,15 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports internal interfaces and abstract classes with only a single implementation across the
  * entire build (including tests). Stays silent on published APIs, mocked types, proxy interfaces,
  * sealed hierarchies, and framework-annotated abstractions.
  */
+@UtilityClass
 public final class SingleImplAbstractionRule {
-    private SingleImplAbstractionRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("single-impl-abstraction");

@@ -20,6 +20,8 @@ import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Walks attributed javac {@link CompilationUnitTree}s using only public {@code jdk.compiler} APIs
@@ -135,6 +137,7 @@ final class AstExtractor {
                 || p.contains("/src/integrationTest/") || p.startsWith("src/integrationTest/");
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private final class FileWalker extends TreePathScanner<Void, Void> {
         private final String relPath;
         private final String[] lines;
@@ -152,26 +155,6 @@ final class AstExtractor {
         private final Map<MethodTree, Boolean> methodHasAllOf = new HashMap<>();
         private int blockingSchedulerDepth;
         private int virtualThreadDepth;
-
-        FileWalker(
-                String relPath,
-                String[] lines,
-                SourceLocator locator,
-                String packageName,
-                boolean isTestUnit,
-                boolean fileIsGenerated,
-                List<SuppressAnnotationFact> suppressAnnotations,
-                Collector out
-        ) {
-            this.relPath = relPath;
-            this.lines = lines;
-            this.locator = locator;
-            this.packageName = packageName;
-            this.isTestUnit = isTestUnit;
-            this.fileIsGenerated = fileIsGenerated;
-            this.suppressAnnotations = suppressAnnotations;
-            this.out = out;
-        }
 
         private String currentDeclKey() {
             return declKeyStack.peek();

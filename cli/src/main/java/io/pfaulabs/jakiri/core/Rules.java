@@ -8,15 +8,15 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import lombok.experimental.UtilityClass;
 
 /**
  * Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
  * and documentation URLs.
  */
+@UtilityClass
 public final class Rules {
     public static final String DOCS_BASE = "https://github.com/PfauLabs/jakiri/blob/main";
-
-    private Rules() {}
 
     public enum Profile {
         SLOP("slop"),

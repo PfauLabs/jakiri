@@ -6,10 +6,12 @@ import com.sun.source.util.TreeScanner;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import lombok.experimental.UtilityClass;
 
 /**
  * Pure AST matching and inspection helpers shared by {@link CatchAnalyzer}.
  */
+@UtilityClass
 final class CatchAstMatchers {
     static final Set<String> BENIGN_PROBE_EXCEPTIONS = Set.of(
             "java.lang.NumberFormatException",
@@ -43,7 +45,6 @@ final class CatchAstMatchers {
             "atinfo", "atwarn", "aterror", "atdebug", "attrace"
     );
 
-    private CatchAstMatchers() {}
 
     static boolean receiverEndsWith(ExpressionTree recv, String suffix) {
         if (recv instanceof IdentifierTree id) {

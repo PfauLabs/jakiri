@@ -15,10 +15,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 /**
  * Binary serializer and deserializer for {@link CachedUnit} entries stored by {@link UnitCache}.
  */
+@UtilityClass
 final class UnitFactsCodec {
     private static final int HEADER_MAGIC = 0x4A4B5543; // "JKUC"
     private static final int FOOTER_MAGIC = 0x4A4B5545; // "JKUE"
@@ -37,7 +41,6 @@ final class UnitFactsCodec {
     private static final AccessorStyle[] ACCESSOR_STYLES = AccessorStyle.values();
     private static final LoggerKind[] LOGGER_KINDS = LoggerKind.values();
 
-    private UnitFactsCodec() {}
 
     static void writeEntry(DataOutputStream fileOut, CachedUnit entry) throws IOException {
         var bodyBytes = new ByteArrayOutputStream(8192);
@@ -796,14 +799,11 @@ final class UnitFactsCodec {
         return buf;
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class BodyWriter {
         final DataOutputStream out;
         final List<String> strings = new ArrayList<>();
         private final Map<String, Integer> pool = new HashMap<>();
-
-        BodyWriter(DataOutputStream out) {
-            this.out = out;
-        }
 
         void writeStr(String s) throws IOException {
             if (s == null) {
@@ -820,14 +820,10 @@ final class UnitFactsCodec {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class BodyReader {
         final DataInputStream in;
         private final String[] table;
-
-        BodyReader(DataInputStream in, String[] table) {
-            this.in = in;
-            this.table = table;
-        }
 
         String readStr() throws IOException {
             int id = in.readInt();

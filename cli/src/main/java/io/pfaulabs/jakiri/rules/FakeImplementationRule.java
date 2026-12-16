@@ -8,13 +8,14 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports reachable production methods whose body is a placeholder stub
  * ({@code throw new UnsupportedOperationException("TODO...")}, empty TODO body, or stub return with TODO).
  */
+@UtilityClass
 public final class FakeImplementationRule {
-    private FakeImplementationRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("fake-implementation");

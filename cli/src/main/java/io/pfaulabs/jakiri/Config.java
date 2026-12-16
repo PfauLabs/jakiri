@@ -13,15 +13,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import lombok.experimental.UtilityClass;
 
 /**
  * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
  * {@code jakiri { }} DSL.
  */
+@UtilityClass
 final class Config {
     private static final String FILE_NAME = "jakiri.toml";
 
-    private Config() {}
 
     static Configuration resolve(Path projectRoot, Configuration dslConfig) {
         var tomlPath = projectRoot.resolve(FILE_NAME);

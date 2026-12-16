@@ -10,17 +10,18 @@ import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports {@code Thread.sleep} (outside polling loops and concurrent worker tasks) and uninjected
  * wall-clock reads ({@code Instant.now()}, {@code System.currentTimeMillis()}) inside test assertions.
  */
+@UtilityClass
 public final class TimeInTestRule {
     private static final List<String> SLOW_SUITE_MARKERS = List.of(
             "integration", "functional", "e2e", "acceptance", "perf", "benchmark", "load", "stress", "soak", "smoke"
     );
 
-    private TimeInTestRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("time-in-test");

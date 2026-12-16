@@ -7,13 +7,14 @@ import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports catch blocks that silently swallow exceptions (empty catch, log-and-swallow, fallback
  * return without propagating) or catch {@code InterruptedException} without restoring interrupt status.
  */
+@UtilityClass
 public final class SilentExceptionRule {
-    private SilentExceptionRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("silent-exception");
