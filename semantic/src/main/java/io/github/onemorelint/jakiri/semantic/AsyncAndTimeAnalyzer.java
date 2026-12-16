@@ -76,16 +76,12 @@ final class AsyncAndTimeAnalyzer {
             kind = TimeCallKind.WALL_CLOCK;
         }
         if (kind == null) return null;
-        var fq = ownerFq + "." + methodName;
-
-        var inAssertion = isInsideAssertion(callPath);
-        var inPollingLoop = isInsidePollingLoop(callPath);
-        var inWorkerTask = isInsideWorkerTask(callPath);
-        var inTimeoutOrNoAssert = isInTimeoutOrNoAssertTest(callPath);
-        return new TimeCallFact(
-                relPath, fromDeclKey, pos, fq, kind,
-                inAssertion, inPollingLoop, inWorkerTask, inTimeoutOrNoAssert
-        );
+        if (kind == TimeCallKind.WALL_CLOCK) {
+            if (!isInsideAssertion(callPath)) return null;
+        } else if (isInsidePollingLoop(callPath) || isInsideWorkerTask(callPath) || isInTimeoutOrNoAssertTest(callPath)) {
+            return null;
+        }
+        return new TimeCallFact(relPath, fromDeclKey, pos, ownerFq + "." + methodName, kind);
     }
 
     private static boolean isZeroDurationArg(List<? extends ExpressionTree> args) {

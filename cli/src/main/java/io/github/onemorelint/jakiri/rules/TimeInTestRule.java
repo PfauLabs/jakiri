@@ -48,12 +48,7 @@ public final class TimeInTestRule {
                 if (enclosing != null && enclosing.decl().body() != null && enclosing.decl().body().hasClockParam()) {
                     continue;
                 }
-                if (tc.kind() == TimeCallKind.SLEEP
-                        && (tc.inPollingLoop() || tc.inWorkerTask() || tc.inTimeoutOrNoAssertTest()
-                        || (enclosing != null && enclosing.decl().isOverride()))) {
-                    continue;
-                }
-                if (tc.kind() == TimeCallKind.WALL_CLOCK && !tc.inAssertion()) {
+                if (tc.kind() == TimeCallKind.SLEEP && enclosing != null && enclosing.decl().isOverride()) {
                     continue;
                 }
 

@@ -276,9 +276,7 @@ public final class Facts {
 
     public enum ArgNullability {
         NON_NULL,
-        NULLABLE,
         OPTIONAL_OF,
-        OPTIONAL_OTHER,
         UNKNOWN
     }
 
@@ -351,11 +349,7 @@ public final class Facts {
             String fromDeclKey,
             Pos pos,
             String calleeFqName,
-            TimeCallKind kind,
-            boolean inAssertion,
-            boolean inPollingLoop,
-            boolean inWorkerTask,
-            boolean inTimeoutOrNoAssertTest
+            TimeCallKind kind
     ) {}
 
     public record PackageDepFact(

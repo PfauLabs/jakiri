@@ -14,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -250,21 +249,14 @@ final class SymbolKeys {
         return Visibility.PACKAGE;
     }
 
-    private static boolean hasNullableMirror(AnnotatedConstruct construct) {
-        for (var am : construct.getAnnotationMirrors()) {
+    private static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
+        if (mirror == null) return false;
+        for (var am : mirror.getAnnotationMirrors()) {
             if (NULLABLE_SIMPLE_NAMES.contains(am.getAnnotationType().asElement().getSimpleName().toString())) {
                 return true;
             }
         }
         return false;
-    }
-
-    static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
-        return mirror != null && hasNullableMirror(mirror);
-    }
-
-    static boolean hasNullableAnnotation(Element el) {
-        return el != null && (hasNullableMirror(el) || hasNullableTypeAnnotation(el.asType()));
     }
 
     static boolean hasAnnotation(List<AnnotationFact> annos, String fqName) {

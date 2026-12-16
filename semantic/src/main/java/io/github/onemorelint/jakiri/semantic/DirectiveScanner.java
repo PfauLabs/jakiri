@@ -66,6 +66,7 @@ final class DirectiveScanner {
 
     record ScanResult(
             LineTable lineTable,
+            String[] lines,
             int codeLines,
             boolean isGenerated,
             List<DirectiveFact> directives
@@ -226,7 +227,7 @@ final class DirectiveScanner {
             }
             lineOffset += rawLine.length() + 1; // +1 for '\n'
         }
-        return new ScanResult(table, codeLines, generated, result);
+        return new ScanResult(table, lines, codeLines, generated, result);
     }
 
     private static DirectiveFact tryParseComment(

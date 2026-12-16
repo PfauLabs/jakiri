@@ -240,7 +240,7 @@ final class CatchAnalyzer {
             var recv = ms.getExpression();
             if ((m.equals("getMessage") || m.equals("getLocalizedMessage") || m.equals("toString"))
                     && mi.getArguments().isEmpty()
-                    && isExceptionRef(recv, catchVar)) {
+                    && isExceptionRef(recv, Set.of(catchVar))) {
                 return true;
             }
             if ((m.equals("toLowerCase") || m.equals("toUpperCase") || m.equals("trim") || m.equals("strip"))
@@ -251,12 +251,12 @@ final class CatchAnalyzer {
         return false;
     }
 
-    private static boolean isExceptionRef(ExpressionTree expr, String catchVar) {
-        if (expr instanceof ParenthesizedTree pt) return isExceptionRef(pt.getExpression(), catchVar);
-        if (expr instanceof IdentifierTree id && id.getName().contentEquals(catchVar)) return true;
+    private static boolean isExceptionRef(ExpressionTree expr, Set<String> vars) {
+        if (expr instanceof ParenthesizedTree pt) return isExceptionRef(pt.getExpression(), vars);
+        if (expr instanceof IdentifierTree id && vars.contains(id.getName().toString())) return true;
         if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms
                 && ms.getIdentifier().contentEquals("getCause") && mi.getArguments().isEmpty()) {
-            return isExceptionRef(ms.getExpression(), catchVar);
+            return isExceptionRef(ms.getExpression(), vars);
         }
         return false;
     }
@@ -340,7 +340,6 @@ final class CatchAnalyzer {
         var erasedUsesMessage = false;
         var reWrapsUnchecked = false;
         var hasErrorHandlerCall = false;
-        var callsInitCause = block.toString().contains(".initCause(" + varName + ")");
         var causeVars = new TreeSet<String>();
         causeVars.add(varName);
 
@@ -357,7 +356,9 @@ final class CatchAnalyzer {
                     var thrownPath = new TreePath(new TreePath(new TreePath(catchPath, block), tt), expr);
                     var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
                     var usesMessage = argsUseExceptionText(nc.getArguments(), varName);
-                    if (!passesVar && !callsInitCause && (usesMessage || !nc.getArguments().isEmpty())) {
+                    if (!passesVar
+                            && (usesMessage || !nc.getArguments().isEmpty())
+                            && !block.toString().contains(".initCause(" + varName + ")")) {
                         var thrownTm = trees.getTypeMirror(thrownPath);
                         if (symbols.hasThrowableCauseConstructor(thrownTm)) {
                             erasedThrowPos = locator.treePos(tt);
@@ -416,7 +417,9 @@ final class CatchAnalyzer {
                 || isCloneMethodCatch(catchPath, caughtTypes)
                 || (onlyLogs && !printsToConsole && !caughtTypes.isEmpty()
                 && caughtTypes.stream().allMatch(BENIGN_PROBE_EXCEPTIONS::contains));
-        var inCleanupOrBoundary = isCleanupOrBoundaryContext(catchPath);
+        var inCleanupOrBoundary = onlyLogs
+                && (printsToConsole || !logsExceptionObject)
+                && isCleanupOrBoundaryContext(catchPath);
 
         return new CatchFact(
                 relPath, fromDeclKey, locator.treePos(node), caughtTypes, varName,
@@ -451,7 +454,7 @@ final class CatchAnalyzer {
             }
             if (leaf instanceof MethodTree mt) {
                 var n = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (n.equals("close") || n.equals("shutdown") || n.equals("destroy") || n.equals("stop")
+                if (n.equals("stop")
                         || n.equals("run") || n.equals("main") || n.equals("onapplicationevent")
                         || n.equals("onshutdown") || n.startsWith("close") || n.startsWith("cleanup")
                         || n.startsWith("shutdown") || n.startsWith("destroy")
@@ -505,7 +508,7 @@ final class CatchAnalyzer {
             Set<String> causeVars
     ) {
         for (var arg : args) {
-            if (isCauseVarOrGetCause(arg, causeVars)) {
+            if (isExceptionRef(arg, causeVars)) {
                 return true;
             }
             if (referencesAnyIdent(arg, causeVars)) {
@@ -516,17 +519,6 @@ final class CatchAnalyzer {
             }
         }
         return false;
-    }
-
-    private static boolean isCauseVarOrGetCause(ExpressionTree expr, Set<String> causeVars) {
-        if (expr instanceof IdentifierTree id && causeVars.contains(id.getName().toString())) {
-            return true;
-        }
-        return expr instanceof MethodInvocationTree mi
-                && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("getCause")
-                && ms.getExpression() instanceof IdentifierTree id
-                && causeVars.contains(id.getName().toString());
     }
 
     private static boolean referencesAnyIdent(Tree tree, Set<String> names) {
@@ -615,7 +607,7 @@ final class CatchAnalyzer {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 for (var arg : node.getArguments()) {
-                    if (isCauseVarOrGetCause(arg, causeVars)) {
+                    if (isExceptionRef(arg, causeVars)) {
                         found[0] = true;
                     }
                 }

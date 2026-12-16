@@ -86,7 +86,6 @@ final class AstExtractor {
     ) {
         var scan = DirectiveScanner.scan(relPath, sourceText);
         var locator = new SourceLocator(cu, positions, relPath, sourceText, scan.lineTable());
-        var lines = sourceText.split("\n", -1);
         var generated = fileIsGenerated || scan.isGenerated();
         var pkg = cu.getPackageName() != null ? cu.getPackageName().toString() : "";
 
@@ -96,7 +95,7 @@ final class AstExtractor {
         }
 
         var suppressAnnotations = new ArrayList<SuppressAnnotationFact>();
-        new FileWalker(relPath, lines, locator, pkg, isTestUnit, generated, suppressAnnotations, out)
+        new FileWalker(relPath, scan.lines(), locator, pkg, isTestUnit, generated, suppressAnnotations, out)
                 .scan(new TreePath(cu), null);
 
         out.files.add(new FileFact(
@@ -284,7 +283,7 @@ final class AstExtractor {
                     && owner.getRecordComponents().stream().anyMatch(rc -> rc.getSimpleName().equals(ee.getSimpleName()));
             var bodyFact = bodyAnalyzer.analyzeBody(
                     node, getCurrentPath(), ee, owner, annos, isCtor, isOverride,
-                    isRecordAccessor, isTestUnit, declPos, locator
+                    isRecordAccessor, isTestUnit, retType, declPos, locator
             );
 
             out.declarations.add(new DeclFact(
