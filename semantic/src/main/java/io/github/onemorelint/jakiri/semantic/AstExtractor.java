@@ -95,19 +95,13 @@ final class AstExtractor {
             extractModuleInfo(cu.getModule(), out);
         }
 
-        var imports = new ArrayList<ImportFact>();
-        for (var imp : cu.getImports()) {
-            var qn = imp.getQualifiedIdentifier().toString();
-            imports.add(new ImportFact(qn, imp.isStatic(), qn.endsWith(".*"), locator.treePos(imp)));
-        }
-
         var suppressAnnotations = new ArrayList<SuppressAnnotationFact>();
         new FileWalker(relPath, lines, locator, pkg, isTestUnit, generated, suppressAnnotations, out)
                 .scan(new TreePath(cu), null);
 
         out.files.add(new FileFact(
                 relPath, pkg, scan.codeLines(), generated,
-                isTestUnit || isTestPath(relPath), imports, scan.directives(), suppressAnnotations
+                isTestUnit || isTestPath(relPath), scan.directives(), suppressAnnotations
         ));
     }
 
@@ -185,7 +179,7 @@ final class AstExtractor {
             if (fqName.isEmpty()) {
                 var pos = locator.treePos(node);
                 for (var s : symbols.directSupertypesOf(te)) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), s, s, SymbolKeys.simpleName(s), RefKind.ANONYMOUS_IMPL, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), s, s, RefKind.ANONYMOUS_IMPL, pos, null, false));
                     recordPackageDep(s, pos.line());
                 }
                 return super.visitClass(node, p);
@@ -198,8 +192,8 @@ final class AstExtractor {
                 case ANNOTATION_TYPE -> DeclKind.ANNOTATION;
                 default -> DeclKind.CLASS;
             };
-            var annos = symbols.extractAnnotations(node.getModifiers(), te, locator);
-            extractSuppressWarnings(node.getModifiers(), node, typeStack.isEmpty());
+            var annos = symbols.extractAnnotations(node.getModifiers(), te);
+            extractSuppressWarnings(node.getModifiers(), node);
 
             var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
@@ -212,7 +206,7 @@ final class AstExtractor {
             var nPos = locator.namePos(node, te.getSimpleName().toString());
             var supers = symbols.directSupertypesOf(te);
             for (var s : supers) {
-                out.references.add(new RefFact(relPath, key, s, s, SymbolKeys.simpleName(s), RefKind.SUPER, nPos, null, false));
+                out.references.add(new RefFact(relPath, key, s, s, RefKind.SUPER, nPos, null, false));
                 recordPackageDep(s, nPos.line());
             }
 
@@ -222,7 +216,7 @@ final class AstExtractor {
                     te.getModifiers().contains(Modifier.STATIC),
                     te.getModifiers().contains(Modifier.ABSTRACT) || kind == DeclKind.INTERFACE,
                     te.getModifiers().contains(Modifier.FINAL) || kind == DeclKind.RECORD || kind == DeclKind.ENUM,
-                    false, false, synthetic, generated, false, annos, supers, List.of(),
+                    false, synthetic, generated, false, annos, supers, List.of(),
                     null, List.of(), null, true, isConfig, null
             ));
 
@@ -231,7 +225,7 @@ final class AstExtractor {
                     out.declarations.add(new DeclFact(
                             symbols.symbolKey(rc), DeclKind.RECORD_COMPONENT, rc.getSimpleName().toString(),
                             fqName + "." + rc.getSimpleName(), key, fqName, packageName, nPos, declPos,
-                            Visibility.PRIVATE, false, false, true, false, false, false, generated, false,
+                            Visibility.PRIVATE, false, false, true, false, false, generated, false,
                             List.of(), List.of(), List.of(), null, List.of(),
                             symbols.toTypeFact(rc.asType(), null, locator), true, false, null
                     ));
@@ -261,8 +255,8 @@ final class AstExtractor {
             var ownerKey = symbols.symbolKey(owner);
             var isCtor = ee.getKind() == ElementKind.CONSTRUCTOR;
             var displayName = isCtor ? owner.getSimpleName().toString() : ee.getSimpleName().toString();
-            var annos = symbols.extractAnnotations(node.getModifiers(), ee, locator);
-            extractSuppressWarnings(node.getModifiers(), node, false);
+            var annos = symbols.extractAnnotations(node.getModifiers(), ee);
+            extractSuppressWarnings(node.getModifiers(), node);
 
             var synthetic = isSyntheticMethod(node, ee, displayName, annos);
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
@@ -301,7 +295,6 @@ final class AstExtractor {
                     ee.getModifiers().contains(Modifier.ABSTRACT),
                     ee.getModifiers().contains(Modifier.FINAL),
                     ee.getModifiers().contains(Modifier.NATIVE),
-                    ee.getModifiers().contains(Modifier.SYNCHRONIZED),
                     synthetic || isRecordAccessor, generated, isOverride, annos, List.of(), overridden,
                     retType, params, null, true, false, bodyFact
             ));
@@ -326,13 +319,13 @@ final class AstExtractor {
                     && !owner.getQualifiedName().toString().isEmpty()) {
                 var ownerFq = owner.getQualifiedName().toString();
                 var key = symbols.symbolKey(ve);
-                var annos = symbols.extractAnnotations(node.getModifiers(), ve, locator);
-                extractSuppressWarnings(node.getModifiers(), node, false);
+                var annos = symbols.extractAnnotations(node.getModifiers(), ve);
+                extractSuppressWarnings(node.getModifiers(), node);
 
                 if (SymbolKeys.hasAnyAnnotation(annos, MOCK_FIELD_ANNOTATIONS)) {
                     var mocked = symbols.erasedTypeName(ve.asType());
                     if (!mocked.isEmpty()) {
-                        out.calls.add(new CallFact(relPath, currentDeclKey(), null, locator.treePos(node), List.of(), mocked, null));
+                        out.calls.add(new CallFact(null, List.of(), mocked));
                     }
                 }
                 if (SymbolKeys.hasAnnotation(annos, "org.springframework.beans.factory.annotation.Value")
@@ -352,7 +345,7 @@ final class AstExtractor {
                         locator.namePos(node, ve.getSimpleName().toString()), locator.treePos(node),
                         SymbolKeys.visibilityOf(ve.getModifiers()),
                         ve.getModifiers().contains(Modifier.STATIC), false,
-                        ve.getModifiers().contains(Modifier.FINAL), false, false,
+                        ve.getModifiers().contains(Modifier.FINAL), false,
                         synthetic, generated, false, annos, List.of(), List.of(), null, List.of(),
                         symbols.toTypeFact(ve.asType(), node.getModifiers(), locator), initPure, false, null
                 ));
@@ -381,7 +374,7 @@ final class AstExtractor {
                 }
                 methodName = ee.getSimpleName().toString();
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, methodName, RefKind.CALL, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.CALL, pos, null, false));
                     recordPackageDep(ownerFq, pos.line());
                 }
 
@@ -396,7 +389,7 @@ final class AstExtractor {
                             out.references.add(new RefFact(
                                     relPath, currentDeclKey(), fk,
                                     ve.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "",
-                                    ve.getSimpleName().toString(), RefKind.MUTATE_COLLECTION, pos,
+                                    RefKind.MUTATE_COLLECTION, pos,
                                     locator.enclosingStatementPos(getCurrentPath()),
                                     SourceLocator.areAllArgsPure(node.getArguments())
                             ));
@@ -404,24 +397,15 @@ final class AstExtractor {
                     }
                 }
 
-                var argNulls = new ArrayList<ArgNullability>(node.getArguments().size());
-                for (var arg : node.getArguments()) {
-                    argNulls.add(bodyAnalyzer.classifyArgNullability(arg, new TreePath(getCurrentPath(), arg)));
-                }
+                var argNulls = classifyArgs(node.getArguments());
                 var mockedType = detectMockedType(ownerFq, methodName, node.getArguments());
                 var reflectiveClass = detectReflectiveClassLiteral(ownerFq, methodName, node.getArguments());
                 if (reflectiveClass != null) out.stringLiteralFqNames.add(reflectiveClass);
-                out.calls.add(new CallFact(relPath, currentDeclKey(), targetKey, pos, argNulls, mockedType, reflectiveClass));
+                out.calls.add(new CallFact(targetKey, argNulls, mockedType));
 
                 var tc = asyncTimeAnalyzer.detectTimeCall(relPath, currentDeclKey(), ownerFq, methodName, node, getCurrentPath(), pos);
                 if (tc != null) out.timeCalls.add(tc);
-                if (!asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, methodName, ee)
-                        && !isCompletedAllOfJoin(ownerFq, methodName, getCurrentPath())) {
-                    out.blockingCalls.add(new BlockingCallFact(
-                            relPath, currentDeclKey(), pos, ownerFq + "." + methodName,
-                            asyncStack.peek(), blockingSchedulerDepth > 0, virtualThreadDepth > 0
-                    ));
-                }
+                recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
             }
 
             var lambdaAsync = asyncTimeAnalyzer.detectInvocationAsyncContext(ownerFq, methodName, node);
@@ -446,16 +430,12 @@ final class AstExtractor {
                 var targetKey = symbols.symbolKey(ee);
                 var ownerFq = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, "<init>", RefKind.NEW, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.NEW, pos, null, false));
                     if (!ownerFq.isEmpty()) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), ownerFq, ownerFq, SymbolKeys.simpleName(ownerFq), RefKind.TYPE, pos, null, false));
+                        out.references.add(new RefFact(relPath, currentDeclKey(), ownerFq, ownerFq, RefKind.TYPE, pos, null, false));
                         recordPackageDep(ownerFq, pos.line());
                     }
-                    var argNulls = new ArrayList<ArgNullability>(node.getArguments().size());
-                    for (var arg : node.getArguments()) {
-                        argNulls.add(bodyAnalyzer.classifyArgNullability(arg, new TreePath(getCurrentPath(), arg)));
-                    }
-                    out.calls.add(new CallFact(relPath, currentDeclKey(), targetKey, pos, argNulls, null, null));
+                    out.calls.add(new CallFact(targetKey, classifyArgs(node.getArguments()), null));
                 }
             }
             return super.visitNewClass(node, p);
@@ -468,7 +448,7 @@ final class AstExtractor {
                 var fq = te.getQualifiedName().toString();
                 if (!fq.isEmpty()) {
                     var pos = locator.treePos(node);
-                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, te.getSimpleName().toString(), RefKind.ANONYMOUS_IMPL, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
                 }
             }
             return super.visitLambdaExpression(node, p);
@@ -480,19 +460,32 @@ final class AstExtractor {
                 var pos = locator.treePos(node);
                 var targetKey = symbols.symbolKey(ee);
                 var ownerFq = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
+                var methodName = ee.getSimpleName().toString();
                 if (targetKey != null) {
-                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, ee.getSimpleName().toString(), RefKind.METHOD_REF, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), targetKey, ownerFq, RefKind.METHOD_REF, pos, null, false));
                     recordPackageDep(ownerFq, pos.line());
                 }
-                if (!asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, ee.getSimpleName().toString(), ee)
-                        && !isCompletedAllOfJoin(ownerFq, ee.getSimpleName().toString(), getCurrentPath())) {
-                    out.blockingCalls.add(new BlockingCallFact(
-                            relPath, currentDeclKey(), pos, ownerFq + "." + ee.getSimpleName(),
-                            asyncStack.peek(), blockingSchedulerDepth > 0, virtualThreadDepth > 0
-                    ));
-                }
+                recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
             }
             return super.visitMemberReference(node, p);
+        }
+
+        private List<ArgNullability> classifyArgs(List<? extends ExpressionTree> args) {
+            var argNulls = new ArrayList<ArgNullability>(args.size());
+            for (var arg : args) {
+                argNulls.add(bodyAnalyzer.classifyArgNullability(arg, new TreePath(getCurrentPath(), arg)));
+            }
+            return argNulls;
+        }
+
+        private void recordBlockingCallIfAsync(String ownerFq, String methodName, ExecutableElement ee, Pos pos) {
+            if (!asyncStack.isEmpty() && asyncTimeAnalyzer.isBlockingCall(ownerFq, methodName, ee)
+                    && !isCompletedAllOfJoin(ownerFq, methodName, getCurrentPath())) {
+                out.blockingCalls.add(new BlockingCallFact(
+                        relPath, currentDeclKey(), pos, ownerFq + "." + methodName,
+                        asyncStack.peek(), blockingSchedulerDepth > 0, virtualThreadDepth > 0
+                ));
+            }
         }
 
         @Override
@@ -508,7 +501,7 @@ final class AstExtractor {
                 if (tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
                     var fq = te.getQualifiedName().toString();
                     var pos = locator.treePos(node);
-                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, te.getSimpleName().toString(), RefKind.CLASS_LITERAL, pos, null, false));
+                    out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.CLASS_LITERAL, pos, null, false));
                     recordPackageDep(fq, pos.line());
                 }
             } else {
@@ -523,7 +516,7 @@ final class AstExtractor {
             if (tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
                 var fq = te.getQualifiedName().toString();
                 var pos = locator.treePos(node);
-                out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, te.getSimpleName().toString(), RefKind.ANNOTATION, pos, null, false));
+                out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.ANNOTATION, pos, null, false));
                 recordPackageDep(fq, pos.line());
             }
             return super.visitAnnotation(node, p);
@@ -583,7 +576,7 @@ final class AstExtractor {
                     var te = (TypeElement) el;
                     var fq = te.getQualifiedName().toString();
                     if (!fq.isEmpty()) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, te.getSimpleName().toString(), RefKind.TYPE, pos, null, false));
+                        out.references.add(new RefFact(relPath, currentDeclKey(), fq, fq, RefKind.TYPE, pos, null, false));
                         recordPackageDep(fq, pos.line());
                     }
                 }
@@ -597,14 +590,14 @@ final class AstExtractor {
                     if (isWrite && !isCompound) {
                         var kind = isAliasParameterAssign(path) ? RefKind.ALIAS_WRITE : RefKind.WRITE;
                         out.references.add(new RefFact(
-                                relPath, currentDeclKey(), key, ownerFq, ve.getSimpleName().toString(),
+                                relPath, currentDeclKey(), key, ownerFq,
                                 kind, pos, locator.enclosingStatementPos(path), isWriteStatementPure(path)
                         ));
                     } else if (isCompound) {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, ve.getSimpleName().toString(), RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, ve.getSimpleName().toString(), RefKind.READ, pos, null, false));
+                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
+                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
                     } else {
-                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, ve.getSimpleName().toString(), RefKind.READ, pos, null, false));
+                        out.references.add(new RefFact(relPath, currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
                     }
                     recordPackageDep(ownerFq, pos.line());
                 }
@@ -623,7 +616,7 @@ final class AstExtractor {
             return false;
         }
 
-        private void extractSuppressWarnings(ModifiersTree mods, Tree targetTree, boolean topType) {
+        private void extractSuppressWarnings(ModifiersTree mods, Tree targetTree) {
             if (mods == null) return;
             var covers = locator.treePos(targetTree);
             for (var at : mods.getAnnotations()) {
@@ -633,7 +626,7 @@ final class AstExtractor {
                 var aPos = locator.treePos(at);
                 var reason = DirectiveScanner.findAdjacentReason(lines, aPos.line());
                 if (reason == null) reason = DirectiveScanner.findAdjacentReason(lines, covers.line());
-                suppressAnnotations.add(new SuppressAnnotationFact(aPos, covers, vals, reason, topType));
+                suppressAnnotations.add(new SuppressAnnotationFact(aPos, covers, vals, reason));
             }
         }
 

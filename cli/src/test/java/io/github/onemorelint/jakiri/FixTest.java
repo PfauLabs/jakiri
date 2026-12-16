@@ -16,9 +16,9 @@ import org.junit.jupiter.api.io.TempDir;
 final class FixTest {
     private static BuildModel singleUnitModel(Path dir) {
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         return new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
     }

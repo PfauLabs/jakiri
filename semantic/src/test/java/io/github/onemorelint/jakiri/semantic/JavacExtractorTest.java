@@ -26,9 +26,9 @@ final class JavacExtractorTest {
             boolean isTest
     ) {
         return new UnitModel(
-                projectPath + "/" + sourceSet, projectPath, sourceSet, root, root.resolve("build"),
+                projectPath + "/" + sourceSet, projectPath, sourceSet,
                 isTest, false, List.of(javaDir), List.of(), otherSourceDirs, resourceDirs,
-                List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of()
         );
     }
 
@@ -257,11 +257,11 @@ final class JavacExtractorTest {
 
             assertThat(uf.references())
                     .anySatisfy(r -> {
-                        assertThat(r.targetName()).isEqualTo("aliased");
+                        assertThat(r.targetKey()).endsWith("#aliased");
                         assertThat(r.kind()).isEqualTo(RefKind.ALIAS_WRITE);
                     })
                     .anySatisfy(r -> {
-                        assertThat(r.targetName()).isEqualTo("own");
+                        assertThat(r.targetKey()).endsWith("#own");
                         assertThat(r.kind()).isEqualTo(RefKind.MUTATE_COLLECTION);
                         assertThat(r.writePure()).isTrue();
                     });

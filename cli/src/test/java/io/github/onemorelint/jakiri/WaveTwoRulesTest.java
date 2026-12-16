@@ -31,9 +31,9 @@ final class WaveTwoRulesTest {
         }
         var units = new java.util.ArrayList<BuildModel.UnitModel>();
         units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main", root, root.resolve("build"),
+                ":/main", ":", "main",
                 false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         ));
         if (!testFiles.isEmpty()) {
             var testSrc = root.resolve("src/test/java");
@@ -43,9 +43,9 @@ final class WaveTwoRulesTest {
                 Files.writeString(p, e.getValue());
             }
             units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test", root, root.resolve("build"),
+                    ":/test", ":", "test",
                     true, false, List.of(testSrc), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of(), 21, null
+                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of()
             ));
         }
         var model = new BuildModel(root, units, Set.of(), Set.of(), List.of(), List.of(), List.of());

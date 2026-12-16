@@ -36,9 +36,9 @@ final class RulesSuiteTest {
         }
         var units = new ArrayList<BuildModel.UnitModel>();
         units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         ));
         if (!testFiles.isEmpty()) {
             Files.createDirectories(testSrc);
@@ -48,9 +48,9 @@ final class RulesSuiteTest {
                 Files.writeString(p, e.getValue());
             }
             units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test", dir, dir.resolve("build"),
+                    ":/test", ":", "test",
                     true, false, List.of(testSrc), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of(), 21, null
+                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of()
             ));
         }
         var model = new BuildModel(dir, units, Set.of(), Set.of(), List.of(), List.of(), List.of());
@@ -666,9 +666,9 @@ final class RulesSuiteTest {
         }
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Config.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();

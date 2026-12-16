@@ -43,9 +43,9 @@ final class SuppressionsAndRenderTest {
                 """);
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Config.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
@@ -106,9 +106,9 @@ final class SuppressionsAndRenderTest {
                 """);
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
         var report = Analyzer.analyze(

@@ -139,11 +139,8 @@ final class GradleModelLoader {
 
         record RawProject(
                 String projectPath,
-                Path projectDir,
                 Path buildDir,
                 boolean isLibrary,
-                Integer jdkVersion,
-                Path jdkHome,
                 List<String> mainClasses,
                 List<String> manifestClasses,
                 Map<String, List<Path>> artifacts,
@@ -165,12 +162,9 @@ final class GradleModelLoader {
                             + " (current is " + Version.CURRENT + ")");
                 }
                 String projectPath = obj.requireString("projectPath");
-                Path projectDir = Path.of(obj.requireString("projectDir"));
+                obj.requireString("projectDir");
                 Path buildDir = Path.of(obj.requireString("buildDir"));
                 boolean isLibrary = obj.boolOr("isLibrary", false);
-                Integer jdkVersion = obj.intOrNull("jdkVersion");
-                String jdkHomeStr = obj.string("jdkHome");
-                Path jdkHome = jdkHomeStr == null ? null : Path.of(jdkHomeStr);
                 List<String> mainClasses = obj.stringList("mainClasses");
                 List<String> manifestClasses = obj.stringList("manifestClasses");
 
@@ -189,7 +183,7 @@ final class GradleModelLoader {
                     }
                 }
                 projects.put(projectPath, new RawProject(
-                        projectPath, projectDir, buildDir, isLibrary, jdkVersion, jdkHome,
+                        projectPath, buildDir, isLibrary,
                         mainClasses, manifestClasses, artifacts, rawUnits
                 ));
             } catch (IOException | IllegalArgumentException e) {
@@ -318,8 +312,6 @@ final class GradleModelLoader {
                         unitId,
                         rp.projectPath(),
                         ss,
-                        rp.projectDir(),
-                        rp.buildDir(),
                         isTest,
                         rp.isLibrary(),
                         javaDirs,
@@ -333,9 +325,7 @@ final class GradleModelLoader {
                         uo.string("sourceCompatibility"),
                         uo.string("targetCompatibility"),
                         uo.string("encoding"),
-                        uo.stringList("compilerArgs"),
-                        rp.jdkVersion(),
-                        rp.jdkHome()
+                        uo.stringList("compilerArgs")
                 ));
             }
         }

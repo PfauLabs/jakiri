@@ -32,8 +32,6 @@ public record BuildModel(
             String unitId,
             String projectPath,
             String sourceSet,
-            Path projectDir,
-            Path buildDir,
             boolean isTest,
             boolean isLibrary,
             List<Path> javaDirs,
@@ -47,9 +45,7 @@ public record BuildModel(
             String sourceCompatibility,
             String targetCompatibility,
             String encoding,
-            List<String> compilerArgs,
-            Integer jdkVersion,
-            Path jdkHome
+            List<String> compilerArgs
     ) {
         public UnitModel {
             javaDirs = List.copyOf(javaDirs);

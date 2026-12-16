@@ -9,14 +9,10 @@ import java.util.TreeSet;
  * Only {@code semantic/} constructs these from javac trees; {@code cli/} consumes them purely.
  */
 public final class Facts {
-    static final int FORMAT_VERSION = 1;
-
     private Facts() {}
 
     public record ProgramFacts(
-            int formatVersion,
             List<UnitFacts> units,
-            Set<String> excludedProjects,
             Set<String> usedByExcluded,
             List<String> mainClasses,
             List<String> manifestClasses,
@@ -25,7 +21,6 @@ public final class Facts {
     ) {
         public ProgramFacts {
             units = List.copyOf(units);
-            excludedProjects = Set.copyOf(new TreeSet<>(excludedProjects));
             usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
             mainClasses = List.copyOf(mainClasses);
             manifestClasses = List.copyOf(manifestClasses);
@@ -64,8 +59,6 @@ public final class Facts {
             boolean isLibrary,
             boolean hasReflectiveSerializer,
             boolean hasDaggerOrGuice,
-            boolean hasSpring,
-            boolean hasLombok,
             boolean hasModuleInfo,
             Set<String> jpmsExportedPackages,
             Set<String> jpmsServiceProviders,
@@ -104,23 +97,14 @@ public final class Facts {
             int codeLines,
             boolean isGenerated,
             boolean isTestFile,
-            List<ImportFact> imports,
             List<DirectiveFact> directives,
             List<SuppressAnnotationFact> suppressAnnotations
     ) {
         public FileFact {
-            imports = List.copyOf(imports);
             directives = List.copyOf(directives);
             suppressAnnotations = List.copyOf(suppressAnnotations);
         }
     }
-
-    record ImportFact(
-            String qualifiedName,
-            boolean isStatic,
-            boolean isWildcard,
-            Pos pos
-    ) {}
 
     public enum DirectiveKind {
         LINE,
@@ -146,8 +130,7 @@ public final class Facts {
             Pos pos,
             Pos coversPos,
             List<String> values,
-            String adjacentReason,
-            boolean onFileOrTopType
+            String adjacentReason
     ) {
         public SuppressAnnotationFact {
             values = List.copyOf(values);
@@ -177,7 +160,6 @@ public final class Facts {
     public record AnnotationFact(
             String fqName,
             String simpleName,
-            Pos pos,
             List<String> stringArgs
     ) {
         public AnnotationFact {
@@ -191,8 +173,7 @@ public final class Facts {
             boolean isNullableAnnotated,
             Pos nullableAnnotationPos,
             boolean isOptional,
-            boolean isPrimitive,
-            boolean isVoid
+            boolean isPrimitive
     ) {}
 
     public record ParamFact(
@@ -246,7 +227,6 @@ public final class Facts {
             boolean isAbstract,
             boolean isFinal,
             boolean isNative,
-            boolean isSynchronized,
             boolean isSynthetic,
             boolean isGenerated,
             boolean isOverride,
@@ -288,7 +268,6 @@ public final class Facts {
             String fromDeclKey,
             String targetKey,
             String targetOwnerFqName,
-            String targetName,
             RefKind kind,
             Pos pos,
             Pos statementPos,
@@ -304,13 +283,9 @@ public final class Facts {
     }
 
     public record CallFact(
-            String fromFile,
-            String fromDeclKey,
             String targetKey,
-            Pos pos,
             List<ArgNullability> argNullabilities,
-            String mockedTypeFqName,
-            String reflectiveClassLiteral
+            String mockedTypeFqName
     ) {
         public CallFact {
             argNullabilities = List.copyOf(argNullabilities);
