@@ -8,6 +8,7 @@ import java.util.TreeMap;
 
 public record Configuration(
         String profile,
+        List<String> ignoreProfiles,
         List<String> only,
         List<String> ignore,
         List<String> exclude,
@@ -15,9 +16,10 @@ public record Configuration(
         Map<String, Boolean> ruleEnabled
 ) implements Serializable {
     public static final Configuration EMPTY =
-            new Configuration(null, List.of(), List.of(), List.of(), List.of(), Map.of());
+            new Configuration(null, List.of(), List.of(), List.of(), List.of(), List.of(), Map.of());
 
     public Configuration {
+        ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);
         only = only == null ? List.of() : List.copyOf(only);
         ignore = ignore == null ? List.of() : List.copyOf(ignore);
         exclude = exclude == null ? List.of() : List.copyOf(exclude);
@@ -26,7 +28,7 @@ public record Configuration(
     }
 
     public boolean isEmpty() {
-        return profile == null && only.isEmpty() && ignore.isEmpty()
+        return profile == null && ignoreProfiles.isEmpty() && only.isEmpty() && ignore.isEmpty()
                 && exclude.isEmpty() && excludePaths.isEmpty() && ruleEnabled.isEmpty();
     }
 }

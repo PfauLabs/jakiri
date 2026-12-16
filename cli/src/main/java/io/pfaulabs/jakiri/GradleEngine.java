@@ -20,6 +20,7 @@ public final class GradleEngine implements Engine {
                 request.modelDir(),
                 isFix ? "text" : nonBlankOr(request.format(), "text"),
                 nonBlankOr(request.profile(), null),
+                request.ignoreProfiles() == null ? List.of() : request.ignoreProfiles(),
                 request.only() == null ? List.of() : request.only(),
                 request.ignore() == null ? List.of() : request.ignore(),
                 request.exclude() == null ? List.of() : request.exclude(),

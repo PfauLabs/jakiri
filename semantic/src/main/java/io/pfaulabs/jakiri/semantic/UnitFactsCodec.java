@@ -34,6 +34,8 @@ final class UnitFactsCodec {
     private static final ArgNullability[] ARG_NULLABILITIES = ArgNullability.values();
     private static final AsyncContext[] ASYNC_CONTEXTS = AsyncContext.values();
     private static final TimeCallKind[] TIME_CALL_KINDS = TimeCallKind.values();
+    private static final AccessorStyle[] ACCESSOR_STYLES = AccessorStyle.values();
+    private static final LoggerKind[] LOGGER_KINDS = LoggerKind.values();
 
     private UnitFactsCodec() {}
 
@@ -118,6 +120,8 @@ final class UnitFactsCodec {
         w.out.writeBoolean(u.isLibrary());
         w.out.writeBoolean(u.hasReflectiveSerializer());
         w.out.writeBoolean(u.hasDaggerOrGuice());
+        w.out.writeBoolean(u.hasLombok());
+        w.out.writeInt(u.effectiveLanguageLevel());
         w.out.writeBoolean(u.hasModuleInfo());
         writeStringSet(w, u.jpmsExportedPackages());
         writeStringSet(w, u.jpmsServiceProviders());
@@ -132,6 +136,7 @@ final class UnitFactsCodec {
         writeStringSet(w, u.configClassFqNames());
         writeList(w, u.throwSites(), UnitFactsCodec::writeThrowFact);
         writeList(w, u.messageMatches(), UnitFactsCodec::writeMessageMatchFact);
+        writeList(w, u.classStructures(), UnitFactsCodec::writeClassStructureFact);
     }
 
     private static UnitFacts readUnitFacts(BodyReader r) throws IOException {
@@ -143,6 +148,8 @@ final class UnitFactsCodec {
                 r.in.readBoolean(),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readInt(),
                 r.in.readBoolean(),
                 readStringSet(r),
                 readStringSet(r),
@@ -156,7 +163,8 @@ final class UnitFactsCodec {
                 readList(r, UnitFactsCodec::readPackageDepFact),
                 readStringSet(r),
                 readList(r, UnitFactsCodec::readThrowFact),
-                readList(r, UnitFactsCodec::readMessageMatchFact)
+                readList(r, UnitFactsCodec::readMessageMatchFact),
+                readList(r, UnitFactsCodec::readClassStructureFact)
         );
     }
 
@@ -533,6 +541,174 @@ final class UnitFactsCodec {
                 r.in.readBoolean(),
                 readList(r, BodyReader::readStr),
                 readList(r, UnitFactsCodec::readThrowFact)
+        );
+    }
+
+    private static void writeClassStructureFact(BodyWriter w, ClassStructureFact cs) throws IOException {
+        w.writeStr(cs.classKey());
+        w.out.writeBoolean(cs.extendsObject());
+        w.out.writeBoolean(cs.isStaticNested());
+        w.out.writeBoolean(cs.isInnerNonStatic());
+        w.out.writeBoolean(cs.isFinal());
+        w.out.writeBoolean(cs.isSealed());
+        w.out.writeBoolean(cs.hasSynchronizedMembers());
+        w.out.writeBoolean(cs.hasCustomSerialization());
+        w.out.writeBoolean(cs.hasInstanceInitializerBlock());
+        w.out.writeBoolean(cs.hasNativeMethods());
+        w.out.writeBoolean(cs.hasMainMethod());
+        writeStringSet(w, cs.lombokAnnotations());
+        writeStringSet(w, cs.classAnnotations());
+        writeList(w, cs.instanceFields(), (bw, f) -> {
+            bw.writeStr(f.name());
+            bw.writeStr(f.key());
+            bw.writeStr(f.typeFq());
+            writeEnum(bw.out, f.visibility());
+            bw.out.writeBoolean(f.isFinal());
+            bw.out.writeBoolean(f.isVolatile());
+            bw.out.writeBoolean(f.isTransient());
+            bw.out.writeBoolean(f.hasInitializer());
+            bw.out.writeBoolean(f.isNonNullAnnotated());
+            writeStringSet(bw, f.lombokAnnotations());
+            writeStringSet(bw, f.otherAnnotations());
+            writePos(bw, f.pos());
+        });
+        w.out.writeInt(cs.staticFieldCount());
+        w.out.writeInt(cs.staticMethodCount());
+        w.out.writeInt(cs.instanceMethodCount());
+        writeList(w, cs.loggerFields(), (bw, lf) -> {
+            bw.writeStr(lf.fieldName());
+            bw.writeStr(lf.fieldKey());
+            writeEnum(bw.out, lf.kind());
+            writePos(bw, lf.pos());
+        });
+        writeList(w, cs.constructors(), (bw, c) -> {
+            bw.writeStr(c.key());
+            writeEnum(bw.out, c.visibility());
+            writePos(bw, c.pos());
+            bw.out.writeInt(c.paramCount());
+            bw.out.writeBoolean(c.hasAnnotations());
+            bw.out.writeBoolean(c.hasAnnotatedParams());
+            bw.out.writeBoolean(c.callsSuperWithArgs());
+            bw.out.writeBoolean(c.callsThis());
+            bw.out.writeBoolean(c.isEmptyBody());
+            bw.out.writeBoolean(c.isUnsupportedThrowOnly());
+            bw.out.writeBoolean(c.isPureFieldAssignment());
+            writeList(bw, c.assignedFieldNames(), BodyWriter::writeStr);
+            bw.out.writeBoolean(c.assignsAllRequiredFieldsInOrder());
+            bw.out.writeBoolean(c.assignsAllLombokFieldsInOrder());
+            bw.out.writeBoolean(c.recordCompatibleCanonical());
+            bw.out.writeBoolean(c.recordCompatibleDelegating());
+        });
+        writeList(w, cs.accessors(), (bw, a) -> {
+            bw.writeStr(a.methodKey());
+            bw.writeStr(a.methodName());
+            bw.writeStr(a.fieldName());
+            writeEnum(bw.out, a.style());
+            writeEnum(bw.out, a.visibility());
+            bw.out.writeBoolean(a.isOverride());
+            bw.out.writeBoolean(a.hasAnnotations());
+            bw.out.writeBoolean(a.isSynchronized());
+            bw.out.writeBoolean(a.typeMatchesField());
+            writePos(bw, a.pos());
+        });
+        w.out.writeBoolean(cs.hasBoilerplateEquals());
+        writePos(w, cs.equalsPos());
+        w.out.writeBoolean(cs.hasBoilerplateHashCode());
+        writePos(w, cs.hashCodePos());
+        w.out.writeBoolean(cs.hasBoilerplateToString());
+        writePos(w, cs.toStringPos());
+        writeList(w, cs.builderCandidates(), (bw, b) -> {
+            bw.writeStr(b.builderClassKey());
+            bw.writeStr(b.builderSimpleName());
+            writePos(bw, b.pos());
+            bw.out.writeInt(b.matchingFieldCount());
+            bw.out.writeInt(b.setterMethodCount());
+            bw.out.writeBoolean(b.hasBuildMethod());
+        });
+    }
+
+    private static ClassStructureFact readClassStructureFact(BodyReader r) throws IOException {
+        return new ClassStructureFact(
+                r.readStr(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                r.in.readBoolean(),
+                readStringSet(r),
+                readStringSet(r),
+                readList(r, br -> new FieldStructureFact(
+                        br.readStr(),
+                        br.readStr(),
+                        br.readStr(),
+                        readEnum(br.in, VISIBILITIES),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        readStringSet(br),
+                        readStringSet(br),
+                        readPos(br)
+                )),
+                r.in.readInt(),
+                r.in.readInt(),
+                r.in.readInt(),
+                readList(r, br -> new LoggerFieldFact(
+                        br.readStr(),
+                        br.readStr(),
+                        readEnum(br.in, LOGGER_KINDS),
+                        readPos(br)
+                )),
+                readList(r, br -> new CtorStructureFact(
+                        br.readStr(),
+                        readEnum(br.in, VISIBILITIES),
+                        readPos(br),
+                        br.in.readInt(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        readList(br, BodyReader::readStr),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean()
+                )),
+                readList(r, br -> new AccessorFact(
+                        br.readStr(),
+                        br.readStr(),
+                        br.readStr(),
+                        readEnum(br.in, ACCESSOR_STYLES),
+                        readEnum(br.in, VISIBILITIES),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        br.in.readBoolean(),
+                        readPos(br)
+                )),
+                r.in.readBoolean(),
+                readPos(r),
+                r.in.readBoolean(),
+                readPos(r),
+                r.in.readBoolean(),
+                readPos(r),
+                readList(r, br -> new BuilderCandidateFact(
+                        br.readStr(),
+                        br.readStr(),
+                        readPos(br),
+                        br.in.readInt(),
+                        br.in.readInt(),
+                        br.in.readBoolean()
+                ))
         );
     }
 

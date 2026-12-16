@@ -14,6 +14,7 @@ import lombok.experimental.UtilityClass;
 final class TomlParser {
     Configuration parse(String text, String source) {
         String profile = null;
+        var ignoreProfiles = List.<String>of();
         var only = List.<String>of();
         var ignore = List.<String>of();
         var exclude = List.<String>of();
@@ -74,6 +75,7 @@ final class TomlParser {
 
             switch (key) {
                 case "profile" -> profile = parseString(val, source, i);
+                case "ignore_profiles" -> ignoreProfiles = parseStringList(val, source, i);
                 case "only" -> only = parseStringList(val, source, i);
                 case "ignore" -> ignore = parseStringList(val, source, i);
                 case "exclude" -> exclude = parseStringList(val, source, i);
@@ -82,7 +84,7 @@ final class TomlParser {
             }
         }
 
-        return new Configuration(profile, only, ignore, exclude, excludePaths, ruleEnabled);
+        return new Configuration(profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled);
     }
 
     private static String stripComment(String line) {

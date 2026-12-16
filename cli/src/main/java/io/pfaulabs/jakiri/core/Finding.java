@@ -68,5 +68,14 @@ public final class Finding {
             findings = List.copyOf(findings);
             notes = List.copyOf(notes);
         }
+
+        public boolean hasFailureFindings() {
+            for (var item : findings) {
+                if (item.rule().severity() != Rules.Severity.INFO) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

@@ -36,7 +36,11 @@ public final class TextRenderer {
         for (var i = 0; i < report.findings().size(); i++) {
             var f = report.findings().get(i);
             if (i > 0) sb.append('\n');
-            var sevColor = f.rule().severity() == Rules.Severity.ERROR ? BOLD_RED : BOLD_YELLOW;
+            var sevColor = switch (f.rule().severity()) {
+                case ERROR -> BOLD_RED;
+                case WARNING -> BOLD_YELLOW;
+                case INFO -> BOLD_CYAN;
+            };
             sb.append(paint(color, sevColor, f.rule().severity().id() + "[" + f.rule().name() + "]"))
                     .append(paint(color, BOLD, ": " + f.message()))
                     .append('\n');

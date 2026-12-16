@@ -41,6 +41,7 @@ import org.gradle.workers.WorkerExecutor;
 @DisableCachingByDefault(because = "Whole-program jakiri analysis runs fresh over the full build")
 public abstract class JakiriTask extends DefaultTask {
     private String ruleProfile;
+    private List<String> ignoreProfile = new ArrayList<>();
     private List<String> only = new ArrayList<>();
     private List<String> ignore = new ArrayList<>();
     private List<String> exclude = new ArrayList<>();
@@ -62,7 +63,7 @@ public abstract class JakiriTask extends DefaultTask {
     @Optional
     public abstract Property<Configuration> getDslConfiguration();
 
-    @Option(option = "rule-profile", description = "Rule profile: slop, architecture, experimental, or all")
+    @Option(option = "rule-profile", description = "Rule profile: slop, architecture, lombok, experimental, or all")
     public void setRuleProfile(String profile) {
         this.ruleProfile = profile;
     }
@@ -71,6 +72,16 @@ public abstract class JakiriTask extends DefaultTask {
     @Optional
     public String getRuleProfile() {
         return ruleProfile;
+    }
+
+    @Option(option = "ignore-profile", description = "Comma-separated rule profiles to skip")
+    public void setIgnoreProfile(List<String> ignoreProfile) {
+        this.ignoreProfile = ignoreProfile;
+    }
+
+    @Input
+    public List<String> getIgnoreProfile() {
+        return ignoreProfile;
     }
 
     @Option(option = "only", description = "Comma-separated rules to run")
@@ -135,6 +146,7 @@ public abstract class JakiriTask extends DefaultTask {
                     getModelDirPath().get(),
                     format,
                     ruleProfile,
+                    splitCsv(ignoreProfile),
                     splitCsv(only),
                     splitCsv(ignore),
                     splitCsv(exclude),

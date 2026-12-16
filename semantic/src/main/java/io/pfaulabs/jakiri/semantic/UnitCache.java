@@ -35,7 +35,7 @@ import java.util.stream.Stream;
  * {@code JAKIRI_NO_CACHE=1}.
  */
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 1;
+    static final int CACHE_FORMAT_VERSION = 2;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final Path cacheDir; // null when disabled

@@ -24,6 +24,8 @@ public abstract class JakiriExtension {
 
     public abstract Property<String> getProfile();
 
+    public abstract ListProperty<String> getIgnoreProfiles();
+
     public abstract ListProperty<String> getOnly();
 
     public abstract ListProperty<String> getIgnore();
@@ -50,6 +52,7 @@ public abstract class JakiriExtension {
         }
         var cfg = new Configuration(
                 getProfile().getOrNull(),
+                getIgnoreProfiles().getOrElse(List.of()),
                 getOnly().getOrElse(List.of()),
                 getIgnore().getOrElse(List.of()),
                 getExclude().getOrElse(List.of()),

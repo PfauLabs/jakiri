@@ -21,6 +21,7 @@ public final class Rules {
     public enum Profile {
         SLOP("slop"),
         ARCHITECTURE("architecture"),
+        LOMBOK("lombok"),
         EXPERIMENTAL("experimental");
 
         private final String id;
@@ -44,17 +45,24 @@ public final class Rules {
     }
 
     public enum Severity {
-        ERROR("error"),
-        WARNING("warning");
+        ERROR("error", "error"),
+        WARNING("warning", "warning"),
+        INFO("info", "note");
 
         private final String id;
+        private final String sarifLevel;
 
-        Severity(String id) {
+        Severity(String id, String sarifLevel) {
             this.id = id;
+            this.sarifLevel = sarifLevel;
         }
 
         public String id() {
             return id;
+        }
+
+        public String sarifLevel() {
+            return sarifLevel;
         }
     }
 
@@ -126,7 +134,23 @@ public final class Rules {
             new Rule("long-file", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
                     "Production source file exceeding 800 lines of code"),
             new Rule("wide-directory", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
-                    "Package directory containing more than 30 production Java files")
+                    "Package directory containing more than 30 production Java files"),
+            new Rule("class-could-be-record", Profile.SLOP, Severity.WARNING, "Boilerplate",
+                    "Immutable data-carrier class with no subclasses that can be replaced with a Java record"),
+            new Rule("lombok-utility-class", Profile.LOMBOK, Severity.WARNING, "Lombok",
+                    "Static-only utility class that can be replaced with Lombok @UtilityClass"),
+            new Rule("lombok-logger", Profile.LOMBOK, Severity.WARNING, "Lombok",
+                    "Hand-written static logger field that can be replaced with a Lombok logger annotation"),
+            new Rule("lombok-data-class", Profile.LOMBOK, Severity.WARNING, "Lombok",
+                    "Boilerplate data-carrier class that can be replaced with Lombok @Value or @Data"),
+            new Rule("lombok-constructor", Profile.LOMBOK, Severity.WARNING, "Lombok",
+                    "Hand-written field-assignment or empty constructor that can be replaced with a Lombok constructor annotation"),
+            new Rule("lombok-accessor", Profile.LOMBOK, Severity.INFO, "Lombok",
+                    "Hand-written trivial getter or setter methods that can be replaced with Lombok @Getter/@Setter"),
+            new Rule("lombok-standard-methods", Profile.LOMBOK, Severity.INFO, "Lombok",
+                    "Hand-written boilerplate equals/hashCode or toString that can be replaced with Lombok @EqualsAndHashCode/@ToString"),
+            new Rule("lombok-builder", Profile.LOMBOK, Severity.INFO, "Lombok",
+                    "Hand-written nested static Builder class that can be replaced with Lombok @Builder")
     );
 
     public static final Map<String, Rule> BY_NAME = buildIndex();

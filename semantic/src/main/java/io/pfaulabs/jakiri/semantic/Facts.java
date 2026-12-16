@@ -74,6 +74,8 @@ public final class Facts {
             boolean isLibrary,
             boolean hasReflectiveSerializer,
             boolean hasDaggerOrGuice,
+            boolean hasLombok,
+            int effectiveLanguageLevel,
             boolean hasModuleInfo,
             Set<String> jpmsExportedPackages,
             Set<String> jpmsServiceProviders,
@@ -87,7 +89,8 @@ public final class Facts {
             List<PackageDepFact> packageDeps,
             Set<String> configClassFqNames,
             List<ThrowFact> throwSites,
-            List<MessageMatchFact> messageMatches
+            List<MessageMatchFact> messageMatches,
+            List<ClassStructureFact> classStructures
     ) {
         public UnitFacts {
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
@@ -103,6 +106,7 @@ public final class Facts {
             configClassFqNames = sortedSet(configClassFqNames);
             throwSites = List.copyOf(throwSites);
             messageMatches = List.copyOf(messageMatches);
+            classStructures = List.copyOf(classStructures);
         }
     }
 
@@ -391,6 +395,151 @@ public final class Facts {
         public MessageMatchFact {
             tryCalleeKeys = List.copyOf(tryCalleeKeys);
             tryDirectThrows = List.copyOf(tryDirectThrows);
+        }
+    }
+
+    public enum AccessorStyle {
+        STANDARD_GET,
+        STANDARD_IS,
+        FLUENT_GET,
+        STANDARD_SET,
+        CHAINED_SET,
+        FLUENT_SET
+    }
+
+    public enum LoggerKind {
+        SLF4J("@Slf4j"),
+        LOG4J2("@Log4j2"),
+        JUL("@Log"),
+        COMMONS_LOG("@CommonsLog"),
+        JBOSS_LOG("@JBossLog");
+
+        private final String annotation;
+
+        LoggerKind(String annotation) {
+            this.annotation = annotation;
+        }
+
+        public String annotation() {
+            return annotation;
+        }
+    }
+
+    public record FieldStructureFact(
+            String name,
+            String key,
+            String typeFq,
+            Visibility visibility,
+            boolean isFinal,
+            boolean isVolatile,
+            boolean isTransient,
+            boolean hasInitializer,
+            boolean isNonNullAnnotated,
+            Set<String> lombokAnnotations,
+            Set<String> otherAnnotations,
+            Pos pos
+    ) {
+        public FieldStructureFact {
+            lombokAnnotations = sortedSet(lombokAnnotations);
+            otherAnnotations = sortedSet(otherAnnotations);
+        }
+    }
+
+    public record LoggerFieldFact(
+            String fieldName,
+            String fieldKey,
+            LoggerKind kind,
+            Pos pos
+    ) {}
+
+    public record CtorStructureFact(
+            String key,
+            Visibility visibility,
+            Pos pos,
+            int paramCount,
+            boolean hasAnnotations,
+            boolean hasAnnotatedParams,
+            boolean callsSuperWithArgs,
+            boolean callsThis,
+            boolean isEmptyBody,
+            boolean isUnsupportedThrowOnly,
+            boolean isPureFieldAssignment,
+            List<String> assignedFieldNames,
+            boolean assignsAllRequiredFieldsInOrder,
+            boolean assignsAllLombokFieldsInOrder,
+            boolean recordCompatibleCanonical,
+            boolean recordCompatibleDelegating
+    ) {
+        public CtorStructureFact {
+            assignedFieldNames = List.copyOf(assignedFieldNames);
+        }
+    }
+
+    public record AccessorFact(
+            String methodKey,
+            String methodName,
+            String fieldName,
+            AccessorStyle style,
+            Visibility visibility,
+            boolean isOverride,
+            boolean hasAnnotations,
+            boolean isSynchronized,
+            boolean typeMatchesField,
+            Pos pos
+    ) {
+        public boolean isGetter() {
+            return style == AccessorStyle.STANDARD_GET
+                    || style == AccessorStyle.STANDARD_IS
+                    || style == AccessorStyle.FLUENT_GET;
+        }
+    }
+
+    public record BuilderCandidateFact(
+            String builderClassKey,
+            String builderSimpleName,
+            Pos pos,
+            int matchingFieldCount,
+            int setterMethodCount,
+            boolean hasBuildMethod
+    ) {}
+
+    public record ClassStructureFact(
+            String classKey,
+            boolean extendsObject,
+            boolean isStaticNested,
+            boolean isInnerNonStatic,
+            boolean isFinal,
+            boolean isSealed,
+            boolean hasSynchronizedMembers,
+            boolean hasCustomSerialization,
+            boolean hasInstanceInitializerBlock,
+            boolean hasNativeMethods,
+            boolean hasMainMethod,
+            Set<String> lombokAnnotations,
+            Set<String> classAnnotations,
+            List<FieldStructureFact> instanceFields,
+            int staticFieldCount,
+            int staticMethodCount,
+            int instanceMethodCount,
+            List<LoggerFieldFact> loggerFields,
+            List<CtorStructureFact> constructors,
+            List<AccessorFact> accessors,
+            boolean hasBoilerplateEquals,
+            Pos equalsPos,
+            boolean hasBoilerplateHashCode,
+            Pos hashCodePos,
+            boolean hasBoilerplateToString,
+            Pos toStringPos,
+            List<BuilderCandidateFact> builderCandidates
+    ) {
+        public ClassStructureFact {
+            lombokAnnotations = sortedSet(lombokAnnotations);
+            classAnnotations = sortedSet(classAnnotations);
+            instanceFields = List.copyOf(instanceFields);
+            loggerFields = List.copyOf(loggerFields);
+            constructors = List.copyOf(constructors);
+            accessors = List.copyOf(accessors);
+            builderCandidates = List.copyOf(builderCandidates);
         }
     }
 

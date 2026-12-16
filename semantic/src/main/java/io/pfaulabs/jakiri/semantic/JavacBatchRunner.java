@@ -432,7 +432,7 @@ final class JavacBatchRunner {
     }
 
     private UnitOutcome emptyOutcome(UnitModel unit, List<SourceEntry> sources) {
-        UnitFacts emptyFacts = req.extractFacts() ? JavacOptions.emptyUnitFacts(unit) : null;
+        UnitFacts emptyFacts = req.extractFacts() ? JavacOptions.emptyUnitFacts(unit, req.runCaches()) : null;
         return new UnitOutcome(
                 unit.unitId(), emptyFacts, UnitIndex.EMPTY, null, "",
                 Set.of(), List.of(), req.retainSources() ? sources : List.of(), null
@@ -559,15 +559,18 @@ final class JavacBatchRunner {
 
                 collector.files.sort(Comparator.comparing(Facts.FileFact::path));
                 collector.declarations.sort(Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos));
+                collector.classStructures.sort(Comparator.comparing(Facts.ClassStructureFact::classKey));
 
-                var traits = JavacOptions.detectTraits(unit);
+                var traits = JavacOptions.detectTraits(unit, req.runCaches());
                 uf = new UnitFacts(
                         unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
                         traits.hasReflectiveSerializer(), traits.hasDaggerOrGuice(),
+                        traits.hasLombok(), traits.effectiveLanguageLevel(),
                         collector.hasModuleInfo, collector.jpmsExportedPackages, collector.jpmsServiceProviders,
                         collector.files, collector.declarations, collector.references, collector.calls,
                         collector.catches, collector.blockingCalls, collector.timeCalls, collector.packageDeps,
-                        collector.configClassFqNames, collector.throwSites, collector.messageMatches
+                        collector.configClassFqNames, collector.throwSites, collector.messageMatches,
+                        collector.classStructures
                 );
                 stringLiteralFqNames = collector.stringLiteralFqNames;
             }

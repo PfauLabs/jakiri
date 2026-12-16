@@ -106,6 +106,14 @@ public final class Analyzer {
             case "package-cycle" -> PackageCycleRule.check(program);
             case "long-file" -> LongFileRule.check(program);
             case "wide-directory" -> WideDirectoryRule.check(program);
+            case "class-could-be-record" -> ClassCouldBeRecordRule.check(program);
+            case "lombok-utility-class" -> LombokUtilityClassRule.check(program);
+            case "lombok-logger" -> LombokLoggerRule.check(program);
+            case "lombok-data-class" -> LombokDataClassRule.check(program);
+            case "lombok-constructor" -> LombokConstructorRule.check(program);
+            case "lombok-accessor" -> LombokAccessorRule.check(program);
+            case "lombok-standard-methods" -> LombokStandardMethodsRule.check(program);
+            case "lombok-builder" -> LombokBuilderRule.check(program);
             default -> throw new ToolError("unknown rule `" + ruleName + "`");
         };
     }

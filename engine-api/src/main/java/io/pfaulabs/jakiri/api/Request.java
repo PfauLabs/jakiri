@@ -8,6 +8,7 @@ public record Request(
         String modelDir,
         String format,
         String profile,
+        List<String> ignoreProfiles,
         List<String> only,
         List<String> ignore,
         List<String> exclude,
