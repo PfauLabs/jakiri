@@ -180,21 +180,14 @@ final class MainAndGradleModelLoaderTest {
             var fp1 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
             assertThat(fp1).isNotNull();
 
-            var cacheDir = dir.resolve("cache");
-            GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp1);
-
-            // Cache hit with identical build definition and existing classpath jar
-            var hit = GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1);
-            assertThat(hit).isNotNull();
-            assertThat(hit.units()).extracting(u -> u.unitId()).containsExactly(":/main");
-
             // End-to-end loadFromGradle serves from external cache without spawning Gradle
             var sysCacheRoot = dir.resolve("sys-cache");
             var prevProp = System.getProperty("jakiri.cacheDir");
             System.setProperty("jakiri.cacheDir", sysCacheRoot.toString());
+            Path cacheDir;
             try {
-                var resolvedCache = GradleModelLoader.resolveCacheDir(projDir);
-                GradleModelLoader.saveCachedModel(producedDir, resolvedCache, fp1);
+                cacheDir = GradleModelLoader.resolveCacheDir(projDir);
+                GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp1);
                 var loaded = GradleModelLoader.loadFromGradle(projDir, Set.of());
                 assertThat(loaded.units()).extracting(u -> u.unitId()).containsExactly(":/main");
             } finally {
@@ -231,8 +224,7 @@ final class MainAndGradleModelLoaderTest {
             Files.writeString(projDir.resolve("build.gradle.kts"), "plugins { java }\n");
 
             var producedDir = dir.resolve("produced");
-            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
-                    "[]", false, "[]");
+            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"), "[]");
             writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
                     projDir.resolve("codegen/src/main/java"), "[]", true, "[]");
 

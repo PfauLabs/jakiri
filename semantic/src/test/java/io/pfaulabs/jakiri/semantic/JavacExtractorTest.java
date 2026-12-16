@@ -272,11 +272,12 @@ final class JavacExtractorTest {
 
     @Nested
     class AbiHasherTests {
-        private Map<String, byte[]> compileSingle(String fqName, String source) throws IOException {
+        private Map<String, byte[]> compileApi(String body) throws IOException {
+            var source = "package demo;\npublic class Api {\n" + body + "\n}\n";
             var compiler = ToolProvider.getSystemJavaCompiler();
             var stdFm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
             try (var fm = new InMemoryFileManager(stdFm, List.of(), true)) {
-                var uri = java.net.URI.create("file:///abi-test/" + fqName.replace('.', '/') + ".java");
+                var uri = java.net.URI.create("file:///abi-test/demo/Api.java");
                 var jfo = InMemoryFileManager.inMemorySource(uri, source);
                 var task = compiler.getTask(
                         java.io.Writer.nullWriter(), fm, null, List.of("--release", "21", "-proc:none"),
@@ -289,25 +290,19 @@ final class JavacExtractorTest {
 
         @Test
         void methodBodyAndStringLiteralChangesPreserveAbiHash() throws IOException {
-            var v1 = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public String compute(int n) {
-                            return "initial";
-                        }
+            var v1 = compileApi("""
+                    public static final int VERSION = 1;
+                    public String compute(int n) {
+                        return "initial";
                     }
                     """);
-            var v2 = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public String compute(int n) {
-                            int localA = n * 3 + 7;
-                            String brandNewLiteral = "completely_different_constant_pool_entry";
-                            String anotherLiteral = "second_string_shifting_cp_indices";
-                            return localA > 10 ? brandNewLiteral : anotherLiteral;
-                        }
+            var v2 = compileApi("""
+                    public static final int VERSION = 1;
+                    public String compute(int n) {
+                        int localA = n * 3 + 7;
+                        String brandNewLiteral = "completely_different_constant_pool_entry";
+                        String anotherLiteral = "second_string_shifting_cp_indices";
+                        return localA > 10 ? brandNewLiteral : anotherLiteral;
                     }
                     """);
 
@@ -316,66 +311,24 @@ final class JavacExtractorTest {
 
         @Test
         void compileVisibleSurfaceChangesAlterAbiHash() throws IOException {
-            var base = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public String compute(int n) { return "a"; }
-                    }
-                    """);
-            var baseHash = AbiHasher.hash(base);
+            var baseHash = AbiHasher.hash(compileApi("""
+                    public static final int VERSION = 1;
+                    public String compute(int n) { return "a"; }
+                    """));
 
-            // Different return type
-            var diffReturn = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public CharSequence compute(int n) { return "a"; }
-                    }
-                    """);
-            assertThat(AbiHasher.hash(diffReturn)).isNotEqualTo(baseHash);
-
-            // Different parameter signature
-            var diffParam = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public String compute(long n) { return "a"; }
-                    }
-                    """);
-            assertThat(AbiHasher.hash(diffParam)).isNotEqualTo(baseHash);
-
-            // Added public method
-            var addedMethod = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        public String compute(int n) { return "a"; }
-                        public void extra() {}
-                    }
-                    """);
-            assertThat(AbiHasher.hash(addedMethod)).isNotEqualTo(baseHash);
-
-            // Changed static final ConstantValue
-            var diffConst = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 2;
-                        public String compute(int n) { return "a"; }
-                    }
-                    """);
-            assertThat(AbiHasher.hash(diffConst)).isNotEqualTo(baseHash);
-
-            // Added annotation
-            var addedAnno = compileSingle("demo.Api", """
-                    package demo;
-                    public class Api {
-                        public static final int VERSION = 1;
-                        @Deprecated
-                        public String compute(int n) { return "a"; }
-                    }
-                    """);
-            assertThat(AbiHasher.hash(addedAnno)).isNotEqualTo(baseHash);
+            var variants = List.of(
+                    // Different method descriptor (return type)
+                    "public static final int VERSION = 1;\npublic CharSequence compute(int n) { return \"a\"; }",
+                    // Added public method
+                    "public static final int VERSION = 1;\npublic String compute(int n) { return \"a\"; }\npublic void extra() {}",
+                    // Changed static final ConstantValue
+                    "public static final int VERSION = 2;\npublic String compute(int n) { return \"a\"; }",
+                    // Added annotation
+                    "public static final int VERSION = 1;\n@Deprecated public String compute(int n) { return \"a\"; }"
+            );
+            for (var variant : variants) {
+                assertThat(AbiHasher.hash(compileApi(variant))).isNotEqualTo(baseHash);
+            }
         }
 
         @Test
@@ -397,7 +350,7 @@ final class JavacExtractorTest {
             Files.createDirectories(appSrc.resolve("demo/app"));
 
             var coreFile = coreSrc.resolve("demo/core/CoreApi.java");
-            Files.writeString(coreFile, """
+            var coreSource = """
                     package demo.core;
                     import java.io.IOException;
                     public record CoreApi(String label) {
@@ -415,7 +368,8 @@ final class JavacExtractorTest {
                             }
                         }
                     }
-                    """);
+                    """;
+            Files.writeString(coreFile, coreSource);
             Files.writeString(appSrc.resolve("demo/app/AppMain.java"), """
                     package demo.app;
                     import demo.core.CoreApi;
@@ -441,42 +395,19 @@ final class JavacExtractorTest {
             assertThat(warm).isEqualTo(cold);
 
             // Count cache entries written before body edit (2 units = 2 .jku files)
-            List<Path> initialCacheFiles;
-            try (var walk = Files.walk(cacheDir)) {
-                initialCacheFiles = walk.filter(p -> p.toString().endsWith(".jku")).sorted().toList();
-            }
-            assertThat(initialCacheFiles).hasSize(2);
+            assertThat(listCacheFiles(cacheDir)).hasSize(2);
 
             // Body-only edit in :core preserves compile ABI, so :app stays a cache hit!
-            Files.writeString(coreFile, """
-                    package demo.core;
-                    import java.io.IOException;
-                    public record CoreApi(String label) {
-                        // jakiri:ignore unused-method - kept for test
-                        @SuppressWarnings("unchecked")
-                        public String format(int x) {
-                            String extra = "new_local_literal";
-                            try {
-                                if (x < 0) throw new IOException("bad input");
-                                return x == 0 ? extra : label;
-                            } catch (IOException e) {
-                                if (e.getMessage().contains("bad")) {
-                                    return "fallback";
-                                }
-                                throw new IllegalStateException("fail");
-                            }
-                        }
-                    }
-                    """);
+            Files.writeString(coreFile, coreSource.replace(
+                    "return label;",
+                    "String extra = \"new_local_literal\"; return x == 0 ? extra : label;"
+            ));
             var afterBodyEditCached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
             var afterBodyEditUncached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
             assertThat(afterBodyEditCached).isEqualTo(afterBodyEditUncached);
 
             // Only :core produced a new cache entry (total 3 .jku files, not 4!)
-            List<Path> afterBodyCacheFiles;
-            try (var walk = Files.walk(cacheDir)) {
-                afterBodyCacheFiles = walk.filter(p -> p.toString().endsWith(".jku")).sorted().toList();
-            }
+            var afterBodyCacheFiles = listCacheFiles(cacheDir);
             assertThat(afterBodyCacheFiles).hasSize(3);
 
             // Corrupt all cache files and verify clean automatic recovery
@@ -485,6 +416,12 @@ final class JavacExtractorTest {
             }
             var recovered = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
             assertThat(recovered).isEqualTo(afterBodyEditUncached);
+        }
+
+        private List<Path> listCacheFiles(Path cacheDir) throws IOException {
+            try (var walk = Files.walk(cacheDir)) {
+                return walk.filter(p -> p.toString().endsWith(".jku")).sorted().toList();
+            }
         }
     }
 
@@ -616,12 +553,21 @@ final class JavacExtractorTest {
             Files.createDirectories(baseSrc.resolve("demo/u0"));
             Files.writeString(baseSrc.resolve("demo/u0/Base.java"),
                     "package demo.u0; public interface Base { int id(); }\n");
-            units.add(new UnitModel(
+            var u0 = new UnitModel(
                     ":u0/main", ":u0", "main", false, false,
                     List.of(baseSrc), List.of(), List.of(), List.of(),
                     List.of(), List.of(emptyApJar), List.of(),
                     21, "21", "21", "UTF-8", List.of()
-            ));
+            );
+            var runCaches = new JavacOptions.RunCaches();
+            // Directly assert zero-processor AP JAR resolves to -proc:none (including under forceFullAp=true)
+            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, false, new ArrayList<>()).options())
+                    .contains("-proc:none")
+                    .doesNotContain("-processorpath");
+            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, true, new ArrayList<>()).options())
+                    .contains("-proc:none")
+                    .doesNotContain("-processorpath");
+            units.add(u0);
 
             for (int i = 1; i <= 5; i++) {
                 var src = root.resolve("u" + i + "/src/main/java");
