@@ -13,7 +13,7 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class SarifRenderer {
-    private static final String REPO_URL = "https://github.com/OneMoreLint/jakiri";
+    private static final String REPO_URL = "https://github.com/PfauLabs/jakiri";
 
     public static String render(Finding.Report report) {
         var ruleIndex = new TreeMap<String, Integer>();

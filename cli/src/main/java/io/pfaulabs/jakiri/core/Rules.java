@@ -14,7 +14,7 @@ import java.util.TreeMap;
  * and documentation URLs.
  */
 public final class Rules {
-    public static final String DOCS_BASE = "https://github.com/OneMoreLint/jakiri/blob/main";
+    public static final String DOCS_BASE = "https://github.com/PfauLabs/jakiri/blob/main";
 
     private Rules() {}
 
