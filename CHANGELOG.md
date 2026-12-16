@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
 ### Fixed
 
 - Scan compiled non-Java sibling bytecode directories (`build/classes/{kotlin,groovy,scala}/`) via a zero-dependency streaming JVM `.class` Constant Pool reader so cross-language references, interface calls, field accesses, and subclasses/SAM lambdas in mixed-language builds no longer trigger false positives in `unused-contract-member`, `unwired-code`, `write-only-state`, `inert-config-field`, `overwide-visibility`, and `single-impl-abstraction` (#7, #8).
