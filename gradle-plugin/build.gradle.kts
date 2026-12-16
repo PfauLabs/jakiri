@@ -61,8 +61,8 @@ tasks.processResources {
 }
 
 gradlePlugin {
-    website.set("https://github.com/PfauLabs/jakiri")
-    vcsUrl.set("https://github.com/PfauLabs/jakiri")
+    website.set("https://github.com/PfauLabs/jakiri#readme")
+    vcsUrl.set("https://github.com/PfauLabs/jakiri.git")
     plugins {
         create("jakiri") {
             id = "io.pfaulabs.jakiri"
