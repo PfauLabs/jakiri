@@ -2,7 +2,6 @@ package io.github.onemorelint.jakiri;
 
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
-import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.core.ToolError;
 import io.github.onemorelint.jakiri.FixEdits.DraftResult;
 import io.github.onemorelint.jakiri.FixEdits.SourceFile;
@@ -21,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 /**
  * Mechanical autofixer ({@code jakiri fix}) matching the OneMoreLint safety contract:
@@ -236,7 +234,7 @@ final class Fix {
             Pos pos = n.pos();
             String label = pos.file() + ":" + pos.line() + ":" + pos.column() + ": unused suppression";
             try {
-                SourceFile sf = loadCached(projectRoot, fileCache, pos.file());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, pos.file());
                 Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
                 planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
             } catch (IOException e) {
@@ -256,7 +254,7 @@ final class Fix {
                 DeclEntry de = program.declsByKey.get(del.declKey());
                 if (de == null) yield List.of();
                 String rel = de.decl().declPos().file();
-                SourceFile sf = loadCached(projectRoot, fileCache, rel);
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, rel);
                 yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
@@ -264,22 +262,22 @@ final class Fix {
                 if (de == null) yield List.of();
                 List<Span> spans = new ArrayList<>();
                 String fieldFile = de.decl().declPos().file();
-                SourceFile fieldSf = loadCached(projectRoot, fileCache, fieldFile);
+                SourceFile fieldSf = FixEdits.loadCached(projectRoot, fileCache, fieldFile);
                 spans.add(FixEdits.expandDeclarationDelete(fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
                 for (Pos wp : dwo.writeStatementPositions()) {
-                    SourceFile wsf = loadCached(projectRoot, fileCache, wp.file());
+                    SourceFile wsf = FixEdits.loadCached(projectRoot, fileCache, wp.file());
                     spans.add(FixEdits.expandDeclarationDelete(wp.file(), wsf.lfText(), wp, false));
                 }
                 yield spans;
             }
             case Finding.StripNullable sn -> {
                 Pos p = sn.nullableAnnotationPos();
-                SourceFile sf = loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
                 yield List.of(FixEdits.stripAnnotation(p.file(), sf.lfText(), p));
             }
             case Finding.NarrowVisibility nv -> {
                 Pos p = nv.declPos();
-                SourceFile sf = loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
                 Span sp = FixEdits.narrowVisibility(p.file(), sf.lfText(), p, nv.targetVisibility());
                 yield sp != null ? List.of(sp) : List.of();
             }
@@ -388,15 +386,6 @@ final class Fix {
         }
     }
 
-    private static SourceFile loadCached(Path projectRoot, Map<String, SourceFile> cache, String rel) throws IOException {
-        SourceFile sf = cache.get(rel);
-        if (sf == null) {
-            sf = SourceFile.read(projectRoot, rel);
-            cache.put(rel, sf);
-        }
-        return sf;
-    }
-
     private static void requireCleanTree(Path projectRoot) {
         try {
             Process p = new ProcessBuilder("git", "-C", projectRoot.toString(),
@@ -419,8 +408,6 @@ final class Fix {
             if (ign.waitFor() == 0) {
                 throw new ToolError("`jakiri fix` refuses to edit a git-ignored directory (pass `--allow-dirty` to override)");
             }
-        } catch (ToolError e) {
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while checking git status", e);

@@ -40,7 +40,19 @@ public final class Main {
             boolean fromPlugin
     ) {
         try {
-            ParsedCli cli = parseArgs(args);
+            return execute(parseArgs(args), prebuiltModelDir, dslConfig, fromPlugin);
+        } catch (ToolError te) {
+            return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
+        }
+    }
+
+    static Outcome execute(
+            ParsedCli cli,
+            String prebuiltModelDir,
+            Configuration dslConfig,
+            boolean fromPlugin
+    ) {
+        try {
             if (cli.showHelp()) {
                 return new Outcome(EXIT_CLEAN, helpText(), "");
             }
@@ -48,6 +60,9 @@ public final class Main {
                 return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
             }
 
+            if (!cli.color().equals("auto") && !cli.color().equals("always") && !cli.color().equals("never")) {
+                throw new ToolError("invalid --color `" + cli.color() + "`; expected auto, always, or never");
+            }
             if (cli.isFix() && cli.writeBaseline() != null) {
                 throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
             }
@@ -66,7 +81,7 @@ public final class Main {
 
             Set<String> baselineFps = null;
             if (cli.baseline() != null) {
-                baselineFps = Baseline.readFingerprints(resolvePath(buildRoot, cli.baseline()));
+                baselineFps = Baseline.readFingerprints(resolvePath(cli.baseline()));
             }
 
             BuildModel model = prebuiltModelDir != null
@@ -87,7 +102,7 @@ public final class Main {
             );
 
             if (cli.writeBaseline() != null) {
-                Path outPath = resolvePath(buildRoot, cli.writeBaseline());
+                Path outPath = resolvePath(cli.writeBaseline());
                 int written = Baseline.write(outPath, res.report().findings());
                 return new Outcome(EXIT_CLEAN, "",
                         "jakiri: recorded " + written + " finding(s) in " + outPath + "\n");
@@ -122,7 +137,7 @@ public final class Main {
         }
     }
 
-    private record ParsedCli(
+    record ParsedCli(
             boolean showHelp,
             boolean showVersion,
             boolean isFix,
@@ -207,13 +222,7 @@ public final class Main {
                     String val = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
                     format = val;
                 }
-                case "--color" -> {
-                    String val = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
-                    if (!val.equals("auto") && !val.equals("always") && !val.equals("never")) {
-                        throw new ToolError("invalid --color `" + val + "`; expected auto, always, or never");
-                    }
-                    color = val;
-                }
+                case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
                 case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
                 case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
                 case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
@@ -254,9 +263,8 @@ public final class Main {
         }
     }
 
-    private static Path resolvePath(Path root, String raw) {
-        Path p = Path.of(raw);
-        return p.isAbsolute() ? p : Path.of("").toAbsolutePath().resolve(p).normalize();
+    private static Path resolvePath(String raw) {
+        return Path.of(raw).toAbsolutePath().normalize();
     }
 
     private static boolean resolveColor(String mode) {

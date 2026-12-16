@@ -1,62 +1,23 @@
 package io.github.onemorelint.jakiri;
 
+import static io.github.onemorelint.jakiri.TestModels.analyzeSingleProject;
 import static org.assertj.core.api.Assertions.*;
 
 import io.github.onemorelint.jakiri.core.Finding;
-import io.github.onemorelint.jakiri.semantic.BuildModel;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class WaveTwoRulesTest {
 
-    private static Finding.Report analyze(
-            Path root,
-            Map<String, String> mainFiles,
-            Map<String, String> testFiles,
-            boolean isLibrary,
-            String rule
-    ) throws IOException {
-        var mainSrc = root.resolve("src/main/java");
-        for (var e : mainFiles.entrySet()) {
-            var p = mainSrc.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
-        var units = new java.util.ArrayList<BuildModel.UnitModel>();
-        units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        ));
-        if (!testFiles.isEmpty()) {
-            var testSrc = root.resolve("src/test/java");
-            for (var e : testFiles.entrySet()) {
-                var p = testSrc.resolve(e.getKey());
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue());
-            }
-            units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test",
-                    true, false, List.of(testSrc), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of()
-            ));
-        }
-        var model = new BuildModel(root, units, Set.of(), Set.of(), List.of(), List.of(), List.of());
-        return Analyzer.analyze(model, Config.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
-    }
-
     @Nested
     class SemanticClone {
         @Test
         void flagsAlphaEquivalentCloneAcrossFiles(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "billing/PriceFormatter.java", """
                             package billing;
                             public class PriceFormatter {
@@ -96,7 +57,7 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentOnDifferentCalleesUnaryDiffAndSmallMethods(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/Ops.java", """
                             package demo;
                             public class Ops {
@@ -141,7 +102,7 @@ final class WaveTwoRulesTest {
     class PassThroughLayer {
         @Test
         void flagsHollowDelegateClassOverProjectDependency(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/UserRepo.java", """
                             package demo;
                             class UserRepo {
@@ -177,7 +138,7 @@ final class WaveTwoRulesTest {
         @Test
         void staysSilentForInterfaceAdapterExternalWrapperDecoratedAndGenericSpecialization(@TempDir Path dir)
                 throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "org/springframework/stereotype/Service.java", """
                             package org.springframework.stereotype;
                             import java.lang.annotation.*;
@@ -263,7 +224,7 @@ final class WaveTwoRulesTest {
     class UnusedContractMember {
         @Test
         void flagsUnusedInterfaceMemberAndCompletelyUnusedInterface(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/App.java", """
                             package demo;
                             interface Store {
@@ -304,7 +265,7 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentWhenCalledViaMethodRefOrExternalSuperInterface(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/Clean.java", """
                             package demo;
                             import java.util.List;
@@ -333,7 +294,7 @@ final class WaveTwoRulesTest {
     class StringlyMatchedException {
         @Test
         void flagsCatchMatchingReachableProjectThrowAcrossHops(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/SessionClient.java", """
                             package demo;
                             class SessionClient {
@@ -378,7 +339,7 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentForExternalErrorsLoggingOnlyAndTests(@TempDir Path dir) throws IOException {
-            var r = analyze(
+            var r = analyzeSingleProject(
                     dir,
                     Map.of(
                             "demo/Safe.java", """
@@ -438,7 +399,7 @@ final class WaveTwoRulesTest {
     class OverwideVisibility {
         @Test
         void flagsPublicDeclarationsOnlyUsedInSameClassOrSamePackage(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/InternalHelper.java", """
                             package demo;
                             public class InternalHelper {
@@ -492,7 +453,7 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentForPublishedLibraryApi(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "demo/PublicLib.java", """
                             package demo;
                             public class PublicLib {
@@ -507,7 +468,7 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentForRecordComponentsAndNestedEnumsChainedAcrossPackages(@TempDir Path dir) throws IOException {
-            var r = analyze(dir, Map.of(
+            var r = analyzeSingleProject(dir, Map.of(
                     "model/Facts.java", """
                             package model;
                             public final class Facts {

@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,7 +34,7 @@ record Config(
         ignore = List.copyOf(ignore);
         exclude = List.copyOf(exclude);
         excludePaths = List.copyOf(excludePaths);
-        ruleEnabled = Map.copyOf(new TreeMap<>(ruleEnabled));
+        ruleEnabled = Collections.unmodifiableMap(new TreeMap<>(ruleEnabled));
     }
 
     private boolean isEmpty() {
@@ -138,9 +139,6 @@ record Config(
             return;
         }
         var p = Rules.Profile.parse(profile);
-        if (p == null) {
-            throw new ToolError("unknown profile `" + profile + "`; expected slop, architecture, experimental, or all");
-        }
         for (var r : Rules.ALL) {
             if (r.profile() == p) out.add(r.name());
         }

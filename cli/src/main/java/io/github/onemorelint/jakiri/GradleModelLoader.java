@@ -91,16 +91,7 @@ final class GradleModelLoader {
             pb.directory(buildRoot.toFile());
             pb.redirectErrorStream(true);
             // Never leak jakiri's own env vars into child Gradle processes.
-            Map<String, String> env = pb.environment();
-            List<String> toRemove = new ArrayList<>();
-            for (String k : env.keySet()) {
-                if (k.startsWith("JAKIRI_")) {
-                    toRemove.add(k);
-                }
-            }
-            for (String k : toRemove) {
-                env.remove(k);
-            }
+            pb.environment().keySet().removeIf(k -> k.startsWith("JAKIRI_"));
 
             Process proc = pb.start();
             String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -109,8 +100,6 @@ final class GradleModelLoader {
                 throw new ToolError("Gradle model task failed (exit " + code + "):\n" + output.trim());
             }
             return readModelDir(buildRoot, modelDir, excludedProjects);
-        } catch (ToolError e) {
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while running Gradle model task", e);
@@ -239,7 +228,6 @@ final class GradleModelLoader {
         List<UnitModel> units = new ArrayList<>();
         Set<String> mainClasses = new TreeSet<>();
         Set<String> manifestClasses = new TreeSet<>();
-        List<String> notes = new ArrayList<>();
 
         for (RawProject rp : projects.values()) {
             if (excluded.contains(rp.projectPath())) {
@@ -338,7 +326,7 @@ final class GradleModelLoader {
                 usedByExcluded,
                 List.copyOf(mainClasses),
                 List.copyOf(manifestClasses),
-                notes
+                List.of()
         );
     }
 
@@ -359,8 +347,7 @@ final class GradleModelLoader {
             String ss = u.string("sourceSet");
             if (ss == null || ss.equals("main")) continue;
             String lowerSs = ss.toLowerCase(java.util.Locale.ROOT);
-            if (lowerVariant.equals(lowerSs)
-                    || lowerVariant.startsWith(lowerSs)
+            if (lowerVariant.startsWith(lowerSs)
                     || lowerVariant.contains(lowerSs + "elements")
                     || lowerVariant.contains(lowerSs + "artifacts")) {
                 if (best == null || ss.length() > best.length()) {
@@ -372,13 +359,7 @@ final class GradleModelLoader {
     }
 
     private static boolean isTestSourceSet(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.equals("test")
-                || lower.equals("androidtest")
-                || lower.equals("testfixtures")
-                || lower.endsWith("test")
-                || lower.endsWith("tests")
-                || lower.contains("test");
+        return name.toLowerCase(Locale.ROOT).contains("test");
     }
 
     private static boolean isUnderAny(Path p, Set<Path> roots) {

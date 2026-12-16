@@ -20,16 +20,7 @@ import java.util.TreeSet;
 final class FixEdits {
     private FixEdits() {}
 
-    record Span(String relPath, int start, int end, String replacement, boolean wholeLineDelete)
-            implements Comparable<Span> {
-        @Override
-        public int compareTo(Span o) {
-            int c = relPath.compareTo(o.relPath);
-            if (c != 0) return c;
-            c = Integer.compare(start, o.start);
-            return c != 0 ? c : Integer.compare(end, o.end);
-        }
-
+    record Span(String relPath, int start, int end, String replacement) {
         boolean isDelete() {
             return replacement.isEmpty();
         }
@@ -58,34 +49,53 @@ final class FixEdits {
             Map<String, SourceFile> touchedOriginals
     ) {}
 
+    static SourceFile loadCached(Path projectRoot, Map<String, SourceFile> cache, String rel) throws IOException {
+        SourceFile sf = cache.get(rel);
+        if (sf == null) {
+            sf = SourceFile.read(projectRoot, rel);
+            cache.put(rel, sf);
+        }
+        return sf;
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return Math.max(lo, Math.min(v, hi));
+    }
+
+    private static int lineStart(String text, int pos) {
+        int i = pos;
+        while (i > 0 && text.charAt(i - 1) != '\n') {
+            i--;
+        }
+        return i;
+    }
+
+    private static int lineEnd(String text, int pos) {
+        int i = pos;
+        while (i < text.length() && text.charAt(i) != '\n') {
+            i++;
+        }
+        return i;
+    }
+
     /**
      * Expands a declaration or statement span to cover leading indentation, attached Javadoc/comments
      * (excluding {@code // region}, {@code // endregion}, {@code // <editor-fold}, {@code // jakiri-ignore-file}),
      * and the trailing newline.
      */
     static Span expandDeclarationDelete(String relPath, String lfText, Pos pos, boolean includeLeadingComments) {
-        int start = Math.max(0, Math.min(pos.startOffset(), lfText.length()));
-        int end = Math.max(start, Math.min(pos.endOffset(), lfText.length()));
+        int start = clamp(pos.startOffset(), 0, lfText.length());
+        int end = clamp(pos.endOffset(), start, lfText.length());
 
-        // Walk back to start of line if only whitespace precedes `start`
-        int lineStart = start;
-        while (lineStart > 0 && lfText.charAt(lineStart - 1) != '\n') {
-            lineStart--;
-        }
-        String prefix = lfText.substring(lineStart, start);
-        boolean wholeLine = prefix.isBlank();
+        int ls = lineStart(lfText, start);
+        boolean wholeLine = lfText.substring(ls, start).isBlank();
         if (wholeLine) {
-            start = lineStart;
+            start = ls;
         }
 
-        // Walk forward to end of line if only whitespace/trailing comment follows `end`
-        int lineEnd = end;
-        while (lineEnd < lfText.length() && lfText.charAt(lineEnd) != '\n') {
-            lineEnd++;
-        }
-        String suffix = lfText.substring(end, lineEnd);
-        if (wholeLine && suffix.isBlank()) {
-            end = lineEnd < lfText.length() ? lineEnd + 1 : lineEnd;
+        int le = lineEnd(lfText, end);
+        if (wholeLine && lfText.substring(end, le).isBlank()) {
+            end = le < lfText.length() ? le + 1 : le;
         } else {
             wholeLine = false;
         }
@@ -93,57 +103,43 @@ final class FixEdits {
         if (wholeLine && includeLeadingComments) {
             start = extendBackOverComments(lfText, start);
         }
-        return new Span(relPath, start, end, "", wholeLine);
+        return new Span(relPath, start, end, "");
     }
 
     static Span deleteCommentDirective(String relPath, String lfText, Pos pos) {
-        int start = Math.max(0, Math.min(pos.startOffset(), lfText.length()));
-        int end = Math.max(start, Math.min(pos.endOffset(), lfText.length()));
+        int start = clamp(pos.startOffset(), 0, lfText.length());
+        int end = clamp(pos.endOffset(), start, lfText.length());
 
-        int lineStart = start;
-        while (lineStart > 0 && lfText.charAt(lineStart - 1) != '\n') {
-            lineStart--;
-        }
-        int lineEnd = end;
-        while (lineEnd < lfText.length() && lfText.charAt(lineEnd) != '\n') {
-            lineEnd++;
-        }
+        int ls = lineStart(lfText, start);
+        int le = lineEnd(lfText, end);
 
-        boolean onlyOnLine = lfText.substring(lineStart, start).isBlank()
-                && lfText.substring(end, lineEnd).isBlank();
-        if (onlyOnLine) {
-            int delEnd = lineEnd < lfText.length() ? lineEnd + 1 : lineEnd;
-            return new Span(relPath, lineStart, delEnd, "", true);
+        if (lfText.substring(ls, start).isBlank() && lfText.substring(end, le).isBlank()) {
+            int delEnd = le < lfText.length() ? le + 1 : le;
+            return new Span(relPath, ls, delEnd, "");
         }
         // Trailing comment on a code line: also strip horizontal spaces immediately before `//`
         int trimStart = start;
-        while (trimStart > lineStart && (lfText.charAt(trimStart - 1) == ' ' || lfText.charAt(trimStart - 1) == '\t')) {
+        while (trimStart > ls && (lfText.charAt(trimStart - 1) == ' ' || lfText.charAt(trimStart - 1) == '\t')) {
             trimStart--;
         }
-        return new Span(relPath, trimStart, end, "", false);
+        return new Span(relPath, trimStart, end, "");
     }
 
     static Span stripAnnotation(String relPath, String lfText, Pos annotationPos) {
-        int start = Math.max(0, Math.min(annotationPos.startOffset(), lfText.length()));
-        int end = Math.max(start, Math.min(annotationPos.endOffset(), lfText.length()));
+        int start = clamp(annotationPos.startOffset(), 0, lfText.length());
+        int end = clamp(annotationPos.endOffset(), start, lfText.length());
         // If annotation sits alone on its own line, delete the whole line; else delete annotation + trailing space
-        int lineStart = start;
-        while (lineStart > 0 && lfText.charAt(lineStart - 1) != '\n') {
-            lineStart--;
-        }
-        int lineEnd = end;
-        while (lineEnd < lfText.length() && lfText.charAt(lineEnd) != '\n') {
-            lineEnd++;
-        }
-        if (lfText.substring(lineStart, start).isBlank() && lfText.substring(end, lineEnd).isBlank()) {
-            int delEnd = lineEnd < lfText.length() ? lineEnd + 1 : lineEnd;
-            return new Span(relPath, lineStart, delEnd, "", true);
+        int ls = lineStart(lfText, start);
+        int le = lineEnd(lfText, end);
+        if (lfText.substring(ls, start).isBlank() && lfText.substring(end, le).isBlank()) {
+            int delEnd = le < lfText.length() ? le + 1 : le;
+            return new Span(relPath, ls, delEnd, "");
         }
         int after = end;
-        while (after < lineEnd && (lfText.charAt(after) == ' ' || lfText.charAt(after) == '\t')) {
+        while (after < le && (lfText.charAt(after) == ' ' || lfText.charAt(after) == '\t')) {
             after++;
         }
-        return new Span(relPath, start, after, "", false);
+        return new Span(relPath, start, after, "");
     }
 
     /**
@@ -151,8 +147,8 @@ final class FixEdits {
      * comments, and string literals) and replaces it with {@code ""} (package-private) or {@code "private "}.
      */
     static Span narrowVisibility(String relPath, String lfText, Pos declPos, String targetVisibility) {
-        int start = Math.max(0, Math.min(declPos.startOffset(), lfText.length()));
-        int end = Math.max(start, Math.min(declPos.endOffset(), lfText.length()));
+        int start = clamp(declPos.startOffset(), 0, lfText.length());
+        int end = clamp(declPos.endOffset(), start, lfText.length());
         int i = start;
         int parenDepth = 0;
         while (i < end) {
@@ -203,9 +199,9 @@ final class FixEdits {
                         while (delEnd < end && (lfText.charAt(delEnd) == ' ' || lfText.charAt(delEnd) == '\t')) {
                             delEnd++;
                         }
-                        return new Span(relPath, i, delEnd, "", false);
+                        return new Span(relPath, i, delEnd, "");
                     }
-                    return new Span(relPath, i, afterWord, targetVisibility, false);
+                    return new Span(relPath, i, afterWord, targetVisibility);
                 }
             }
             i++;
@@ -217,10 +213,7 @@ final class FixEdits {
         int cur = declLineStart;
         while (cur > 0) {
             int prevEnd = cur - 1; // points to '\n'
-            int prevStart = prevEnd;
-            while (prevStart > 0 && text.charAt(prevStart - 1) != '\n') {
-                prevStart--;
-            }
+            int prevStart = lineStart(text, prevEnd);
             String line = text.substring(prevStart, prevEnd).trim();
             if (line.startsWith("//")) {
                 if (isPreservedComment(line)) {
@@ -232,10 +225,7 @@ final class FixEdits {
             if (line.endsWith("*/")) {
                 int blockStart = findBlockCommentStart(text, prevEnd);
                 if (blockStart >= 0) {
-                    int blockLineStart = blockStart;
-                    while (blockLineStart > 0 && text.charAt(blockLineStart - 1) != '\n') {
-                        blockLineStart--;
-                    }
+                    int blockLineStart = lineStart(text, blockStart);
                     if (text.substring(blockLineStart, blockStart).isBlank()) {
                         cur = blockLineStart;
                         continue;
@@ -280,11 +270,7 @@ final class FixEdits {
 
         for (Map.Entry<String, List<Span>> e : byFile.entrySet()) {
             String rel = e.getKey();
-            SourceFile sf = fileCache.get(rel);
-            if (sf == null) {
-                sf = SourceFile.read(projectRoot, rel);
-                fileCache.put(rel, sf);
-            }
+            SourceFile sf = loadCached(projectRoot, fileCache, rel);
             originals.put(rel, sf);
 
             List<Span> merged = mergeSpans(e.getValue());
@@ -321,7 +307,7 @@ final class FixEdits {
             Span prev = out.get(out.size() - 1);
             if (s.start() <= prev.end() && prev.isDelete() && s.isDelete()) {
                 out.set(out.size() - 1, new Span(
-                        prev.relPath(), prev.start(), Math.max(prev.end(), s.end()), "", prev.wholeLineDelete() || s.wholeLineDelete()
+                        prev.relPath(), prev.start(), Math.max(prev.end(), s.end()), ""
                 ));
             } else if (s.start() >= prev.end()) {
                 out.add(s);
