@@ -618,7 +618,7 @@ final class RulesSuiteTest {
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(),
                 List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
-        var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
+        var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
 
         assertThat(report.findings())

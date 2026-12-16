@@ -23,7 +23,7 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        Outcome outcome = execute(args, null, null, false);
+        Outcome outcome = execute(args, null);
         if (!outcome.stdout().isEmpty()) {
             System.out.print(outcome.stdout());
         }
@@ -33,14 +33,9 @@ public final class Main {
         System.exit(outcome.exitCode());
     }
 
-    public static Outcome execute(
-            String[] args,
-            String prebuiltModelDir,
-            Configuration dslConfig,
-            boolean fromPlugin
-    ) {
+    static Outcome execute(String[] args, String prebuiltModelDir) {
         try {
-            return execute(parseArgs(args), prebuiltModelDir, dslConfig, fromPlugin);
+            return execute(parseArgs(args), prebuiltModelDir, null, false);
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         }

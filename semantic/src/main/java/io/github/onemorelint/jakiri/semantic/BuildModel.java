@@ -13,19 +13,15 @@ import java.util.TreeSet;
 public record BuildModel(
         Path rootDir,
         List<UnitModel> units,
-        Set<String> excludedProjects,
         Set<String> usedByExcluded,
         List<String> mainClasses,
-        List<String> manifestClasses,
-        List<String> notes
+        List<String> manifestClasses
 ) {
     public BuildModel {
         units = List.copyOf(units);
-        excludedProjects = Set.copyOf(new TreeSet<>(excludedProjects));
         usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
         mainClasses = List.copyOf(mainClasses);
         manifestClasses = List.copyOf(manifestClasses);
-        notes = List.copyOf(notes);
     }
 
     public record UnitModel(

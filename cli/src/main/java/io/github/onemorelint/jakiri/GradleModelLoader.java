@@ -151,7 +151,6 @@ final class GradleModelLoader {
                             + " (current is " + Version.CURRENT + ")");
                 }
                 String projectPath = obj.requireString("projectPath");
-                obj.requireString("projectDir");
                 Path buildDir = Path.of(obj.requireString("buildDir"));
                 boolean isLibrary = obj.boolOr("isLibrary", false);
                 List<String> mainClasses = obj.stringList("mainClasses");
@@ -322,11 +321,9 @@ final class GradleModelLoader {
         return new BuildModel(
                 buildRoot,
                 units,
-                excluded,
                 usedByExcluded,
                 List.copyOf(mainClasses),
-                List.copyOf(manifestClasses),
-                List.of()
+                List.copyOf(manifestClasses)
         );
     }
 

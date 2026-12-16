@@ -51,7 +51,7 @@ public final class JavacExtractor {
                     "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
             );
         }
-        var notes = new ArrayList<>(model.notes());
+        var notes = new ArrayList<String>();
         var unitFacts = new ArrayList<UnitFacts>();
         var allStringLiteralFqNames = new TreeSet<String>();
         try {

@@ -61,7 +61,7 @@ final class JavacExtractorTest {
             // Pass units in reverse order to verify topological sorting
             var appUnit = unit(root, ":app", "main", appSrc, List.of(), List.of(), List.of(":core/main"), false);
             var coreUnit = unit(root, ":core", "main", coreSrc, List.of(), List.of(), List.of(), false);
-            var model = new BuildModel(root, List.of(appUnit, coreUnit), Set.of(), Set.of(), List.of(), List.of(), List.of());
+            var model = new BuildModel(root, List.of(appUnit, coreUnit), Set.of(), List.of(), List.of());
 
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
 
@@ -103,7 +103,7 @@ final class JavacExtractorTest {
             var model = new BuildModel(
                     root,
                     List.of(unit(root, ":", "main", src, List.of(), List.of(), List.of(), false)),
-                    Set.of(), Set.of(), List.of(), List.of(), List.of()
+                    Set.of(), List.of(), List.of()
             );
 
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
@@ -153,7 +153,7 @@ final class JavacExtractorTest {
             var model = new BuildModel(
                     root,
                     List.of(unit(root, ":", "main", src, List.of(res), List.of(kt), List.of(), false)),
-                    Set.of(), Set.of(), List.of(), List.of(), List.of()
+                    Set.of(), List.of(), List.of()
             );
             var facts = JavacExtractor.extract(model, Map.of(), Set.of());
             var uf = facts.units().get(0);
@@ -188,7 +188,7 @@ final class JavacExtractorTest {
             var model = new BuildModel(
                     root,
                     List.of(unit(root, ":", "main", root.resolve("src/main/java"), List.of(), List.of(), List.of(), false)),
-                    Set.of(), Set.of(), List.of(), List.of(), List.of()
+                    Set.of(), List.of(), List.of()
             );
 
             assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of()))
@@ -233,7 +233,7 @@ final class JavacExtractorTest {
             var model = new BuildModel(
                     root,
                     List.of(unit(root, ":", "main", root.resolve("src/main/java"), List.of(), List.of(), List.of(), false)),
-                    Set.of(), Set.of(), List.of(), List.of(), List.of()
+                    Set.of(), List.of(), List.of()
             );
             var uf = JavacExtractor.extract(model, Map.of(), Set.of()).units().get(0);
 

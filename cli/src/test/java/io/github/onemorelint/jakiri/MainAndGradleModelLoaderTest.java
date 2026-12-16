@@ -16,38 +16,38 @@ final class MainAndGradleModelLoaderTest {
     class CliArgumentsAndExitCodes {
         @Test
         void helpAndVersionExitClean() {
-            var help = Main.execute(new String[]{"--help"}, null, null, false);
+            var help = Main.execute(new String[]{"--help"}, null);
             assertThat(help.exitCode()).isZero();
             assertThat(help.stdout()).contains("jakiri", "Usage:", "unwired-code", "Exit codes:");
 
-            var version = Main.execute(new String[]{"--version"}, null, null, false);
+            var version = Main.execute(new String[]{"--version"}, null);
             assertThat(version.exitCode()).isZero();
             assertThat(version.stdout().trim()).isEqualTo("jakiri " + Version.CURRENT);
 
-            var empty = Main.execute(new String[]{}, null, null, false);
+            var empty = Main.execute(new String[]{}, null);
             assertThat(empty.exitCode()).isZero();
             assertThat(empty.stdout()).contains("Usage:");
         }
 
         @Test
         void rejectsInvalidFlagCombinationsAndUnknownFlags() {
-            var badFlag = Main.execute(new String[]{"check", "--bogus"}, null, null, false);
+            var badFlag = Main.execute(new String[]{"check", "--bogus"}, null);
             assertThat(badFlag.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(badFlag.stderr()).contains("unknown option");
 
             var bothBaselines = Main.execute(
                     new String[]{"check", "--baseline", "a.json", "--write-baseline", "b.json"},
-                    null, null, false
+                    null
             );
             assertThat(bothBaselines.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(bothBaselines.stderr()).contains("cannot combine");
 
-            var dryOnCheck = Main.execute(new String[]{"check", "--dry-run"}, null, null, false);
+            var dryOnCheck = Main.execute(new String[]{"check", "--dry-run"}, null);
             assertThat(dryOnCheck.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(dryOnCheck.stderr()).contains("only valid with `jakiri fix`");
 
             var writeBaselineOnFix = Main.execute(
-                    new String[]{"fix", "--write-baseline", "b.json"}, null, null, false
+                    new String[]{"fix", "--write-baseline", "b.json"}, null
             );
             assertThat(writeBaselineOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(writeBaselineOnFix.stderr()).contains("not valid with `jakiri fix`");
@@ -59,13 +59,13 @@ final class MainAndGradleModelLoaderTest {
             Files.createDirectories(mavenDir);
             Files.writeString(mavenDir.resolve("pom.xml"), "<project/>");
 
-            var mavenOutcome = Main.execute(new String[]{"check", mavenDir.toString()}, null, null, false);
+            var mavenOutcome = Main.execute(new String[]{"check", mavenDir.toString()}, null);
             assertThat(mavenOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(mavenOutcome.stderr()).contains("Maven (pom.xml) builds are not supported");
 
             var emptyDir = dir.resolve("empty");
             Files.createDirectories(emptyDir);
-            var emptyOutcome = Main.execute(new String[]{"check", emptyDir.toString()}, null, null, false);
+            var emptyOutcome = Main.execute(new String[]{"check", emptyDir.toString()}, null);
             assertThat(emptyOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(emptyOutcome.stderr()).contains("no Gradle build found");
         }
@@ -89,7 +89,7 @@ final class MainAndGradleModelLoaderTest {
             // Check reports exit 1 with JSON output
             var check = Main.execute(
                     new String[]{"check", dir.toString(), "--only", "unwired-code", "--format", "json"},
-                    modelDir.toString(), null, false
+                    modelDir.toString()
             );
             assertThat(check.exitCode()).isEqualTo(Main.EXIT_FINDINGS);
             assertThat(check.stdout()).contains("\"unwired-code\"", "\"count\": 1");
@@ -98,14 +98,14 @@ final class MainAndGradleModelLoaderTest {
             var baseline = dir.resolve("baseline.json");
             var write = Main.execute(
                     new String[]{"check", dir.toString(), "--only", "unwired-code", "--write-baseline", baseline.toString()},
-                    modelDir.toString(), null, false
+                    modelDir.toString()
             );
             assertThat(write.exitCode()).isEqualTo(Main.EXIT_CLEAN);
             assertThat(write.stderr()).contains("recorded 1 finding(s)");
 
             var withBaseline = Main.execute(
                     new String[]{"check", dir.toString(), "--only", "unwired-code", "--baseline", baseline.toString()},
-                    modelDir.toString(), null, false
+                    modelDir.toString()
             );
             assertThat(withBaseline.exitCode()).isEqualTo(Main.EXIT_CLEAN);
             assertThat(withBaseline.stdout()).contains("jakiri: no findings (1 baselined)");
@@ -114,7 +114,7 @@ final class MainAndGradleModelLoaderTest {
             Files.writeString(srcDir.resolve("Main.java"), "package demo; public class Main { int x = \"bad\"; }\n");
             var broken = Main.execute(
                     new String[]{"check", dir.toString(), "--only", "unwired-code"},
-                    modelDir.toString(), null, false
+                    modelDir.toString()
             );
             assertThat(broken.exitCode()).isEqualTo(Main.EXIT_ERROR);
             assertThat(broken.stderr()).contains("javac failed", "fix compiler errors");
@@ -129,15 +129,15 @@ final class MainAndGradleModelLoaderTest {
             Files.createDirectories(modelDir);
 
             Files.writeString(modelDir.resolve("root.json"), """
-                    {"formatVersion": 999, "jakiriVersion": "%s", "projectPath": ":", "projectDir": "%s", "buildDir": "%s", "units": []}
-                    """.formatted(Version.CURRENT, dir, dir.resolve("build")));
+                    {"formatVersion": 999, "jakiriVersion": "%s", "projectPath": ":", "buildDir": "%s", "units": []}
+                    """.formatted(Version.CURRENT, dir.resolve("build")));
             assertThatThrownBy(() -> GradleModelLoader.readModelDir(dir, modelDir, Set.of()))
                     .isInstanceOf(ToolError.class)
                     .hasMessageContaining("stale Gradle model format version");
 
             Files.writeString(modelDir.resolve("root.json"), """
-                    {"formatVersion": 1, "jakiriVersion": "0.0.1-old", "projectPath": ":", "projectDir": "%s", "buildDir": "%s", "units": []}
-                    """.formatted(dir, dir.resolve("build")));
+                    {"formatVersion": 1, "jakiriVersion": "0.0.1-old", "projectPath": ":", "buildDir": "%s", "units": []}
+                    """.formatted(dir.resolve("build")));
             assertThatThrownBy(() -> GradleModelLoader.readModelDir(dir, modelDir, Set.of()))
                     .isInstanceOf(ToolError.class)
                     .hasMessageContaining("stale Gradle model written by jakiri 0.0.1-old");
@@ -152,7 +152,6 @@ final class MainAndGradleModelLoaderTest {
 
             var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of(":legacy"));
 
-            assertThat(model.excludedProjects()).containsExactly(":legacy");
             assertThat(model.usedByExcluded()).containsExactlyInAnyOrder(":core", ":mid");
             assertThat(model.units()).extracting(u -> u.projectPath()).containsExactly(":core", ":mid");
         }
@@ -173,7 +172,6 @@ final class MainAndGradleModelLoaderTest {
                   "formatVersion": 1,
                   "jakiriVersion": "%s",
                   "projectPath": "%s",
-                  "projectDir": "%s",
                   "buildDir": "%s",
                   "isLibrary": %s,
                   "mainClasses": [],
@@ -201,7 +199,6 @@ final class MainAndGradleModelLoaderTest {
                 }
                 """.formatted(
                 Version.CURRENT, projectPath,
-                projectDir.toString().replace("\\", "\\\\"),
                 projectDir.resolve("build").toString().replace("\\", "\\\\"),
                 isLibrary,
                 javaDir.toString().replace("\\", "\\\\"),
