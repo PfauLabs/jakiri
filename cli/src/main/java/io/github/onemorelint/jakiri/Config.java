@@ -8,9 +8,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
@@ -44,17 +46,24 @@ final class Config {
         }
     }
 
-    static boolean isPathExcluded(Configuration config, String relPath) {
-        if (config.excludePaths().isEmpty()) return false;
-        var p = Path.of(relPath.replace('\\', '/'));
-        for (var glob : config.excludePaths()) {
-            var matcher = FileSystems.getDefault().getPathMatcher("glob:" + glob);
-            if (matcher.matches(p)) return true;
-            for (var cur = p.getParent(); cur != null; cur = cur.getParent()) {
-                if (matcher.matches(cur)) return true;
-            }
+    static Predicate<String> pathExcluder(Configuration config) {
+        if (config.excludePaths().isEmpty()) {
+            return relPath -> false;
         }
-        return false;
+        var fs = FileSystems.getDefault();
+        List<PathMatcher> matchers = config.excludePaths().stream()
+                .map(glob -> fs.getPathMatcher("glob:" + glob))
+                .toList();
+        return relPath -> {
+            var p = Path.of(relPath.replace('\\', '/'));
+            for (var matcher : matchers) {
+                if (matcher.matches(p)) return true;
+                for (var cur = p.getParent(); cur != null; cur = cur.getParent()) {
+                    if (matcher.matches(cur)) return true;
+                }
+            }
+            return false;
+        };
     }
 
     static Set<String> selectRules(

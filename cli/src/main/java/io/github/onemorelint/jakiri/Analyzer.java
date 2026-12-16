@@ -41,14 +41,15 @@ public final class Analyzer {
             }
         }
 
+        var isExcluded = Config.pathExcluder(config);
         var inScope = new ArrayList<Finding.Item>(raw.size());
         for (var f : raw) {
-            if (f.pos() == null || !Config.isPathExcluded(config, f.pos().file())) {
+            if (f.pos() == null || !isExcluded.test(f.pos().file())) {
                 inScope.add(f);
             }
         }
 
-        var sup = Suppressions.apply(program, config, selectedRules, inScope);
+        var sup = Suppressions.apply(program, isExcluded, selectedRules, inScope);
 
         var active = new ArrayList<Finding.Item>();
         var baselined = 0;

@@ -99,7 +99,11 @@ final class Fix {
         List<BrokenCandidate> broken = new ArrayList<>();
         List<Candidate> kept = new ArrayList<>();
         if (!chosen.isEmpty()) {
-            bisectKeep(projectRoot, model, fileCache, chosen, List.of(), kept, broken);
+            bisectKeep(projectRoot, model, fileCache, chosen, List.of(), null, kept, broken);
+        }
+
+        if (kept.isEmpty()) {
+            return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report());
         }
 
         DraftResult finalDraft;
@@ -110,7 +114,7 @@ final class Fix {
             throw new ToolError("failed to apply fix edits: " + e.getMessage(), e);
         }
 
-        if (!dryRun && !kept.isEmpty()) {
+        if (!dryRun) {
             writeDraftToDisk(finalDraft);
         }
 
@@ -146,10 +150,7 @@ final class Fix {
                     .append(" in ").append(summary.touchedFiles())
                     .append(summary.touchedFiles() == 1 ? " file" : " files")
                     .append('\n');
-            summary.fixedByRule().entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
-                            .thenComparing(Map.Entry.comparingByKey()))
-                    .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
+            appendRuleCounts(sb, summary.fixedByRule());
         }
         if (summary.removedSuppressions() > 0) {
             sb.append("jakiri: ").append(remVerb).append(' ').append(summary.removedSuppressions())
@@ -181,12 +182,16 @@ final class Fix {
             for (Finding.Item f : summary.left().findings()) {
                 leftByRule.merge(f.rule().name(), 1, Integer::sum);
             }
-            leftByRule.entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
-                            .thenComparing(Map.Entry.comparingByKey()))
-                    .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
+            appendRuleCounts(sb, leftByRule);
         }
         return sb.toString();
+    }
+
+    private static void appendRuleCounts(StringBuilder sb, Map<String, Integer> counts) {
+        counts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
     }
 
     private static void planCandidates(
@@ -316,14 +321,19 @@ final class Fix {
             Map<String, SourceFile> fileCache,
             List<Candidate> batch,
             List<Candidate> committed,
+            List<String> knownFailure,
             List<Candidate> keptOut,
             List<BrokenCandidate> brokenOut
     ) {
-        List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
-        trial.addAll(committed);
-        trial.addAll(batch);
-
-        List<String> errors = verifyCandidates(projectRoot, model, fileCache, trial);
+        List<String> errors;
+        if (knownFailure != null) {
+            errors = knownFailure;
+        } else {
+            List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
+            trial.addAll(committed);
+            trial.addAll(batch);
+            errors = verifyCandidates(projectRoot, model, fileCache, trial);
+        }
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
@@ -337,13 +347,14 @@ final class Fix {
         List<Candidate> right = batch.subList(mid, batch.size());
 
         List<Candidate> keptLeft = new ArrayList<>();
-        bisectKeep(projectRoot, model, fileCache, left, committed, keptLeft, brokenOut);
+        bisectKeep(projectRoot, model, fileCache, left, committed, null, keptLeft, brokenOut);
         keptOut.addAll(keptLeft);
 
         List<Candidate> withLeft = new ArrayList<>(committed.size() + keptLeft.size());
         withLeft.addAll(committed);
         withLeft.addAll(keptLeft);
-        bisectKeep(projectRoot, model, fileCache, right, withLeft, keptOut, brokenOut);
+        List<String> rightKnownFailure = keptLeft.size() == left.size() ? errors : null;
+        bisectKeep(projectRoot, model, fileCache, right, withLeft, rightKnownFailure, keptOut, brokenOut);
     }
 
     private static List<String> verifyCandidates(
@@ -362,13 +373,9 @@ final class Fix {
     }
 
     private static void writeDraftToDisk(DraftResult draft) {
-        Map<Path, SourceFile> byAbs = new TreeMap<>();
-        for (SourceFile sf : draft.touchedOriginals().values()) {
-            byAbs.put(sf.absPath(), sf);
-        }
         try {
             for (Map.Entry<Path, String> e : draft.overrides().entrySet()) {
-                SourceFile orig = byAbs.get(e.getKey());
+                SourceFile orig = draft.touchedOriginals().get(e.getKey());
                 String out = orig != null ? orig.restoreFormatting(e.getValue()) : e.getValue();
                 Files.writeString(e.getKey(), out, StandardCharsets.UTF_8);
             }

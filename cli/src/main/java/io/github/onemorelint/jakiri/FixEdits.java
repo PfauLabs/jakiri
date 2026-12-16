@@ -26,7 +26,7 @@ final class FixEdits {
         }
     }
 
-    record SourceFile(Path absPath, String relPath, String lfText, boolean hasBom, boolean hasCrlf) {
+    record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf) {
         static SourceFile read(Path projectRoot, String relPath) throws IOException {
             Path abs = projectRoot.resolve(relPath).toAbsolutePath().normalize();
             String raw = Files.readString(abs, StandardCharsets.UTF_8);
@@ -34,7 +34,7 @@ final class FixEdits {
             String noBom = bom ? raw.substring(1) : raw;
             boolean crlf = noBom.contains("\r\n");
             String lf = crlf ? noBom.replace("\r\n", "\n") : noBom;
-            return new SourceFile(abs, relPath, lf, bom, crlf);
+            return new SourceFile(abs, lf, bom, crlf);
         }
 
         String restoreFormatting(String editedLf) {
@@ -46,7 +46,7 @@ final class FixEdits {
     record DraftResult(
             Map<Path, String> overrides,
             Set<Path> deletedFiles,
-            Map<String, SourceFile> touchedOriginals
+            Map<Path, SourceFile> touchedOriginals
     ) {}
 
     static SourceFile loadCached(Path projectRoot, Map<String, SourceFile> cache, String rel) throws IOException {
@@ -266,19 +266,19 @@ final class FixEdits {
 
         Map<Path, String> overrides = new TreeMap<>();
         Set<Path> deleted = new TreeSet<>();
-        Map<String, SourceFile> originals = new TreeMap<>();
+        Map<Path, SourceFile> originals = new TreeMap<>();
 
         for (Map.Entry<String, List<Span>> e : byFile.entrySet()) {
             String rel = e.getKey();
             SourceFile sf = loadCached(projectRoot, fileCache, rel);
-            originals.put(rel, sf);
+            originals.put(sf.absPath(), sf);
 
             List<Span> merged = mergeSpans(e.getValue());
             StringBuilder sb = new StringBuilder(sf.lfText().length());
             int cursor = 0;
             for (Span s : merged) {
-                int st = Math.max(cursor, Math.min(s.start(), sf.lfText().length()));
-                int en = Math.max(st, Math.min(s.end(), sf.lfText().length()));
+                int st = clamp(s.start(), cursor, sf.lfText().length());
+                int en = clamp(s.end(), st, sf.lfText().length());
                 sb.append(sf.lfText(), cursor, st);
                 sb.append(s.replacement());
                 cursor = en;

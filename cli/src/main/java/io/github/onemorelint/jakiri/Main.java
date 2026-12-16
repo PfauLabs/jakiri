@@ -150,7 +150,7 @@ public final class Main {
     ) {}
 
     private static ParsedCli parseArgs(String[] args) {
-        if (args.length == 0) {
+        if (args.length == 0 || args[0].equals("help")) {
             return new ParsedCli(true, false, false, null, "text", "auto", null,
                     List.of(), List.of(), List.of(), null, null, false, false);
         }
@@ -176,9 +176,6 @@ public final class Main {
         } else if (args[0].equals("fix")) {
             isFix = true;
             start = 1;
-        } else if (args[0].equals("help")) {
-            return new ParsedCli(true, false, false, null, "text", "auto", null,
-                    List.of(), List.of(), List.of(), null, null, false, false);
         }
 
         for (int i = start; i < args.length; i++) {
@@ -213,10 +210,7 @@ public final class Main {
             }
 
             switch (flag) {
-                case "--format" -> {
-                    String val = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
-                    format = val;
-                }
+                case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
                 case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
                 case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
                 case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));

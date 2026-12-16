@@ -84,7 +84,7 @@ final class MainAndGradleModelLoaderTest {
                     """);
 
             var modelDir = dir.resolve("model");
-            writeModelJson(modelDir, "root.json", ":", dir, false, srcDir.getParent().getParent(), "[]");
+            writeModelJson(modelDir, "root.json", ":", dir, srcDir.getParent().getParent(), "[]");
 
             // Check reports exit 1 with JSON output
             var check = Main.execute(
@@ -146,9 +146,9 @@ final class MainAndGradleModelLoaderTest {
         @Test
         void excludedModuleMarksTransitiveDependenciesAsUsedByExcluded(@TempDir Path dir) throws IOException {
             var modelDir = dir.resolve("model");
-            writeModelJson(modelDir, "core.json", ":core", dir.resolve("core"), false, dir.resolve("core/src"), "[]");
-            writeModelJson(modelDir, "mid.json", ":mid", dir.resolve("mid"), false, dir.resolve("mid/src"), "[\":core/main\"]");
-            writeModelJson(modelDir, "legacy.json", ":legacy", dir.resolve("legacy"), false, dir.resolve("legacy/src"), "[\":mid/main\"]");
+            writeModelJson(modelDir, "core.json", ":core", dir.resolve("core"), dir.resolve("core/src"), "[]");
+            writeModelJson(modelDir, "mid.json", ":mid", dir.resolve("mid"), dir.resolve("mid/src"), "[\":core/main\"]");
+            writeModelJson(modelDir, "legacy.json", ":legacy", dir.resolve("legacy"), dir.resolve("legacy/src"), "[\":mid/main\"]");
 
             var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of(":legacy"));
 
@@ -162,7 +162,6 @@ final class MainAndGradleModelLoaderTest {
             String fileName,
             String projectPath,
             Path projectDir,
-            boolean isLibrary,
             Path javaDir,
             String depsJson
     ) throws IOException {
@@ -173,7 +172,7 @@ final class MainAndGradleModelLoaderTest {
                   "jakiriVersion": "%s",
                   "projectPath": "%s",
                   "buildDir": "%s",
-                  "isLibrary": %s,
+                  "isLibrary": false,
                   "mainClasses": [],
                   "manifestClasses": [],
                   "artifacts": {},
@@ -200,7 +199,6 @@ final class MainAndGradleModelLoaderTest {
                 """.formatted(
                 Version.CURRENT, projectPath,
                 projectDir.resolve("build").toString().replace("\\", "\\\\"),
-                isLibrary,
                 javaDir.toString().replace("\\", "\\\\"),
                 depsJson
         ));

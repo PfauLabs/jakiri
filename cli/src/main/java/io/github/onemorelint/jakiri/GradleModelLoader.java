@@ -188,30 +188,32 @@ final class GradleModelLoader {
         }
 
         // Build project dependency graph to compute `usedByExcluded`
-        Map<String, Set<String>> projectDeps = new TreeMap<>();
-        for (RawProject rp : projects.values()) {
-            Set<String> deps = new TreeSet<>();
-            for (Json.Obj uo : rp.rawUnits()) {
-                for (String depUnit : uo.stringList("dependencies")) {
-                    int slash = depUnit.lastIndexOf('/');
-                    if (slash > 0) {
-                        String depProj = depUnit.substring(0, slash);
-                        if (!depProj.equals(rp.projectPath())) {
-                            deps.add(depProj);
+        Set<String> usedByExcluded = new TreeSet<>();
+        if (!excluded.isEmpty()) {
+            Map<String, Set<String>> projectDeps = new TreeMap<>();
+            for (RawProject rp : projects.values()) {
+                Set<String> deps = new TreeSet<>();
+                for (Json.Obj uo : rp.rawUnits()) {
+                    for (String depUnit : uo.stringList("dependencies")) {
+                        int slash = depUnit.lastIndexOf('/');
+                        if (slash > 0) {
+                            String depProj = depUnit.substring(0, slash);
+                            if (!depProj.equals(rp.projectPath())) {
+                                deps.add(depProj);
+                            }
                         }
                     }
                 }
+                projectDeps.put(rp.projectPath(), deps);
             }
-            projectDeps.put(rp.projectPath(), deps);
-        }
 
-        Set<String> usedByExcluded = new TreeSet<>();
-        List<String> queue = new ArrayList<>(excluded);
-        while (!queue.isEmpty()) {
-            String cur = queue.remove(queue.size() - 1);
-            for (String dep : projectDeps.getOrDefault(cur, Set.of())) {
-                if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
-                    queue.add(dep);
+            List<String> queue = new ArrayList<>(excluded);
+            while (!queue.isEmpty()) {
+                String cur = queue.remove(queue.size() - 1);
+                for (String dep : projectDeps.getOrDefault(cur, Set.of())) {
+                    if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
+                        queue.add(dep);
+                    }
                 }
             }
         }
@@ -338,12 +340,12 @@ final class GradleModelLoader {
     }
 
     private static String matchVariantToSourceSet(String variant, List<Json.Obj> rawUnits) {
-        String lowerVariant = variant.toLowerCase(java.util.Locale.ROOT);
+        String lowerVariant = variant.toLowerCase(Locale.ROOT);
         String best = null;
         for (Json.Obj u : rawUnits) {
             String ss = u.string("sourceSet");
             if (ss == null || ss.equals("main")) continue;
-            String lowerSs = ss.toLowerCase(java.util.Locale.ROOT);
+            String lowerSs = ss.toLowerCase(Locale.ROOT);
             if (lowerVariant.startsWith(lowerSs)
                     || lowerVariant.contains(lowerSs + "elements")
                     || lowerVariant.contains(lowerSs + "artifacts")) {
