@@ -61,15 +61,15 @@ tasks.processResources {
 }
 
 gradlePlugin {
-    website.set("https://github.com/OneMoreLint/jakiri")
-    vcsUrl.set("https://github.com/OneMoreLint/jakiri")
+    website.set("https://github.com/PfauLabs/jakiri")
+    vcsUrl.set("https://github.com/PfauLabs/jakiri")
     plugins {
         create("jakiri") {
             id = "io.pfaulabs.jakiri"
             implementationClass = "io.pfaulabs.jakiri.gradle.JakiriPlugin"
             displayName = "jakiri Java whole-program linter"
             description = "Whole-program deterministic Java linter against AI slop."
-            tags.set(listOf("java", "lint", "static-analysis", "onemorelint"))
+            tags.set(listOf("java", "lint", "static-analysis", "deslop"))
             compatibility {
                 features {
                     configurationCache = true

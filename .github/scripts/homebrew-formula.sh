@@ -7,8 +7,8 @@ sha256="$2"
 cat <<EOF
 class Jakiri < Formula
   desc "Whole-program linter for Java that finds structural slop"
-  homepage "https://github.com/OneMoreLint/jakiri"
-  url "https://github.com/OneMoreLint/jakiri/releases/download/v${version}/jakiri-${version}.tar.gz"
+  homepage "https://github.com/PfauLabs/jakiri"
+  url "https://github.com/PfauLabs/jakiri/releases/download/v${version}/jakiri-${version}.tar.gz"
   sha256 "${sha256}"
   license "MIT"
 

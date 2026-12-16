@@ -7,9 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OneMoreLint/jakiri/releases/latest"><img src="https://img.shields.io/github/v/release/OneMoreLint/jakiri" alt="Latest release"></a>
+  <a href="https://github.com/PfauLabs/jakiri/releases/latest"><img src="https://img.shields.io/github/v/release/PfauLabs/jakiri" alt="Latest release"></a>
   <a href="https://plugins.gradle.org/plugin/io.pfaulabs.jakiri"><img src="https://img.shields.io/gradle-plugin-portal/v/io.pfaulabs.jakiri" alt="Gradle plugin"></a>
-  <a href="https://github.com/OneMoreLint/jakiri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OneMoreLint/jakiri/ci.yml?label=CI" alt="CI"></a>
+  <a href="https://github.com/PfauLabs/jakiri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/PfauLabs/jakiri/ci.yml?label=CI" alt="CI"></a>
   <a href="#getting-started"><img src="https://img.shields.io/badge/Java%208%2B-JDK%2021%2B-2f81f7" alt="Analyzes Java 8+, runs on JDK 21+"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
@@ -49,8 +49,8 @@ Runs offline on **JDK 21+** and analyzes **Java 8+** builds up to the host JDK (
 The Gradle plugin is the recommended setup. To run `jakiri` outside Gradle:
 
 ```bash
-brew install OneMoreLint/tap/jakiri
-# or: curl -LsSf https://github.com/OneMoreLint/jakiri/releases/latest/download/install.sh | sh
+brew install PfauLabs/tap/jakiri
+# or: curl -LsSf https://github.com/PfauLabs/jakiri/releases/latest/download/install.sh | sh
 
 jakiri check . --profile slop
 jakiri check . --format json
@@ -78,16 +78,16 @@ Every batch is compiled in memory with `javac` against your classpath; any break
 
 Every diagnostic carries `evidence`, a concrete `fix`, `legit_if`, a ready-to-paste `suppress` comment, and a line-free `fingerprint` — so an agent repairs the code instead of muting warnings.
 
-Install the [OneMoreLint agent plugin](https://github.com/OneMoreLint/agent-plugins) once for Claude Code, Codex, and Antigravity (covers `tsuka`, `korsai`, `kotachi`, and `jakiri`):
+Install the [Pfau Labs agent plugin](https://github.com/PfauLabs/agent-plugins) once for Claude Code, Codex, and Antigravity (covers `tsuka`, `korsai`, `kotachi`, and `jakiri`):
 
 ```bash
 # Claude Code
-claude plugin install onemorelint --marketplace OneMoreLint/agent-plugins
+claude plugin install onemorelint --marketplace PfauLabs/agent-plugins
 # Codex
-codex plugin marketplace add OneMoreLint/agent-plugins
+codex plugin marketplace add PfauLabs/agent-plugins
 codex plugin add onemorelint@onemorelint
 # Antigravity
-agy plugin install https://github.com/OneMoreLint/agent-plugins
+agy plugin install https://github.com/PfauLabs/agent-plugins
 ```
 
 Without the plugin, add one line to your `AGENTS.md` or `CLAUDE.md`:
@@ -222,4 +222,4 @@ public class DynamicHook {}
 
 ---
 
-Part of [OneMoreLint](https://github.com/OneMoreLint) alongside [`tsuka`](https://github.com/OneMoreLint/tsuka) (TypeScript), [`korsai`](https://github.com/OneMoreLint/korsai) (Rust), and [`kotachi`](https://github.com/OneMoreLint/kotachi) (Kotlin). Development invariants are in [`AGENTS.md`](AGENTS.md). Licensed under [MIT](LICENSE).
+Part of the [Pfau Labs `#deslop` linters](https://github.com/orgs/PfauLabs/repositories?q=topic:deslop) alongside [`tsuka`](https://github.com/PfauLabs/tsuka) (TypeScript), [`korsai`](https://github.com/PfauLabs/korsai) (Rust), and [`kotachi`](https://github.com/PfauLabs/kotachi) (Kotlin). Development invariants are in [`AGENTS.md`](AGENTS.md). Licensed under [MIT](LICENSE).

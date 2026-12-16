@@ -281,8 +281,8 @@ jobs:
         run: |
           sh .github/scripts/homebrew-formula.sh "${{ inputs.version }}" "${{ needs.prepare.outputs.tar_sha256 }}" > jakiri.rb
           cat jakiri.rb
-      # Write deploy key on OneMoreLint/homebrew-tap; GitHub's host key is pinned rather than trusted on first use.
-      - name: Push formula to OneMoreLint/homebrew-tap
+      # Write deploy key on PfauLabs/homebrew-tap; GitHub's host key is pinned rather than trusted on first use.
+      - name: Push formula to PfauLabs/homebrew-tap
         env:
           TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
           VERSION: ${{ inputs.version }}

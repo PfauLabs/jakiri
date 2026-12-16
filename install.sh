@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="${JAKIRI_REPO:-OneMoreLint/jakiri}"
+REPO="${JAKIRI_REPO:-PfauLabs/jakiri}"
 RELEASES_URL="${JAKIRI_RELEASES_URL:-https://github.com/$REPO/releases}"
 INSTALL_DIR="${JAKIRI_INSTALL_DIR:-${HOME}/.local/share/jakiri}"
 BIN_DIR="${JAKIRI_BIN_DIR:-${HOME}/.local/bin}"
