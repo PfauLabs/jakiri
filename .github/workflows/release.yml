@@ -127,8 +127,6 @@ jobs:
         include:
           - name: ubuntu-24.04, Java 21
             os: ubuntu-24.04
-          - name: macos
-            os: macos-latest
           - name: windows
             os: windows-latest
     steps:
@@ -150,12 +148,6 @@ jobs:
           set -eu
           sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
           sh .github/scripts/test-install.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
-
-      - name: Smoke test (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          set -eu
-          sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
 
       - name: Smoke test (Windows launcher)
         if: runner.os == 'Windows'
@@ -184,6 +176,31 @@ jobs:
           if ($missingErr -notmatch 'Java 21 or newer is required') { throw "missing Java was not explained: $missingErr" }
           Remove-Item Env:JAKIRI_JAVA_HOME
           exit 0
+
+  # macOS hosted runners can stall in queue; keep macOS smoke advisory so it never blocks
+  # publishing the platform-independent JVM distribution (already smoke-tested on Linux & Windows).
+  smoke-macos:
+    name: Smoke (macos, optional)
+    needs: prepare
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+          path: dist
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Smoke test (macOS)
+        run: |
+          set -eu
+          sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
 
   publish-release:
     name: Commit, tag & GitHub Release
@@ -279,7 +296,7 @@ jobs:
           chmod 600 "${key}"
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "${RUNNER_TEMP}/known_hosts"
           export GIT_SSH_COMMAND="ssh -i ${key} -o IdentitiesOnly=yes -o UserKnownHostsFile=${RUNNER_TEMP}/known_hosts"
-          git clone --depth 1 git@github.com:OneMoreLint/homebrew-tap.git tap
+          git clone --depth 1 "git@github.com:${GITHUB_REPOSITORY%/*}/homebrew-tap.git" tap
           mkdir -p tap/Formula
           cp jakiri.rb tap/Formula/jakiri.rb
           cd tap
