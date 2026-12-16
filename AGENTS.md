@@ -15,7 +15,8 @@
 4. **Never touch analyzed projects:** Build files, lockfiles, and project roots of analyzed projects and corpus repos remain untouched. Crash dumps and temp init scripts go under `$TMPDIR` or build dirs.
 5. **No environment leakage:** Launchers unset `JAKIRI_OPTS` and `JAKIRI_JAVA_HOME`; `GradleModelLoader` strips all `JAKIRI_*` variables before spawning Gradle.
 6. **Single rule registry:** `Rules.ALL` drives `--help`, config validation, JSON, SARIF, and `docs/rules/<rule>.md`. Every rule must have a matching docs page verified by `RulesAndDocsTest`.
-7. **Release discipline:** Never bump versions or cut `CHANGELOG.md` manually; `.github/workflows/release.yml` owns releases.
+7. **Code style:** Use `var` for local variables where the RHS type is obvious, Java `record` for immutable data carriers, and Lombok (`@UtilityClass`, `@AllArgsConstructor`, etc.) where it eliminates boilerplate.
+8. **Release & changelog discipline:** Feature and bugfix PRs append user-facing bullets under `## [Unreleased]` in `CHANGELOG.md`. Never bump versions or cut release headings manually; `.github/workflows/release.yml` owns releases.
 
 ## Verification
 
