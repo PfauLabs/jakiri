@@ -167,14 +167,14 @@ final class AsyncAndTimeAnalyzer {
         }
         var isAnnotatedTest = false;
         for (var a : enclosing.getModifiers().getAnnotations()) {
-            var sn = SymbolKeys.simpleName(a.getAnnotationType().toString());
+            var sn = SymbolKeys.simpleTreeName(a.getAnnotationType());
             if (sn.equals("Timeout")) {
                 return true;
             }
             if (sn.equals("Test") || sn.equals("ParameterizedTest")
                     || sn.equals("RepeatedTest") || sn.equals("TestFactory")) {
                 isAnnotatedTest = true;
-                if (a.toString().toLowerCase(Locale.ROOT).contains("timeout")) {
+                if (!a.getArguments().isEmpty() && a.toString().toLowerCase(Locale.ROOT).contains("timeout")) {
                     return true;
                 }
             }
@@ -188,6 +188,12 @@ final class AsyncAndTimeAnalyzer {
     private static boolean containsAssertion(BlockTree body) {
         var found = new boolean[]{false};
         new TreeScanner<Void, Void>() {
+            @Override
+            public Void scan(Tree tree, Void p) {
+                if (found[0]) return null;
+                return super.scan(tree, p);
+            }
+
             @Override
             public Void visitAssert(AssertTree node, Void p) {
                 found[0] = true;
@@ -254,6 +260,12 @@ final class AsyncAndTimeAnalyzer {
         if (st == null) return false;
         var found = new boolean[]{false};
         new TreeScanner<Void, Void>() {
+            @Override
+            public Void scan(Tree tree, Void p) {
+                if (found[0]) return null;
+                return super.scan(tree, p);
+            }
+
             @Override
             public Void visitBreak(BreakTree node, Void p) {
                 found[0] = true;
@@ -340,14 +352,64 @@ final class AsyncAndTimeAnalyzer {
     }
 
     boolean isBlockingSchedulerSwitch(String methodName, MethodInvocationTree node) {
+        if (methodName.equals("executeBlocking")) {
+            return true;
+        }
         if (methodName.equals("subscribeOn") || methodName.equals("publishOn")
-                || methodName.equals("runSubscriptionOn") || methodName.equals("executeBlocking")) {
-            var text = node.toString();
-            return text.contains("boundedElastic") || text.contains("Schedulers.io")
-                    || text.contains("Infrastructure.getDefaultWorkerPool")
-                    || methodName.equals("executeBlocking");
+                || methodName.equals("runSubscriptionOn")) {
+            return argsSpecifyBlockingScheduler(node.getArguments());
         }
         return false;
+    }
+
+    private static boolean argsSpecifyBlockingScheduler(List<? extends ExpressionTree> args) {
+        if (args.isEmpty()) return false;
+        var found = new boolean[]{false};
+        var scanner = new TreeScanner<Void, Void>() {
+            @Override
+            public Void scan(Tree tree, Void p) {
+                if (found[0]) return null;
+                return super.scan(tree, p);
+            }
+
+            @Override
+            public Void visitIdentifier(IdentifierTree node, Void p) {
+                var name = node.getName();
+                if (name.length() >= 14 && name.toString().contains("boundedElastic")) {
+                    found[0] = true;
+                }
+                return null;
+            }
+
+            @Override
+            public Void visitMemberSelect(MemberSelectTree node, Void p) {
+                var name = node.getIdentifier();
+                if (name.length() >= 14 && name.toString().contains("boundedElastic")) {
+                    found[0] = true;
+                    return null;
+                }
+                if (name.contentEquals("io") && endsWithName(node.getExpression(), "Schedulers")) {
+                    found[0] = true;
+                    return null;
+                }
+                if (name.contentEquals("getDefaultWorkerPool")
+                        && endsWithName(node.getExpression(), "Infrastructure")) {
+                    found[0] = true;
+                    return null;
+                }
+                return super.visitMemberSelect(node, p);
+            }
+        };
+        for (var arg : args) {
+            scanner.scan(arg, null);
+            if (found[0]) return true;
+        }
+        return false;
+    }
+
+    private static boolean endsWithName(ExpressionTree expr, String name) {
+        return (expr instanceof IdentifierTree id && id.getName().contentEquals(name))
+                || (expr instanceof MemberSelectTree ms && ms.getIdentifier().contentEquals(name));
     }
 
     boolean isVirtualThreadInvocation(String ownerFq, String methodName) {

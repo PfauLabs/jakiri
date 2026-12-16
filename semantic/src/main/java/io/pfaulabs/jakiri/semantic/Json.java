@@ -371,14 +371,35 @@ public final class Json {
 
         private String parseString() {
             pos++; // '"'
-            StringBuilder sb = new StringBuilder();
-            while (pos < s.length()) {
+            int len = s.length();
+            int start = pos;
+            while (pos < len) {
+                char c = s.charAt(pos);
+                if (c == '"') {
+                    String result = s.substring(start, pos);
+                    pos++;
+                    return result;
+                }
+                if (c == '\\') {
+                    break;
+                }
+                if (c < 0x20) {
+                    throw new IllegalArgumentException("Unescaped control char in JSON string");
+                }
+                pos++;
+            }
+            if (pos >= len) {
+                throw new IllegalArgumentException("Unterminated JSON string");
+            }
+            StringBuilder sb = new StringBuilder(pos - start + 16);
+            sb.append(s, start, pos);
+            while (pos < len) {
                 char c = s.charAt(pos++);
                 if (c == '"') {
                     return sb.toString();
                 }
                 if (c == '\\') {
-                    if (pos >= s.length()) {
+                    if (pos >= len) {
                         throw new IllegalArgumentException("Unterminated escape in JSON string");
                     }
                     char esc = s.charAt(pos++);
@@ -392,7 +413,7 @@ public final class Json {
                         case 'r' -> sb.append('\r');
                         case 't' -> sb.append('\t');
                         case 'u' -> {
-                            if (pos + 4 > s.length()) {
+                            if (pos + 4 > len) {
                                 throw new IllegalArgumentException("Incomplete unicode escape");
                             }
                             String hex = s.substring(pos, pos + 4);

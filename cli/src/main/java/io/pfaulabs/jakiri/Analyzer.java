@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.rules.*;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -33,6 +34,15 @@ public final class Analyzer {
             Set<Path> deletedFiles
     ) {
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles);
+        return analyzeFacts(facts, config, selectedRules, baselineFingerprints);
+    }
+
+    public static AnalysisResult analyzeFacts(
+            ProgramFacts facts,
+            Configuration config,
+            Set<String> selectedRules,
+            Set<String> baselineFingerprints
+    ) {
         var program = Program.build(facts);
         var raw = new ArrayList<Finding.Item>();
         for (var rule : Rules.ALL) {

@@ -6,6 +6,7 @@ import com.sun.source.util.TreePath;
 import io.pfaulabs.jakiri.semantic.DirectiveScanner.LineTable;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -14,11 +15,21 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor
 final class SourceLocator {
+    private static final Set<String> KNOWN_PURE_NEW_TYPES = Set.of(
+            "ArrayList", "HashMap", "LinkedHashMap", "HashSet",
+            "TreeMap", "TreeSet", "AtomicReference", "AtomicInteger",
+            "AtomicLong", "AtomicBoolean", "ConcurrentHashMap", "StringBuilder"
+    );
+
     private final CompilationUnitTree cu;
     private final SourcePositions positions;
     private final String relPath;
     private final String sourceText;
     private final LineTable lineTable;
+
+    int sourceLength() {
+        return sourceText.length();
+    }
 
     long startOffset(Tree tree) {
         return positions.getStartPosition(cu, tree);
@@ -28,9 +39,7 @@ final class SourceLocator {
         return positions.getEndPosition(cu, tree);
     }
 
-    Pos treePos(Tree tree) {
-        var start = positions.getStartPosition(cu, tree);
-        var end = positions.getEndPosition(cu, tree);
+    Pos posOfOffsets(long start, long end) {
         if (start < 0) {
             return new Pos(relPath, 0, 0, 1, 1, 1, 1);
         }
@@ -40,20 +49,34 @@ final class SourceLocator {
         return lineTable.posOf(relPath, (int) start, (int) end);
     }
 
+    Pos treePos(Tree tree) {
+        return posOfOffsets(positions.getStartPosition(cu, tree), positions.getEndPosition(cu, tree));
+    }
+
     Pos namePos(Tree tree, String name) {
         var start = positions.getStartPosition(cu, tree);
         var end = positions.getEndPosition(cu, tree);
         if (start < 0) {
             return new Pos(relPath, 0, 0, 1, 1, 1, 1);
         }
+        var headerIdx = -1;
+        if (name != null && !name.isEmpty() && !name.equals("<init>")) {
+            var s = (int) Math.min(start, sourceText.length());
+            var e = (int) Math.min(Math.max(end, start), sourceText.length());
+            headerIdx = findIdentifierInHeader(s, Math.min(e, s + 600), name);
+        }
+        return namePosFromIndex(start, end, name, headerIdx);
+    }
+
+    Pos namePosFromIndex(long start, long end, String name, int headerIdx) {
+        if (start < 0) {
+            return new Pos(relPath, 0, 0, 1, 1, 1, 1);
+        }
+        if (headerIdx >= 0 && name != null && !name.isEmpty()) {
+            return lineTable.posOf(relPath, headerIdx, headerIdx + name.length());
+        }
         var s = (int) Math.min(start, sourceText.length());
         var e = (int) Math.min(Math.max(end, start), sourceText.length());
-        if (name != null && !name.isEmpty() && !name.equals("<init>")) {
-            var idx = findIdentifierInHeader(s, Math.min(e, s + 600), name);
-            if (idx >= 0) {
-                return lineTable.posOf(relPath, idx, idx + name.length());
-            }
-        }
         return lineTable.posOf(relPath, s, Math.min(e, s + Math.max(1, name == null ? 1 : name.length())));
     }
 
@@ -76,6 +99,8 @@ final class SourceLocator {
     }
 
     int findIdentifierInHeader(int start, int limit, String name) {
+        if (name.isEmpty()) return -1;
+        var firstChar = name.charAt(0);
         var n = Math.min(limit, sourceText.length());
         var i = start;
         var inLineComment = false;
@@ -128,7 +153,7 @@ final class SourceLocator {
             if (c == '{' || c == ';') {
                 break;
             }
-            if (sourceText.startsWith(name, i)) {
+            if (c == firstChar && sourceText.startsWith(name, i)) {
                 var leftOk = i == 0 || !Character.isJavaIdentifierPart(sourceText.charAt(i - 1));
                 var after = i + name.length();
                 var rightOk = after >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(after));
@@ -179,18 +204,20 @@ final class SourceLocator {
             };
             case ConditionalExpressionTree ce -> isPureExpr(ce.getCondition())
                     && isPureExpr(ce.getTrueExpression()) && isPureExpr(ce.getFalseExpression());
-            case NewClassTree nc -> {
-                var id = nc.getIdentifier().toString();
-                var knownPure = id.startsWith("ArrayList") || id.startsWith("HashMap")
-                        || id.startsWith("LinkedHashMap") || id.startsWith("HashSet")
-                        || id.startsWith("TreeMap") || id.startsWith("TreeSet")
-                        || id.startsWith("AtomicReference") || id.startsWith("AtomicInteger")
-                        || id.startsWith("AtomicLong") || id.startsWith("AtomicBoolean")
-                        || id.startsWith("ConcurrentHashMap") || id.startsWith("StringBuilder");
-                yield knownPure && areAllArgsPure(nc.getArguments());
-            }
+            case NewClassTree nc -> isKnownPureNewType(nc.getIdentifier()) && areAllArgsPure(nc.getArguments());
             default -> false;
         };
+    }
+
+    private static boolean isKnownPureNewType(ExpressionTree idTree) {
+        Tree t = idTree;
+        if (t instanceof ParameterizedTypeTree pt) {
+            t = pt.getType();
+        }
+        if (t instanceof IdentifierTree id) {
+            return KNOWN_PURE_NEW_TYPES.contains(id.getName().toString());
+        }
+        return false;
     }
 
     static boolean areAllArgsPure(List<? extends ExpressionTree> args) {

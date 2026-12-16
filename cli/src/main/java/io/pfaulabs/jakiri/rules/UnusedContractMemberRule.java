@@ -8,7 +8,10 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
@@ -22,16 +25,17 @@ public final class UnusedContractMemberRule {
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("unused-contract-member");
         var findings = new ArrayList<Finding.Item>();
+        Map<String, Boolean> usedThroughContractCache = new HashMap<>();
+        Map<String, Set<String>> concreteImplsCache = new HashMap<>();
 
-        for (var entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) continue;
+        for (var entry : program.prodDecls) {
             var iface = entry.decl();
             if (iface.kind() != DeclKind.INTERFACE) continue;
             if (!program.isLive(iface.key()) || program.isExternalApi(entry)) continue;
             if (program.mockedTypeFqNames.contains(iface.fqName())) continue;
             if (isSerializedInterface(entry)) continue;
 
-            var impls = findConcreteImplementors(program, iface.fqName());
+            var impls = findConcreteImplementors(program, iface.fqName(), concreteImplsCache);
             if (impls.isEmpty()) continue;
 
             var checkableMembers = new ArrayList<DeclFact>();
@@ -40,9 +44,9 @@ public final class UnusedContractMemberRule {
             for (var mEntry : program.declsByOwner.getOrDefault(iface.key(), List.of())) {
                 var m = mEntry.decl();
                 if (m.kind() != DeclKind.METHOD || m.isStatic() || m.isSynthetic() || m.isGenerated()) continue;
-                if (declaresUsedSuperMember(program, m)) continue;
+                if (declaresUsedSuperMember(program, m, usedThroughContractCache)) continue;
                 checkableMembers.add(m);
-                if (!isUsedThroughContract(program, m.key(), new TreeSet<>())) {
+                if (!isUsedThroughContract(program, m.key(), usedThroughContractCache)) {
                     unusedMembers.add(m);
                 }
             }
@@ -92,11 +96,29 @@ public final class UnusedContractMemberRule {
         return findings;
     }
 
-    private static boolean isUsedThroughContract(Program program, String memberKey, Set<String> visited) {
+    private static boolean isUsedThroughContract(
+            Program program,
+            String memberKey,
+            Map<String, Boolean> cache
+    ) {
+        Boolean cached = cache.get(memberKey);
+        if (cached != null) return cached;
+        return isUsedThroughContractDfs(program, memberKey, new HashSet<>(), cache);
+    }
+
+    private static boolean isUsedThroughContractDfs(
+            Program program,
+            String memberKey,
+            Set<String> visited,
+            Map<String, Boolean> cache
+    ) {
+        Boolean cached = cache.get(memberKey);
+        if (cached != null) return cached;
         if (!visited.add(memberKey)) return false;
         for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
             var kind = r.kind();
             if (kind == RefKind.CALL || kind == RefKind.METHOD_REF) {
+                cache.put(memberKey, true);
                 return true;
             }
         }
@@ -106,41 +128,65 @@ public final class UnusedContractMemberRule {
             if (ov != null && ov.decl().ownerKey() != null) {
                 var owner = program.declsByKey.get(ov.decl().ownerKey());
                 if (owner != null && owner.decl().kind() == DeclKind.INTERFACE
-                        && isUsedThroughContract(program, ovKey, visited)) {
+                        && isUsedThroughContractDfs(program, ovKey, visited, cache)) {
+                    cache.put(memberKey, true);
                     return true;
                 }
             }
         }
+        cache.put(memberKey, false);
         return false;
     }
 
-    private static boolean declaresUsedSuperMember(Program program, DeclFact m) {
+    private static boolean declaresUsedSuperMember(
+            Program program,
+            DeclFact m,
+            Map<String, Boolean> usedThroughContractCache
+    ) {
         for (var supKey : m.overriddenKeys()) {
             // External super-interface method (e.g. AutoCloseable#close, Runnable#run)
             if (!program.declsByKey.containsKey(supKey)) {
                 return true;
             }
-            if (isUsedThroughContract(program, supKey, new TreeSet<>())) {
+            if (isUsedThroughContract(program, supKey, usedThroughContractCache)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static Set<String> findConcreteImplementors(Program program, String ifaceFq) {
+    private static Set<String> findConcreteImplementors(
+            Program program,
+            String ifaceFq,
+            Map<String, Set<String>> implsCache
+    ) {
+        var cached = implsCache.get(ifaceFq);
+        if (cached != null) return cached;
         var result = new TreeSet<String>();
-        var visited = new TreeSet<String>();
-        collectImplementors(program, ifaceFq, visited, result);
+        var visited = new HashSet<String>();
+        collectImplementors(program, ifaceFq, visited, result, implsCache);
+        implsCache.put(ifaceFq, result);
         return result;
     }
 
-    private static void collectImplementors(Program program, String superFq, Set<String> visited, Set<String> out) {
+    private static void collectImplementors(
+            Program program,
+            String superFq,
+            Set<String> visited,
+            Set<String> out,
+            Map<String, Set<String>> implsCache
+    ) {
         if (!visited.add(superFq)) return;
+        var cached = implsCache.get(superFq);
+        if (cached != null) {
+            out.addAll(cached);
+            return;
+        }
         for (var subFq : program.implementorsBySuperFq.getOrDefault(superFq, Set.of())) {
             var sub = program.declsByKey.get(subFq);
             if (sub == null) continue;
             if (sub.decl().kind() == DeclKind.INTERFACE) {
-                collectImplementors(program, subFq, visited, out);
+                collectImplementors(program, subFq, visited, out, implsCache);
             } else {
                 out.add(subFq);
             }

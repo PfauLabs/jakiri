@@ -16,10 +16,19 @@ import java.util.List;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.InputDirectory;
+import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
 import org.gradle.work.DisableCachingByDefault;
@@ -49,7 +58,8 @@ public abstract class JakiriTask extends DefaultTask {
     @Internal
     public abstract Property<String> getJakiriHomePath();
 
-    @Internal
+    @Input
+    @Optional
     public abstract Property<Configuration> getDslConfiguration();
 
     @Option(option = "rule-profile", description = "Rule profile: slop, architecture, experimental, or all")
@@ -169,11 +179,27 @@ public abstract class JakiriTask extends DefaultTask {
         return out;
     }
 
-    @DisableCachingByDefault(because = "Whole-program jakiri analysis runs fresh over the full build")
+    @DisableCachingByDefault(because = "Whole-program jakiri analysis checks local build state")
     public abstract static class Check extends JakiriTask {
         private String format = "text";
         private String writeBaseline;
         private String output;
+
+        @InputDirectory
+        @PathSensitive(PathSensitivity.RELATIVE)
+        public abstract DirectoryProperty getModelDirectory();
+
+        @InputFiles
+        @PathSensitive(PathSensitivity.RELATIVE)
+        public abstract ConfigurableFileCollection getSourceInputs();
+
+        @InputFile
+        @Optional
+        @PathSensitive(PathSensitivity.RELATIVE)
+        public abstract RegularFileProperty getBaselineFile();
+
+        @OutputFile
+        public abstract RegularFileProperty getStampFile();
 
         @Option(option = "format", description = "Output format: text, json, or sarif")
         public void setFormat(String format) {
@@ -209,6 +235,7 @@ public abstract class JakiriTask extends DefaultTask {
 
         @TaskAction
         public void check() {
+            Path stampPath = getStampFile().get().getAsFile().toPath();
             Outcome out = runEngine(format, writeBaseline, new Fixing(false, false, false));
             if (output != null && !output.isBlank() && !out.stdout().isEmpty()) {
                 try {
@@ -225,7 +252,19 @@ public abstract class JakiriTask extends DefaultTask {
                 System.err.print(out.stderr());
             }
             if (out.exitCode() != 0) {
+                try {
+                    Files.deleteIfExists(stampPath);
+                } catch (IOException ignored) {
+                }
                 throw new GradleException("jakiri check failed with exit code " + out.exitCode());
+            }
+            try {
+                if (stampPath.getParent() != null) {
+                    Files.createDirectories(stampPath.getParent());
+                }
+                Files.writeString(stampPath, "ok\n", StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new GradleException("cannot write jakiri check stamp to " + stampPath, e);
             }
         }
     }

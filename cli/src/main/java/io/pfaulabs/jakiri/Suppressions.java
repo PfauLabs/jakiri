@@ -7,10 +7,10 @@ import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
@@ -109,7 +109,7 @@ public final class Suppressions {
             }
         }
 
-        var byFile = new TreeMap<String, List<Entry>>();
+        var byFile = new HashMap<String, List<Entry>>();
         var fileWideEntries = new ArrayList<Entry>();
         for (var e : valid) {
             byFile.computeIfAbsent(e.file, k -> new ArrayList<>()).add(e);
@@ -147,7 +147,7 @@ public final class Suppressions {
             }
         }
 
-        var seenNotes = new TreeSet<String>();
+        var seenNotes = new HashSet<String>();
         var uniqueNotes = new ArrayList<Finding.Note>();
         for (var n : notes) {
             var key = (n.pos() == null ? "" : n.pos().file() + ":" + n.pos().line() + ":" + n.pos().column())

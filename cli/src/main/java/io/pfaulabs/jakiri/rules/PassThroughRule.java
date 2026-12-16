@@ -6,9 +6,13 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 
 /**
  * Reports non-API, non-override methods that simply forward their arguments unchanged to another
@@ -20,11 +24,9 @@ public final class PassThroughRule {
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("pass-through");
         List<Finding.Item> findings = new ArrayList<>();
+        Map<String, Integer> instanceFieldCounts = new HashMap<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
-            }
+        for (DeclEntry entry : program.prodDecls) {
             DeclFact d = entry.decl();
             if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()) {
                 continue;
@@ -49,7 +51,7 @@ public final class PassThroughRule {
             // Skip delegating to an encapsulated private field inside a multi-field, record, or contract class
             // (callers cannot bypass a private field; hollow single-field delegate classes are still flagged
             // by pass-through and pass-through-layer).
-            if (isEncapsulatedPrivateFieldDelegation(program, d)) {
+            if (isEncapsulatedPrivateFieldDelegation(program, d, instanceFieldCounts)) {
                 continue;
             }
             // Skip if target is in a different module and this class serves as a module facade
@@ -57,8 +59,13 @@ public final class PassThroughRule {
                 continue;
             }
             // Skip if method is referenced as a method reference (convenience adapter)
-            boolean usedAsMethodRef = program.refsByTarget.getOrDefault(d.key(), List.of()).stream()
-                    .anyMatch(r -> r.kind() == io.pfaulabs.jakiri.semantic.Facts.RefKind.METHOD_REF);
+            boolean usedAsMethodRef = false;
+            for (RefFact r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+                if (r.kind() == RefKind.METHOD_REF) {
+                    usedAsMethodRef = true;
+                    break;
+                }
+            }
             if (usedAsMethodRef) {
                 continue;
             }
@@ -83,7 +90,11 @@ public final class PassThroughRule {
         return findings;
     }
 
-    private static boolean isEncapsulatedPrivateFieldDelegation(Program program, DeclFact d) {
+    private static boolean isEncapsulatedPrivateFieldDelegation(
+            Program program,
+            DeclFact d,
+            Map<String, Integer> instanceFieldCounts
+    ) {
         var fieldKey = d.body().passThroughReceiverFieldKey();
         if (fieldKey == null || d.ownerKey() == null) return false;
         var fieldEntry = program.declsByKey.get(fieldKey);
@@ -93,13 +104,16 @@ public final class PassThroughRule {
         if (!owner.decl().supertypes().isEmpty() || owner.decl().kind() == DeclKind.RECORD) {
             return true;
         }
-        var instanceFields = 0;
-        for (var m : program.declsByOwner.getOrDefault(d.ownerKey(), List.of())) {
-            var md = m.decl();
-            if (!md.isStatic() && !md.isSynthetic() && !md.isGenerated() && md.kind() == DeclKind.FIELD) {
-                instanceFields++;
+        int instanceFields = instanceFieldCounts.computeIfAbsent(d.ownerKey(), ownerKey -> {
+            int count = 0;
+            for (var m : program.declsByOwner.getOrDefault(ownerKey, List.of())) {
+                var md = m.decl();
+                if (!md.isStatic() && !md.isSynthetic() && !md.isGenerated() && md.kind() == DeclKind.FIELD) {
+                    count++;
+                }
             }
-        }
+            return count;
+        });
         return instanceFields > 1;
     }
 

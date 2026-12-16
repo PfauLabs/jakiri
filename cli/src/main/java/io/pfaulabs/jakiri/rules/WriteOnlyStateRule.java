@@ -6,7 +6,9 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Set;
 
 /**
  * Reports fields (and internal collections/atomics) that are written to or mutated across the
@@ -19,10 +21,16 @@ public final class WriteOnlyStateRule {
         Rules.Rule rule = Rules.require("write-only-state");
         List<Finding.Item> findings = new ArrayList<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
+        Set<String> ownersWithNativeMethods = new HashSet<>();
+        for (UnitFacts u : program.facts.units()) {
+            for (DeclFact d : u.declarations()) {
+                if (d.isNative() && d.ownerKey() != null) {
+                    ownersWithNativeMethods.add(d.ownerKey());
+                }
             }
+        }
+
+        for (DeclEntry entry : program.prodDecls) {
             DeclFact d = entry.decl();
             if (d.kind() != DeclKind.FIELD) {
                 continue;
@@ -48,7 +56,7 @@ public final class WriteOnlyStateRule {
                 continue;
             }
             // Skip fields on classes with JNI native methods
-            if (ownerHasNativeMethod(program, d.ownerKey())) {
+            if (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey())) {
                 continue;
             }
 
@@ -56,12 +64,16 @@ public final class WriteOnlyStateRule {
             int writes = 0;
             int mutates = 0;
             int aliasWrites = 0;
-            int reads = 0;
+            boolean hasRead = false;
             boolean allWritesPure = d.initializerPure();
-            List<Pos> writeStmts = new ArrayList<>();
+            List<Pos> writeStmts = null;
 
             for (RefFact r : refs) {
                 RefKind k = r.kind();
+                if (k == RefKind.READ) {
+                    hasRead = true;
+                    break;
+                }
                 if (k == RefKind.WRITE || k == RefKind.ALIAS_WRITE || k == RefKind.MUTATE_COLLECTION) {
                     writes++;
                     if (k == RefKind.MUTATE_COLLECTION) mutates++;
@@ -69,14 +81,15 @@ public final class WriteOnlyStateRule {
                     if (!r.writePure() || r.statementPos() == null) {
                         allWritesPure = false;
                     } else {
+                        if (writeStmts == null) {
+                            writeStmts = new ArrayList<>();
+                        }
                         writeStmts.add(r.statementPos());
                     }
-                } else if (k == RefKind.READ) {
-                    reads++;
                 }
             }
 
-            if (writes == 0 || reads > 0) {
+            if (writes == 0 || hasRead) {
                 continue;
             }
             // A mutable collection/object passed in from a caller (alias write) and mutated is observed by the caller.
@@ -85,7 +98,7 @@ public final class WriteOnlyStateRule {
             }
 
             Finding.Autofix autofix = (allWritesPure && d.visibility() == Visibility.PRIVATE)
-                    ? new Finding.DeleteWriteOnly(d.key(), writeStmts)
+                    ? new Finding.DeleteWriteOnly(d.key(), writeStmts != null ? writeStmts : List.of())
                     : null;
 
             findings.add(new Finding.Item(
@@ -122,14 +135,6 @@ public final class WriteOnlyStateRule {
                     && !s.equals("Deprecated") && !s.equals("SuppressWarnings")) {
                 return true;
             }
-        }
-        return false;
-    }
-
-    private static boolean ownerHasNativeMethod(Program program, String ownerKey) {
-        if (ownerKey == null) return false;
-        for (DeclEntry m : program.declsByOwner.getOrDefault(ownerKey, List.of())) {
-            if (m.decl().isNative()) return true;
         }
         return false;
     }

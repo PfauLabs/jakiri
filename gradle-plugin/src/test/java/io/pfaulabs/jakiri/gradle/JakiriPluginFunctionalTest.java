@@ -11,6 +11,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class JakiriPluginFunctionalTest {
+    private static final String[] CHECK_ARGS = {
+            "jakiriCheck",
+            "--offline",
+            "--configuration-cache",
+            "-Dorg.gradle.isolated-projects=true",
+            "--stacktrace"
+    };
+
     @Test
     void jakiriCheckAndFixWorkOfflineWithConfigurationCacheAndIsolatedProjects(@TempDir Path projectDir) throws IOException {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), """
@@ -33,7 +41,8 @@ final class JakiriPluginFunctionalTest {
                     toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
                 }
                 """);
-        Files.writeString(appDir.resolve("src/main/java/sample/Main.java"), """
+        var mainJava = appDir.resolve("src/main/java/sample/Main.java");
+        Files.writeString(mainJava, """
                 package sample;
                 public class Main {
                     public static void main(String[] args) {}
@@ -41,15 +50,7 @@ final class JakiriPluginFunctionalTest {
                 }
                 """);
 
-        String[] checkArgs = {
-                "jakiriCheck",
-                "--offline",
-                "--configuration-cache",
-                "-Dorg.gradle.isolated-projects=true",
-                "--stacktrace"
-        };
-
-        var failed = runner(projectDir, checkArgs).buildAndFail();
+        var failed = runner(projectDir, CHECK_ARGS).buildAndFail();
         assertThat(failed.getOutput()).contains("error[unwired-code]", "neverCalled");
 
         var fixed = runner(projectDir,
@@ -58,13 +59,28 @@ final class JakiriPluginFunctionalTest {
         assertThat(fixed.task(":jakiriFix").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(fixed.getOutput()).contains("jakiri: fixed 1 finding");
 
-        var clean1 = runner(projectDir, checkArgs).build();
+        var clean1 = runner(projectDir, CHECK_ARGS).build();
         assertThat(clean1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(clean1.getOutput()).contains("jakiri: no findings");
 
-        var clean2 = runner(projectDir, checkArgs).build();
-        assertThat(clean2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        var clean2 = runner(projectDir, CHECK_ARGS).build();
+        assertThat(clean2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
         assertThat(clean2.getOutput()).contains("Reusing configuration cache");
+
+        // Editing a Java file invalidates :jakiriCheck and re-runs analysis
+        Files.writeString(mainJava, """
+                package sample;
+                public class Main {
+                    public static void main(String[] args) {}
+                    static void newlyAddedDead() {}
+                }
+                """);
+        var afterEdit = runner(projectDir, CHECK_ARGS).buildAndFail();
+        assertThat(afterEdit.getOutput()).contains("error[unwired-code]", "newlyAddedDead");
+
+        // Failing check does not leave a stale stamp; re-running without edits still fails
+        var stillFailing = runner(projectDir, CHECK_ARGS).buildAndFail();
+        assertThat(stillFailing.getOutput()).contains("error[unwired-code]", "newlyAddedDead");
     }
 
     private static GradleRunner runner(Path projectDir, String... args) {

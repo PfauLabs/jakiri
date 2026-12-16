@@ -28,8 +28,7 @@ public final class SemanticCloneRule {
         var rule = Rules.require("semantic-clone");
         var byHash = new TreeMap<String, List<DeclEntry>>();
 
-        for (var entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) continue;
+        for (var entry : program.prodDecls) {
             var d = entry.decl();
             if (d.kind() != DeclKind.METHOD || d.body() == null || d.body().cloneFact() == null) continue;
             if (!program.isLive(d.key())) continue;

@@ -15,6 +15,7 @@ def extra = gradle.extensions.extraProperties
 def setting = { String name -> extra.has(name) ? extra.get(name) : gradle.startParameter.projectProperties.get(name) }
 def modelDir = setting('jakiri.modelDir')
 def jakiriVersion = setting('jakiri.version')
+def skipArtifacts = setting('jakiri.skipArtifacts')?.toString() == 'true'
 if (modelDir == null || extra.has('jakiri.modelRegistered')) {
     return
 }
@@ -76,8 +77,8 @@ def classpathSpec = { Project project, configuration, sourceSet, compileTask, St
     ]
 }
 
-def resolveClasspath = { Map spec ->
-    def classpath = spec.external.files.collect { it.canonicalPath }
+def resolveClasspath = { Map spec, Closure<String> canon ->
+    def classpath = spec.external.files.collect { canon(it) }
     def dependencies = new TreeSet()
     def projectVariants = []
     def seen = new HashSet()
@@ -97,13 +98,14 @@ def resolveClasspath = { Map spec ->
         }
         component.dependencies.each { if (it instanceof ResolvedDependencyResult) pending << it.selected }
     }
+    projectVariants.sort { a, b -> (a.project <=> b.project) ?: (a.variant <=> b.variant) }
     def direct = []
     if (spec.javaClasspath != null) {
         def outputsOf = [:]
-        spec.outputs.each { name, output -> output.files.each { outputsOf[it.canonicalPath] = name } }
+        spec.outputs.each { name, output -> output.files.each { outputsOf[canon(it)] = name } }
         def known = classpath as TreeSet
         spec.javaClasspath.files.each { file ->
-            def path = file.canonicalPath
+            def path = canon(file)
             def ssName = outputsOf[path]
             def isJavaClassesDir = path.replace('\\', '/').contains('/classes/java/')
             if (ssName != null && isJavaClassesDir) {
@@ -119,6 +121,34 @@ def resolveClasspath = { Map spec ->
     [classpath, direct, dependencies.sort(false), projectVariants]
 }
 
+def findSourceGenTaskDeps = { Project project ->
+    if (!project.pluginManager.hasPlugin('java')) {
+        return []
+    }
+    def deps = []
+    project.extensions.getByName('sourceSets').each { ss ->
+        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+        if (compileTask instanceof JavaCompile) {
+            try {
+                compileTask.source.buildDependencies.getDependencies(compileTask).each { Task dep ->
+                    if (!(dep instanceof JavaCompile)) {
+                        deps << dep
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        def suffix = ss.name == 'main' ? '' : ss.name.capitalize()
+        ['Kotlin', 'Groovy', 'Scala'].each { lang ->
+            def langTask = project.tasks.findByName("compile${suffix}${lang}")
+            if (langTask != null) {
+                deps << langTask
+            }
+        }
+    }
+    deps
+}
+
 def isSafeCompilerArg = { String arg ->
     arg == '--enable-preview' ||
         arg == '-parameters' ||
@@ -130,13 +160,20 @@ def isSafeCompilerArg = { String arg ->
         arg.startsWith('--patch-module')
 }
 
+def newCanon = {
+    def cache = new HashMap<File, String>()
+    return { File f -> cache.computeIfAbsent(f) { it.canonicalPath } }
+}
+
 def modelSpec = { Project project ->
+    def canon = newCanon()
     def model = new TreeMap()
     model.formatVersion = 1
     model.jakiriVersion = jakiriVersion
     model.projectPath = project.path
-    model.buildDir = project.layout.buildDirectory.get().asFile.canonicalPath
+    model.buildDir = canon(project.layout.buildDirectory.get().asFile)
     model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    model.hasSourceGenTaskDeps = !findSourceGenTaskDeps(project).isEmpty()
 
     def mainClasses = new TreeSet()
     try {
@@ -177,8 +214,10 @@ def modelSpec = { Project project ->
     model.manifestClasses = manifestClassNames.toList()
 
     def spec = [model: model, units: []]
-    spec.artifacts = project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
-        .collectEntries { [(it.name): it.outgoing.artifacts.files] }
+    spec.artifacts = skipArtifacts
+        ? [:]
+        : project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
+            .collectEntries { [(it.name): it.outgoing.artifacts.files] }
 
     if (!project.pluginManager.hasPlugin('java')) {
         return spec
@@ -191,7 +230,7 @@ def modelSpec = { Project project ->
         def javaDirs = new TreeSet()
         def generatedDirs = new TreeSet()
         ss.java.srcDirs.each { File d ->
-            def p = d.canonicalPath
+            def p = canon(d)
             if (p.startsWith(buildDirPath + File.separator) || p == buildDirPath) {
                 generatedDirs << p
             } else {
@@ -203,7 +242,7 @@ def modelSpec = { Project project ->
             try {
                 def ext = ss.extensions.findByName(lang)
                 if (ext != null && ext.hasProperty('srcDirs')) {
-                    ext.srcDirs.each { File d -> otherSourceDirs << d.canonicalPath }
+                    ext.srcDirs.each { File d -> otherSourceDirs << canon(d) }
                 }
             } catch (Throwable ignored) {
             }
@@ -214,7 +253,7 @@ def modelSpec = { Project project ->
         unit.javaDirs = javaDirs.toList()
         unit.generatedDirs = generatedDirs.toList()
         unit.otherSourceDirs = otherSourceDirs.toList()
-        unit.resourceDirs = ss.resources.srcDirs.collect { it.canonicalPath }.sort(false)
+        unit.resourceDirs = ss.resources.srcDirs.collect { canon(it) }.sort(false)
 
         if (compileTask instanceof JavaCompile) {
             def rel = compileTask.options.release.orNull
@@ -260,11 +299,12 @@ def modelSpec = { Project project ->
 }
 
 def writeModel = { Map spec, File out ->
+    def canon = newCanon()
     def model = new TreeMap(spec.model)
     def units = []
     spec.units.each { u ->
         def unit = new TreeMap(u.fixed)
-        def (classpath, direct, dependencies, projectVariants) = resolveClasspath(u.classpath)
+        def (classpath, direct, dependencies, projectVariants) = resolveClasspath(u.classpath, canon)
         unit.classpath = classpath
         unit.directClasspath = direct
         unit.dependencies = dependencies
@@ -272,7 +312,7 @@ def writeModel = { Map spec, File out ->
         def apPath = []
         if (u.apFiles != null) {
             try {
-                apPath = u.apFiles.files.collect { it.canonicalPath }
+                apPath = u.apFiles.files.collect { canon(it) }
             } catch (Throwable ignored) {
             }
         }
@@ -283,14 +323,14 @@ def writeModel = { Map spec, File out ->
     def artifacts = new TreeMap()
     spec.artifacts.each { name, files ->
         try {
-            artifacts[name] = files.files.collect { it.canonicalPath }.sort(false)
+            artifacts[name] = files.files.collect { canon(it) }.sort(false)
         } catch (Throwable ignored) {
             artifacts[name] = []
         }
     }
     model.artifacts = artifacts
     out.parentFile.mkdirs()
-    out.setText(JsonOutput.prettyPrint(JsonOutput.toJson(model)) + '\n', 'UTF-8')
+    out.setText(JsonOutput.toJson(model) + '\n', 'UTF-8')
 }
 
 def modelFile = { String projectPath ->
@@ -303,39 +343,14 @@ def registerProject = { Project project ->
         task.group = 'verification'
         task.description = 'Writes the jakiri build model for this project.'
         task.inputs.property('jakiriVersion', jakiriVersion.toString())
+        task.inputs.property('skipArtifacts', skipArtifacts)
         task.outputs.upToDateWhen { false }
         def outFile = modelFile(project.path)
         task.outputs.file(outFile)
 
         // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
         // in mixed Java+Kotlin modules) without compiling Java itself.
-        task.dependsOn(project.provider {
-            if (!project.pluginManager.hasPlugin('java')) {
-                return []
-            }
-            def deps = []
-            project.extensions.getByName('sourceSets').each { ss ->
-                def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
-                if (compileTask instanceof JavaCompile) {
-                    try {
-                        compileTask.source.buildDependencies.getDependencies(compileTask).each { Task dep ->
-                            if (!(dep instanceof JavaCompile)) {
-                                deps << dep
-                            }
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-                def suffix = ss.name == 'main' ? '' : ss.name.capitalize()
-                ['Kotlin', 'Groovy', 'Scala'].each { lang ->
-                    def langTask = project.tasks.findByName("compile${suffix}${lang}")
-                    if (langTask != null) {
-                        deps << langTask
-                    }
-                }
-            }
-            deps
-        })
+        task.dependsOn(project.provider { findSourceGenTaskDeps(project) })
 
         // Captured when configuration cache stores the task, resolved at execution time.
         def spec = project.provider { modelSpec(project) }

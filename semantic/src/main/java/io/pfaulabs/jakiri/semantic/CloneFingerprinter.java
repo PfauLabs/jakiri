@@ -2,15 +2,17 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreePathScanner;
+import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.CloneFact;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -26,15 +28,34 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor
 final class CloneFingerprinter {
+    private static final int MIN_AST_NODES = 20;
+    private static final int MIN_STATEMENTS = 3;
+    private static final Set<String> BOILERPLATE_METHODS = Set.of(
+            "equals", "hashCode", "toString", "compareTo"
+    );
+    private static final HexFormat HEX = HexFormat.of();
+
     private final Trees trees;
     private final SymbolKeys symbols;
+    private final MessageDigest sha256 = createSha256();
 
     CloneFact fingerprint(MethodTree node, TreePath methodPath, ExecutableElement ee) {
         var body = node.getBody();
         if (body == null) {
             return null;
         }
-        var locals = new ArrayList<Element>();
+        var stmts = body.getStatements();
+        if (stmts.isEmpty()) {
+            return null;
+        }
+        if (BOILERPLATE_METHODS.contains(ee.getSimpleName().toString())) {
+            return null;
+        }
+        if (stmts.size() < MIN_STATEMENTS && !hasAtLeastStatements(stmts, MIN_STATEMENTS)) {
+            return null;
+        }
+
+        Map<Element, Integer> locals = new HashMap<>();
         var tokens = new StringBuilder(256);
 
         // Encode return type and parameter signature (types only, names alpha-renamed)
@@ -47,7 +68,9 @@ final class CloneFingerprinter {
         tokens.append('\n');
 
         var counts = new int[2]; // [0] = nodeCount, [1] = statementCount
-        new TreePathScanner<Void, Void>() {
+        new TreeScanner<Void, Void>() {
+            private TreePath currentPath = new TreePath(methodPath, body);
+
             @Override
             public Void scan(Tree tree, Void p) {
                 if (tree == null) return null;
@@ -56,18 +79,30 @@ final class CloneFingerprinter {
                     counts[1]++;
                 }
                 tokens.append('(').append(tree.getKind().name());
-                appendNodeSpecifics(tree, new TreePath(getCurrentPath(), tree));
-                var r = super.scan(tree, p);
-                tokens.append(')');
-                return r;
+                if (tree instanceof LiteralTree lt) {
+                    var v = lt.getValue();
+                    tokens.append('=').append(v == null ? "null" : v.getClass().getSimpleName() + ":" + v).append(')');
+                    return null;
+                }
+                if (tree instanceof PrimitiveTypeTree pt) {
+                    tokens.append('=').append(pt.getPrimitiveTypeKind().name()).append(')');
+                    return null;
+                }
+                var prev = currentPath;
+                var nodePath = new TreePath(prev, tree);
+                currentPath = nodePath;
+                try {
+                    appendNodeSpecifics(tree, nodePath);
+                    var r = super.scan(tree, p);
+                    tokens.append(')');
+                    return r;
+                } finally {
+                    currentPath = prev;
+                }
             }
 
             private void appendNodeSpecifics(Tree tree, TreePath path) {
                 switch (tree) {
-                    case LiteralTree lt -> {
-                        var v = lt.getValue();
-                        tokens.append('=').append(v == null ? "null" : v.getClass().getSimpleName() + ":" + v);
-                    }
                     case VariableTree vt -> {
                         var el = trees.getElement(path);
                         if (el != null) {
@@ -114,7 +149,6 @@ final class CloneFingerprinter {
                             tokens.append(':').append(encodeElement(el));
                         }
                     }
-                    case PrimitiveTypeTree pt -> tokens.append('=').append(pt.getPrimitiveTypeKind().name());
                     case TypeCastTree tc -> {
                         var tm = trees.getTypeMirror(path);
                         if (tm != null) {
@@ -138,12 +172,31 @@ final class CloneFingerprinter {
                     default -> {}
                 }
             }
-        }.scan(new TreePath(methodPath, body), null);
+        }.scan(stmts, null);
 
+        if (counts[0] < MIN_AST_NODES || counts[1] < MIN_STATEMENTS) {
+            return null;
+        }
         return new CloneFact(sha256Hex(tokens.toString()), counts[0], counts[1]);
     }
 
-    private String encodeRef(Element el, List<Element> locals) {
+    private static boolean hasAtLeastStatements(List<? extends StatementTree> stmts, int minStatements) {
+        var count = new int[]{0};
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void scan(Tree tree, Void p) {
+                if (tree == null || count[0] >= minStatements) return null;
+                if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
+                    count[0]++;
+                    if (count[0] >= minStatements) return null;
+                }
+                return super.scan(tree, p);
+            }
+        }.scan(stmts, null);
+        return count[0] >= minStatements;
+    }
+
+    private String encodeRef(Element el, Map<Element, Integer> locals) {
         if (isLocalKind(el.getKind())) {
             return "$" + registerLocal(locals, el);
         }
@@ -173,20 +226,25 @@ final class CloneFingerprinter {
                 || kind == ElementKind.BINDING_VARIABLE;
     }
 
-    private static int registerLocal(List<Element> locals, Element el) {
-        var idx = locals.indexOf(el);
-        if (idx >= 0) {
-            return idx;
+    private static int registerLocal(Map<Element, Integer> locals, Element el) {
+        var existing = locals.get(el);
+        if (existing != null) {
+            return existing;
         }
-        locals.add(el);
-        return locals.size() - 1;
+        var id = locals.size();
+        locals.put(el, id);
+        return id;
     }
 
-    private static String sha256Hex(String input) {
+    private String sha256Hex(String input) {
+        sha256.reset();
+        var digest = sha256.digest(input.getBytes(StandardCharsets.UTF_8));
+        return HEX.formatHex(digest, 0, 16);
+    }
+
+    private static MessageDigest createSha256() {
         try {
-            var md = MessageDigest.getInstance("SHA-256");
-            var digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest, 0, 16);
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }

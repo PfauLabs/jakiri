@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -23,7 +24,6 @@ final class ExternalScanner {
     private static final Pattern FQCN_PATTERN = Pattern.compile(
             "\\b([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+\\.[A-Z][A-Za-z0-9_$]*)\\b"
     );
-    private static final Pattern IDENT_PATTERN = Pattern.compile("\\b([A-Za-z_][A-Za-z0-9_]*)\\b");
     private static final Set<String> TEXT_RESOURCE_EXTS = Set.of(
             ".xml", ".yml", ".yaml", ".properties", ".json", ".conf", ".toml", ".txt", ".imports", ".factories", ".cfg", ".jsp", ".ftl", ".html"
     );
@@ -34,22 +34,50 @@ final class ExternalScanner {
     static ExternalRefs scan(BuildModel model, Set<String> stringLiteralFqNames) {
         Set<String> resourceFqNames = new TreeSet<>();
         Set<String> otherLangIdents = new TreeSet<>();
+        Set<String> otherLangIdentBuf = new HashSet<>();
         Set<String> serviceProviders = new TreeSet<>();
+        Set<Path> visitedResDirs = new HashSet<>();
+        Set<Path> visitedOtherDirs = new HashSet<>();
 
         for (BuildModel.UnitModel unit : model.units()) {
             for (Path resDir : unit.resourceDirs()) {
-                scanResourceDir(resDir, resourceFqNames, serviceProviders);
+                if (visitedResDirs.add(resDir.toAbsolutePath().normalize())) {
+                    scanResourceDir(resDir, resourceFqNames, serviceProviders);
+                }
             }
             for (Path otherDir : unit.otherSourceDirs()) {
-                scanOtherSourceDir(otherDir, otherLangIdents, resourceFqNames);
+                if (visitedOtherDirs.add(otherDir.toAbsolutePath().normalize())) {
+                    scanOtherSourceDir(otherDir, otherLangIdentBuf, resourceFqNames);
+                }
             }
         }
+        otherLangIdents.addAll(otherLangIdentBuf);
 
         return new ExternalRefs(resourceFqNames, stringLiteralFqNames, otherLangIdents, serviceProviders);
     }
 
     static void extractFqNamesFromLiteral(String literal, Set<String> out) {
-        if (literal == null || literal.length() < 5 || !literal.contains(".")) {
+        if (literal == null || literal.length() < 5) {
+            return;
+        }
+        int dots = 0;
+        boolean dotUpper = false;
+        int len = literal.length();
+        for (int i = 0; i < len; i++) {
+            if (literal.charAt(i) == '.') {
+                dots++;
+                if (i + 1 < len) {
+                    char next = literal.charAt(i + 1);
+                    if (next >= 'A' && next <= 'Z') {
+                        dotUpper = true;
+                    }
+                }
+                if (dots >= 2 && dotUpper) {
+                    break;
+                }
+            }
+        }
+        if (dots < 2 || !dotUpper) {
             return;
         }
         Matcher m = FQCN_PATTERN.matcher(literal);
@@ -71,15 +99,15 @@ final class ExternalScanner {
 
     private static void scanResourceDir(Path dir, Set<String> fqNames, Set<String> serviceProviders) {
         for (Path file : listRegularFiles(dir)) {
+            String rel = dir.relativize(file).toString().replace('\\', '/');
+            boolean isServiceFile = rel.startsWith("META-INF/services/");
+            boolean isSpringImports = rel.equals("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports")
+                    || rel.equals("META-INF/spring.factories");
+            if (!isServiceFile && !isSpringImports && !hasExtension(file.getFileName().toString(), TEXT_RESOURCE_EXTS)) {
+                continue;
+            }
             try {
                 if (Files.size(file) > MAX_FILE_BYTES) {
-                    continue;
-                }
-                String rel = dir.relativize(file).toString().replace('\\', '/');
-                boolean isServiceFile = rel.startsWith("META-INF/services/");
-                boolean isSpringImports = rel.equals("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports")
-                        || rel.equals("META-INF/spring.factories");
-                if (!isServiceFile && !isSpringImports && !hasExtension(file.getFileName().toString(), TEXT_RESOURCE_EXTS)) {
                     continue;
                 }
                 String content = Files.readString(file, StandardCharsets.UTF_8);
@@ -123,11 +151,29 @@ final class ExternalScanner {
                 while (fq.find()) {
                     fqNames.add(fq.group(1));
                 }
-                Matcher id = IDENT_PATTERN.matcher(content);
-                while (id.find()) {
-                    idents.add(id.group(1));
-                }
+                extractIdentifiers(content, idents);
             } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private static void extractIdentifiers(String content, Set<String> out) {
+        int len = content.length();
+        int i = 0;
+        while (i < len) {
+            char c = content.charAt(i);
+            if (Character.isJavaIdentifierStart(c)) {
+                int start = i++;
+                while (i < len && Character.isJavaIdentifierPart(content.charAt(i))) {
+                    i++;
+                }
+                out.add(content.substring(start, i));
+            } else if (Character.isJavaIdentifierPart(c)) {
+                while (i < len && Character.isJavaIdentifierPart(content.charAt(i))) {
+                    i++;
+                }
+            } else {
+                i++;
             }
         }
     }

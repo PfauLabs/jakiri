@@ -75,6 +75,7 @@ final class MethodBodyAnalyzer {
     BodyFact analyzeBody(
             MethodTree node,
             TreePath methodPath,
+            String selfKey,
             ExecutableElement ee,
             TypeElement owner,
             List<AnnotationFact> annos,
@@ -120,13 +121,13 @@ final class MethodBodyAnalyzer {
                 call = mi;
             }
             if (call != null && forwardsParamsVerbatim(node.getParameters(), call.getArguments())) {
-                var callPath = TreePath.getPath(methodPath, call);
-                if (callPath != null && trees.getElement(callPath) instanceof ExecutableElement targetEe) {
+                var callPath = new TreePath(new TreePath(new TreePath(methodPath, body), only), call);
+                if (trees.getElement(callPath) instanceof ExecutableElement targetEe) {
                     var tk = symbols.symbolKey(targetEe);
-                    if (tk != null && !tk.equals(symbols.symbolKey(ee))
+                    if (tk != null && !tk.equals(selfKey)
                             && isSimplePassThroughReceiver(call.getMethodSelect(), callPath)
                             && sameErasedParamTypes(ee, targetEe)) {
-                        var ownRet = symbols.erasedTypeName(ee.getReturnType());
+                        var ownRet = retType != null ? retType.fqName() : symbols.erasedTypeName(ee.getReturnType());
                         var targetRet = symbols.erasedTypeName(targetEe.getReturnType());
                         if (ownRet.equals(targetRet) || ownRet.equals("void")) {
                             isPassThrough = true;
@@ -149,9 +150,8 @@ final class MethodBodyAnalyzer {
         String fakeReason = null;
         var stmts = body.getStatements();
         if (!isTestMethod && !isMainMethod && !owner.getModifiers().contains(Modifier.ABSTRACT) && stmts.size() <= 1) {
-            var hasTodo = containsTodoMarker(locator.slice(declPos));
             if (stmts.isEmpty()) {
-                if (hasTodo) {
+                if (containsTodoMarker(locator.slice(declPos))) {
                     isFake = true;
                     fakeReason = "empty method body with TODO/FIXME comment";
                 }
@@ -173,14 +173,17 @@ final class MethodBodyAnalyzer {
                                 || ownerSimple.startsWith("empty");
                         var intentionalUnsupported = isImmutableOwner
                                 || mentionsIntentionalUnsupported(nc.getArguments());
-                        var explicitStub = hasTodo
-                                || mentionsNotImplemented(nc.getArguments());
-                        if (!intentionalUnsupported && (explicitStub || !isOverride)) {
+                        if (!intentionalUnsupported
+                                && (!isOverride
+                                || mentionsNotImplemented(nc.getArguments())
+                                || containsTodoMarker(locator.slice(declPos)))) {
                             isFake = true;
                             fakeReason = "throws " + thrown + " placeholder";
                         }
                     }
-                } else if (st instanceof ReturnTree rt && hasTodo && isTrivialStubReturn(rt.getExpression())) {
+                } else if (st instanceof ReturnTree rt
+                        && isTrivialStubReturn(rt.getExpression())
+                        && containsTodoMarker(locator.slice(declPos))) {
                     isFake = true;
                     fakeReason = "returns placeholder `" + rt.getExpression() + "` with TODO/FIXME comment";
                 }
@@ -313,8 +316,8 @@ final class MethodBodyAnalyzer {
     private VariableElement resolveReceiverField(ExpressionTree select, TreePath callPath) {
         if (!(select instanceof MemberSelectTree ms)) return null;
         var recv = ms.getExpression();
-        var recvPath = TreePath.getPath(callPath, recv);
-        if (recvPath != null && trees.getElement(recvPath) instanceof VariableElement ve
+        var recvPath = new TreePath(new TreePath(callPath, ms), recv);
+        if (trees.getElement(recvPath) instanceof VariableElement ve
                 && ve.getKind() == ElementKind.FIELD) {
             return ve;
         }
@@ -327,12 +330,10 @@ final class MethodBodyAnalyzer {
             var recv = ms.getExpression();
             if (recv instanceof IdentifierTree id) {
                 if (id.getName().contentEquals("this") || id.getName().contentEquals("super")) return true;
-                var recvPath = TreePath.getPath(callPath, recv);
-                if (recvPath != null) {
-                    var el = trees.getElement(recvPath);
-                    return el instanceof TypeElement
-                            || (el instanceof VariableElement ve && ve.getKind() == ElementKind.FIELD);
-                }
+                var recvPath = new TreePath(new TreePath(callPath, ms), recv);
+                var el = trees.getElement(recvPath);
+                return el instanceof TypeElement
+                        || (el instanceof VariableElement ve && ve.getKind() == ElementKind.FIELD);
             }
             if (recv instanceof MemberSelectTree inner && inner.getExpression() instanceof IdentifierTree id
                     && id.getName().contentEquals("this")) {
@@ -356,19 +357,37 @@ final class MethodBodyAnalyzer {
     }
 
     private static boolean isOptionalOfCall(ExpressionTree expr) {
-        return expr instanceof MethodInvocationTree mi
-                && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("of")
-                && ms.getExpression().toString().endsWith("Optional");
+        if (!(expr instanceof MethodInvocationTree mi)
+                || !(mi.getMethodSelect() instanceof MemberSelectTree ms)
+                || !ms.getIdentifier().contentEquals("of")) {
+            return false;
+        }
+        var recv = ms.getExpression();
+        if (recv instanceof IdentifierTree id) {
+            return id.getName().toString().endsWith("Optional");
+        }
+        if (recv instanceof MemberSelectTree recvMs) {
+            return recvMs.getIdentifier().toString().endsWith("Optional");
+        }
+        return false;
     }
 
     static boolean isTrivialStubReturn(ExpressionTree expr) {
         if (expr == null) return false;
         if (expr instanceof LiteralTree) return true;
-        var s = expr.toString().replace(" ", "");
-        return s.equals("List.of()") || s.equals("Set.of()") || s.equals("Map.of()")
-                || s.equals("Optional.empty()") || s.equals("Collections.emptyList()")
-                || s.equals("Collections.emptyMap()") || s.equals("Collections.emptySet()");
+        if (expr instanceof MethodInvocationTree mi
+                && mi.getArguments().isEmpty()
+                && mi.getTypeArguments().isEmpty()
+                && mi.getMethodSelect() instanceof MemberSelectTree ms
+                && ms.getExpression() instanceof IdentifierTree id) {
+            var owner = id.getName().toString();
+            var m = ms.getIdentifier().toString();
+            return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
+                    || (m.equals("empty") && owner.equals("Optional"))
+                    || (owner.equals("Collections")
+                    && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
+        }
+        return false;
     }
 
     static boolean containsTodoMarker(String text) {
