@@ -2,7 +2,6 @@ package io.github.onemorelint.jakiri.rules;
 
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
-import io.github.onemorelint.jakiri.core.Program.CallEntry;
 import io.github.onemorelint.jakiri.core.Program.DeclEntry;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.*;
@@ -36,26 +35,15 @@ public final class OverwideContractRule {
             }
             // Skip methods used via method reference (call arguments not directly visible)
             boolean hasMethodRef = program.refsByTarget.getOrDefault(d.key(), List.of()).stream()
-                    .anyMatch(r -> r.ref().kind() == RefKind.METHOD_REF);
+                    .anyMatch(r -> r.kind() == RefKind.METHOD_REF);
 
             // 1. Check parameters (@Nullable and Optional<T>)
             if (!hasMethodRef) {
-                List<CallEntry> calls = program.callsByTarget.getOrDefault(d.key(), List.of());
+                List<CallFact> calls = program.callsByTarget.getOrDefault(d.key(), List.of());
                 if (!calls.isEmpty()) {
                     for (ParamFact param : d.params()) {
                         if (param.type().isNullableAnnotated()) {
-                            boolean allNonNull = true;
-                            for (CallEntry ce : calls) {
-                                if (param.index() >= ce.call().argNullabilities().size()) {
-                                    allNonNull = false;
-                                    break;
-                                }
-                                if (ce.call().argNullabilities().get(param.index()) != ArgNullability.NON_NULL) {
-                                    allNonNull = false;
-                                    break;
-                                }
-                            }
-                            if (allNonNull) {
+                            if (allCallArgsMatch(calls, param.index(), ArgNullability.NON_NULL)) {
                                 Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
                                         ? new Finding.StripNullable(param.type().nullableAnnotationPos())
                                         : null;
@@ -73,18 +61,7 @@ public final class OverwideContractRule {
                                 ));
                             }
                         } else if (param.type().isOptional()) {
-                            boolean allPresent = true;
-                            for (CallEntry ce : calls) {
-                                if (param.index() >= ce.call().argNullabilities().size()) {
-                                    allPresent = false;
-                                    break;
-                                }
-                                if (ce.call().argNullabilities().get(param.index()) != ArgNullability.OPTIONAL_OF) {
-                                    allPresent = false;
-                                    break;
-                                }
-                            }
-                            if (allPresent) {
+                            if (allCallArgsMatch(calls, param.index(), ArgNullability.OPTIONAL_OF)) {
                                 findings.add(new Finding.Item(
                                         rule,
                                         d.key() + "#param:" + param.name(),
@@ -135,5 +112,15 @@ public final class OverwideContractRule {
         }
 
         return findings;
+    }
+
+    private static boolean allCallArgsMatch(List<CallFact> calls, int paramIndex, ArgNullability expected) {
+        for (CallFact call : calls) {
+            if (paramIndex >= call.argNullabilities().size()
+                    || call.argNullabilities().get(paramIndex) != expected) {
+                return false;
+            }
+        }
+        return true;
     }
 }

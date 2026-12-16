@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.ToolError;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +12,7 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class TomlParser {
-    Config parse(String text, String source) {
+    Configuration parse(String text, String source) {
         String profile = null;
         var only = List.<String>of();
         var ignore = List.<String>of();
@@ -81,7 +82,7 @@ final class TomlParser {
             }
         }
 
-        return new Config(profile, only, ignore, exclude, excludePaths, ruleEnabled);
+        return new Configuration(profile, only, ignore, exclude, excludePaths, ruleEnabled);
     }
 
     private static String stripComment(String line) {

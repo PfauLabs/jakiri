@@ -2,8 +2,8 @@ package io.github.onemorelint.jakiri;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Rules;
-import io.github.onemorelint.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -80,16 +80,11 @@ final class ModuleBoundaryAndDeterminismTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", tempDir, tempDir.resolve("build"),
-                false, false, List.of(tempDir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
-        );
-        var model = new BuildModel(tempDir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
+        var model = TestModels.singleUnitModel(tempDir);
         var allRules = new TreeSet<>(Rules.BY_NAME.keySet());
 
-        var r1 = Analyzer.analyze(model, Config.EMPTY, allRules, null, Map.of(), Set.of()).report();
-        var r2 = Analyzer.analyze(model, Config.EMPTY, allRules, null, Map.of(), Set.of()).report();
+        var r1 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
+        var r2 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
 
         assertThat(r1.findings()).isNotEmpty();
         assertThat(TextRenderer.render(r1, tempDir, false, false)).isEqualTo(TextRenderer.render(r2, tempDir, false, false));

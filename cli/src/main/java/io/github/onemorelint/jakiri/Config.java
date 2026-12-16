@@ -8,63 +8,34 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
- * Validated configuration resolved from {@code jakiri.toml} or the Gradle {@code jakiri { }} DSL.
+ * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
+ * {@code jakiri { }} DSL.
  */
-record Config(
-        String profile,
-        List<String> only,
-        List<String> ignore,
-        List<String> exclude,
-        List<String> excludePaths,
-        Map<String, Boolean> ruleEnabled
-) {
+final class Config {
     private static final String FILE_NAME = "jakiri.toml";
-    static final Config EMPTY = new Config(null, List.of(), List.of(), List.of(), List.of(), Map.of());
 
-    public Config {
-        only = List.copyOf(only);
-        ignore = List.copyOf(ignore);
-        exclude = List.copyOf(exclude);
-        excludePaths = List.copyOf(excludePaths);
-        ruleEnabled = Map.copyOf(new TreeMap<>(ruleEnabled));
-    }
+    private Config() {}
 
-    private boolean isEmpty() {
-        return profile == null && only.isEmpty() && ignore.isEmpty()
-                && exclude.isEmpty() && excludePaths.isEmpty() && ruleEnabled.isEmpty();
-    }
-
-    private static Config fromDsl(Configuration dsl) {
-        if (dsl == null) return EMPTY;
-        var cfg = new Config(
-                dsl.profile(),
-                dsl.only() == null ? List.of() : dsl.only(),
-                dsl.ignore() == null ? List.of() : dsl.ignore(),
-                dsl.exclude() == null ? List.of() : dsl.exclude(),
-                dsl.excludePaths() == null ? List.of() : dsl.excludePaths(),
-                dsl.ruleEnabled() == null ? Map.of() : dsl.ruleEnabled()
-        );
-        validate(cfg, "settings.gradle(.kts) `jakiri { }`");
-        return cfg;
-    }
-
-    static Config resolve(Path projectRoot, Configuration dslConfig) {
+    static Configuration resolve(Path projectRoot, Configuration dslConfig) {
         var tomlPath = projectRoot.resolve(FILE_NAME);
         var hasToml = Files.isRegularFile(tomlPath);
-        var dsl = fromDsl(dslConfig);
-        if (hasToml && !dsl.isEmpty()) {
+        var hasDsl = dslConfig != null && !dslConfig.isEmpty();
+        if (hasDsl) {
+            validate(dslConfig, "settings.gradle(.kts) `jakiri { }`");
+        }
+        if (hasToml && hasDsl) {
             throw new ToolError("jakiri settings are in both `" + FILE_NAME
                     + "` and `jakiri { }` in settings.gradle(.kts): keep one");
         }
-        if (!dsl.isEmpty()) return dsl;
-        if (!hasToml) return EMPTY;
+        if (hasDsl) return dslConfig;
+        if (!hasToml) return Configuration.EMPTY;
         try {
             var text = Files.readString(tomlPath, StandardCharsets.UTF_8);
             var parsed = TomlParser.parse(text, tomlPath.toString());
@@ -75,21 +46,28 @@ record Config(
         }
     }
 
-    boolean isPathExcluded(String relPath) {
-        if (excludePaths.isEmpty()) return false;
-        var p = Path.of(relPath.replace('\\', '/'));
-        for (var glob : excludePaths) {
-            var matcher = FileSystems.getDefault().getPathMatcher("glob:" + glob);
-            if (matcher.matches(p)) return true;
-            for (var cur = p.getParent(); cur != null; cur = cur.getParent()) {
-                if (matcher.matches(cur)) return true;
-            }
+    static Predicate<String> pathExcluder(Configuration config) {
+        if (config.excludePaths().isEmpty()) {
+            return relPath -> false;
         }
-        return false;
+        var fs = FileSystems.getDefault();
+        List<PathMatcher> matchers = config.excludePaths().stream()
+                .map(glob -> fs.getPathMatcher("glob:" + glob))
+                .toList();
+        return relPath -> {
+            var p = Path.of(relPath.replace('\\', '/'));
+            for (var matcher : matchers) {
+                if (matcher.matches(p)) return true;
+                for (var cur = p.getParent(); cur != null; cur = cur.getParent()) {
+                    if (matcher.matches(cur)) return true;
+                }
+            }
+            return false;
+        };
     }
 
     static Set<String> selectRules(
-            Config config,
+            Configuration config,
             String cliProfile,
             List<String> cliOnly,
             List<String> cliIgnore
@@ -126,7 +104,7 @@ record Config(
         return selected;
     }
 
-    static Set<String> effectiveExcludes(Config config, List<String> cliExclude) {
+    static Set<String> effectiveExcludes(Configuration config, List<String> cliExclude) {
         var out = new TreeSet<String>();
         out.addAll(!cliExclude.isEmpty() ? cliExclude : config.exclude());
         return out;
@@ -138,15 +116,12 @@ record Config(
             return;
         }
         var p = Rules.Profile.parse(profile);
-        if (p == null) {
-            throw new ToolError("unknown profile `" + profile + "`; expected slop, architecture, experimental, or all");
-        }
         for (var r : Rules.ALL) {
             if (r.profile() == p) out.add(r.name());
         }
     }
 
-    private static void validate(Config cfg, String source) {
+    private static void validate(Configuration cfg, String source) {
         if (cfg.profile() != null) validateProfile(cfg.profile(), source);
         if (cfg.profile() != null && !cfg.only().isEmpty()) {
             throw new ToolError(source + ": cannot set both `profile` and `only`");

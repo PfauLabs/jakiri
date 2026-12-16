@@ -91,16 +91,7 @@ final class GradleModelLoader {
             pb.directory(buildRoot.toFile());
             pb.redirectErrorStream(true);
             // Never leak jakiri's own env vars into child Gradle processes.
-            Map<String, String> env = pb.environment();
-            List<String> toRemove = new ArrayList<>();
-            for (String k : env.keySet()) {
-                if (k.startsWith("JAKIRI_")) {
-                    toRemove.add(k);
-                }
-            }
-            for (String k : toRemove) {
-                env.remove(k);
-            }
+            pb.environment().keySet().removeIf(k -> k.startsWith("JAKIRI_"));
 
             Process proc = pb.start();
             String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -109,8 +100,6 @@ final class GradleModelLoader {
                 throw new ToolError("Gradle model task failed (exit " + code + "):\n" + output.trim());
             }
             return readModelDir(buildRoot, modelDir, excludedProjects);
-        } catch (ToolError e) {
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while running Gradle model task", e);
@@ -139,11 +128,8 @@ final class GradleModelLoader {
 
         record RawProject(
                 String projectPath,
-                Path projectDir,
                 Path buildDir,
                 boolean isLibrary,
-                Integer jdkVersion,
-                Path jdkHome,
                 List<String> mainClasses,
                 List<String> manifestClasses,
                 Map<String, List<Path>> artifacts,
@@ -165,12 +151,8 @@ final class GradleModelLoader {
                             + " (current is " + Version.CURRENT + ")");
                 }
                 String projectPath = obj.requireString("projectPath");
-                Path projectDir = Path.of(obj.requireString("projectDir"));
                 Path buildDir = Path.of(obj.requireString("buildDir"));
                 boolean isLibrary = obj.boolOr("isLibrary", false);
-                Integer jdkVersion = obj.intOrNull("jdkVersion");
-                String jdkHomeStr = obj.string("jdkHome");
-                Path jdkHome = jdkHomeStr == null ? null : Path.of(jdkHomeStr);
                 List<String> mainClasses = obj.stringList("mainClasses");
                 List<String> manifestClasses = obj.stringList("manifestClasses");
 
@@ -189,7 +171,7 @@ final class GradleModelLoader {
                     }
                 }
                 projects.put(projectPath, new RawProject(
-                        projectPath, projectDir, buildDir, isLibrary, jdkVersion, jdkHome,
+                        projectPath, buildDir, isLibrary,
                         mainClasses, manifestClasses, artifacts, rawUnits
                 ));
             } catch (IOException | IllegalArgumentException e) {
@@ -206,30 +188,32 @@ final class GradleModelLoader {
         }
 
         // Build project dependency graph to compute `usedByExcluded`
-        Map<String, Set<String>> projectDeps = new TreeMap<>();
-        for (RawProject rp : projects.values()) {
-            Set<String> deps = new TreeSet<>();
-            for (Json.Obj uo : rp.rawUnits()) {
-                for (String depUnit : uo.stringList("dependencies")) {
-                    int slash = depUnit.lastIndexOf('/');
-                    if (slash > 0) {
-                        String depProj = depUnit.substring(0, slash);
-                        if (!depProj.equals(rp.projectPath())) {
-                            deps.add(depProj);
+        Set<String> usedByExcluded = new TreeSet<>();
+        if (!excluded.isEmpty()) {
+            Map<String, Set<String>> projectDeps = new TreeMap<>();
+            for (RawProject rp : projects.values()) {
+                Set<String> deps = new TreeSet<>();
+                for (Json.Obj uo : rp.rawUnits()) {
+                    for (String depUnit : uo.stringList("dependencies")) {
+                        int slash = depUnit.lastIndexOf('/');
+                        if (slash > 0) {
+                            String depProj = depUnit.substring(0, slash);
+                            if (!depProj.equals(rp.projectPath())) {
+                                deps.add(depProj);
+                            }
                         }
                     }
                 }
+                projectDeps.put(rp.projectPath(), deps);
             }
-            projectDeps.put(rp.projectPath(), deps);
-        }
 
-        Set<String> usedByExcluded = new TreeSet<>();
-        List<String> queue = new ArrayList<>(excluded);
-        while (!queue.isEmpty()) {
-            String cur = queue.remove(queue.size() - 1);
-            for (String dep : projectDeps.getOrDefault(cur, Set.of())) {
-                if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
-                    queue.add(dep);
+            List<String> queue = new ArrayList<>(excluded);
+            while (!queue.isEmpty()) {
+                String cur = queue.remove(queue.size() - 1);
+                for (String dep : projectDeps.getOrDefault(cur, Set.of())) {
+                    if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
+                        queue.add(dep);
+                    }
                 }
             }
         }
@@ -245,7 +229,6 @@ final class GradleModelLoader {
         List<UnitModel> units = new ArrayList<>();
         Set<String> mainClasses = new TreeSet<>();
         Set<String> manifestClasses = new TreeSet<>();
-        List<String> notes = new ArrayList<>();
 
         for (RawProject rp : projects.values()) {
             if (excluded.contains(rp.projectPath())) {
@@ -318,8 +301,6 @@ final class GradleModelLoader {
                         unitId,
                         rp.projectPath(),
                         ss,
-                        rp.projectDir(),
-                        rp.buildDir(),
                         isTest,
                         rp.isLibrary(),
                         javaDirs,
@@ -333,9 +314,7 @@ final class GradleModelLoader {
                         uo.string("sourceCompatibility"),
                         uo.string("targetCompatibility"),
                         uo.string("encoding"),
-                        uo.stringList("compilerArgs"),
-                        rp.jdkVersion(),
-                        rp.jdkHome()
+                        uo.stringList("compilerArgs")
                 ));
             }
         }
@@ -344,11 +323,9 @@ final class GradleModelLoader {
         return new BuildModel(
                 buildRoot,
                 units,
-                excluded,
                 usedByExcluded,
                 List.copyOf(mainClasses),
-                List.copyOf(manifestClasses),
-                notes
+                List.copyOf(manifestClasses)
         );
     }
 
@@ -363,14 +340,13 @@ final class GradleModelLoader {
     }
 
     private static String matchVariantToSourceSet(String variant, List<Json.Obj> rawUnits) {
-        String lowerVariant = variant.toLowerCase(java.util.Locale.ROOT);
+        String lowerVariant = variant.toLowerCase(Locale.ROOT);
         String best = null;
         for (Json.Obj u : rawUnits) {
             String ss = u.string("sourceSet");
             if (ss == null || ss.equals("main")) continue;
-            String lowerSs = ss.toLowerCase(java.util.Locale.ROOT);
-            if (lowerVariant.equals(lowerSs)
-                    || lowerVariant.startsWith(lowerSs)
+            String lowerSs = ss.toLowerCase(Locale.ROOT);
+            if (lowerVariant.startsWith(lowerSs)
                     || lowerVariant.contains(lowerSs + "elements")
                     || lowerVariant.contains(lowerSs + "artifacts")) {
                 if (best == null || ss.length() > best.length()) {
@@ -382,13 +358,7 @@ final class GradleModelLoader {
     }
 
     private static boolean isTestSourceSet(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.equals("test")
-                || lower.equals("androidtest")
-                || lower.equals("testfixtures")
-                || lower.endsWith("test")
-                || lower.endsWith("tests")
-                || lower.contains("test");
+        return name.toLowerCase(Locale.ROOT).contains("test");
     }
 
     private static boolean isUnderAny(Path p, Set<Path> roots) {

@@ -1,13 +1,14 @@
 package io.github.onemorelint.jakiri;
 
+import static io.github.onemorelint.jakiri.TestModels.analyzeSingleProject;
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,46 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Positive and silence-guard tests covering all 14 jakiri rules against real javac analysis.
+ * Positive and silence-guard tests covering jakiri rules against real javac analysis.
  */
 final class RulesSuiteTest {
-    private static Finding.Report analyzeSingleProject(
-            Path dir,
-            Map<String, String> mainFiles,
-            Map<String, String> testFiles,
-            boolean isLibrary,
-            String rule
-    ) throws IOException {
-        var mainSrc = dir.resolve("src/main/java");
-        var testSrc = dir.resolve("src/test/java");
-        Files.createDirectories(mainSrc);
-        for (var e : mainFiles.entrySet()) {
-            var p = mainSrc.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
-        var units = new ArrayList<BuildModel.UnitModel>();
-        units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
-                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
-        ));
-        if (!testFiles.isEmpty()) {
-            Files.createDirectories(testSrc);
-            for (var e : testFiles.entrySet()) {
-                var p = testSrc.resolve(e.getKey());
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue());
-            }
-            units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test", dir, dir.resolve("build"),
-                    true, false, List.of(testSrc), List.of(), List.of(), List.of(),
-                    List.of(), List.of(), List.of(":/main"), 21, "21", "21", "UTF-8", List.of(), 21, null
-            ));
-        }
-        var model = new BuildModel(dir, units, Set.of(), Set.of(), List.of(), List.of(), List.of());
-        return Analyzer.analyze(model, Config.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
-    }
 
     @Test
     void unwiredCodeReportsDeadClusterAndHonorsJpmsAndGuards(@TempDir Path dir) throws IOException {
@@ -335,22 +299,6 @@ final class RulesSuiteTest {
         assertThat(r.findings())
                 .extracting(Finding.Item::key)
                 .containsExactly("demo.App#deadLog");
-    }
-
-    @Test
-    void fakeImplementationReportsPlaceholderStub(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/App.java", """
-                        package demo;
-                        public class App {
-                            void work() {
-                                throw new UnsupportedOperationException("TODO implement");
-                            }
-                            public static void main(String[] args) { new App().work(); }
-                        }
-                        """
-        ), Map.of(), false, "fake-implementation");
-        assertThat(r.findings()).hasSize(1);
     }
 
     @Test
@@ -666,12 +614,12 @@ final class RulesSuiteTest {
         }
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
+                ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(),
-                List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
+                List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
-        var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
-        var report = Analyzer.analyze(model, Config.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)

@@ -38,7 +38,7 @@ public final class PassThroughRule {
             // Skip visibility-widening facades (e.g. public method exposing a private/package helper)
             String targetKey = d.body().passThroughTargetKey();
             DeclEntry target = targetKey != null ? program.declsByKey.get(targetKey) : null;
-            if (target != null && isNarrowerVisibility(target.decl().visibility(), d.visibility())) {
+            if (target != null && Program.visibilityRank(target.decl().visibility()) < Program.visibilityRank(d.visibility())) {
                 continue;
             }
             // Skip domain-named wrappers around external/JDK library operations (e.g. `isLive(k) -> set.contains(k)`
@@ -58,7 +58,7 @@ public final class PassThroughRule {
             }
             // Skip if method is referenced as a method reference (convenience adapter)
             boolean usedAsMethodRef = program.refsByTarget.getOrDefault(d.key(), List.of()).stream()
-                    .anyMatch(r -> r.ref().kind() == io.github.onemorelint.jakiri.semantic.Facts.RefKind.METHOD_REF);
+                    .anyMatch(r -> r.kind() == io.github.onemorelint.jakiri.semantic.Facts.RefKind.METHOD_REF);
             if (usedAsMethodRef) {
                 continue;
             }
@@ -108,18 +108,5 @@ public final class PassThroughRule {
         int paren = targetKey.indexOf('(', Math.max(0, hash));
         String targetMethod = (hash >= 0 && paren > hash) ? targetKey.substring(hash + 1, paren) : "";
         return !targetMethod.isEmpty() && !d.name().equals(targetMethod);
-    }
-
-    private static boolean isNarrowerVisibility(Visibility target, Visibility wrapper) {
-        return rank(target) < rank(wrapper);
-    }
-
-    private static int rank(Visibility v) {
-        return switch (v) {
-            case PRIVATE -> 0;
-            case PACKAGE -> 1;
-            case PROTECTED -> 2;
-            case PUBLIC -> 3;
-        };
     }
 }

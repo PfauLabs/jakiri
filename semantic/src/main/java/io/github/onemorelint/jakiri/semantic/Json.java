@@ -124,7 +124,7 @@ public final class Json {
 
     public static String stringifyPretty(Value value) {
         StringBuilder sb = new StringBuilder(256);
-        write(value, sb, 0, true);
+        write(value, sb, 0);
         sb.append('\n');
         return sb.toString();
     }
@@ -141,22 +141,6 @@ public final class Json {
         return s == null ? Null.INSTANCE : new Str(s);
     }
 
-    private static Value of(long n) {
-        return new Num(Long.toString(n));
-    }
-
-    private static Value of(boolean b) {
-        return new Bool(b);
-    }
-
-    private static Value ofStrings(List<String> items) {
-        ArrBuilder b = arr();
-        for (String s : items) {
-            b.add(s);
-        }
-        return b.build();
-    }
-
     public static final class ObjBuilder {
         private final Map<String, Value> map = new LinkedHashMap<>();
 
@@ -170,15 +154,19 @@ public final class Json {
         }
 
         public ObjBuilder put(String key, long value) {
-            return put(key, of(value));
+            return put(key, new Num(Long.toString(value)));
         }
 
         public ObjBuilder put(String key, boolean value) {
-            return put(key, of(value));
+            return put(key, new Bool(value));
         }
 
         public ObjBuilder putStrings(String key, List<String> values) {
-            return put(key, ofStrings(values));
+            ArrBuilder b = arr();
+            for (String s : values) {
+                b.add(of(s));
+            }
+            return put(key, b.build());
         }
 
         public Obj build() {
@@ -194,16 +182,12 @@ public final class Json {
             return this;
         }
 
-        private ArrBuilder add(String value) {
-            return add(of(value));
-        }
-
         public Arr build() {
             return new Arr(list);
         }
     }
 
-    private static void write(Value value, StringBuilder sb, int indent, boolean pretty) {
+    private static void write(Value value, StringBuilder sb, int indent) {
         switch (value) {
             case Null ignored -> sb.append("null");
             case Bool b -> sb.append(b.value() ? "true" : "false");
@@ -219,17 +203,10 @@ public final class Json {
                     if (i > 0) {
                         sb.append(',');
                     }
-                    if (pretty) {
-                        sb.append('\n');
-                        appendIndent(sb, indent + 2);
-                    }
-                    write(a.items().get(i), sb, indent + 2, pretty);
+                    sb.append('\n').append(" ".repeat(indent + 2));
+                    write(a.items().get(i), sb, indent + 2);
                 }
-                if (pretty) {
-                    sb.append('\n');
-                    appendIndent(sb, indent);
-                }
-                sb.append(']');
+                sb.append('\n').append(" ".repeat(indent)).append(']');
             }
             case Obj o -> {
                 if (o.fields().isEmpty()) {
@@ -242,25 +219,14 @@ public final class Json {
                     if (i++ > 0) {
                         sb.append(',');
                     }
-                    if (pretty) {
-                        sb.append('\n');
-                        appendIndent(sb, indent + 2);
-                    }
+                    sb.append('\n').append(" ".repeat(indent + 2));
                     writeString(e.getKey(), sb);
-                    sb.append(pretty ? ": " : ":");
-                    write(e.getValue(), sb, indent + 2, pretty);
+                    sb.append(": ");
+                    write(e.getValue(), sb, indent + 2);
                 }
-                if (pretty) {
-                    sb.append('\n');
-                    appendIndent(sb, indent);
-                }
-                sb.append('}');
+                sb.append('\n').append(" ".repeat(indent)).append('}');
             }
         }
-    }
-
-    private static void appendIndent(StringBuilder sb, int spaces) {
-        sb.append(" ".repeat(spaces));
     }
 
     private static void writeString(String s, StringBuilder sb) {

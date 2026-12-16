@@ -28,6 +28,11 @@ public final class StringlyMatchedExceptionRule {
     private static final int MAX_HOPS = 6;
 
     public static List<Finding.Item> check(Program program) {
+        var hasMessageMatches = program.facts.units().stream()
+                .anyMatch(u -> !u.isTest() && !u.messageMatches().isEmpty());
+        if (!hasMessageMatches) {
+            return List.of();
+        }
         var rule = Rules.require("stringly-matched-exception");
 
         var throwsByDecl = new TreeMap<String, List<ThrowFact>>();
@@ -51,14 +56,13 @@ public final class StringlyMatchedExceptionRule {
         for (var u : program.facts.units()) {
             if (u.isTest()) continue;
             for (var mm : u.messageMatches()) {
-                var fe = program.filesByPath.get(mm.file());
-                if (fe != null && (fe.file().isTestFile() || fe.file().isGenerated())) continue;
+                if (!program.isProductionFile(mm.matchPos().file())) continue;
 
                 var matched = findMatchingThrow(program, mm, throwsByDecl, calleesByDecl);
                 if (matched == null) continue;
 
                 var originLabel = describeDecl(program, matched.fromDeclKey());
-                var key = mm.file() + "#" + (mm.fromDeclKey() != null ? mm.fromDeclKey() : "")
+                var key = mm.matchPos().file() + "#" + (mm.fromDeclKey() != null ? mm.fromDeclKey() : "")
                         + "#" + mm.matchMethod() + ":" + mm.needle();
                 findings.add(new Finding.Item(
                         rule,
@@ -67,7 +71,7 @@ public final class StringlyMatchedExceptionRule {
                                 + mm.needle() + "\"` with `" + mm.matchMethod() + "`",
                         mm.matchPos(),
                         List.of(
-                                "matches thrown message at " + matched.file() + ":" + matched.pos().line() + ":" + matched.pos().column(),
+                                "matches thrown message at " + matched.pos().file() + ":" + matched.pos().line() + ":" + matched.pos().column(),
                                 "exception messages are prose for humans: rewording the message silently breaks this catch branch"
                         ),
                         "throw a dedicated exception subclass (or expose an enum/code field) from `"
@@ -137,14 +141,7 @@ public final class StringlyMatchedExceptionRule {
         var last = mm.caseInsensitive() ? parts.get(parts.size() - 1).toLowerCase(Locale.ROOT) : parts.get(parts.size() - 1);
 
         return switch (mm.matchMethod()) {
-            case "contains", "indexOf", "lastIndexOf" -> {
-                if (normJoined.contains(needle)) yield true;
-                for (var p : parts) {
-                    var np = mm.caseInsensitive() ? p.toLowerCase(Locale.ROOT) : p;
-                    if (np.contains(needle)) yield true;
-                }
-                yield false;
-            }
+            case "contains", "indexOf", "lastIndexOf" -> normJoined.contains(needle);
             case "startsWith" -> first.startsWith(needle);
             case "endsWith" -> last.endsWith(needle);
             case "equals", "equalsIgnoreCase" -> normJoined.equals(needle);

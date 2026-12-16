@@ -3,6 +3,8 @@ package io.github.onemorelint.jakiri.core;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -61,8 +63,7 @@ public final class Rules {
             Profile profile,
             Severity severity,
             String category,
-            String summary,
-            boolean testRule
+            String summary
     ) {
         public String docsPath() {
             return "docs/rules/" + name + ".md";
@@ -89,43 +90,43 @@ public final class Rules {
 
     public static final List<Rule> ALL = List.of(
             new Rule("unwired-code", Profile.SLOP, Severity.ERROR, "Dead code",
-                    "Declarations and clusters unreachable from any entry point or public API", false),
+                    "Declarations and clusters unreachable from any entry point or public API"),
             new Rule("single-impl-abstraction", Profile.EXPERIMENTAL, Severity.WARNING, "Hollow layers",
-                    "Internal interface or abstract class with only a single implementation", false),
+                    "Internal interface or abstract class with only a single implementation"),
             new Rule("pass-through", Profile.EXPERIMENTAL, Severity.ERROR, "Hollow layers",
-                    "Method that forwards its arguments unchanged to another method", false),
+                    "Method that forwards its arguments unchanged to another method"),
             new Rule("pass-through-layer", Profile.EXPERIMENTAL, Severity.WARNING, "Hollow layers",
-                    "Concrete class whose public methods mostly forward unchanged to a single internal dependency", false),
+                    "Concrete class whose public methods mostly forward unchanged to a single internal dependency"),
             new Rule("unused-contract-member", Profile.EXPERIMENTAL, Severity.WARNING, "Overwide interfaces",
-                    "Interface member implemented by classes that no code uses through the interface", false),
+                    "Interface member implemented by classes that no code uses through the interface"),
             new Rule("overwide-contract", Profile.EXPERIMENTAL, Severity.ERROR, "Overwide interfaces",
-                    "@Nullable or Optional parameter/return that is always non-null or always present", false),
+                    "@Nullable or Optional parameter/return that is always non-null or always present"),
             new Rule("semantic-clone", Profile.SLOP, Severity.ERROR, "Duplication",
-                    "Methods whose bodies match once local names are renamed and symbols resolve to the same declarations", false),
+                    "Methods whose bodies match once local names are renamed and symbols resolve to the same declarations"),
             new Rule("write-only-state", Profile.SLOP, Severity.ERROR, "State",
-                    "Field or collection written to but never read", false),
+                    "Field or collection written to but never read"),
             new Rule("fake-implementation", Profile.EXPERIMENTAL, Severity.ERROR, "Dead & hollow layers",
-                    "Reachable production method with a placeholder or TODO stub body", false),
+                    "Reachable production method with a placeholder or TODO stub body"),
             new Rule("inert-config-field", Profile.EXPERIMENTAL, Severity.ERROR, "Dead & hollow layers",
-                    "Configuration class field that is populated but never read", false),
+                    "Configuration class field that is populated but never read"),
             new Rule("silent-exception", Profile.EXPERIMENTAL, Severity.ERROR, "Error discipline",
-                    "Caught exception silently dropped, logged-and-swallowed, or InterruptedException without restoring interrupt status", false),
+                    "Caught exception silently dropped, logged-and-swallowed, or InterruptedException without restoring interrupt status"),
             new Rule("exception-cause-erasure", Profile.EXPERIMENTAL, Severity.ERROR, "Error discipline",
-                    "Catch block throwing a new exception without chaining the caught cause, or pointlessly re-wrapping unchecked exceptions", false),
+                    "Catch block throwing a new exception without chaining the caught cause, or pointlessly re-wrapping unchecked exceptions"),
             new Rule("stringly-matched-exception", Profile.EXPERIMENTAL, Severity.WARNING, "Error discipline",
-                    "Catch branch distinguishing project exceptions by matching getMessage() text instead of types or codes", false),
+                    "Catch branch distinguishing project exceptions by matching getMessage() text instead of types or codes"),
             new Rule("blocking-in-async", Profile.EXPERIMENTAL, Severity.ERROR, "Async safety",
-                    "Blocking I/O or sleep called synchronously inside a non-blocking async context", false),
+                    "Blocking I/O or sleep called synchronously inside a non-blocking async context"),
             new Rule("time-in-test", Profile.SLOP, Severity.WARNING, "Tests",
-                    "Real wall-clock time or Thread.sleep used directly in a test", true),
+                    "Real wall-clock time or Thread.sleep used directly in a test"),
             new Rule("overwide-visibility", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
-                    "Public declaration in a closed-world module only used within its own package or class", false),
+                    "Public declaration in a closed-world module only used within its own package or class"),
             new Rule("package-cycle", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
-                    "Circular dependency cycle between production packages", false),
+                    "Circular dependency cycle between production packages"),
             new Rule("long-file", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
-                    "Production source file exceeding 800 lines of code", false),
+                    "Production source file exceeding 800 lines of code"),
             new Rule("wide-directory", Profile.ARCHITECTURE, Severity.WARNING, "Architecture",
-                    "Package directory containing more than 30 production Java files", false)
+                    "Package directory containing more than 30 production Java files")
     );
 
     public static final Map<String, Rule> BY_NAME = buildIndex();
@@ -135,7 +136,7 @@ public final class Rules {
         for (Rule r : ALL) {
             map.put(r.name(), r);
         }
-        return Map.copyOf(map);
+        return Collections.unmodifiableMap(map);
     }
 
     public static Rule require(String name) {
@@ -156,11 +157,7 @@ public final class Rules {
             md.update((byte) 0);
             md.update(key.getBytes(StandardCharsets.UTF_8));
             byte[] digest = md.digest();
-            StringBuilder sb = new StringBuilder(32);
-            for (int i = 0; i < 16; i++) {
-                sb.append(String.format("%02x", digest[i]));
-            }
-            return sb.toString();
+            return HexFormat.of().formatHex(digest, 0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }

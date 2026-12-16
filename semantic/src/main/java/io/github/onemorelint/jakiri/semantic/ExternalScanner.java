@@ -58,18 +58,19 @@ final class ExternalScanner {
         }
     }
 
-    private static void scanResourceDir(Path dir, Set<String> fqNames, Set<String> serviceProviders) {
+    private static List<Path> listRegularFiles(Path dir) {
         if (!Files.isDirectory(dir)) {
-            return;
+            return List.of();
         }
-        List<Path> files;
         try (Stream<Path> walk = Files.walk(dir)) {
-            files = walk.filter(Files::isRegularFile).sorted().toList();
+            return walk.filter(Files::isRegularFile).sorted().toList();
         } catch (IOException ignored) {
-            return;
+            return List.of();
         }
+    }
 
-        for (Path file : files) {
+    private static void scanResourceDir(Path dir, Set<String> fqNames, Set<String> serviceProviders) {
+        for (Path file : listRegularFiles(dir)) {
             try {
                 if (Files.size(file) > MAX_FILE_BYTES) {
                     continue;
@@ -78,7 +79,7 @@ final class ExternalScanner {
                 boolean isServiceFile = rel.startsWith("META-INF/services/");
                 boolean isSpringImports = rel.equals("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports")
                         || rel.equals("META-INF/spring.factories");
-                if (!isServiceFile && !isSpringImports && !hasTextExtension(file.getFileName().toString())) {
+                if (!isServiceFile && !isSpringImports && !hasExtension(file.getFileName().toString(), TEXT_RESOURCE_EXTS)) {
                     continue;
                 }
                 String content = Files.readString(file, StandardCharsets.UTF_8);
@@ -109,25 +110,8 @@ final class ExternalScanner {
     }
 
     private static void scanOtherSourceDir(Path dir, Set<String> idents, Set<String> fqNames) {
-        if (!Files.isDirectory(dir)) {
-            return;
-        }
-        List<Path> files;
-        try (Stream<Path> walk = Files.walk(dir)) {
-            files = walk.filter(Files::isRegularFile).sorted().toList();
-        } catch (IOException ignored) {
-            return;
-        }
-        for (Path file : files) {
-            String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-            boolean match = false;
-            for (String ext : OTHER_LANG_EXTS) {
-                if (name.endsWith(ext)) {
-                    match = true;
-                    break;
-                }
-            }
-            if (!match) {
+        for (Path file : listRegularFiles(dir)) {
+            if (!hasExtension(file.getFileName().toString(), OTHER_LANG_EXTS)) {
                 continue;
             }
             try {
@@ -148,9 +132,9 @@ final class ExternalScanner {
         }
     }
 
-    private static boolean hasTextExtension(String filename) {
+    private static boolean hasExtension(String filename, Set<String> exts) {
         String lower = filename.toLowerCase(Locale.ROOT);
-        for (String ext : TEXT_RESOURCE_EXTS) {
+        for (String ext : exts) {
             if (lower.endsWith(ext)) {
                 return true;
             }

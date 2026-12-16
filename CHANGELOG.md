@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Simplified `:semantic`, `:cli`, `:engine-api`, and `:jakiri-gradle-plugin` internals: removed dead fact fields and wrapper records, unified CLI and Gradle plugin execution onto `engine-api` `Request` and `Configuration`, and consolidated shared traversal and production-file helpers.
+- Improved analysis and autofix performance: avoided redundant whole-program `javac` runs in `jakiri fix` (`kept.isEmpty()` fast path and `bisectKeep` known-failure reuse), precompiled `exclude_paths` glob matchers and padding regexes, short-circuited eager AST/source scans, and preserved deterministic `TreeMap`/`TreeSet` iteration order across `Facts`, `BuildModel`, `Rules`, and `Config`.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added

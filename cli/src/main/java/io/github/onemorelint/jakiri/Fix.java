@@ -1,8 +1,8 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
-import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.core.ToolError;
 import io.github.onemorelint.jakiri.FixEdits.DraftResult;
 import io.github.onemorelint.jakiri.FixEdits.SourceFile;
@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 
 /**
  * Mechanical autofixer ({@code jakiri fix}) matching the OneMoreLint safety contract:
@@ -62,7 +61,7 @@ final class Fix {
     static FixSummary run(
             Path projectRoot,
             BuildModel model,
-            Config config,
+            Configuration config,
             Set<String> selectedRules,
             Set<String> baselineFingerprints,
             boolean dryRun,
@@ -100,7 +99,11 @@ final class Fix {
         List<BrokenCandidate> broken = new ArrayList<>();
         List<Candidate> kept = new ArrayList<>();
         if (!chosen.isEmpty()) {
-            bisectKeep(projectRoot, model, fileCache, chosen, List.of(), kept, broken);
+            bisectKeep(projectRoot, model, fileCache, chosen, List.of(), null, kept, broken);
+        }
+
+        if (kept.isEmpty()) {
+            return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report());
         }
 
         DraftResult finalDraft;
@@ -111,7 +114,7 @@ final class Fix {
             throw new ToolError("failed to apply fix edits: " + e.getMessage(), e);
         }
 
-        if (!dryRun && !kept.isEmpty()) {
+        if (!dryRun) {
             writeDraftToDisk(finalDraft);
         }
 
@@ -147,10 +150,7 @@ final class Fix {
                     .append(" in ").append(summary.touchedFiles())
                     .append(summary.touchedFiles() == 1 ? " file" : " files")
                     .append('\n');
-            summary.fixedByRule().entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
-                            .thenComparing(Map.Entry.comparingByKey()))
-                    .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
+            appendRuleCounts(sb, summary.fixedByRule());
         }
         if (summary.removedSuppressions() > 0) {
             sb.append("jakiri: ").append(remVerb).append(' ').append(summary.removedSuppressions())
@@ -182,12 +182,16 @@ final class Fix {
             for (Finding.Item f : summary.left().findings()) {
                 leftByRule.merge(f.rule().name(), 1, Integer::sum);
             }
-            leftByRule.entrySet().stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
-                            .thenComparing(Map.Entry.comparingByKey()))
-                    .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
+            appendRuleCounts(sb, leftByRule);
         }
         return sb.toString();
+    }
+
+    private static void appendRuleCounts(StringBuilder sb, Map<String, Integer> counts) {
+        counts.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
     }
 
     private static void planCandidates(
@@ -230,13 +234,14 @@ final class Fix {
         // Unused suppressions
         for (Finding.Note n : report.notes()) {
             Finding.UnusedSuppression u = n.unusedSuppression();
-            if (u == null || u.isAnnotation()) {
+            if (u == null || u.isAnnotation() || n.pos() == null) {
                 continue;
             }
-            String label = u.pos().file() + ":" + u.pos().line() + ":" + u.pos().column() + ": unused suppression";
+            Pos pos = n.pos();
+            String label = pos.file() + ":" + pos.line() + ":" + pos.column() + ": unused suppression";
             try {
-                SourceFile sf = loadCached(projectRoot, fileCache, u.pos().file());
-                Span sp = FixEdits.deleteCommentDirective(u.pos().file(), sf.lfText(), u.pos());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, pos.file());
+                Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
                 planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
             } catch (IOException e) {
                 unmatched.add(label);
@@ -251,38 +256,34 @@ final class Fix {
             Finding.Item f
     ) throws IOException {
         return switch (f.autofix()) {
-            case Finding.DeleteDecls del -> {
-                List<Span> spans = new ArrayList<>();
-                for (String key : del.declKeys()) {
-                    DeclEntry de = program.declsByKey.get(key);
-                    if (de == null) continue;
-                    String rel = de.decl().declPos().file();
-                    SourceFile sf = loadCached(projectRoot, fileCache, rel);
-                    spans.add(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
-                }
-                yield spans;
+            case Finding.DeleteDecl del -> {
+                DeclEntry de = program.declsByKey.get(del.declKey());
+                if (de == null) yield List.of();
+                String rel = de.decl().declPos().file();
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, rel);
+                yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
                 DeclEntry de = program.declsByKey.get(dwo.fieldKey());
                 if (de == null) yield List.of();
                 List<Span> spans = new ArrayList<>();
                 String fieldFile = de.decl().declPos().file();
-                SourceFile fieldSf = loadCached(projectRoot, fileCache, fieldFile);
+                SourceFile fieldSf = FixEdits.loadCached(projectRoot, fileCache, fieldFile);
                 spans.add(FixEdits.expandDeclarationDelete(fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
                 for (Pos wp : dwo.writeStatementPositions()) {
-                    SourceFile wsf = loadCached(projectRoot, fileCache, wp.file());
+                    SourceFile wsf = FixEdits.loadCached(projectRoot, fileCache, wp.file());
                     spans.add(FixEdits.expandDeclarationDelete(wp.file(), wsf.lfText(), wp, false));
                 }
                 yield spans;
             }
             case Finding.StripNullable sn -> {
                 Pos p = sn.nullableAnnotationPos();
-                SourceFile sf = loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
                 yield List.of(FixEdits.stripAnnotation(p.file(), sf.lfText(), p));
             }
             case Finding.NarrowVisibility nv -> {
                 Pos p = nv.declPos();
-                SourceFile sf = loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
                 Span sp = FixEdits.narrowVisibility(p.file(), sf.lfText(), p, nv.targetVisibility());
                 yield sp != null ? List.of(sp) : List.of();
             }
@@ -320,14 +321,19 @@ final class Fix {
             Map<String, SourceFile> fileCache,
             List<Candidate> batch,
             List<Candidate> committed,
+            List<String> knownFailure,
             List<Candidate> keptOut,
             List<BrokenCandidate> brokenOut
     ) {
-        List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
-        trial.addAll(committed);
-        trial.addAll(batch);
-
-        List<String> errors = verifyCandidates(projectRoot, model, fileCache, trial);
+        List<String> errors;
+        if (knownFailure != null) {
+            errors = knownFailure;
+        } else {
+            List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
+            trial.addAll(committed);
+            trial.addAll(batch);
+            errors = verifyCandidates(projectRoot, model, fileCache, trial);
+        }
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
@@ -341,13 +347,14 @@ final class Fix {
         List<Candidate> right = batch.subList(mid, batch.size());
 
         List<Candidate> keptLeft = new ArrayList<>();
-        bisectKeep(projectRoot, model, fileCache, left, committed, keptLeft, brokenOut);
+        bisectKeep(projectRoot, model, fileCache, left, committed, null, keptLeft, brokenOut);
         keptOut.addAll(keptLeft);
 
         List<Candidate> withLeft = new ArrayList<>(committed.size() + keptLeft.size());
         withLeft.addAll(committed);
         withLeft.addAll(keptLeft);
-        bisectKeep(projectRoot, model, fileCache, right, withLeft, keptOut, brokenOut);
+        List<String> rightKnownFailure = keptLeft.size() == left.size() ? errors : null;
+        bisectKeep(projectRoot, model, fileCache, right, withLeft, rightKnownFailure, keptOut, brokenOut);
     }
 
     private static List<String> verifyCandidates(
@@ -366,13 +373,9 @@ final class Fix {
     }
 
     private static void writeDraftToDisk(DraftResult draft) {
-        Map<Path, SourceFile> byAbs = new TreeMap<>();
-        for (SourceFile sf : draft.touchedOriginals().values()) {
-            byAbs.put(sf.absPath(), sf);
-        }
         try {
             for (Map.Entry<Path, String> e : draft.overrides().entrySet()) {
-                SourceFile orig = byAbs.get(e.getKey());
+                SourceFile orig = draft.touchedOriginals().get(e.getKey());
                 String out = orig != null ? orig.restoreFormatting(e.getValue()) : e.getValue();
                 Files.writeString(e.getKey(), out, StandardCharsets.UTF_8);
             }
@@ -389,15 +392,6 @@ final class Fix {
             }
             throw new ToolError("failed writing fixes to disk (rolled back): " + e.getMessage(), e);
         }
-    }
-
-    private static SourceFile loadCached(Path projectRoot, Map<String, SourceFile> cache, String rel) throws IOException {
-        SourceFile sf = cache.get(rel);
-        if (sf == null) {
-            sf = SourceFile.read(projectRoot, rel);
-            cache.put(rel, sf);
-        }
-        return sf;
     }
 
     private static void requireCleanTree(Path projectRoot) {
@@ -422,8 +416,6 @@ final class Fix {
             if (ign.waitFor() == 0) {
                 throw new ToolError("`jakiri fix` refuses to edit a git-ignored directory (pass `--allow-dirty` to override)");
             }
-        } catch (ToolError e) {
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while checking git status", e);

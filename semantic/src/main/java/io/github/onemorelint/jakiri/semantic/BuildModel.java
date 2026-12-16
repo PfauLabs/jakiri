@@ -1,10 +1,9 @@
 package io.github.onemorelint.jakiri.semantic;
 
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -13,27 +12,21 @@ import java.util.TreeSet;
 public record BuildModel(
         Path rootDir,
         List<UnitModel> units,
-        Set<String> excludedProjects,
         Set<String> usedByExcluded,
         List<String> mainClasses,
-        List<String> manifestClasses,
-        List<String> notes
+        List<String> manifestClasses
 ) {
     public BuildModel {
         units = List.copyOf(units);
-        excludedProjects = Set.copyOf(new TreeSet<>(excludedProjects));
-        usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
+        usedByExcluded = Collections.unmodifiableSet(new TreeSet<>(usedByExcluded));
         mainClasses = List.copyOf(mainClasses);
         manifestClasses = List.copyOf(manifestClasses);
-        notes = List.copyOf(notes);
     }
 
     public record UnitModel(
             String unitId,
             String projectPath,
             String sourceSet,
-            Path projectDir,
-            Path buildDir,
             boolean isTest,
             boolean isLibrary,
             List<Path> javaDirs,
@@ -47,9 +40,7 @@ public record BuildModel(
             String sourceCompatibility,
             String targetCompatibility,
             String encoding,
-            List<String> compilerArgs,
-            Integer jdkVersion,
-            Path jdkHome
+            List<String> compilerArgs
     ) {
         public UnitModel {
             javaDirs = List.copyOf(javaDirs);
@@ -61,13 +52,5 @@ public record BuildModel(
             dependencies = List.copyOf(dependencies);
             compilerArgs = List.copyOf(compilerArgs);
         }
-    }
-
-    static Map<String, UnitModel> indexById(List<UnitModel> units) {
-        Map<String, UnitModel> map = new TreeMap<>();
-        for (UnitModel u : units) {
-            map.put(u.unitId(), u);
-        }
-        return map;
     }
 }

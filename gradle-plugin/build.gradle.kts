@@ -53,9 +53,6 @@ sourceSets {
 tasks.processResources {
     val ver = project.version.toString()
     inputs.property("version", ver)
-    filesMatching("**/jakiri-plugin.properties") {
-        expand("version" to ver, "distSha256" to "")
-    }
     filesMatching("**/jakiri.properties") {
         expand("version" to ver)
     }

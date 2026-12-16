@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -69,10 +70,8 @@ final class CloneFingerprinter {
                     }
                     case VariableTree vt -> {
                         var el = trees.getElement(path);
-                        if (el != null && isLocalKind(el.getKind())) {
-                            tokens.append("=$").append(registerLocal(locals, el));
-                        } else if (el != null) {
-                            tokens.append('=').append(encodeElement(el));
+                        if (el != null) {
+                            tokens.append('=').append(encodeRef(el, locals));
                         }
                     }
                     case IdentifierTree id -> {
@@ -175,10 +174,9 @@ final class CloneFingerprinter {
     }
 
     private static int registerLocal(List<Element> locals, Element el) {
-        for (var i = 0; i < locals.size(); i++) {
-            if (locals.get(i).equals(el)) {
-                return i;
-            }
+        var idx = locals.indexOf(el);
+        if (idx >= 0) {
+            return idx;
         }
         locals.add(el);
         return locals.size() - 1;
@@ -188,11 +186,7 @@ final class CloneFingerprinter {
         try {
             var md = MessageDigest.getInstance("SHA-256");
             var digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
-            var sb = new StringBuilder(32);
-            for (var i = 0; i < 16; i++) {
-                sb.append(String.format("%02x", digest[i]));
-            }
-            return sb.toString();
+            return HexFormat.of().formatHex(digest, 0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }

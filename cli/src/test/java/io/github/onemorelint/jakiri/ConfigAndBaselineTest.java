@@ -32,8 +32,9 @@ final class ConfigAndBaselineTest {
         var cfg = Config.resolve(dir, null);
         assertThat(cfg.profile()).isEqualTo("architecture");
         assertThat(cfg.exclude()).containsExactly(":legacy");
-        assertThat(cfg.isPathExcluded("app/generated/Foo.java")).isTrue();
-        assertThat(cfg.isPathExcluded("app/src/Foo.java")).isFalse();
+        var isExcluded = Config.pathExcluder(cfg);
+        assertThat(isExcluded.test("app/generated/Foo.java")).isTrue();
+        assertThat(isExcluded.test("app/src/Foo.java")).isFalse();
 
         var selected = Config.selectRules(cfg, null, List.of(), List.of());
         assertThat(selected)

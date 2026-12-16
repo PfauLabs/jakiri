@@ -135,20 +135,8 @@ def modelSpec = { Project project ->
     model.formatVersion = 1
     model.jakiriVersion = jakiriVersion
     model.projectPath = project.path
-    model.projectDir = project.projectDir.canonicalPath
     model.buildDir = project.layout.buildDirectory.get().asFile.canonicalPath
     model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
-
-    try {
-        def javaExt = project.extensions.findByName('java')
-        def language = javaExt?.toolchain?.languageVersion?.orNull
-        if (language != null) {
-            def launcher = project.extensions.getByName('javaToolchains').launcherFor(javaExt.toolchain).get()
-            model.jdkVersion = language.asInt()
-            model.jdkHome = launcher.metadata.installationPath.asFile.canonicalPath
-        }
-    } catch (Throwable ignored) {
-    }
 
     def mainClasses = new TreeSet()
     try {

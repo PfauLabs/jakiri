@@ -33,7 +33,7 @@ import org.gradle.api.tasks.Delete;
 public final class JakiriPlugin implements Plugin<Settings> {
     private static final String INIT_RESOURCE = "/io/github/onemorelint/jakiri/jakiri-model.init.gradle";
     private static final String ENGINE_PREFIX = "/io/github/onemorelint/jakiri/engine/";
-    private static final String PROPS_RESOURCE = "/io/github/onemorelint/jakiri/jakiri-plugin.properties";
+    private static final String PROPS_RESOURCE = "/io/github/onemorelint/jakiri/jakiri.properties";
 
     @Override
     public void apply(Settings settings) {
@@ -131,12 +131,12 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 project.getTasks().register("jakiriCheck", JakiriTask.Check.class, t -> {
                     t.setGroup("verification");
                     t.setDescription("Runs jakiri whole-program Java analysis across the build.");
-                    configure(project, t);
+                    configure(t);
                 });
                 project.getTasks().register("jakiriFix", JakiriTask.Fix.class, t -> {
                     t.setGroup("verification");
                     t.setDescription("Applies mechanical jakiri fixes across the build.");
-                    configure(project, t);
+                    configure(t);
                 });
             }
 
@@ -149,13 +149,10 @@ public final class JakiriPlugin implements Plugin<Settings> {
             });
         }
 
-        private void configure(Project project, JakiriTask task) {
-            var homeProvider = project.getProviders().gradleProperty("jakiri.home")
-                    .orElse(project.getProviders().systemProperty("jakiri.home"))
-                    .orElse(bundledHome);
+        private void configure(JakiriTask task) {
             task.getProjectRootPath().set(buildRoot);
             task.getModelDirPath().set(modelDir);
-            task.getJakiriHomePath().set(homeProvider);
+            task.getJakiriHomePath().set(bundledHome);
             if (dslConfig != null) {
                 task.getDslConfiguration().set(dslConfig);
             }

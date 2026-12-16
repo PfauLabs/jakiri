@@ -31,11 +31,11 @@ public final class TimeInTestRule {
                 continue;
             }
             for (TimeCallFact tc : u.timeCalls()) {
-                Program.FileEntry fe = program.filesByPath.get(tc.file());
+                Program.FileEntry fe = program.filesByPath.get(tc.pos().file());
                 if (fe != null && fe.file().isGenerated()) {
                     continue;
                 }
-                if (isSlowSuiteName(tc.file())) {
+                if (isSlowSuiteName(tc.pos().file())) {
                     continue;
                 }
                 DeclEntry enclosing = tc.fromDeclKey() != null ? program.declsByKey.get(tc.fromDeclKey()) : null;
@@ -48,16 +48,11 @@ public final class TimeInTestRule {
                 if (enclosing != null && enclosing.decl().body() != null && enclosing.decl().body().hasClockParam()) {
                     continue;
                 }
-                if (tc.kind() == TimeCallKind.SLEEP
-                        && (tc.inPollingLoop() || tc.inWorkerTask() || tc.inTimeoutOrNoAssertTest()
-                        || (enclosing != null && enclosing.decl().isOverride()))) {
-                    continue;
-                }
-                if (tc.kind() == TimeCallKind.WALL_CLOCK && !tc.inAssertion()) {
+                if (tc.kind() == TimeCallKind.SLEEP && enclosing != null && enclosing.decl().isOverride()) {
                     continue;
                 }
 
-                String owner = tc.fromDeclKey() != null ? tc.fromDeclKey() : tc.file();
+                String owner = tc.fromDeclKey() != null ? tc.fromDeclKey() : tc.pos().file();
                 String fixText = tc.kind() == TimeCallKind.SLEEP
                         ? "wait on a deterministic latch, `CompletableFuture`, or polling assertion instead of sleeping"
                         : "inject a fixed `java.time.Clock` (e.g. `Clock.fixed(...)`) instead of reading the system clock";

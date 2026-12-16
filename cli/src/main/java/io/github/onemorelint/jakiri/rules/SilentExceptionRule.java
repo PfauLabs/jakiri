@@ -24,8 +24,7 @@ public final class SilentExceptionRule {
                 continue;
             }
             for (CatchFact c : u.catches()) {
-                Program.FileEntry fe = program.filesByPath.get(c.file());
-                if (fe != null && (fe.file().isGenerated() || fe.file().isTestFile())) {
+                if (!program.isProductionFile(c.pos().file())) {
                     continue;
                 }
                 if (c.inParseProbeHelper()) {
@@ -46,7 +45,7 @@ public final class SilentExceptionRule {
                         && !c.isInterruptedException();
 
                 String caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
-                String owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.file();
+                String owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
                 if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
                     findings.add(new Finding.Item(

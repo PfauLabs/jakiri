@@ -6,9 +6,12 @@ import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.DirectiveKind;
 import io.github.onemorelint.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
@@ -30,22 +33,19 @@ public final class Suppressions {
         final boolean fileWide;
         final boolean isAnnotation;
         final Pos pos;
-        final int startLine;
-        final int endLine;
-        final int startOffset;
-        final int endOffset;
+        final int rangeStart;
+        final int rangeEnd;
         final List<String> rules;
         final String label;
         boolean used;
 
         static Entry of(
                 String file, boolean fileWide, boolean isAnnotation, Pos pos,
-                int startLine, int endLine, int startOffset, int endOffset,
-                List<String> rules, String label
+                int rangeStart, int rangeEnd, List<String> rules, String label
         ) {
             var slash = file.lastIndexOf('/');
             var dir = slash >= 0 ? file.substring(0, slash) : ".";
-            return new Entry(file, dir, fileWide, isAnnotation, pos, startLine, endLine, startOffset, endOffset, rules, label);
+            return new Entry(file, dir, fileWide, isAnnotation, pos, rangeStart, rangeEnd, rules, label);
         }
 
         boolean matches(Finding.Item f) {
@@ -53,15 +53,15 @@ public final class Suppressions {
             if (f.rule().name().equals("wide-directory") && fileWide) return dir.equals(f.key());
             if (!file.equals(f.pos().file())) return false;
             if (fileWide) return true;
-            if (isAnnotation) return f.pos().startOffset() >= startOffset && f.pos().startOffset() <= endOffset;
-            return f.pos().line() >= startLine && f.pos().line() <= endLine;
+            int value = isAnnotation ? f.pos().startOffset() : f.pos().line();
+            return value >= rangeStart && value <= rangeEnd;
         }
     }
 
     public static Result apply(
             Program program,
-            Config config,
-            java.util.Set<String> selectedRules,
+            Predicate<String> isPathExcluded,
+            Set<String> selectedRules,
             List<Finding.Item> rawFindings
     ) {
         var notes = new ArrayList<Finding.Note>();
@@ -69,7 +69,7 @@ public final class Suppressions {
 
         for (var fe : program.filesByPath.values()) {
             var path = fe.file().path();
-            if (fe.file().isGenerated() || config.isPathExcluded(path)) continue;
+            if (fe.file().isGenerated() || isPathExcluded.test(path)) continue;
 
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {
@@ -78,14 +78,10 @@ public final class Suppressions {
                 }
                 var tag = d.kind() == DirectiveKind.FILE ? "jakiri-ignore-file" : "jakiri-ignore";
                 var label = tag + "[" + String.join(", ", d.rules()) + "]";
-                var unknown = d.rules().stream().filter(r -> !Rules.BY_NAME.containsKey(r)).findFirst();
-                if (unknown.isPresent()) {
-                    notes.add(new Finding.Note(label + " names unknown rule `" + unknown.get() + "` and is ignored", d.pos()));
-                    continue;
-                }
+                if (noteIfUnknownRule(d.rules(), label, d.pos(), notes)) continue;
                 valid.add(Entry.of(
                         path, d.kind() == DirectiveKind.FILE, false, d.pos(),
-                        d.coversStartLine(), d.coversEndLine(), 0, 0, d.rules(), label
+                        d.coversStartLine(), d.coversEndLine(), d.rules(), label
                 ));
             }
 
@@ -97,11 +93,7 @@ public final class Suppressions {
                 if (jakiriRules.isEmpty()) continue;
 
                 var label = "@SuppressWarnings(\"jakiri:" + String.join("\", \"jakiri:", jakiriRules) + "\")";
-                var unknown = jakiriRules.stream().filter(r -> !Rules.BY_NAME.containsKey(r)).findFirst();
-                if (unknown.isPresent()) {
-                    notes.add(new Finding.Note(label + " names unknown rule `" + unknown.get() + "` and is ignored", sa.pos()));
-                    continue;
-                }
+                if (noteIfUnknownRule(jakiriRules, label, sa.pos(), notes)) continue;
                 if (sa.adjacentReason() == null || sa.adjacentReason().isBlank()) {
                     notes.add(new Finding.Note(
                             label + " has no reason comment and is ignored; add a `// <why>` comment above or beside it",
@@ -111,7 +103,6 @@ public final class Suppressions {
                 }
                 valid.add(Entry.of(
                         path, false, true, sa.pos(),
-                        sa.coversPos().line(), sa.coversPos().endLine(),
                         sa.coversPos().startOffset(), sa.coversPos().endOffset(),
                         jakiriRules, label
                 ));
@@ -148,7 +139,7 @@ public final class Suppressions {
             var anyRan = e.rules.stream().anyMatch(selectedRules::contains);
             var allRan = e.rules.stream().allMatch(selectedRules::contains);
             if (anyRan) {
-                var removable = allRan ? new Finding.UnusedSuppression(e.pos, e.isAnnotation, e.rules) : null;
+                var removable = allRan ? new Finding.UnusedSuppression(e.isAnnotation) : null;
                 notes.add(new Finding.Note(
                         "unused " + e.label + ": nothing here is reported any more; remove it",
                         e.pos, removable
@@ -163,14 +154,20 @@ public final class Suppressions {
                     + "|" + n.message();
             if (seenNotes.add(key)) uniqueNotes.add(n);
         }
-        uniqueNotes.sort((a, b) -> {
-            if (a.pos() == null && b.pos() == null) return a.message().compareTo(b.message());
-            if (a.pos() == null) return 1;
-            if (b.pos() == null) return -1;
-            var c = a.pos().compareTo(b.pos());
-            return c != 0 ? c : a.message().compareTo(b.message());
-        });
+        uniqueNotes.sort(Comparator
+                .comparing(Finding.Note::pos, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Finding.Note::message));
 
         return new Result(active, uniqueNotes, suppressed);
+    }
+
+    private static boolean noteIfUnknownRule(List<String> rules, String label, Pos pos, List<Finding.Note> notes) {
+        for (var r : rules) {
+            if (!Rules.BY_NAME.containsKey(r)) {
+                notes.add(new Finding.Note(label + " names unknown rule `" + r + "` and is ignored", pos));
+                return true;
+            }
+        }
+        return false;
     }
 }

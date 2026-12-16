@@ -23,7 +23,7 @@ public final class WideDirectoryRule {
         Map<String, List<String>> filesByDir = new TreeMap<>();
 
         for (FileEntry fe : program.filesByPath.values()) {
-            if (fe.unit().isTest() || fe.file().isTestFile() || fe.file().isGenerated()) {
+            if (!Program.isProductionFile(fe)) {
                 continue;
             }
             String path = fe.file().path();

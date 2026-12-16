@@ -3,7 +3,9 @@ package io.github.onemorelint.jakiri;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.core.ToolError;
 import io.github.onemorelint.jakiri.api.Configuration;
+import io.github.onemorelint.jakiri.api.Fixing;
 import io.github.onemorelint.jakiri.api.Outcome;
+import io.github.onemorelint.jakiri.api.Request;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
 import io.github.onemorelint.jakiri.semantic.CompilationException;
 import java.nio.file.Path;
@@ -23,7 +25,7 @@ public final class Main {
     private Main() {}
 
     public static void main(String[] args) {
-        Outcome outcome = execute(args, null, null, false);
+        Outcome outcome = execute(args, null);
         if (!outcome.stdout().isEmpty()) {
             System.out.print(outcome.stdout());
         }
@@ -33,49 +35,141 @@ public final class Main {
         System.exit(outcome.exitCode());
     }
 
-    public static Outcome execute(
-            String[] args,
-            String prebuiltModelDir,
-            Configuration dslConfig,
-            boolean fromPlugin
-    ) {
+    static Outcome execute(String[] args, String prebuiltModelDir) {
         try {
-            ParsedCli cli = parseArgs(args);
-            if (cli.showHelp()) {
+            if (args.length == 0 || args[0].equals("help")) {
                 return new Outcome(EXIT_CLEAN, helpText(), "");
             }
-            if (cli.showVersion()) {
-                return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
+
+            boolean showHelp = false;
+            boolean showVersion = false;
+            boolean isFix = false;
+            String targetPath = null;
+            String format = "text";
+            String color = "auto";
+            String profile = null;
+            List<String> only = new ArrayList<>();
+            List<String> ignore = new ArrayList<>();
+            List<String> exclude = new ArrayList<>();
+            String baseline = null;
+            String writeBaseline = null;
+            boolean dryRun = false;
+            boolean allowDirty = false;
+
+            int start = 0;
+            if (args[0].equals("check")) {
+                start = 1;
+            } else if (args[0].equals("fix")) {
+                isFix = true;
+                start = 1;
             }
 
-            if (cli.isFix() && cli.writeBaseline() != null) {
+            for (int i = start; i < args.length; i++) {
+                String arg = args[i];
+                if (arg.equals("-h") || arg.equals("--help")) {
+                    showHelp = true;
+                    continue;
+                }
+                if (arg.equals("-V") || arg.equals("--version")) {
+                    showVersion = true;
+                    continue;
+                }
+                if (arg.equals("--json")) {
+                    format = "json";
+                    continue;
+                }
+                if (arg.equals("--dry-run")) {
+                    dryRun = true;
+                    continue;
+                }
+                if (arg.equals("--allow-dirty")) {
+                    allowDirty = true;
+                    continue;
+                }
+
+                String flag = arg;
+                String inlineVal = null;
+                int eq = arg.indexOf('=');
+                if (arg.startsWith("--") && eq > 0) {
+                    flag = arg.substring(0, eq);
+                    inlineVal = arg.substring(eq + 1);
+                }
+
+                switch (flag) {
+                    case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
+                    case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
+                    case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
+                    case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
+                    case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
+                    case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
+                    case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
+                    case "--write-baseline" -> writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
+                    default -> {
+                        if (arg.startsWith("-")) {
+                            throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
+                        }
+                        if (targetPath != null) {
+                            throw new ToolError("unexpected extra positional argument `" + arg + "`");
+                        }
+                        targetPath = arg;
+                    }
+                }
+            }
+
+            if (showHelp) {
+                return new Outcome(EXIT_CLEAN, helpText(), "");
+            }
+            if (showVersion) {
+                return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
+            }
+            if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
+                throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
+            }
+
+            var request = new Request(
+                    targetPath, prebuiltModelDir, format, profile,
+                    only, ignore, exclude, baseline, writeBaseline, null,
+                    new Fixing(isFix, dryRun, allowDirty)
+            );
+            return execute(request, resolveColor(color), false);
+        } catch (ToolError te) {
+            return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
+        }
+    }
+
+    static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
+        try {
+            Fixing fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
+            if (fixing.enabled() && request.writeBaseline() != null) {
                 throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
             }
-            if (cli.baseline() != null && cli.writeBaseline() != null) {
+            if (request.baseline() != null && request.writeBaseline() != null) {
                 throw new ToolError("cannot combine `--baseline` and `--write-baseline`");
             }
-            if (!cli.isFix() && (cli.dryRun() || cli.allowDirty())) {
+            if (!fixing.enabled() && (fixing.dryRun() || fixing.allowDirty())) {
                 throw new ToolError("`--dry-run` and `--allow-dirty` are only valid with `jakiri fix`");
             }
 
-            Path startPath = Path.of(cli.targetPath() == null ? "." : cli.targetPath());
+            Path startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
             Path buildRoot = GradleModelLoader.findBuildRoot(startPath);
-            Config config = Config.resolve(buildRoot, dslConfig);
-            Set<String> selectedRules = Config.selectRules(config, cli.profile(), cli.only(), cli.ignore());
-            Set<String> excludedProjects = Config.effectiveExcludes(config, cli.exclude());
+            Configuration config = Config.resolve(buildRoot, request.dslConfig());
+            Set<String> selectedRules = Config.selectRules(
+                    config, request.profile(), request.only(), request.ignore()
+            );
+            Set<String> excludedProjects = Config.effectiveExcludes(config, request.exclude());
 
             Set<String> baselineFps = null;
-            if (cli.baseline() != null) {
-                baselineFps = Baseline.readFingerprints(resolvePath(buildRoot, cli.baseline()));
+            if (request.baseline() != null) {
+                baselineFps = Baseline.readFingerprints(resolvePath(request.baseline()));
             }
 
-            BuildModel model = prebuiltModelDir != null
-                    ? GradleModelLoader.readModelDir(buildRoot, Path.of(prebuiltModelDir), excludedProjects)
+            BuildModel model = request.modelDir() != null
+                    ? GradleModelLoader.readModelDir(buildRoot, Path.of(request.modelDir()), excludedProjects)
                     : GradleModelLoader.loadFromGradle(buildRoot, excludedProjects);
 
-            if (cli.isFix()) {
+            if (fixing.enabled()) {
                 Fix.FixSummary summary = Fix.run(
-                        buildRoot, model, config, selectedRules, baselineFps, cli.dryRun(), cli.allowDirty()
+                        buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
                 );
                 String out = Fix.render(summary);
                 int code = summary.left().findings().isEmpty() ? EXIT_CLEAN : EXIT_FINDINGS;
@@ -86,19 +180,18 @@ public final class Main {
                     model, config, selectedRules, baselineFps, java.util.Map.of(), Set.of()
             );
 
-            if (cli.writeBaseline() != null) {
-                Path outPath = resolvePath(buildRoot, cli.writeBaseline());
+            if (request.writeBaseline() != null) {
+                Path outPath = resolvePath(request.writeBaseline());
                 int written = Baseline.write(outPath, res.report().findings());
                 return new Outcome(EXIT_CLEAN, "",
                         "jakiri: recorded " + written + " finding(s) in " + outPath + "\n");
             }
 
-            var useColor = resolveColor(cli.color());
-            var rendered = switch (cli.format()) {
+            var rendered = switch (request.format()) {
                 case "text" -> TextRenderer.render(res.report(), buildRoot, useColor, fromPlugin);
                 case "json" -> JsonRenderer.render(res.report());
                 case "sarif" -> SarifRenderer.render(res.report());
-                default -> throw new ToolError("unknown format `" + cli.format() + "`; expected text, json, or sarif");
+                default -> throw new ToolError("unknown format `" + request.format() + "`; expected text, json, or sarif");
             };
             int exit = res.report().findings().isEmpty() ? EXIT_CLEAN : EXIT_FINDINGS;
             return new Outcome(exit, rendered, "");
@@ -122,122 +215,6 @@ public final class Main {
         }
     }
 
-    private record ParsedCli(
-            boolean showHelp,
-            boolean showVersion,
-            boolean isFix,
-            String targetPath,
-            String format,
-            String color,
-            String profile,
-            List<String> only,
-            List<String> ignore,
-            List<String> exclude,
-            String baseline,
-            String writeBaseline,
-            boolean dryRun,
-            boolean allowDirty
-    ) {}
-
-    private static ParsedCli parseArgs(String[] args) {
-        if (args.length == 0) {
-            return new ParsedCli(true, false, false, null, "text", "auto", null,
-                    List.of(), List.of(), List.of(), null, null, false, false);
-        }
-
-        boolean showHelp = false;
-        boolean showVersion = false;
-        boolean isFix = false;
-        String targetPath = null;
-        String format = "text";
-        String color = "auto";
-        String profile = null;
-        List<String> only = new ArrayList<>();
-        List<String> ignore = new ArrayList<>();
-        List<String> exclude = new ArrayList<>();
-        String baseline = null;
-        String writeBaseline = null;
-        boolean dryRun = false;
-        boolean allowDirty = false;
-
-        int start = 0;
-        if (args[0].equals("check")) {
-            start = 1;
-        } else if (args[0].equals("fix")) {
-            isFix = true;
-            start = 1;
-        } else if (args[0].equals("help")) {
-            return new ParsedCli(true, false, false, null, "text", "auto", null,
-                    List.of(), List.of(), List.of(), null, null, false, false);
-        }
-
-        for (int i = start; i < args.length; i++) {
-            String arg = args[i];
-            if (arg.equals("-h") || arg.equals("--help")) {
-                showHelp = true;
-                continue;
-            }
-            if (arg.equals("-V") || arg.equals("--version")) {
-                showVersion = true;
-                continue;
-            }
-            if (arg.equals("--json")) {
-                format = "json";
-                continue;
-            }
-            if (arg.equals("--dry-run")) {
-                dryRun = true;
-                continue;
-            }
-            if (arg.equals("--allow-dirty")) {
-                allowDirty = true;
-                continue;
-            }
-
-            String flag = arg;
-            String inlineVal = null;
-            int eq = arg.indexOf('=');
-            if (arg.startsWith("--") && eq > 0) {
-                flag = arg.substring(0, eq);
-                inlineVal = arg.substring(eq + 1);
-            }
-
-            switch (flag) {
-                case "--format" -> {
-                    String val = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
-                    format = val;
-                }
-                case "--color" -> {
-                    String val = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
-                    if (!val.equals("auto") && !val.equals("always") && !val.equals("never")) {
-                        throw new ToolError("invalid --color `" + val + "`; expected auto, always, or never");
-                    }
-                    color = val;
-                }
-                case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
-                case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
-                case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
-                case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
-                case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
-                case "--write-baseline" -> writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
-                default -> {
-                    if (arg.startsWith("-")) {
-                        throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
-                    }
-                    if (targetPath != null) {
-                        throw new ToolError("unexpected extra positional argument `" + arg + "`");
-                    }
-                    targetPath = arg;
-                }
-            }
-        }
-
-        return new ParsedCli(
-                showHelp, showVersion, isFix, targetPath, format, color, profile,
-                only, ignore, exclude, baseline, writeBaseline, dryRun, allowDirty
-        );
-    }
-
     private static String nextArg(String[] args, int idx, String flag) {
         if (idx >= args.length) {
             throw new ToolError("option `" + flag + "` requires a value");
@@ -254,9 +231,8 @@ public final class Main {
         }
     }
 
-    private static Path resolvePath(Path root, String raw) {
-        Path p = Path.of(raw);
-        return p.isAbsolute() ? p : Path.of("").toAbsolutePath().resolve(p).normalize();
+    private static Path resolvePath(String raw) {
+        return Path.of(raw).toAbsolutePath().normalize();
     }
 
     private static boolean resolveColor(String mode) {

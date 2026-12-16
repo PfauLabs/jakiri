@@ -87,8 +87,6 @@ tasks.named<Tar>("distTar") {
 tasks.test {
     maxHeapSize = "2g"
     systemProperty("jakiri.repoRoot", isolated.rootProject.projectDirectory.asFile.absolutePath)
-    systemProperty("jakiri.scratch", layout.buildDirectory.dir("fixture-runs").get().asFile.absolutePath)
-    providers.environmentVariable("JAKIRI_BLESS").orNull?.let { environment("JAKIRI_BLESS", it) }
 }
 
 val installation = configurations.consumable("installation") {

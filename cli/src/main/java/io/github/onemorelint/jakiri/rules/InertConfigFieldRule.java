@@ -3,10 +3,8 @@ package io.github.onemorelint.jakiri.rules;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Program.DeclEntry;
-import io.github.onemorelint.jakiri.core.Program.RefEntry;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.*;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,9 +30,12 @@ public final class InertConfigFieldRule {
     private InertConfigFieldRule() {}
 
     public static List<Finding.Item> check(Program program) {
+        if (program.facts.units().stream().noneMatch(u -> !u.isTest() && !u.configClassFqNames().isEmpty())) {
+            return List.of();
+        }
         Rules.Rule rule = Rules.require("inert-config-field");
         List<Finding.Item> findings = new ArrayList<>();
-        Set<String> referencedPropertyKeys = collectReferencedPropertyKeys(program);
+        Set<String> referencedPropertyKeys = null;
 
         for (DeclEntry entry : program.declsByKey.values()) {
             if (!program.isProductionDecl(entry)) {
@@ -47,14 +48,9 @@ public final class InertConfigFieldRule {
             if (d.isStatic()) {
                 continue;
             }
-            boolean isValueAnnotated = d.annotations().stream().anyMatch(a ->
-                    a.fqName().equals("org.springframework.beans.factory.annotation.Value")
-                            || a.fqName().equals("io.micronaut.context.annotation.Value")
-                            || a.fqName().equals("org.eclipse.microprofile.config.inject.ConfigProperty"));
             boolean inConfigClass = d.ownerFqName() != null
                     && entry.unit().configClassFqNames().contains(d.ownerFqName());
-
-            if (!isValueAnnotated && !inConfigClass) {
+            if (!inConfigClass) {
                 continue;
             }
             if (program.isExternalApi(entry)) {
@@ -63,7 +59,13 @@ public final class InertConfigFieldRule {
 
             // Check direct reads of the field, getter/accessor calls (including via super-interfaces),
             // and framework conditional-property annotations (@Requires, @ConditionalOnProperty, etc.).
-            if (isFieldOrAccessorRead(program, d) || isReferencedByPropertyAnnotation(program, d, referencedPropertyKeys)) {
+            if (isFieldOrAccessorRead(program, d)) {
+                continue;
+            }
+            if (referencedPropertyKeys == null) {
+                referencedPropertyKeys = collectReferencedPropertyKeys(program);
+            }
+            if (isReferencedByPropertyAnnotation(program, d, referencedPropertyKeys)) {
                 continue;
             }
 
@@ -85,11 +87,12 @@ public final class InertConfigFieldRule {
     }
 
     private static boolean isFieldOrAccessorRead(Program program, DeclFact field) {
-        for (RefEntry re : program.refsByTarget.getOrDefault(field.key(), List.of())) {
-            if (re.ref().kind() == RefKind.READ) {
+        String cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
+        for (RefFact r : program.refsByTarget.getOrDefault(field.key(), List.of())) {
+            if (r.kind() == RefKind.READ) {
                 // Ignore read inside its own getter if the getter itself is never called
-                DeclEntry from = re.ref().fromDeclKey() != null ? program.declsByKey.get(re.ref().fromDeclKey()) : null;
-                if (from != null && isGetterFor(from.decl(), field)) {
+                DeclEntry from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
+                if (from != null && isGetterFor(from.decl(), field, cap)) {
                     if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()) {
                         return true;
                     }
@@ -100,22 +103,7 @@ public final class InertConfigFieldRule {
         }
         // Check record accessor or Lombok getter (`getX()` / `isX()` / `x()`) on the owner AND any supertype
         if (field.ownerKey() != null) {
-            String cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
-            var ownersToCheck = new TreeSet<String>();
-            var queue = new ArrayDeque<String>();
-            ownersToCheck.add(field.ownerKey());
-            queue.add(field.ownerKey());
-            while (!queue.isEmpty()) {
-                var cur = queue.poll();
-                var curEntry = program.declsByKey.get(cur);
-                if (curEntry == null) continue;
-                for (var sup : curEntry.decl().supertypes()) {
-                    if (ownersToCheck.add(sup)) {
-                        queue.add(sup);
-                    }
-                }
-            }
-            for (var ownerKey : ownersToCheck) {
+            for (var ownerKey : program.supertypeClosure(field.ownerKey())) {
                 List<String> candidateAccessors = List.of(
                         ownerKey + "#" + field.name() + "()",
                         ownerKey + "#get" + cap + "()",
@@ -172,14 +160,14 @@ public final class InertConfigFieldRule {
                 }
             }
         }
+        if (prefixes.isEmpty()) return false;
         var lowerName = field.name().toLowerCase(Locale.ROOT);
         var kebabName = toKebabCase(field.name());
         for (var prefix : prefixes) {
             var fullCamel = prefix + "." + lowerName;
             var fullKebab = prefix + "." + kebabName;
             for (var rk : refKeys) {
-                if (rk.equals(fullCamel) || rk.equals(fullKebab)
-                        || rk.contains(fullCamel) || rk.contains(fullKebab)) {
+                if (rk.contains(fullCamel) || rk.contains(fullKebab)) {
                     return true;
                 }
             }
@@ -200,11 +188,10 @@ public final class InertConfigFieldRule {
         return sb.toString();
     }
 
-    private static boolean isGetterFor(DeclFact method, DeclFact field) {
+    private static boolean isGetterFor(DeclFact method, DeclFact field, String cap) {
         if (method.kind() != DeclKind.METHOD || !method.params().isEmpty()) {
             return false;
         }
-        String cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
         return method.name().equals(field.name())
                 || method.name().equals("get" + cap)
                 || method.name().equals("is" + cap);

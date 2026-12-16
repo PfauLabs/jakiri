@@ -10,6 +10,7 @@ import io.github.onemorelint.jakiri.semantic.Facts.BodyFact;
 import io.github.onemorelint.jakiri.semantic.Facts.CloneFact;
 import io.github.onemorelint.jakiri.semantic.Facts.Pos;
 import io.github.onemorelint.jakiri.semantic.Facts.ReturnNullability;
+import io.github.onemorelint.jakiri.semantic.Facts.TypeFact;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -81,6 +82,7 @@ final class MethodBodyAnalyzer {
             boolean isOverride,
             boolean isRecordAccessor,
             boolean isTestUnit,
+            TypeFact retType,
             Pos declPos,
             SourceLocator locator
     ) {
@@ -94,7 +96,7 @@ final class MethodBodyAnalyzer {
 
         if (!hasBody || isCtor || isRecordAccessor) {
             return new BodyFact(
-                    hasBody, false, null, null, false, null, null, false, null,
+                    hasBody, false, null, null, null, false, null,
                     ReturnNullability.UNKNOWN, hasClockParam, isTestMethod, isMainMethod, null
             );
         }
@@ -103,9 +105,7 @@ final class MethodBodyAnalyzer {
         var isPassThrough = false;
         String ptTargetKey = null;
         String ptTargetName = null;
-        var ptSameFile = false;
         String ptReceiverFieldKey = null;
-        String ptReceiverTypeFq = null;
         if (!isOverride
                 && !ee.getModifiers().contains(Modifier.SYNCHRONIZED)
                 && !SymbolKeys.hasAnyAnnotation(annos, BEHAVIORAL_WRAPPER_ANNOTATIONS)
@@ -134,11 +134,9 @@ final class MethodBodyAnalyzer {
                             ptTargetName = targetEe.getEnclosingElement() instanceof TypeElement te
                                     ? te.getSimpleName() + "." + targetEe.getSimpleName()
                                     : targetEe.getSimpleName().toString();
-                            ptSameFile = targetEe.getEnclosingElement().equals(owner);
                             var recvField = resolveReceiverField(call.getMethodSelect(), callPath);
                             if (recvField != null) {
                                 ptReceiverFieldKey = symbols.symbolKey(recvField);
-                                ptReceiverTypeFq = symbols.erasedTypeName(recvField.asType());
                             }
                         }
                     }
@@ -149,16 +147,15 @@ final class MethodBodyAnalyzer {
         // 2. Fake implementation check
         var isFake = false;
         String fakeReason = null;
-        if (!isTestMethod && !isMainMethod && !owner.getModifiers().contains(Modifier.ABSTRACT)) {
-            var bodySlice = locator.slice(declPos);
-            var hasTodo = containsTodoMarker(bodySlice);
-            var stmts = body.getStatements();
+        var stmts = body.getStatements();
+        if (!isTestMethod && !isMainMethod && !owner.getModifiers().contains(Modifier.ABSTRACT) && stmts.size() <= 1) {
+            var hasTodo = containsTodoMarker(locator.slice(declPos));
             if (stmts.isEmpty()) {
                 if (hasTodo) {
                     isFake = true;
                     fakeReason = "empty method body with TODO/FIXME comment";
                 }
-            } else if (stmts.size() == 1) {
+            } else {
                 var st = stmts.get(0);
                 if (st instanceof ThrowTree tt && tt.getExpression() instanceof NewClassTree nc) {
                     var thrown = nc.getIdentifier().toString();
@@ -191,11 +188,11 @@ final class MethodBodyAnalyzer {
         }
 
         // 3. Return nullability & semantic clone fingerprint
-        var retNull = analyzeReturnNullability(ee, body, methodPath);
+        var retNull = analyzeReturnNullability(retType, body, methodPath);
         CloneFact cloneFact = (!isTestUnit && !isTestMethod) ? cloneFingerprinter.fingerprint(node, methodPath, ee) : null;
         return new BodyFact(
-                true, isPassThrough, ptTargetKey, ptTargetName, ptSameFile,
-                ptReceiverFieldKey, ptReceiverTypeFq,
+                true, isPassThrough, ptTargetKey, ptTargetName,
+                ptReceiverFieldKey,
                 isFake, fakeReason, retNull, hasClockParam, isTestMethod, isMainMethod, cloneFact
         );
     }
@@ -208,7 +205,7 @@ final class MethodBodyAnalyzer {
                     exprPath == null ? null : new TreePath(exprPath, pt.getExpression())
             );
         }
-        if (expr.getKind() == Tree.Kind.NULL_LITERAL) return ArgNullability.NULLABLE;
+        if (expr.getKind() == Tree.Kind.NULL_LITERAL) return ArgNullability.UNKNOWN;
         if (expr instanceof LiteralTree
                 || expr instanceof NewClassTree
                 || expr instanceof NewArrayTree
@@ -220,10 +217,8 @@ final class MethodBodyAnalyzer {
         }
         if (expr instanceof MethodInvocationTree mi) {
             if (isOptionalOfCall(mi)) return ArgNullability.OPTIONAL_OF;
-            if (isOptionalEmptyOrNullableCall(mi)) return ArgNullability.OPTIONAL_OTHER;
             if (exprPath != null && trees.getElement(exprPath) instanceof ExecutableElement ee) {
                 if (ee.getReturnType().getKind().isPrimitive()) return ArgNullability.NON_NULL;
-                if (SymbolKeys.hasNullableAnnotation(ee)) return ArgNullability.NULLABLE;
                 var owner = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                 var name = ee.getSimpleName().toString();
                 if ((owner.equals("java.util.List") || owner.equals("java.util.Set") || owner.equals("java.util.Map"))
@@ -245,21 +240,18 @@ final class MethodBodyAnalyzer {
             var tm = trees.getTypeMirror(exprPath);
             if (tm != null && tm.getKind().isPrimitive()) return ArgNullability.NON_NULL;
             var el = trees.getElement(exprPath);
-            if (el instanceof VariableElement ve) {
-                if (ve.getKind() == ElementKind.ENUM_CONSTANT) return ArgNullability.NON_NULL;
-                if (SymbolKeys.hasNullableAnnotation(ve)) return ArgNullability.NULLABLE;
+            if (el instanceof VariableElement ve && ve.getKind() == ElementKind.ENUM_CONSTANT) {
+                return ArgNullability.NON_NULL;
             }
         }
         return ArgNullability.UNKNOWN;
     }
 
-    private ReturnNullability analyzeReturnNullability(ExecutableElement ee, BlockTree body, TreePath methodPath) {
-        var ret = ee.getReturnType();
-        if (ret.getKind() == TypeKind.VOID || ret.getKind().isPrimitive()) {
+    private ReturnNullability analyzeReturnNullability(TypeFact retType, BlockTree body, TreePath methodPath) {
+        if (retType == null || retType.isPrimitive() || (!retType.isNullableAnnotated() && !retType.isOptional())) {
             return ReturnNullability.UNKNOWN;
         }
-        var isOptional = symbols.erasedTypeName(ret).equals("java.util.Optional");
-        var returns = new ArrayList<ExpressionTree>();
+        var returns = new ArrayList<TreePath>();
         new TreePathScanner<Void, Void>() {
             @Override
             public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
@@ -273,20 +265,22 @@ final class MethodBodyAnalyzer {
 
             @Override
             public Void visitReturn(ReturnTree node, Void p) {
-                if (node.getExpression() != null) returns.add(node.getExpression());
+                if (node.getExpression() != null) {
+                    returns.add(new TreePath(getCurrentPath(), node.getExpression()));
+                }
                 return null;
             }
         }.scan(new TreePath(methodPath, body), null);
 
         if (returns.isEmpty()) return ReturnNullability.UNKNOWN;
-        if (isOptional) {
-            for (var expr : returns) {
-                if (!isOptionalOfCall(expr)) return ReturnNullability.MAYBE_EMPTY_OPTIONAL;
+        if (retType.isOptional()) {
+            for (var exprPath : returns) {
+                if (!isOptionalOfCall((ExpressionTree) exprPath.getLeaf())) return ReturnNullability.MAYBE_EMPTY_OPTIONAL;
             }
             return ReturnNullability.ALWAYS_OPTIONAL_OF;
         }
-        for (var expr : returns) {
-            if (classifyArgNullability(expr, TreePath.getPath(methodPath, expr)) != ArgNullability.NON_NULL) {
+        for (var exprPath : returns) {
+            if (classifyArgNullability((ExpressionTree) exprPath.getLeaf(), exprPath) != ArgNullability.NON_NULL) {
                 return ReturnNullability.MAYBE_NULL;
             }
         }
@@ -366,14 +360,6 @@ final class MethodBodyAnalyzer {
                 && mi.getMethodSelect() instanceof MemberSelectTree ms
                 && ms.getIdentifier().contentEquals("of")
                 && ms.getExpression().toString().endsWith("Optional");
-    }
-
-    private static boolean isOptionalEmptyOrNullableCall(ExpressionTree expr) {
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms) {
-            var n = ms.getIdentifier().toString();
-            return (n.equals("empty") || n.equals("ofNullable")) && ms.getExpression().toString().endsWith("Optional");
-        }
-        return false;
     }
 
     static boolean isTrivialStubReturn(ExpressionTree expr) {

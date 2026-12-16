@@ -1,10 +1,8 @@
 package io.github.onemorelint.jakiri.semantic;
 
-import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.Trees;
 import io.github.onemorelint.jakiri.semantic.BuildModel.UnitModel;
-import io.github.onemorelint.jakiri.semantic.Facts.ExternalRefs;
 import io.github.onemorelint.jakiri.semantic.Facts.ProgramFacts;
 import io.github.onemorelint.jakiri.semantic.Facts.UnitFacts;
 import java.io.File;
@@ -26,7 +24,6 @@ import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
-import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 
 /**
@@ -51,59 +48,25 @@ public final class JavacExtractor {
                     "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
             );
         }
-
-        var ordered = topologicalOrder(model.units());
-        var anyModuleInfo = hasAnyModuleInfo(ordered, deletedFiles);
-        Path jpmsScratch = null;
-        if (anyModuleInfo) {
-            try {
-                jpmsScratch = Files.createTempDirectory("jakiri-jpms-");
-            } catch (IOException e) {
-                throw new IllegalStateException("Cannot create JPMS scratch directory: " + e.getMessage(), e);
-            }
-        }
+        var notes = new ArrayList<String>();
+        var unitFacts = new ArrayList<UnitFacts>();
+        var allStringLiteralFqNames = new TreeSet<String>();
         try {
-            var unitBytecode = new TreeMap<String, Map<String, byte[]>>();
-            var unitClassDirs = new TreeMap<String, Path>();
-            var unitFacts = new ArrayList<UnitFacts>();
-            var allStringLiteralFqNames = new TreeSet<String>();
-            var notes = new ArrayList<>(model.notes());
-
-            for (var unit : ordered) {
-                var upstream = collectUpstreamBytecode(unit, ordered, unitBytecode);
-                var upstreamDirs = collectUpstreamClassDirs(unit, ordered, unitClassDirs);
-                var res = runUnit(
-                        compiler, model.rootDir(), unit, upstream, upstreamDirs,
-                        fileOverrides, deletedFiles, true, notes
-                );
-                unitBytecode.put(unit.unitId(), res.bytecode());
-                if (jpmsScratch != null && !res.bytecode().isEmpty()) {
-                    unitClassDirs.put(unit.unitId(), writeExplodedClasses(jpmsScratch, unit.unitId(), res.bytecode()));
-                }
-                if (res.facts() != null) {
-                    unitFacts.add(res.facts());
-                    allStringLiteralFqNames.addAll(res.stringLiteralFqNames());
-                }
-            }
-
-            var externalRefs = ExternalScanner.scan(model, allStringLiteralFqNames);
-            unitFacts.sort(Comparator.comparing(UnitFacts::unitId));
-
-            return new ProgramFacts(
-                    Facts.FORMAT_VERSION,
-                    unitFacts,
-                    model.excludedProjects(),
-                    model.usedByExcluded(),
-                    model.mainClasses(),
-                    model.manifestClasses(),
-                    externalRefs,
-                    notes
-            );
-        } finally {
-            if (jpmsScratch != null) {
-                deleteRecursively(jpmsScratch);
-            }
+            runAllUnits(compiler, model, fileOverrides, deletedFiles, true, unitFacts, allStringLiteralFqNames, notes);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot create JPMS scratch directory: " + e.getMessage(), e);
         }
+
+        var externalRefs = ExternalScanner.scan(model, allStringLiteralFqNames);
+        unitFacts.sort(Comparator.comparing(UnitFacts::unitId));
+        return new ProgramFacts(
+                unitFacts,
+                model.usedByExcluded(),
+                model.mainClasses(),
+                model.manifestClasses(),
+                externalRefs,
+                notes
+        );
     }
 
     /**
@@ -119,38 +82,60 @@ public final class JavacExtractor {
         if (compiler == null) {
             return List.of("No system Java compiler available");
         }
-        var ordered = topologicalOrder(model.units());
-        var anyModuleInfo = hasAnyModuleInfo(ordered, deletedFiles);
-        Path jpmsScratch = null;
-        if (anyModuleInfo) {
-            try {
-                jpmsScratch = Files.createTempDirectory("jakiri-jpms-");
-            } catch (IOException e) {
-                return List.of("Cannot create JPMS scratch directory: " + e.getMessage());
-            }
+        try {
+            runAllUnits(compiler, model, fileOverrides, deletedFiles, false, null, null, new ArrayList<>());
+            return List.of();
+        } catch (CompilationException ce) {
+            return ce.errors();
+        } catch (IOException e) {
+            return List.of("Cannot create JPMS scratch directory: " + e.getMessage());
         }
+    }
+
+    private static void runAllUnits(
+            JavaCompiler compiler,
+            BuildModel model,
+            Map<Path, String> fileOverrides,
+            Set<Path> deletedFiles,
+            boolean extractFacts,
+            List<UnitFacts> unitFactsOut,
+            Set<String> stringLiteralsOut,
+            List<String> notes
+    ) throws IOException {
+        var byId = indexById(model.units());
+        var directDeps = buildDirectDeps(model.units(), byId);
+        var ordered = topologicalOrder(byId, directDeps);
+        var jpmsScratch = hasAnyModuleInfo(ordered, deletedFiles)
+                ? Files.createTempDirectory("jakiri-jpms-")
+                : null;
         try {
             var unitBytecode = new TreeMap<String, Map<String, byte[]>>();
             var unitClassDirs = new TreeMap<String, Path>();
-            var notes = new ArrayList<String>();
 
             for (var unit : ordered) {
-                var upstream = collectUpstreamBytecode(unit, ordered, unitBytecode);
-                var upstreamDirs = collectUpstreamClassDirs(unit, ordered, unitClassDirs);
-                try {
-                    var res = runUnit(
-                            compiler, model.rootDir(), unit, upstream, upstreamDirs,
-                            fileOverrides, deletedFiles, false, notes
-                    );
-                    unitBytecode.put(unit.unitId(), res.bytecode());
-                    if (jpmsScratch != null && !res.bytecode().isEmpty()) {
-                        unitClassDirs.put(unit.unitId(), writeExplodedClasses(jpmsScratch, unit.unitId(), res.bytecode()));
-                    }
-                } catch (CompilationException ce) {
-                    return ce.errors();
+                var depIds = transitiveDependencyIds(unit.unitId(), directDeps);
+                var upstream = new TreeMap<String, byte[]>();
+                var upstreamDirs = new ArrayList<Path>();
+                for (var depId : depIds) {
+                    var bc = unitBytecode.get(depId);
+                    if (bc != null) upstream.putAll(bc);
+                    var dir = unitClassDirs.get(depId);
+                    if (dir != null) upstreamDirs.add(dir);
+                }
+
+                var res = runUnit(
+                        compiler, model.rootDir(), unit, upstream, upstreamDirs,
+                        fileOverrides, deletedFiles, extractFacts, notes
+                );
+                unitBytecode.put(unit.unitId(), res.bytecode());
+                if (jpmsScratch != null && !res.bytecode().isEmpty()) {
+                    unitClassDirs.put(unit.unitId(), writeExplodedClasses(jpmsScratch, unit.unitId(), res.bytecode()));
+                }
+                if (extractFacts && res.facts() != null) {
+                    unitFactsOut.add(res.facts());
+                    stringLiteralsOut.addAll(res.stringLiteralFqNames());
                 }
             }
-            return List.of();
         } finally {
             if (jpmsScratch != null) {
                 deleteRecursively(jpmsScratch);
@@ -263,8 +248,6 @@ public final class JavacExtractor {
                             unit.isLibrary(),
                             traits.hasReflectiveSerializer(),
                             traits.hasDaggerOrGuice(),
-                            traits.hasSpring(),
-                            traits.hasLombok(),
                             collector.hasModuleInfo,
                             collector.jpmsExportedPackages,
                             collector.jpmsServiceProviders,
@@ -509,31 +492,45 @@ public final class JavacExtractor {
         return false;
     }
 
-    private static List<Path> collectUpstreamClassDirs(
-            UnitModel unit,
-            List<UnitModel> allUnits,
-            Map<String, Path> unitClassDirs
-    ) {
-        if (unitClassDirs.isEmpty()) return List.of();
-        var byId = BuildModel.indexById(allUnits);
-        var needed = new TreeSet<String>();
-        var queue = new ArrayList<>(unit.dependencies());
-        if (!unit.sourceSet().equals("main")) {
-            var mainId = unit.projectPath() + "/main";
-            if (byId.containsKey(mainId)) queue.add(mainId);
+    private static Map<String, UnitModel> indexById(List<UnitModel> units) {
+        var map = new TreeMap<String, UnitModel>();
+        for (var u : units) {
+            map.put(u.unitId(), u);
         }
+        return map;
+    }
+
+    private static Map<String, Set<String>> buildDirectDeps(List<UnitModel> units, Map<String, UnitModel> byId) {
+        var deps = new TreeMap<String, Set<String>>();
+        for (var u : units) {
+            var d = new TreeSet<String>();
+            for (var dep : u.dependencies()) {
+                if (byId.containsKey(dep) && !dep.equals(u.unitId())) {
+                    d.add(dep);
+                }
+            }
+            if (!u.sourceSet().equals("main")) {
+                var ownMain = u.projectPath() + "/main";
+                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) {
+                    d.add(ownMain);
+                }
+            }
+            deps.put(u.unitId(), d);
+        }
+        return deps;
+    }
+
+    private static Set<String> transitiveDependencyIds(String unitId, Map<String, Set<String>> directDeps) {
+        var needed = new TreeSet<String>();
+        var queue = new ArrayList<>(directDeps.getOrDefault(unitId, Set.of()));
         while (!queue.isEmpty()) {
             var dep = queue.remove(queue.size() - 1);
-            if (!needed.add(dep)) continue;
-            var depUnit = byId.get(dep);
-            if (depUnit != null) queue.addAll(depUnit.dependencies());
+            if (!needed.add(dep)) {
+                continue;
+            }
+            queue.addAll(directDeps.getOrDefault(dep, Set.of()));
         }
-        var dirs = new ArrayList<Path>();
-        for (var depId : needed) {
-            var d = unitClassDirs.get(depId);
-            if (d != null) dirs.add(d);
-        }
-        return dirs;
+        return needed;
     }
 
     private static Path writeExplodedClasses(Path scratchRoot, String unitId, Map<String, byte[]> bytecode) {
@@ -565,67 +562,15 @@ public final class JavacExtractor {
         }
     }
 
-    private static Map<String, byte[]> collectUpstreamBytecode(
-            UnitModel unit,
-            List<UnitModel> allUnits,
-            Map<String, Map<String, byte[]>> unitBytecode
+    private static List<UnitModel> topologicalOrder(
+            Map<String, UnitModel> byId,
+            Map<String, Set<String>> deps
     ) {
-        // Transitive closure of workspace unit dependencies
-        Map<String, UnitModel> byId = BuildModel.indexById(allUnits);
-        Set<String> needed = new TreeSet<>();
-        List<String> queue = new ArrayList<>(unit.dependencies());
-        // A test/secondary source set implicitly sees its own project's main unit
-        if (!unit.sourceSet().equals("main")) {
-            String mainId = unit.projectPath() + "/main";
-            if (byId.containsKey(mainId)) {
-                queue.add(mainId);
-            }
-        }
-        while (!queue.isEmpty()) {
-            String dep = queue.remove(queue.size() - 1);
-            if (!needed.add(dep)) {
-                continue;
-            }
-            UnitModel depUnit = byId.get(dep);
-            if (depUnit != null) {
-                queue.addAll(depUnit.dependencies());
-            }
-        }
-
-        Map<String, byte[]> merged = new TreeMap<>();
-        for (String depId : needed) {
-            Map<String, byte[]> bc = unitBytecode.get(depId);
-            if (bc != null) {
-                merged.putAll(bc);
-            }
-        }
-        return merged;
-    }
-
-    static List<UnitModel> topologicalOrder(List<UnitModel> units) {
-        Map<String, UnitModel> byId = BuildModel.indexById(units);
-        Map<String, Set<String>> deps = new TreeMap<>();
-        for (UnitModel u : units) {
-            Set<String> d = new TreeSet<>();
-            for (String dep : u.dependencies()) {
-                if (byId.containsKey(dep) && !dep.equals(u.unitId())) {
-                    d.add(dep);
-                }
-            }
-            if (!u.sourceSet().equals("main")) {
-                String ownMain = u.projectPath() + "/main";
-                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) {
-                    d.add(ownMain);
-                }
-            }
-            deps.put(u.unitId(), d);
-        }
-
-        List<UnitModel> result = new ArrayList<>(units.size());
-        Set<String> emitted = new TreeSet<>();
+        var result = new ArrayList<UnitModel>(byId.size());
+        var emitted = new TreeSet<String>();
         while (result.size() < byId.size()) {
             String ready = null;
-            for (String id : byId.keySet()) {
+            for (var id : byId.keySet()) {
                 if (emitted.contains(id)) continue;
                 if (emitted.containsAll(deps.get(id))) {
                     ready = id;
@@ -634,7 +579,7 @@ public final class JavacExtractor {
             }
             if (ready == null) {
                 // Break any cycle deterministically by unitId
-                for (String id : byId.keySet()) {
+                for (var id : byId.keySet()) {
                     if (!emitted.contains(id)) {
                         ready = id;
                         break;
@@ -649,16 +594,12 @@ public final class JavacExtractor {
 
     private record ClasspathTraits(
             boolean hasReflectiveSerializer,
-            boolean hasDaggerOrGuice,
-            boolean hasSpring,
-            boolean hasLombok
+            boolean hasDaggerOrGuice
     ) {}
 
     private static ClasspathTraits detectTraits(UnitModel unit) {
         boolean reflective = false;
         boolean daggerOrGuice = false;
-        boolean spring = false;
-        boolean lombok = false;
         List<Path> all = new ArrayList<>(unit.classpath());
         all.addAll(unit.annotationProcessorPath());
         for (Path p : all) {
@@ -671,21 +612,15 @@ public final class JavacExtractor {
             if (name.startsWith("dagger-") || name.startsWith("guice-")) {
                 daggerOrGuice = true;
             }
-            if (name.startsWith("spring-context") || name.startsWith("spring-boot")) {
-                spring = true;
-            }
-            if (name.startsWith("lombok-")) {
-                lombok = true;
-            }
         }
-        return new ClasspathTraits(reflective, daggerOrGuice, spring, lombok);
+        return new ClasspathTraits(reflective, daggerOrGuice);
     }
 
     private static UnitFacts emptyUnitFacts(UnitModel unit) {
         ClasspathTraits t = detectTraits(unit);
         return new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(), t.hasSpring(), t.hasLombok(),
+                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(),
                 false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), Set.of(), List.of(), List.of()
         );

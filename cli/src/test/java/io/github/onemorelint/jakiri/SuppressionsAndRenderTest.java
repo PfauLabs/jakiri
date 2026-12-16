@@ -2,13 +2,12 @@ package io.github.onemorelint.jakiri;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Rules;
-import io.github.onemorelint.jakiri.semantic.BuildModel;
 import io.github.onemorelint.jakiri.semantic.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -42,13 +41,8 @@ final class SuppressionsAndRenderTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
-                false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
-        );
-        var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
-        var report = Analyzer.analyze(model, Config.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var model = TestModels.singleUnitModel(dir);
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
 
         assertThat(report.suppressed()).isEqualTo(2);
         assertThat(report.findings())
@@ -105,14 +99,9 @@ final class SuppressionsAndRenderTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", dir, dir.resolve("build"),
-                false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of(), 21, null
-        );
-        var model = new BuildModel(dir, List.of(unit), Set.of(), Set.of(), List.of(), List.of(), List.of());
+        var model = TestModels.singleUnitModel(dir);
         var report = Analyzer.analyze(
-                model, Config.EMPTY, new TreeSet<>(Set.of("unwired-code")), null, Map.of(), Set.of()
+                model, Configuration.EMPTY, new TreeSet<>(Set.of("unwired-code")), null, Map.of(), Set.of()
         ).report();
 
         assertThat(report.findings()).isEmpty();

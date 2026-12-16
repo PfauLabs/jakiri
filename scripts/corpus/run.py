@@ -19,24 +19,21 @@ RESULTS_DIR = ROOT / "results"
 RAW_DIR = RESULTS_DIR / "raw"
 
 
-def count_java_kloc(repo_dir: Path) -> tuple[float, float]:
+def count_java_kloc(repo_dir: Path) -> float:
     prod_lines = 0
-    test_lines = 0
     for path in repo_dir.rglob("*.java"):
         parts = set(path.parts)
         if ".git" in parts or "build" in parts or ".gradle" in parts:
+            continue
+        s = str(path).replace("\\", "/")
+        if "/src/test/" in s or "/src/androidTest/" in s or "/src/integrationTest/" in s:
             continue
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        lines = sum(1 for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("//"))
-        s = str(path).replace("\\", "/")
-        if "/src/test/" in s or "/src/androidTest/" in s or "/src/integrationTest/" in s:
-            test_lines += lines
-        else:
-            prod_lines += lines
-    return round(prod_lines / 1000.0, 2), round(test_lines / 1000.0, 2)
+        prod_lines += sum(1 for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("//"))
+    return round(prod_lines / 1000.0, 2)
 
 
 def fetch_repo(name: str, url: str, commit: str) -> Path:
@@ -106,7 +103,7 @@ def main() -> int:
             print(f"  fetch failed: {exc}", file=sys.stderr)
             continue
 
-        prod_kloc, test_kloc = count_java_kloc(repo_dir)
+        prod_kloc = count_java_kloc(repo_dir)
         cmd = [str(jakiri_bin), "check", str(repo_dir), "--format", "json", "--profile", "all"]
         if row.get("exclude"):
             cmd.extend(["--exclude", row["exclude"]])
@@ -143,7 +140,6 @@ def main() -> int:
             "exit_code": returncode,
             "seconds": elapsed,
             "prod_kloc": prod_kloc,
-            "test_kloc": test_kloc,
             "count": count,
         }
         (RAW_DIR / f"{name}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")

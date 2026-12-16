@@ -1,5 +1,6 @@
 package io.github.onemorelint.jakiri.semantic;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -9,14 +10,14 @@ import java.util.TreeSet;
  * Only {@code semantic/} constructs these from javac trees; {@code cli/} consumes them purely.
  */
 public final class Facts {
-    static final int FORMAT_VERSION = 1;
-
     private Facts() {}
 
+    private static Set<String> sortedSet(Set<String> items) {
+        return Collections.unmodifiableSet(new TreeSet<>(items));
+    }
+
     public record ProgramFacts(
-            int formatVersion,
             List<UnitFacts> units,
-            Set<String> excludedProjects,
             Set<String> usedByExcluded,
             List<String> mainClasses,
             List<String> manifestClasses,
@@ -25,8 +26,7 @@ public final class Facts {
     ) {
         public ProgramFacts {
             units = List.copyOf(units);
-            excludedProjects = Set.copyOf(new TreeSet<>(excludedProjects));
-            usedByExcluded = Set.copyOf(new TreeSet<>(usedByExcluded));
+            usedByExcluded = sortedSet(usedByExcluded);
             mainClasses = List.copyOf(mainClasses);
             manifestClasses = List.copyOf(manifestClasses);
             notes = List.copyOf(notes);
@@ -64,8 +64,6 @@ public final class Facts {
             boolean isLibrary,
             boolean hasReflectiveSerializer,
             boolean hasDaggerOrGuice,
-            boolean hasSpring,
-            boolean hasLombok,
             boolean hasModuleInfo,
             Set<String> jpmsExportedPackages,
             Set<String> jpmsServiceProviders,
@@ -82,8 +80,8 @@ public final class Facts {
             List<MessageMatchFact> messageMatches
     ) {
         public UnitFacts {
-            jpmsExportedPackages = Set.copyOf(new TreeSet<>(jpmsExportedPackages));
-            jpmsServiceProviders = Set.copyOf(new TreeSet<>(jpmsServiceProviders));
+            jpmsExportedPackages = sortedSet(jpmsExportedPackages);
+            jpmsServiceProviders = sortedSet(jpmsServiceProviders);
             files = List.copyOf(files);
             declarations = List.copyOf(declarations);
             references = List.copyOf(references);
@@ -92,7 +90,7 @@ public final class Facts {
             blockingCalls = List.copyOf(blockingCalls);
             timeCalls = List.copyOf(timeCalls);
             packageDeps = List.copyOf(packageDeps);
-            configClassFqNames = Set.copyOf(new TreeSet<>(configClassFqNames));
+            configClassFqNames = sortedSet(configClassFqNames);
             throwSites = List.copyOf(throwSites);
             messageMatches = List.copyOf(messageMatches);
         }
@@ -104,23 +102,14 @@ public final class Facts {
             int codeLines,
             boolean isGenerated,
             boolean isTestFile,
-            List<ImportFact> imports,
             List<DirectiveFact> directives,
             List<SuppressAnnotationFact> suppressAnnotations
     ) {
         public FileFact {
-            imports = List.copyOf(imports);
             directives = List.copyOf(directives);
             suppressAnnotations = List.copyOf(suppressAnnotations);
         }
     }
-
-    record ImportFact(
-            String qualifiedName,
-            boolean isStatic,
-            boolean isWildcard,
-            Pos pos
-    ) {}
 
     public enum DirectiveKind {
         LINE,
@@ -133,7 +122,6 @@ public final class Facts {
             int coversStartLine,
             int coversEndLine,
             List<String> rules,
-            String reason,
             boolean malformed,
             String malformedNote
     ) {
@@ -146,8 +134,7 @@ public final class Facts {
             Pos pos,
             Pos coversPos,
             List<String> values,
-            String adjacentReason,
-            boolean onFileOrTopType
+            String adjacentReason
     ) {
         public SuppressAnnotationFact {
             values = List.copyOf(values);
@@ -177,7 +164,6 @@ public final class Facts {
     public record AnnotationFact(
             String fqName,
             String simpleName,
-            Pos pos,
             List<String> stringArgs
     ) {
         public AnnotationFact {
@@ -191,8 +177,7 @@ public final class Facts {
             boolean isNullableAnnotated,
             Pos nullableAnnotationPos,
             boolean isOptional,
-            boolean isPrimitive,
-            boolean isVoid
+            boolean isPrimitive
     ) {}
 
     public record ParamFact(
@@ -221,9 +206,7 @@ public final class Facts {
             boolean isPassThrough,
             String passThroughTargetKey,
             String passThroughTargetName,
-            boolean passThroughSameFile,
             String passThroughReceiverFieldKey,
-            String passThroughReceiverTypeFq,
             boolean isFakeImpl,
             String fakeReason,
             ReturnNullability returnNullability,
@@ -248,7 +231,6 @@ public final class Facts {
             boolean isAbstract,
             boolean isFinal,
             boolean isNative,
-            boolean isSynchronized,
             boolean isSynthetic,
             boolean isGenerated,
             boolean isOverride,
@@ -286,11 +268,9 @@ public final class Facts {
     }
 
     public record RefFact(
-            String fromFile,
             String fromDeclKey,
             String targetKey,
             String targetOwnerFqName,
-            String targetName,
             RefKind kind,
             Pos pos,
             Pos statementPos,
@@ -299,20 +279,14 @@ public final class Facts {
 
     public enum ArgNullability {
         NON_NULL,
-        NULLABLE,
         OPTIONAL_OF,
-        OPTIONAL_OTHER,
         UNKNOWN
     }
 
     public record CallFact(
-            String fromFile,
-            String fromDeclKey,
             String targetKey,
-            Pos pos,
             List<ArgNullability> argNullabilities,
-            String mockedTypeFqName,
-            String reflectiveClassLiteral
+            String mockedTypeFqName
     ) {
         public CallFact {
             argNullabilities = List.copyOf(argNullabilities);
@@ -320,7 +294,6 @@ public final class Facts {
     }
 
     public record CatchFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             List<String> caughtTypes,
@@ -359,7 +332,6 @@ public final class Facts {
     }
 
     public record BlockingCallFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             String calleeFqName,
@@ -374,15 +346,10 @@ public final class Facts {
     }
 
     public record TimeCallFact(
-            String file,
             String fromDeclKey,
             Pos pos,
             String calleeFqName,
-            TimeCallKind kind,
-            boolean inAssertion,
-            boolean inPollingLoop,
-            boolean inWorkerTask,
-            boolean inTimeoutOrNoAssertTest
+            TimeCallKind kind
     ) {}
 
     public record PackageDepFact(
@@ -393,10 +360,8 @@ public final class Facts {
     ) {}
 
     public record ThrowFact(
-            String file,
             String fromDeclKey,
             Pos pos,
-            String thrownTypeFqName,
             List<String> literalParts
     ) {
         public ThrowFact {
@@ -405,9 +370,7 @@ public final class Facts {
     }
 
     public record MessageMatchFact(
-            String file,
             String fromDeclKey,
-            Pos catchPos,
             Pos matchPos,
             String matchMethod,
             String needle,
@@ -428,10 +391,10 @@ public final class Facts {
             Set<String> serviceProviders
     ) {
         public ExternalRefs {
-            resourceFqNames = Set.copyOf(new TreeSet<>(resourceFqNames));
-            stringLiteralFqNames = Set.copyOf(new TreeSet<>(stringLiteralFqNames));
-            otherLangIdentifiers = Set.copyOf(new TreeSet<>(otherLangIdentifiers));
-            serviceProviders = Set.copyOf(new TreeSet<>(serviceProviders));
+            resourceFqNames = sortedSet(resourceFqNames);
+            stringLiteralFqNames = sortedSet(stringLiteralFqNames);
+            otherLangIdentifiers = sortedSet(otherLangIdentifiers);
+            serviceProviders = sortedSet(serviceProviders);
         }
     }
 }

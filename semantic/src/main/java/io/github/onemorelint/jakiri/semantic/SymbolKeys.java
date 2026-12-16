@@ -34,6 +34,12 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 final class SymbolKeys {
     static final Set<String> NULLABLE_SIMPLE_NAMES = Set.of("Nullable", "CheckForNull");
+    private static final Set<String> GENERATED_ANNOTATIONS = Set.of(
+            "javax.annotation.processing.Generated",
+            "javax.annotation.Generated",
+            "jakarta.annotation.Generated",
+            "lombok.Generated"
+    );
 
     private final Elements elements;
     private final Types types;
@@ -187,8 +193,7 @@ final class SymbolKeys {
                 isNullable,
                 nullablePos,
                 fq.equals("java.util.Optional"),
-                mirror != null && mirror.getKind().isPrimitive(),
-                mirror != null && mirror.getKind() == TypeKind.VOID
+                mirror != null && mirror.getKind().isPrimitive()
         );
     }
 
@@ -201,7 +206,7 @@ final class SymbolKeys {
         return hasNullableTypeAnnotation(cur);
     }
 
-    List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el, SourceLocator locator) {
+    List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el) {
         var result = new ArrayList<AnnotationFact>();
         if (mods == null) {
             return result;
@@ -215,7 +220,7 @@ final class SymbolKeys {
             if (i < mirrors.size() && mirrors.get(i).getAnnotationType().asElement() instanceof TypeElement te) {
                 fq = te.getQualifiedName().toString();
             }
-            result.add(new AnnotationFact(fq, simple, locator.treePos(at), extractAnnotationStringArgs(at)));
+            result.add(new AnnotationFact(fq, simple, extractAnnotationStringArgs(at)));
         }
         return result;
     }
@@ -244,7 +249,7 @@ final class SymbolKeys {
         return Visibility.PACKAGE;
     }
 
-    static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
+    private static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
         if (mirror == null) return false;
         for (var am : mirror.getAnnotationMirrors()) {
             if (NULLABLE_SIMPLE_NAMES.contains(am.getAnnotationType().asElement().getSimpleName().toString())) {
@@ -252,16 +257,6 @@ final class SymbolKeys {
             }
         }
         return false;
-    }
-
-    static boolean hasNullableAnnotation(Element el) {
-        if (el == null) return false;
-        for (var am : el.getAnnotationMirrors()) {
-            if (NULLABLE_SIMPLE_NAMES.contains(am.getAnnotationType().asElement().getSimpleName().toString())) {
-                return true;
-            }
-        }
-        return hasNullableTypeAnnotation(el.asType());
     }
 
     static boolean hasAnnotation(List<AnnotationFact> annos, String fqName) {
@@ -284,15 +279,7 @@ final class SymbolKeys {
     }
 
     static boolean hasGeneratedAnnotation(List<AnnotationFact> annos) {
-        for (var a : annos) {
-            if (a.fqName().equals("javax.annotation.processing.Generated")
-                    || a.fqName().equals("javax.annotation.Generated")
-                    || a.fqName().equals("jakarta.annotation.Generated")
-                    || a.fqName().equals("lombok.Generated")) {
-                return true;
-            }
-        }
-        return false;
+        return hasAnyAnnotation(annos, GENERATED_ANNOTATIONS);
     }
 
     static String simpleName(String fq) {

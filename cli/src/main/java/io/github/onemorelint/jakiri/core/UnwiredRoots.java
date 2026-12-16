@@ -5,6 +5,7 @@ import io.github.onemorelint.jakiri.semantic.Facts.*;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Closed-world root resolution for Java builds: published APIs (respecting JPMS {@code module-info.java}),
@@ -12,6 +13,8 @@ import java.util.TreeSet;
  * Dagger/Guice awareness, reflection/resource references, and tests.
  */
 final class UnwiredRoots {
+    private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
+
     private static final Set<String> INERT_ANNOTATION_PACKAGES = Set.of(
             "java.lang",
             "org.jspecify.annotations",
@@ -79,7 +82,7 @@ final class UnwiredRoots {
             UnitFacts u = entry.unit();
             DeclFact d = entry.decl();
 
-            // 1. Test units and test methods are roots (they drive execution of tests)
+            // 1. Test units and test methods are roots (keeping directly tested production helpers live)
             if (u.isTest() || (d.body() != null && d.body().isTestMethod())) {
                 roots.add(d.key());
                 continue;
@@ -138,12 +141,6 @@ final class UnwiredRoots {
             }
         }
 
-        // References from generated files or tests that target production decls:
-        // note that test references are NOT added as production roots here so we can distinguish
-        // test-only production code cleanly, EXCEPT test units themselves are already in `roots`
-        // wait: if test units are in `roots`, BFS follows test refs into production code, meaning
-        // production code tested by unit tests stays live (just like kotachi does for unwired-code,
-        // avoiding FPs on helpers tested directly!). Let's keep that consistent with kotachi.
         return roots;
     }
 
@@ -202,17 +199,14 @@ final class UnwiredRoots {
             if (d.kind() != DeclKind.ANNOTATION) {
                 continue;
             }
-            boolean hasMetaFramework = false;
-            boolean runtimeRetention = false;
+            boolean activeAnnotation = false;
             for (AnnotationFact a : d.annotations()) {
-                if (a.fqName().equals("java.lang.annotation.Retention")) {
-                    // Conservatively assume runtime if args mention RUNTIME or empty
-                    runtimeRetention = true;
-                } else if (!isInertAnnotationFq(a.fqName())) {
-                    hasMetaFramework = true;
+                if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
+                    activeAnnotation = true;
+                    break;
                 }
             }
-            if (!hasMetaFramework && !runtimeRetention) {
+            if (!activeAnnotation) {
                 inert.add(d.fqName());
             }
         }
@@ -298,8 +292,7 @@ final class UnwiredRoots {
         }
         var owner = d.ownerFqName();
         if (owner == null) return false;
-        var dot = owner.lastIndexOf('.');
-        var simpleOwner = dot >= 0 ? owner.substring(dot + 1) : owner;
+        var simpleOwner = Program.simpleName(owner);
         return simpleOwner.endsWith("Pad") || simpleOwner.endsWith("Padding");
     }
 
@@ -307,8 +300,7 @@ final class UnwiredRoots {
         if (d.kind() != DeclKind.FIELD || d.fieldType() == null || !d.fieldType().isPrimitive()) {
             return false;
         }
-        var n = d.name();
-        return n.matches("(?:p|pad|padding|b|l)[0-9]+") || n.equals("pad") || n.equals("padding");
+        return PADDING_FIELD_NAME.matcher(d.name()).matches();
     }
 
     private static Set<String> findJunitReflectiveMemberRefs(Program program) {
@@ -349,19 +341,8 @@ final class UnwiredRoots {
     }
 
     private static void addJunitRefForHierarchy(Program program, String startFq, String memberName, Set<String> refs) {
-        var visited = new TreeSet<String>();
-        var queue = new java.util.ArrayDeque<String>();
-        queue.add(startFq);
-        while (!queue.isEmpty()) {
-            var cur = queue.poll();
-            if (!visited.add(cur)) continue;
+        for (var cur : program.supertypeClosure(startFq)) {
             refs.add(cur + "#" + memberName);
-            var typeEntry = program.declsByKey.get(cur);
-            if (typeEntry != null) {
-                for (var sup : typeEntry.decl().supertypes()) {
-                    queue.add(sup);
-                }
-            }
         }
     }
 

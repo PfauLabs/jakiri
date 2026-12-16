@@ -3,7 +3,6 @@ package io.github.onemorelint.jakiri.rules;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Program.DeclEntry;
-import io.github.onemorelint.jakiri.core.Program.RefEntry;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
@@ -53,7 +52,7 @@ public final class WriteOnlyStateRule {
                 continue;
             }
 
-            List<RefEntry> refs = program.refsByTarget.getOrDefault(d.key(), List.of());
+            List<RefFact> refs = program.refsByTarget.getOrDefault(d.key(), List.of());
             int writes = 0;
             int mutates = 0;
             int aliasWrites = 0;
@@ -61,16 +60,16 @@ public final class WriteOnlyStateRule {
             boolean allWritesPure = d.initializerPure();
             List<Pos> writeStmts = new ArrayList<>();
 
-            for (RefEntry re : refs) {
-                RefKind k = re.ref().kind();
+            for (RefFact r : refs) {
+                RefKind k = r.kind();
                 if (k == RefKind.WRITE || k == RefKind.ALIAS_WRITE || k == RefKind.MUTATE_COLLECTION) {
                     writes++;
                     if (k == RefKind.MUTATE_COLLECTION) mutates++;
                     if (k == RefKind.ALIAS_WRITE) aliasWrites++;
-                    if (!re.ref().writePure() || re.ref().statementPos() == null) {
+                    if (!r.writePure() || r.statementPos() == null) {
                         allWritesPure = false;
                     } else {
-                        writeStmts.add(re.ref().statementPos());
+                        writeStmts.add(r.statementPos());
                     }
                 } else if (k == RefKind.READ) {
                     reads++;

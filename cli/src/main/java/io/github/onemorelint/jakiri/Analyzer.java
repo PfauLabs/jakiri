@@ -1,12 +1,12 @@
 package io.github.onemorelint.jakiri;
 
+import io.github.onemorelint.jakiri.api.Configuration;
 import io.github.onemorelint.jakiri.core.Finding;
 import io.github.onemorelint.jakiri.core.Program;
 import io.github.onemorelint.jakiri.core.Rules;
 import io.github.onemorelint.jakiri.core.ToolError;
 import io.github.onemorelint.jakiri.rules.*;
 import io.github.onemorelint.jakiri.semantic.BuildModel;
-import io.github.onemorelint.jakiri.semantic.Facts.ProgramFacts;
 import io.github.onemorelint.jakiri.semantic.JavacExtractor;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -26,22 +26,13 @@ public final class Analyzer {
 
     public static AnalysisResult analyze(
             BuildModel model,
-            Config config,
+            Configuration config,
             Set<String> selectedRules,
             Set<String> baselineFingerprints,
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
     ) {
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles);
-        return evaluate(facts, config, selectedRules, baselineFingerprints);
-    }
-
-    public static AnalysisResult evaluate(
-            ProgramFacts facts,
-            Config config,
-            Set<String> selectedRules,
-            Set<String> baselineFingerprints
-    ) {
         var program = Program.build(facts);
         var raw = new ArrayList<Finding.Item>();
         for (var rule : Rules.ALL) {
@@ -50,14 +41,15 @@ public final class Analyzer {
             }
         }
 
+        var isExcluded = Config.pathExcluder(config);
         var inScope = new ArrayList<Finding.Item>(raw.size());
         for (var f : raw) {
-            if (f.pos() == null || !config.isPathExcluded(f.pos().file())) {
+            if (f.pos() == null || !isExcluded.test(f.pos().file())) {
                 inScope.add(f);
             }
         }
 
-        var sup = Suppressions.apply(program, config, selectedRules, inScope);
+        var sup = Suppressions.apply(program, isExcluded, selectedRules, inScope);
 
         var active = new ArrayList<Finding.Item>();
         var baselined = 0;
@@ -70,8 +62,7 @@ public final class Analyzer {
         }
 
         active.sort(Comparator
-                .comparing((Finding.Item f) -> f.pos() == null)
-                .thenComparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
+                .comparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(f -> f.rule().name())
                 .thenComparing(Finding.Item::key)
                 .thenComparing(Finding.Item::message));
