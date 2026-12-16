@@ -13,7 +13,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("io.github.onemorelint.jakiri.Main")
+    mainClass.set("io.pfaulabs.jakiri.Main")
     applicationName = "jakiri"
 }
 

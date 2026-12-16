@@ -31,7 +31,7 @@ val bundleEngine = tasks.register("bundleEngine") {
     outputs.dir(outDir)
     doLast {
         val libDir = installDir.get().resolve("lib")
-        val target = outDir.get().asFile.resolve("io/github/onemorelint/jakiri/engine")
+        val target = outDir.get().asFile.resolve("io/pfaulabs/jakiri/engine")
         target.deleteRecursively()
         target.mkdirs()
         val jars = libDir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }
@@ -65,8 +65,8 @@ gradlePlugin {
     vcsUrl.set("https://github.com/OneMoreLint/jakiri")
     plugins {
         create("jakiri") {
-            id = "io.github.onemorelint.jakiri"
-            implementationClass = "io.github.onemorelint.jakiri.gradle.JakiriPlugin"
+            id = "io.pfaulabs.jakiri"
+            implementationClass = "io.pfaulabs.jakiri.gradle.JakiriPlugin"
             displayName = "jakiri Java whole-program linter"
             description = "Whole-program deterministic Java linter against AI slop."
             tags.set(listOf("java", "lint", "static-analysis", "onemorelint"))
