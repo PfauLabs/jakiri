@@ -17,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,8 +72,9 @@ final class Fix {
             requireCleanTree(projectRoot);
         }
 
-        Analyzer.AnalysisResult initial = Analyzer.analyze(
-                model, config, selectedRules, baselineFingerprints, Map.of(), Set.of()
+        JavacExtractor.Session session = JavacExtractor.openSession(model);
+        Analyzer.AnalysisResult initial = Analyzer.analyzeFacts(
+                session.initialFacts(), config, selectedRules, baselineFingerprints
         );
 
         Map<String, SourceFile> fileCache = new TreeMap<>();
@@ -83,12 +85,14 @@ final class Fix {
 
         // Conflict resolution: drop candidates contained inside an earlier deletion, move partial overlaps to unmatched
         List<Candidate> chosen = new ArrayList<>();
-        List<Span> taken = new ArrayList<>();
+        Map<String, List<Span>> takenByFile = new HashMap<>();
         for (Candidate c : planned) {
-            int status = checkConflict(c.spans(), taken);
+            int status = checkConflict(c.spans(), takenByFile);
             if (status == 0) {
                 chosen.add(c);
-                taken.addAll(c.spans());
+                for (Span sp : c.spans()) {
+                    takenByFile.computeIfAbsent(sp.relPath(), k -> new ArrayList<>()).add(sp);
+                }
             } else if (status == 2) {
                 unmatched.add(c.label());
             }
@@ -99,7 +103,7 @@ final class Fix {
         List<BrokenCandidate> broken = new ArrayList<>();
         List<Candidate> kept = new ArrayList<>();
         if (!chosen.isEmpty()) {
-            bisectKeep(projectRoot, model, fileCache, chosen, List.of(), null, kept, broken);
+            bisectKeep(projectRoot, session, fileCache, chosen, List.of(), null, kept, broken);
         }
 
         if (kept.isEmpty()) {
@@ -118,10 +122,11 @@ final class Fix {
             writeDraftToDisk(finalDraft);
         }
 
-        // Re-analyze final state (in-memory for --dry-run, on-disk after writing)
-        Analyzer.AnalysisResult after = dryRun
-                ? Analyzer.analyze(model, config, selectedRules, baselineFingerprints, finalDraft.overrides(), finalDraft.deletedFiles())
-                : Analyzer.analyze(model, config, selectedRules, baselineFingerprints, Map.of(), Set.of());
+        // Re-analyze final state via incremental session (overrides + deletedFiles match disk after writing)
+        Analyzer.AnalysisResult after = Analyzer.analyzeFacts(
+                session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
+                config, selectedRules, baselineFingerprints
+        );
 
         Map<String, Integer> fixedByRule = new TreeMap<>();
         int fixedCount = 0;
@@ -294,12 +299,16 @@ final class Fix {
     /**
      * @return 0 = compatible, 1 = completely contained inside an earlier deletion, 2 = partial overlap conflict
      */
-    private static int checkConflict(List<Span> candidateSpans, List<Span> taken) {
+    private static int checkConflict(List<Span> candidateSpans, Map<String, List<Span>> takenByFile) {
         boolean allContained = true;
         for (Span s : candidateSpans) {
+            List<Span> fileTaken = takenByFile.get(s.relPath());
+            if (fileTaken == null) {
+                allContained = false;
+                continue;
+            }
             boolean containedInSome = false;
-            for (Span t : taken) {
-                if (!s.relPath().equals(t.relPath())) continue;
+            for (Span t : fileTaken) {
                 if (t.isDelete() && s.start() >= t.start() && s.end() <= t.end()) {
                     containedInSome = true;
                     break;
@@ -317,7 +326,7 @@ final class Fix {
 
     private static void bisectKeep(
             Path projectRoot,
-            BuildModel model,
+            JavacExtractor.Session session,
             Map<String, SourceFile> fileCache,
             List<Candidate> batch,
             List<Candidate> committed,
@@ -332,7 +341,7 @@ final class Fix {
             List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
             trial.addAll(committed);
             trial.addAll(batch);
-            errors = verifyCandidates(projectRoot, model, fileCache, trial);
+            errors = verifyCandidates(projectRoot, session, fileCache, trial);
         }
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
@@ -347,26 +356,26 @@ final class Fix {
         List<Candidate> right = batch.subList(mid, batch.size());
 
         List<Candidate> keptLeft = new ArrayList<>();
-        bisectKeep(projectRoot, model, fileCache, left, committed, null, keptLeft, brokenOut);
+        bisectKeep(projectRoot, session, fileCache, left, committed, null, keptLeft, brokenOut);
         keptOut.addAll(keptLeft);
 
         List<Candidate> withLeft = new ArrayList<>(committed.size() + keptLeft.size());
         withLeft.addAll(committed);
         withLeft.addAll(keptLeft);
         List<String> rightKnownFailure = keptLeft.size() == left.size() ? errors : null;
-        bisectKeep(projectRoot, model, fileCache, right, withLeft, rightKnownFailure, keptOut, brokenOut);
+        bisectKeep(projectRoot, session, fileCache, right, withLeft, rightKnownFailure, keptOut, brokenOut);
     }
 
     private static List<String> verifyCandidates(
             Path projectRoot,
-            BuildModel model,
+            JavacExtractor.Session session,
             Map<String, SourceFile> fileCache,
             List<Candidate> candidates
     ) {
         try {
             List<Span> spans = candidates.stream().flatMap(c -> c.spans().stream()).toList();
             DraftResult draft = FixEdits.applyEdits(projectRoot, fileCache, spans);
-            return JavacExtractor.diagnose(model, draft.overrides(), draft.deletedFiles());
+            return session.diagnose(draft.overrides(), draft.deletedFiles());
         } catch (IOException e) {
             return List.of("I/O error during fix verification: " + e.getMessage());
         }

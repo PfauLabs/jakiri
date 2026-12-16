@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -131,12 +132,33 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 project.getTasks().register("jakiriCheck", JakiriTask.Check.class, t -> {
                     t.setGroup("verification");
                     t.setDescription("Runs jakiri whole-program Java analysis across the build.");
-                    configure(t);
+                    configureCommon(t);
+                    t.getModelDirectory().fileValue(modelDirFile);
+                    String rootPath = buildRoot;
+                    t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
+                        tree.include("**/*.java", "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml");
+                        tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**");
+                    }));
+                    t.getBaselineFile().fileProvider(project.getProviders().provider(() -> {
+                        String b = t.getBaseline();
+                        if (b == null || b.isBlank()) {
+                            return null;
+                        }
+                        File f = new File(b);
+                        return f.isAbsolute() ? f : new File(rootPath, b);
+                    }));
+                    t.getStampFile().set(project.getLayout().getBuildDirectory().file("jakiri/check-stamp.txt"));
+                    t.getOutputs().upToDateWhen(task -> {
+                        JakiriTask.Check check = (JakiriTask.Check) task;
+                        return check.getWriteBaseline() == null
+                                && (check.getOutput() == null || check.getOutput().isBlank());
+                    });
                 });
                 project.getTasks().register("jakiriFix", JakiriTask.Fix.class, t -> {
                     t.setGroup("verification");
                     t.setDescription("Applies mechanical jakiri fixes across the build.");
-                    configure(t);
+                    configureCommon(t);
+                    t.getOutputs().upToDateWhen(task -> false);
                 });
             }
 
@@ -149,7 +171,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
             });
         }
 
-        private void configure(JakiriTask task) {
+        private void configureCommon(JakiriTask task) {
             task.getProjectRootPath().set(buildRoot);
             task.getModelDirPath().set(modelDir);
             task.getJakiriHomePath().set(bundledHome);
@@ -157,7 +179,6 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 task.getDslConfiguration().set(dslConfig);
             }
             task.dependsOn(Arrays.asList(modelTasks));
-            task.getOutputs().upToDateWhen(t -> false);
         }
     }
 
@@ -173,22 +194,64 @@ public final class JakiriPlugin implements Plugin<Settings> {
         @Override
         public String obtain() {
             var dir = new File(getParameters().getDir().get());
+            var isSnapshot = dir.getName().endsWith("-SNAPSHOT");
+            var readyFile = new File(dir, ".ready");
+            if (!isSnapshot && isReadyStampValid(dir, readyFile)) {
+                return dir.getAbsolutePath();
+            }
+
             var libDir = new File(dir, "lib");
             try {
                 Files.createDirectories(libDir.toPath());
-                writeResourceIfChanged(INIT_RESOURCE, new File(dir, "jakiri-model.init.gradle"));
+                var stamp = new StringBuilder();
+                var initLen = writeResourceIfChanged(INIT_RESOURCE, new File(dir, "jakiri-model.init.gradle"));
+                stamp.append("jakiri-model.init.gradle=").append(initLen).append('\n');
 
                 var manifestBytes = readResource(ENGINE_PREFIX + "manifest.txt");
                 var manifest = new String(manifestBytes, StandardCharsets.UTF_8);
                 for (var raw : manifest.split("\n")) {
                     var jarName = raw.trim();
                     if (!jarName.isEmpty()) {
-                        writeResourceIfChanged(ENGINE_PREFIX + jarName, new File(libDir, jarName));
+                        var jarLen = writeResourceIfChanged(ENGINE_PREFIX + jarName, new File(libDir, jarName));
+                        stamp.append("lib/").append(jarName).append('=').append(jarLen).append('\n');
                     }
+                }
+                if (!isSnapshot) {
+                    writeAtomic(readyFile, stamp.toString().getBytes(StandardCharsets.UTF_8));
                 }
                 return dir.getAbsolutePath();
             } catch (IOException e) {
                 throw new GradleException("cannot unpack bundled jakiri runtime to " + dir, e);
+            }
+        }
+
+        private static boolean isReadyStampValid(File dir, File readyFile) {
+            if (!readyFile.isFile()) {
+                return false;
+            }
+            try {
+                var lines = Files.readAllLines(readyFile.toPath(), StandardCharsets.UTF_8);
+                int count = 0;
+                for (var raw : lines) {
+                    var line = raw.trim();
+                    if (line.isEmpty()) {
+                        continue;
+                    }
+                    int eq = line.lastIndexOf('=');
+                    if (eq <= 0 || eq == line.length() - 1) {
+                        return false;
+                    }
+                    var relPath = line.substring(0, eq);
+                    long expectedSize = Long.parseLong(line.substring(eq + 1));
+                    var f = new File(dir, relPath);
+                    if (!f.isFile() || f.length() != expectedSize) {
+                        return false;
+                    }
+                    count++;
+                }
+                return count > 0;
+            } catch (IOException | NumberFormatException ignored) {
+                return false;
             }
         }
 
@@ -201,16 +264,30 @@ public final class JakiriPlugin implements Plugin<Settings> {
             }
         }
 
-        private static void writeResourceIfChanged(String resourcePath, File target) throws IOException {
+        private static long writeResourceIfChanged(String resourcePath, File target) throws IOException {
             var bytes = readResource(resourcePath);
             if (target.isFile() && Arrays.equals(Files.readAllBytes(target.toPath()), bytes)) {
-                return;
+                return bytes.length;
             }
+            writeAtomic(target, bytes);
+            return bytes.length;
+        }
+
+        private static void writeAtomic(File target, byte[] bytes) throws IOException {
             var parent = target.getParentFile().toPath();
             Files.createDirectories(parent);
             var temp = Files.createTempFile(parent, target.getName() + "-", ".tmp");
-            Files.write(temp, bytes);
-            Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.write(temp, bytes);
+                try {
+                    Files.move(temp, target.toPath(),
+                            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException ignored) {
+                    Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temp);
+            }
         }
     }
 }

@@ -187,6 +187,17 @@ public final class Json {
         }
     }
 
+    private static final String SPACES = " ".repeat(64);
+
+    private static void appendIndent(StringBuilder sb, int indent) {
+        int remaining = indent;
+        while (remaining > 0) {
+            int chunk = Math.min(remaining, SPACES.length());
+            sb.append(SPACES, 0, chunk);
+            remaining -= chunk;
+        }
+    }
+
     private static void write(Value value, StringBuilder sb, int indent) {
         switch (value) {
             case Null ignored -> sb.append("null");
@@ -203,10 +214,13 @@ public final class Json {
                     if (i > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n').append(" ".repeat(indent + 2));
+                    sb.append('\n');
+                    appendIndent(sb, indent + 2);
                     write(a.items().get(i), sb, indent + 2);
                 }
-                sb.append('\n').append(" ".repeat(indent)).append(']');
+                sb.append('\n');
+                appendIndent(sb, indent);
+                sb.append(']');
             }
             case Obj o -> {
                 if (o.fields().isEmpty()) {
@@ -219,12 +233,15 @@ public final class Json {
                     if (i++ > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n').append(" ".repeat(indent + 2));
+                    sb.append('\n');
+                    appendIndent(sb, indent + 2);
                     writeString(e.getKey(), sb);
                     sb.append(": ");
                     write(e.getValue(), sb, indent + 2);
                 }
-                sb.append('\n').append(" ".repeat(indent)).append('}');
+                sb.append('\n');
+                appendIndent(sb, indent);
+                sb.append('}');
             }
         }
     }
@@ -371,14 +388,35 @@ public final class Json {
 
         private String parseString() {
             pos++; // '"'
-            StringBuilder sb = new StringBuilder();
-            while (pos < s.length()) {
+            int len = s.length();
+            int start = pos;
+            while (pos < len) {
+                char c = s.charAt(pos);
+                if (c == '"') {
+                    String result = s.substring(start, pos);
+                    pos++;
+                    return result;
+                }
+                if (c == '\\') {
+                    break;
+                }
+                if (c < 0x20) {
+                    throw new IllegalArgumentException("Unescaped control char in JSON string");
+                }
+                pos++;
+            }
+            if (pos >= len) {
+                throw new IllegalArgumentException("Unterminated JSON string");
+            }
+            StringBuilder sb = new StringBuilder(pos - start + 16);
+            sb.append(s, start, pos);
+            while (pos < len) {
                 char c = s.charAt(pos++);
                 if (c == '"') {
                     return sb.toString();
                 }
                 if (c == '\\') {
-                    if (pos >= s.length()) {
+                    if (pos >= len) {
                         throw new IllegalArgumentException("Unterminated escape in JSON string");
                     }
                     char esc = s.charAt(pos++);
@@ -392,7 +430,7 @@ public final class Json {
                         case 'r' -> sb.append('\r');
                         case 't' -> sb.append('\t');
                         case 'u' -> {
-                            if (pos + 4 > s.length()) {
+                            if (pos + 4 > len) {
                                 throw new IllegalArgumentException("Incomplete unicode escape");
                             }
                             String hex = s.substring(pos, pos + 4);

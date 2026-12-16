@@ -11,9 +11,12 @@ import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -26,9 +29,9 @@ public final class OverwideVisibilityRule {
         var rule = Rules.require("overwide-visibility");
         var findings = new ArrayList<Finding.Item>();
         var crossPackageTypes = collectTypesExposedCrossPackage(program);
+        var topLevelOwnerCache = new HashMap<String, String>();
 
-        for (var entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) continue;
+        for (var entry : program.prodDecls) {
             var d = entry.decl();
             if (d.visibility() != Visibility.PUBLIC) continue;
             if (!program.isLive(d.key()) || program.rootKeys.contains(d.key())) continue;
@@ -37,23 +40,77 @@ public final class OverwideVisibilityRule {
             var isType = Program.isTypeDecl(d.kind());
             if (isType && crossPackageTypes.contains(d.fqName())) continue;
 
-            var refs = isType
-                    ? collectTypeExternalRefs(program, d.key())
-                    : collectMemberExternalRefs(program, d.key());
-            if (refs.isEmpty()) continue;
-
             var crossPkgDerived = isType
                     ? program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())
                     : program.overridesBySuperKey.getOrDefault(d.key(), Set.of());
-            if (hasCrossPackageRef(program, d.packageName(), refs)
-                    || hasCrossPackageDecl(program, d.packageName(), crossPkgDerived)) {
+            if (hasCrossPackageDecl(program, d.packageName(), crossPkgDerived)) {
                 continue;
             }
 
-            var canBePrivate = d.ownerKey() != null
-                    && (isType || crossPkgDerived.isEmpty())
-                    && allRefsWithinTopLevel(program, topLevelOwner(program, d.ownerKey()), refs);
-            findings.add(buildFinding(rule, d, canBePrivate ? "private" : "", refs.get(0).pos(), refs.size()));
+            var ownerTop = (d.ownerKey() != null && (isType || crossPkgDerived.isEmpty()))
+                    ? topLevelOwner(program, d.ownerKey(), topLevelOwnerCache)
+                    : null;
+
+            Pos firstRef = null;
+            int refCount = 0;
+            boolean hasCrossPkg = false;
+            boolean allWithinTopLevel = ownerTop != null;
+            String declPkg = d.packageName();
+
+            if (isType) {
+                var subtree = new HashSet<String>();
+                collectSubtreeKeys(program, d.key(), subtree);
+                List<String> orderedKeys;
+                if (subtree.size() == 1) {
+                    orderedKeys = List.of(d.key());
+                } else {
+                    orderedKeys = new ArrayList<>(subtree);
+                    Collections.sort(orderedKeys);
+                }
+                outer:
+                for (var k : orderedKeys) {
+                    for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
+                        var from = r.fromDeclKey();
+                        if (from != null && subtree.contains(from)) continue;
+                        var fe = program.filesByPath.get(r.pos().file());
+                        var fromPkg = fe != null ? fe.file().packageName() : "";
+                        if (!declPkg.equals(fromPkg)) {
+                            hasCrossPkg = true;
+                            break outer;
+                        }
+                        if (firstRef == null) firstRef = r.pos();
+                        refCount++;
+                        if (allWithinTopLevel) {
+                            if (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache))) {
+                                allWithinTopLevel = false;
+                            }
+                        }
+                    }
+                }
+            } else {
+                var memberKey = d.key();
+                for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
+                    var from = r.fromDeclKey();
+                    if (memberKey.equals(from)) continue;
+                    var fe = program.filesByPath.get(r.pos().file());
+                    var fromPkg = fe != null ? fe.file().packageName() : "";
+                    if (!declPkg.equals(fromPkg)) {
+                        hasCrossPkg = true;
+                        break;
+                    }
+                    if (firstRef == null) firstRef = r.pos();
+                    refCount++;
+                    if (allWithinTopLevel) {
+                        if (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache))) {
+                            allWithinTopLevel = false;
+                        }
+                    }
+                }
+            }
+
+            if (hasCrossPkg || refCount == 0) continue;
+
+            findings.add(buildFinding(rule, d, allWithinTopLevel ? "private" : "", firstRef, refCount));
         }
 
         return findings;
@@ -113,31 +170,6 @@ public final class OverwideVisibilityRule {
         return false;
     }
 
-    private static List<RefFact> collectTypeExternalRefs(Program program, String typeKey) {
-        var subtree = new TreeSet<String>();
-        collectSubtreeKeys(program, typeKey, subtree);
-        var out = new ArrayList<RefFact>();
-        for (var k : subtree) {
-            for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
-                var from = r.fromDeclKey();
-                if (from == null || !subtree.contains(from)) {
-                    out.add(r);
-                }
-            }
-        }
-        return out;
-    }
-
-    private static List<RefFact> collectMemberExternalRefs(Program program, String memberKey) {
-        var out = new ArrayList<RefFact>();
-        for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
-            if (!memberKey.equals(r.fromDeclKey())) {
-                out.add(r);
-            }
-        }
-        return out;
-    }
-
     private static void collectSubtreeKeys(Program program, String rootKey, Set<String> out) {
         if (!out.add(rootKey)) return;
         for (var child : program.declsByOwner.getOrDefault(rootKey, List.of())) {
@@ -166,28 +198,24 @@ public final class OverwideVisibilityRule {
         return false;
     }
 
-    private static boolean allRefsWithinTopLevel(Program program, String ownerTop, List<RefFact> refs) {
-        for (var r : refs) {
-            var from = r.fromDeclKey();
-            if (from == null) return false;
-            var callerTop = topLevelOwner(program, from);
-            if (!ownerTop.equals(callerTop)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static String topLevelOwner(Program program, String declKey) {
+    private static String topLevelOwner(Program program, String declKey, Map<String, String> cache) {
+        var cached = cache.get(declKey);
+        if (cached != null) return cached;
         var cur = declKey;
-        while (cur != null) {
+        while (true) {
             var de = program.declsByKey.get(cur);
             if (de == null || de.decl().ownerKey() == null) {
+                cache.put(declKey, cur);
                 return cur;
             }
-            cur = de.decl().ownerKey();
+            var next = de.decl().ownerKey();
+            var nextCached = cache.get(next);
+            if (nextCached != null) {
+                cache.put(declKey, nextCached);
+                return nextCached;
+            }
+            cur = next;
         }
-        return null;
     }
 
     /**
@@ -197,13 +225,13 @@ public final class OverwideVisibilityRule {
      * declaration, propagated to a fixed point.
      */
     private static Set<String> collectTypesExposedCrossPackage(Program program) {
-        var exposed = new TreeSet<String>();
+        var exposed = new HashSet<String>();
 
         // 1. Direct cross-package references by targetOwnerFqName (covers implicit record accessors & inherited methods)
         for (var u : program.facts.units()) {
             for (var ref : u.references()) {
                 var ownerFq = ref.targetOwnerFqName();
-                if (ownerFq == null || ownerFq.isEmpty()) continue;
+                if (ownerFq == null || ownerFq.isEmpty() || exposed.contains(ownerFq)) continue;
                 var ownerEntry = program.declsByKey.get(ownerFq);
                 if (ownerEntry == null) continue;
                 var fe = program.filesByPath.get(ref.pos().file());

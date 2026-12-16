@@ -11,7 +11,6 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.ThrowFact;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.lang.model.element.ExecutableElement;
@@ -22,33 +21,12 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor
 final class CatchAnalyzer {
-    private static final Set<String> BENIGN_PROBE_EXCEPTIONS = Set.of(
-            "java.lang.NumberFormatException",
-            "java.time.DateTimeException",
-            "java.time.format.DateTimeParseException",
-            "java.net.URISyntaxException",
-            "java.net.MalformedURLException",
-            "java.text.ParseException",
-            "java.lang.IllegalArgumentException",
-            "java.nio.file.NoSuchFileException",
-            "java.io.FileNotFoundException",
-            "java.lang.ClassNotFoundException",
-            "java.lang.NoSuchMethodException",
-            "java.lang.NoSuchFieldException"
-    );
-
-    private static final Set<String> GENERIC_EXCEPTIONS = Set.of(
-            "java.lang.Throwable",
-            "java.lang.Exception",
-            "java.lang.RuntimeException",
-            "java.lang.Error",
-            "java.lang.InterruptedException"
-    );
-
     private static final Set<String> MESSAGE_MATCH_METHODS = Set.of(
             "contains", "startsWith", "endsWith", "equals", "equalsIgnoreCase",
             "matches", "indexOf", "lastIndexOf"
     );
+
+    private record PendingMessageMatch(Pos matchPos, String method, String needle, boolean caseInsensitive) {}
 
     private final Trees trees;
     private final SymbolKeys symbols;
@@ -63,7 +41,7 @@ final class CatchAnalyzer {
         }
         var parts = new ArrayList<String>();
         for (var arg : nc.getArguments()) {
-            collectStringLiterals(arg, parts);
+            CatchAstMatchers.collectStringLiterals(arg, parts);
         }
         if (parts.isEmpty()) {
             return null;
@@ -80,6 +58,89 @@ final class CatchAnalyzer {
         if (tryNode.getCatches().isEmpty()) {
             return List.of();
         }
+        var pending = new ArrayList<PendingMessageMatch>();
+        for (var ct : tryNode.getCatches()) {
+            var param = ct.getParameter();
+            var block = ct.getBlock();
+            if (param == null || block == null) continue;
+            var catchVar = param.getName().toString();
+            var messageVars = new TreeSet<String>();
+            var caseFoldedVars = new TreeSet<String>();
+
+            new TreePathScanner<Void, Void>() {
+                @Override
+                public Void visitVariable(VariableTree vt, Void p) {
+                    var init = vt.getInitializer();
+                    if (init != null && CatchAstMatchers.isExceptionMessageExpr(init, catchVar, messageVars)) {
+                        var name = vt.getName().toString();
+                        messageVars.add(name);
+                        if (CatchAstMatchers.isCaseFolded(init, caseFoldedVars)) {
+                            caseFoldedVars.add(name);
+                        }
+                    }
+                    return super.visitVariable(vt, p);
+                }
+
+                @Override
+                public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
+                    checkMatchCall(mi, getCurrentPath());
+                    return super.visitMethodInvocation(mi, p);
+                }
+
+                private void checkMatchCall(MethodInvocationTree mi, TreePath miPath) {
+                    if (!(mi.getMethodSelect() instanceof MemberSelectTree ms)) return;
+                    var method = ms.getIdentifier().toString();
+                    var args = mi.getArguments();
+                    var recv = ms.getExpression();
+
+                    ExpressionTree msgExpr = null;
+                    String needle = null;
+                    boolean caseInsensitive = false;
+
+                    if (MESSAGE_MATCH_METHODS.contains(method) && args.size() == 1) {
+                        if ((needle = stringLiteralIfMsg(recv, args.get(0))) != null) {
+                            msgExpr = recv;
+                        } else if ((method.equals("equals") || method.equals("equalsIgnoreCase"))
+                                && (needle = stringLiteralIfMsg(args.get(0), recv)) != null) {
+                            msgExpr = args.get(0);
+                        }
+                        if (msgExpr != null) {
+                            caseInsensitive = method.equals("equalsIgnoreCase")
+                                    || CatchAstMatchers.isCaseFolded(msgExpr, caseFoldedVars);
+                        }
+                    } else if (method.equals("equals") && args.size() == 2
+                            && CatchAstMatchers.receiverEndsWith(recv, "Objects")) {
+                        if ((needle = stringLiteralIfMsg(args.get(0), args.get(1))) != null) {
+                            msgExpr = args.get(0);
+                        } else if ((needle = stringLiteralIfMsg(args.get(1), args.get(0))) != null) {
+                            msgExpr = args.get(1);
+                        }
+                        if (msgExpr != null) {
+                            caseInsensitive = CatchAstMatchers.isCaseFolded(msgExpr, caseFoldedVars);
+                        }
+                    } else if (method.equals("matches") && args.size() == 2
+                            && CatchAstMatchers.receiverEndsWith(recv, "Pattern")) {
+                        needle = stringLiteralIfMsg(args.get(1), args.get(0));
+                    }
+
+                    if (needle != null && needle.length() >= 2 && CatchAstMatchers.isInBranchingOrCondition(miPath)) {
+                        pending.add(new PendingMessageMatch(locator.treePos(mi), method, needle, caseInsensitive));
+                    }
+                }
+
+                private String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
+                    return candidateLit instanceof LiteralTree lt
+                            && lt.getValue() instanceof String s
+                            && CatchAstMatchers.isExceptionMessageExpr(candidateMsg, catchVar, messageVars)
+                            ? s : null;
+                }
+            }.scan(new TreePath(new TreePath(tryPath, ct), block), null);
+        }
+
+        if (pending.isEmpty()) {
+            return List.of();
+        }
+
         var directCallees = new TreeSet<String>();
         var directThrows = new ArrayList<ThrowFact>();
         var tryScanner = new TreePathScanner<Void, Void>() {
@@ -115,174 +176,15 @@ final class CatchAnalyzer {
             tryScanner.scan(new TreePath(tryPath, tryNode.getBlock()), null);
         }
 
-        var results = new ArrayList<MessageMatchFact>();
         var calleeList = List.copyOf(directCallees);
-        for (var ct : tryNode.getCatches()) {
-            var param = ct.getParameter();
-            var block = ct.getBlock();
-            if (param == null || block == null) continue;
-            var catchVar = param.getName().toString();
-            var messageVars = new TreeSet<String>();
-            var caseFoldedVars = new TreeSet<String>();
-
-            new TreePathScanner<Void, Void>() {
-                @Override
-                public Void visitVariable(VariableTree vt, Void p) {
-                    var init = vt.getInitializer();
-                    if (init != null && isExceptionMessageExpr(init, catchVar, messageVars)) {
-                        var name = vt.getName().toString();
-                        messageVars.add(name);
-                        if (isCaseFolded(init, caseFoldedVars)) {
-                            caseFoldedVars.add(name);
-                        }
-                    }
-                    return super.visitVariable(vt, p);
-                }
-
-                @Override
-                public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
-                    checkMatchCall(mi, getCurrentPath());
-                    return super.visitMethodInvocation(mi, p);
-                }
-
-                private void checkMatchCall(MethodInvocationTree mi, TreePath miPath) {
-                    if (!(mi.getMethodSelect() instanceof MemberSelectTree ms)) return;
-                    var method = ms.getIdentifier().toString();
-                    var args = mi.getArguments();
-                    var recv = ms.getExpression();
-
-                    ExpressionTree msgExpr = null;
-                    String needle = null;
-                    boolean caseInsensitive = false;
-
-                    if (MESSAGE_MATCH_METHODS.contains(method) && args.size() == 1) {
-                        if ((needle = stringLiteralIfMsg(recv, args.get(0))) != null) {
-                            msgExpr = recv;
-                        } else if ((method.equals("equals") || method.equals("equalsIgnoreCase"))
-                                && (needle = stringLiteralIfMsg(args.get(0), recv)) != null) {
-                            msgExpr = args.get(0);
-                        }
-                        if (msgExpr != null) {
-                            caseInsensitive = method.equals("equalsIgnoreCase") || isCaseFolded(msgExpr, caseFoldedVars);
-                        }
-                    } else if (method.equals("equals") && args.size() == 2 && recv.toString().endsWith("Objects")) {
-                        if ((needle = stringLiteralIfMsg(args.get(0), args.get(1))) != null) {
-                            msgExpr = args.get(0);
-                        } else if ((needle = stringLiteralIfMsg(args.get(1), args.get(0))) != null) {
-                            msgExpr = args.get(1);
-                        }
-                        if (msgExpr != null) {
-                            caseInsensitive = isCaseFolded(msgExpr, caseFoldedVars);
-                        }
-                    } else if (method.equals("matches") && args.size() == 2 && recv.toString().endsWith("Pattern")) {
-                        needle = stringLiteralIfMsg(args.get(1), args.get(0));
-                    }
-
-                    if (needle != null && needle.length() >= 2 && isInBranchingOrCondition(miPath)) {
-                        results.add(new MessageMatchFact(
-                                fromDeclKey, locator.treePos(mi),
-                                method, needle, caseInsensitive, calleeList, directThrows
-                        ));
-                    }
-                }
-
-                private String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
-                    return candidateLit instanceof LiteralTree lt
-                            && lt.getValue() instanceof String s
-                            && isExceptionMessageExpr(candidateMsg, catchVar, messageVars)
-                            ? s : null;
-                }
-            }.scan(new TreePath(new TreePath(tryPath, ct), block), null);
+        var results = new ArrayList<MessageMatchFact>(pending.size());
+        for (var pm : pending) {
+            results.add(new MessageMatchFact(
+                    fromDeclKey, pm.matchPos(), pm.method(), pm.needle(), pm.caseInsensitive(),
+                    calleeList, directThrows
+            ));
         }
         return results;
-    }
-
-    private static void collectStringLiterals(ExpressionTree expr, List<String> out) {
-        if (expr == null) return;
-        switch (expr) {
-            case LiteralTree lt -> {
-                if (lt.getValue() instanceof String s && !s.isEmpty()) out.add(s);
-            }
-            case BinaryTree bt -> {
-                if (bt.getKind() == Tree.Kind.PLUS) {
-                    collectStringLiterals(bt.getLeftOperand(), out);
-                    collectStringLiterals(bt.getRightOperand(), out);
-                }
-            }
-            case ParenthesizedTree pt -> collectStringLiterals(pt.getExpression(), out);
-            case MethodInvocationTree mi -> {
-                // String.format("rate limited: %s", id) / "...".formatted(id)
-                if (mi.getMethodSelect() instanceof MemberSelectTree ms) {
-                    var m = ms.getIdentifier().toString();
-                    if (m.equals("format") && !mi.getArguments().isEmpty()) {
-                        collectStringLiterals(mi.getArguments().get(0), out);
-                    } else if (m.equals("formatted")) {
-                        collectStringLiterals(ms.getExpression(), out);
-                    }
-                }
-            }
-            default -> {}
-        }
-    }
-
-    private static boolean isExceptionMessageExpr(ExpressionTree expr, String catchVar, Set<String> messageVars) {
-        if (expr == null) return false;
-        if (expr instanceof ParenthesizedTree pt) {
-            return isExceptionMessageExpr(pt.getExpression(), catchVar, messageVars);
-        }
-        if (expr instanceof IdentifierTree id) {
-            return messageVars.contains(id.getName().toString());
-        }
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms) {
-            var m = ms.getIdentifier().toString();
-            var recv = ms.getExpression();
-            if ((m.equals("getMessage") || m.equals("getLocalizedMessage") || m.equals("toString"))
-                    && mi.getArguments().isEmpty()
-                    && isExceptionRef(recv, Set.of(catchVar))) {
-                return true;
-            }
-            if ((m.equals("toLowerCase") || m.equals("toUpperCase") || m.equals("trim") || m.equals("strip"))
-                    && isExceptionMessageExpr(recv, catchVar, messageVars)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isExceptionRef(ExpressionTree expr, Set<String> vars) {
-        if (expr instanceof ParenthesizedTree pt) return isExceptionRef(pt.getExpression(), vars);
-        if (expr instanceof IdentifierTree id && vars.contains(id.getName().toString())) return true;
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("getCause") && mi.getArguments().isEmpty()) {
-            return isExceptionRef(ms.getExpression(), vars);
-        }
-        return false;
-    }
-
-    private static boolean isCaseFolded(ExpressionTree expr, Set<String> caseFoldedVars) {
-        if (expr instanceof ParenthesizedTree pt) return isCaseFolded(pt.getExpression(), caseFoldedVars);
-        if (expr instanceof IdentifierTree id) return caseFoldedVars.contains(id.getName().toString());
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms) {
-            var m = ms.getIdentifier().toString();
-            return m.equals("toLowerCase") || m.equals("toUpperCase")
-                    || isCaseFolded(ms.getExpression(), caseFoldedVars);
-        }
-        return false;
-    }
-
-    private static boolean isInBranchingOrCondition(TreePath path) {
-        for (var p = path.getParentPath(); p != null; p = p.getParentPath()) {
-            var leaf = p.getLeaf();
-            if (leaf instanceof IfTree || leaf instanceof ConditionalExpressionTree
-                    || leaf instanceof WhileLoopTree || leaf instanceof DoWhileLoopTree
-                    || leaf instanceof ReturnTree || leaf instanceof VariableTree) {
-                return true;
-            }
-            if (leaf instanceof ExpressionStatementTree || leaf instanceof BlockTree) {
-                return false;
-            }
-        }
-        return false;
     }
 
     CatchFact analyze(
@@ -342,7 +244,7 @@ final class CatchAnalyzer {
 
         for (var st : stmts) {
             if (st instanceof VariableTree vt && vt.getInitializer() != null
-                    && referencesIdent(vt.getInitializer(), varName)) {
+                    && CatchAstMatchers.referencesIdent(vt.getInitializer(), varName)) {
                 causeVars.add(vt.getName().toString());
             }
             if (st instanceof ThrowTree tt) {
@@ -354,12 +256,12 @@ final class CatchAnalyzer {
                     var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
                     if (!passesVar
                             && !nc.getArguments().isEmpty()
-                            && !block.toString().contains(".initCause(" + varName + ")")) {
+                            && !CatchAstMatchers.containsInitCause(block, varName)) {
                         var thrownTm = trees.getTypeMirror(thrownPath);
                         if (symbols.hasThrowableCauseConstructor(thrownTm)) {
                             erasedThrowPos = locator.treePos(tt);
                             erasedThrownType = symbols.erasedTypeName(thrownTm);
-                            erasedUsesMessage = argsUseExceptionText(nc.getArguments(), varName);
+                            erasedUsesMessage = CatchAstMatchers.argsUseExceptionText(nc.getArguments(), varName);
                         }
                     } else if (passesVar && allUnchecked && nc.getArguments().size() == 1
                             && nc.getArguments().get(0) instanceof IdentifierTree) {
@@ -373,49 +275,82 @@ final class CatchAnalyzer {
                 }
             } else if (st instanceof ReturnTree rt) {
                 onlyLogs = false;
-                if (isFallbackReturn(rt.getExpression())) {
+                if (CatchAstMatchers.isFallbackReturn(rt.getExpression())) {
                     returnsFallback = true;
                     fallbackText = rt.getExpression() == null ? "void" : rt.getExpression().toString();
                 }
             } else if (st instanceof ExpressionStatementTree est) {
-                if (isThreadInterruptCall(est.getExpression())) {
+                if (CatchAstMatchers.isThreadInterruptCall(est.getExpression())) {
                     restoresInterrupt = true;
                 }
-                if (isConsolePrintCall(est.getExpression())) {
+                if (CatchAstMatchers.isConsolePrintCall(est.getExpression())) {
                     printsToConsole = true;
-                } else if (isStructuredLogCall(est.getExpression())) {
+                } else if (CatchAstMatchers.isStructuredLogCall(est.getExpression())) {
                     hasLoggingCall = true;
-                    if (passesExceptionObjectToCall(est.getExpression(), causeVars)) {
+                    if (CatchAstMatchers.passesExceptionObjectToCall(est.getExpression(), causeVars)) {
                         logsExceptionObject = true;
                     }
                 } else {
                     onlyLogs = false;
-                    if (referencesIdent(est.getExpression(), varName)) {
+                    if (CatchAstMatchers.referencesIdent(est.getExpression(), varName)) {
                         hasErrorHandlerCall = true;
                     }
                 }
             } else {
                 onlyLogs = false;
-                if (containsThrow(st)) rethrows = true;
-                if (containsThreadInterrupt(st)) restoresInterrupt = true;
-                if (referencesIdent(st, varName)) hasErrorHandlerCall = true;
+                if (!rethrows || !restoresInterrupt || !hasErrorHandlerCall) {
+                    var flags = new boolean[]{rethrows, restoresInterrupt, hasErrorHandlerCall};
+                    new TreeScanner<Void, Void>() {
+                        @Override
+                        public Void scan(Tree tree, Void p) {
+                            if (flags[0] && flags[1] && flags[2]) return null;
+                            return super.scan(tree, p);
+                        }
+
+                        @Override
+                        public Void visitThrow(ThrowTree node, Void p) {
+                            flags[0] = true;
+                            return super.visitThrow(node, p);
+                        }
+
+                        @Override
+                        public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
+                            if (!flags[1] && CatchAstMatchers.isThreadInterruptCall(node)) {
+                                flags[1] = true;
+                            }
+                            return super.visitMethodInvocation(node, p);
+                        }
+
+                        @Override
+                        public Void visitIdentifier(IdentifierTree node, Void p) {
+                            if (!flags[2] && node.getName().contentEquals(varName)) {
+                                flags[2] = true;
+                            }
+                            return null;
+                        }
+                    }.scan(st, null);
+                    rethrows = flags[0];
+                    restoresInterrupt = flags[1];
+                    hasErrorHandlerCall = flags[2];
+                }
             }
         }
 
-        if (isInterrupted && !rethrows && !restoresInterrupt && restoresInterruptInEnclosingMethod(catchPath, block)) {
+        if (isInterrupted && !rethrows && !restoresInterrupt
+                && CatchAstMatchers.restoresInterruptInEnclosingMethod(catchPath, block)) {
             restoresInterrupt = true;
         }
         if (rethrows) {
             onlyLogs = false;
             returnsFallback = false;
         }
-        var inParseProbe = isParseProbeContext(catchPath, caughtTypes, returnsFallback)
-                || isCloneMethodCatch(catchPath, caughtTypes)
+        var inParseProbe = CatchAstMatchers.isParseProbeContext(catchPath, caughtTypes, returnsFallback)
+                || CatchAstMatchers.isCloneMethodCatch(catchPath, caughtTypes)
                 || (onlyLogs && !printsToConsole && !caughtTypes.isEmpty()
-                && caughtTypes.stream().allMatch(BENIGN_PROBE_EXCEPTIONS::contains));
+                && caughtTypes.stream().allMatch(CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS::contains));
         var inCleanupOrBoundary = onlyLogs
                 && (printsToConsole || !logsExceptionObject)
-                && isCleanupOrBoundaryContext(catchPath);
+                && CatchAstMatchers.isCleanupOrBoundaryContext(catchPath);
 
         return new CatchFact(
                 fromDeclKey, locator.treePos(node), caughtTypes, varName,
@@ -426,88 +361,16 @@ final class CatchAnalyzer {
         );
     }
 
-    private static boolean isCleanupOrBoundaryContext(TreePath catchPath) {
-        var parent = catchPath.getParentPath();
-        if (parent != null && parent.getLeaf() instanceof TryTree tt && tt.getBlock() != null) {
-            var tryText = tt.getBlock().toString().toLowerCase(Locale.ROOT);
-            if (tryText.contains(".close(") || tryText.contains(".shutdown(") || tryText.contains(".shutdownnow(")
-                    || tryText.contains(".destroy(") || tryText.contains(".disconnect(")
-                    || tryText.contains(".stop(") || tryText.contains(".cancel(") || tryText.contains(".release(")
-                    || tryText.contains(".delete(") || tryText.contains("deleteifexists(")
-                    || tryText.contains("deletequietly(") || tryText.contains("deletedirectory(")
-                    || tryText.contains(".evict(") || tryText.contains(".invalidate(") || tryText.contains(".flush(")) {
-                return true;
-            }
-        }
-        var prev = catchPath.getLeaf();
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            var leaf = p.getLeaf();
-            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
-                return true;
-            }
-            if (leaf instanceof LambdaExpressionTree) {
-                return true;
-            }
-            if (leaf instanceof MethodTree mt) {
-                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (n.equals("stop")
-                        || n.equals("run") || n.equals("main") || n.equals("onapplicationevent")
-                        || n.equals("onshutdown") || n.startsWith("close") || n.startsWith("cleanup")
-                        || n.startsWith("shutdown") || n.startsWith("destroy")
-                        || n.startsWith("delete") || n.startsWith("release")
-                        || n.startsWith("flush") || n.startsWith("evict") || n.startsWith("invalidate")) {
-                    return true;
-                }
-                if (mt.getModifiers() != null) {
-                    for (var a : mt.getModifiers().getAnnotations()) {
-                        var an = SymbolKeys.simpleName(a.getAnnotationType().toString());
-                        if (an.equals("PreDestroy") || an.equals("Scheduled") || an.equals("EventListener")
-                                || an.equals("AsyncEventListener") || an.equals("StartupEvent")) {
-                            return true;
-                        }
-                    }
-                }
-                break;
-            }
-            prev = leaf;
-        }
-        return false;
-    }
-
-    private static boolean referencesIdent(Tree tree, String varName) {
-        return referencesAnyIdent(tree, Set.of(varName));
-    }
-
-    private static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
-        if (!returnsFallback) return false;
-        var benignType = !caughtTypes.isEmpty() && caughtTypes.stream().allMatch(BENIGN_PROBE_EXCEPTIONS::contains);
-        var specificNonGeneric = !caughtTypes.isEmpty() && caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt) {
-                var name = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (name.startsWith("try") && specificNonGeneric) {
-                    return true;
-                }
-                if (name.startsWith("is") || name.startsWith("can")
-                        || name.contains("parse") || name.contains("ornull") || name.contains("optional")) {
-                    return benignType;
-                }
-                break;
-            }
-        }
-        return benignType && caughtTypes.stream().noneMatch(t -> t.equals("java.lang.IllegalArgumentException"));
-    }
-
     private boolean argsPassExceptionOrCause(
             List<? extends ExpressionTree> args,
             TreePath newClassPath,
             Set<String> causeVars
     ) {
         for (var arg : args) {
-            if (isExceptionRef(arg, causeVars)) {
+            if (CatchAstMatchers.isExceptionRef(arg, causeVars)) {
                 return true;
             }
-            if (referencesAnyIdent(arg, causeVars)) {
+            if (CatchAstMatchers.referencesAnyIdent(arg, causeVars)) {
                 var argTm = trees.getTypeMirror(new TreePath(newClassPath, arg));
                 if (symbols.isSubtypeOf(argTm, "java.lang.Throwable")) {
                     return true;
@@ -515,130 +378,5 @@ final class CatchAnalyzer {
             }
         }
         return false;
-    }
-
-    private static boolean referencesAnyIdent(Tree tree, Set<String> names) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (names.contains(node.getName().toString())) {
-                    found[0] = true;
-                }
-                return null;
-            }
-        }.scan(tree, null);
-        return found[0];
-    }
-
-    private static boolean argsUseExceptionText(List<? extends ExpressionTree> args, String varName) {
-        for (var arg : args) {
-            if (referencesIdent(arg, varName)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean isFallbackReturn(ExpressionTree expr) {
-        if (expr == null || expr.getKind() == Tree.Kind.NULL_LITERAL) return true;
-        if (expr instanceof LiteralTree lt) {
-            var v = lt.getValue();
-            return Boolean.FALSE.equals(v) || Integer.valueOf(0).equals(v)
-                    || Long.valueOf(0L).equals(v) || "".equals(v);
-        }
-        return MethodBodyAnalyzer.isTrivialStubReturn(expr);
-    }
-
-    private static boolean restoresInterruptInEnclosingMethod(TreePath catchPath, BlockTree catchBlock) {
-        // Recognizes the uninterruptible-loop idiom: catch records `interrupted = true` / `wasInterrupted.set(true)`
-        // and the enclosing method restores `Thread.currentThread().interrupt()` in finally / after the loop.
-        var catchText = catchBlock.toString().toLowerCase(Locale.ROOT);
-        if (!catchText.contains("interrupt")) {
-            return false;
-        }
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt && mt.getBody() != null) {
-                return containsThreadInterrupt(mt.getBody());
-            }
-        }
-        return false;
-    }
-
-    private static boolean isCloneMethodCatch(TreePath catchPath, List<String> caughtTypes) {
-        if (caughtTypes.size() != 1 || !caughtTypes.get(0).equals("java.lang.CloneNotSupportedException")) {
-            return false;
-        }
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt) {
-                return mt.getName().contentEquals("clone");
-            }
-        }
-        return false;
-    }
-
-    private static boolean isConsolePrintCall(ExpressionTree expr) {
-        if (!(expr instanceof MethodInvocationTree mi)) return false;
-        var text = mi.getMethodSelect().toString().toLowerCase(Locale.ROOT);
-        return text.endsWith(".printstacktrace")
-                || text.startsWith("system.err.")
-                || text.startsWith("system.out.");
-    }
-
-    private static boolean isStructuredLogCall(ExpressionTree expr) {
-        if (!(expr instanceof MethodInvocationTree mi)) return false;
-        var text = mi.getMethodSelect().toString().toLowerCase(Locale.ROOT);
-        return text.contains("log.")
-                || text.contains("logger.")
-                || text.contains(".atinfo(")
-                || text.contains(".atwarn(")
-                || text.contains(".aterror(")
-                || text.contains(".atdebug(")
-                || text.contains(".attrace(");
-    }
-
-    private static boolean passesExceptionObjectToCall(ExpressionTree expr, Set<String> causeVars) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                for (var arg : node.getArguments()) {
-                    if (isExceptionRef(arg, causeVars)) {
-                        found[0] = true;
-                    }
-                }
-                return super.visitMethodInvocation(node, p);
-            }
-        }.scan(expr, null);
-        return found[0];
-    }
-
-    private static boolean isThreadInterruptCall(ExpressionTree expr) {
-        return expr instanceof MethodInvocationTree mi
-                && mi.getMethodSelect().toString().equals("Thread.currentThread().interrupt");
-    }
-
-    private static boolean containsThrow(StatementTree st) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void visitThrow(ThrowTree node, Void p) {
-                found[0] = true;
-                return null;
-            }
-        }.scan(st, null);
-        return found[0];
-    }
-
-    private static boolean containsThreadInterrupt(StatementTree st) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                if (isThreadInterruptCall(node)) found[0] = true;
-                return super.visitMethodInvocation(node, p);
-            }
-        }.scan(st, null);
-        return found[0];
     }
 }

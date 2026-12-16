@@ -3,21 +3,28 @@ package io.pfaulabs.jakiri.semantic;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssignmentTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.Tree;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -41,8 +48,15 @@ final class SymbolKeys {
             "lombok.Generated"
     );
 
+    private static final String NULL_SYMBOL_KEY = "\0";
+
     private final Elements elements;
     private final Types types;
+    private final Map<Element, String> symbolKeyCache = new HashMap<>();
+    private final Map<TypeMirror, String> erasedTypeCache = new HashMap<>();
+    private final Map<String, TypeMirror> erasedTargetTypeCache = new HashMap<>();
+    private final Map<TypeElement, Boolean> throwableCauseCtorCache = new HashMap<>();
+    private final Map<TypeElement, Map<Name, List<ExecutableElement>>> superMethodsByOwner = new HashMap<>();
 
     boolean isExplicit(Element el) {
         return elements.getOrigin(el) == Elements.Origin.EXPLICIT;
@@ -52,6 +66,16 @@ final class SymbolKeys {
         if (el == null) {
             return null;
         }
+        var cached = symbolKeyCache.get(el);
+        if (cached != null) {
+            return cached.equals(NULL_SYMBOL_KEY) ? null : cached;
+        }
+        var computed = computeSymbolKey(el);
+        symbolKeyCache.put(el, computed == null ? NULL_SYMBOL_KEY : computed);
+        return computed;
+    }
+
+    private String computeSymbolKey(Element el) {
         return switch (el.getKind()) {
             case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE -> ((TypeElement) el).getQualifiedName().toString();
             case METHOD, CONSTRUCTOR -> {
@@ -79,8 +103,12 @@ final class SymbolKeys {
         if (mirror == null) {
             return "";
         }
+        var cached = erasedTypeCache.get(mirror);
+        if (cached != null) {
+            return cached;
+        }
         var erased = types.erasure(mirror);
-        return switch (erased.getKind()) {
+        var result = switch (erased.getKind()) {
             case BOOLEAN -> "boolean";
             case BYTE -> "byte";
             case SHORT -> "short";
@@ -95,25 +123,56 @@ final class SymbolKeys {
                     ? te.getQualifiedName().toString() : erased.toString();
             default -> erased.toString();
         };
+        erasedTypeCache.put(mirror, result);
+        return result;
     }
 
     boolean isSubtypeOf(TypeMirror type, String targetFqName) {
         if (type == null || type.getKind() != TypeKind.DECLARED) {
             return false;
         }
-        var target = elements.getTypeElement(targetFqName);
-        if (target == null) {
-            return false;
+        var targetErased = erasedTargetTypeCache.get(targetFqName);
+        if (targetErased == null) {
+            if (erasedTargetTypeCache.containsKey(targetFqName)) {
+                return false;
+            }
+            var target = elements.getTypeElement(targetFqName);
+            targetErased = target == null ? null : types.erasure(target.asType());
+            erasedTargetTypeCache.put(targetFqName, targetErased);
+            if (targetErased == null) {
+                return false;
+            }
         }
-        return types.isSubtype(types.erasure(type), types.erasure(target.asType()));
+        return types.isSubtype(types.erasure(type), targetErased);
     }
 
     List<String> collectOverriddenKeys(ExecutableElement method) {
         if (method.getKind() != ElementKind.METHOD || !(method.getEnclosingElement() instanceof TypeElement owner)) {
             return List.of();
         }
+        var candidates = superMethodsOf(owner).get(method.getSimpleName());
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
         var overridden = new TreeSet<String>();
-        var visited = new TreeSet<String>();
+        for (var superMethod : candidates) {
+            if (elements.overrides(method, superMethod, owner)) {
+                var k = symbolKey(superMethod);
+                if (k != null) {
+                    overridden.add(k);
+                }
+            }
+        }
+        return overridden.isEmpty() ? List.of() : List.copyOf(overridden);
+    }
+
+    private Map<Name, List<ExecutableElement>> superMethodsOf(TypeElement owner) {
+        var cached = superMethodsByOwner.get(owner);
+        if (cached != null) {
+            return cached;
+        }
+        Map<Name, List<ExecutableElement>> byName = new HashMap<>();
+        var visited = new HashSet<String>();
         var queue = new ArrayDeque<TypeMirror>(types.directSupertypes(owner.asType()));
         while (!queue.isEmpty()) {
             var superType = queue.poll();
@@ -125,19 +184,14 @@ final class SymbolKeys {
                 continue;
             }
             for (var member : ste.getEnclosedElements()) {
-                if (member instanceof ExecutableElement superMethod
-                        && member.getKind() == ElementKind.METHOD
-                        && superMethod.getSimpleName().equals(method.getSimpleName())
-                        && elements.overrides(method, superMethod, owner)) {
-                    var k = symbolKey(superMethod);
-                    if (k != null) {
-                        overridden.add(k);
-                    }
+                if (member instanceof ExecutableElement superMethod && member.getKind() == ElementKind.METHOD) {
+                    byName.computeIfAbsent(superMethod.getSimpleName(), k -> new ArrayList<>()).add(superMethod);
                 }
             }
             queue.addAll(types.directSupertypes(superType));
         }
-        return List.copyOf(overridden);
+        superMethodsByOwner.put(owner, byName);
+        return byName;
     }
 
     List<String> directSupertypesOf(TypeElement te) {
@@ -157,16 +211,24 @@ final class SymbolKeys {
         if (!(tm instanceof DeclaredType dt) || !(dt.asElement() instanceof TypeElement te)) {
             return false;
         }
+        var cached = throwableCauseCtorCache.get(te);
+        if (cached != null) {
+            return cached;
+        }
+        var found = false;
         for (var member : te.getEnclosedElements()) {
             if (member instanceof ExecutableElement ctor && member.getKind() == ElementKind.CONSTRUCTOR) {
                 for (var param : ctor.getParameters()) {
                     if (isSubtypeOf(param.asType(), "java.lang.Throwable")) {
-                        return true;
+                        found = true;
+                        break;
                     }
                 }
+                if (found) break;
             }
         }
-        return false;
+        throwableCauseCtorCache.put(te, found);
+        return found;
     }
 
     boolean isUncheckedException(TypeMirror tm) {
@@ -181,15 +243,18 @@ final class SymbolKeys {
         var arrayComponentNullable = mirror instanceof ArrayType at && hasNullableOnArrayComponent(at);
         if (mods != null && !arrayComponentNullable) {
             for (var at : mods.getAnnotations()) {
-                if (NULLABLE_SIMPLE_NAMES.contains(simpleName(at.getAnnotationType().toString()))) {
+                if (NULLABLE_SIMPLE_NAMES.contains(simpleTreeName(at.getAnnotationType()))) {
                     isNullable = true;
                     nullablePos = locator.treePos(at);
                 }
             }
         }
+        var rawText = mirror instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty()
+                ? mirror.toString()
+                : fq;
         return new TypeFact(
                 fq,
-                mirror == null ? "" : mirror.toString(),
+                rawText,
                 isNullable,
                 nullablePos,
                 fq.equals("java.util.Optional"),
@@ -215,7 +280,7 @@ final class SymbolKeys {
         var mirrors = el.getAnnotationMirrors();
         for (var i = 0; i < treeList.size(); i++) {
             var at = treeList.get(i);
-            var simple = simpleName(at.getAnnotationType().toString());
+            var simple = simpleTreeName(at.getAnnotationType());
             var fq = simple;
             if (i < mirrors.size() && mirrors.get(i).getAnnotationType().asElement() instanceof TypeElement te) {
                 fq = te.getQualifiedName().toString();
@@ -282,20 +347,35 @@ final class SymbolKeys {
         return hasAnyAnnotation(annos, GENERATED_ANNOTATIONS);
     }
 
+    static String simpleTreeName(Tree t) {
+        return switch (t) {
+            case IdentifierTree id -> id.getName().toString();
+            case MemberSelectTree ms -> ms.getIdentifier().toString();
+            default -> simpleName(t.toString());
+        };
+    }
+
     static String simpleName(String fq) {
         var idx = fq.lastIndexOf('.');
         return idx >= 0 ? fq.substring(idx + 1) : fq;
     }
 
     static String packageFromFqName(String fq) {
-        var sb = new StringBuilder();
-        for (var part : fq.split("\\.")) {
-            if (part.isEmpty() || Character.isUpperCase(part.charAt(0))) {
+        int len = fq.length();
+        int start = 0;
+        int pkgEnd = 0;
+        while (start < len) {
+            int dot = fq.indexOf('.', start);
+            int end = dot >= 0 ? dot : len;
+            if (end == start || Character.isUpperCase(fq.charAt(start))) {
                 break;
             }
-            if (!sb.isEmpty()) sb.append('.');
-            sb.append(part);
+            pkgEnd = end;
+            if (dot < 0) {
+                break;
+            }
+            start = dot + 1;
         }
-        return sb.toString();
+        return pkgEnd == 0 ? "" : fq.substring(0, pkgEnd);
     }
 }

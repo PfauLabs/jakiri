@@ -6,6 +6,7 @@ import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -155,6 +156,94 @@ final class MainAndGradleModelLoaderTest {
             assertThat(model.usedByExcluded()).containsExactlyInAnyOrder(":core", ":mid");
             assertThat(model.units()).extracting(u -> u.projectPath()).containsExactly(":core", ":mid");
         }
+
+        @Test
+        void modelCacheHitsUntilBuildFileMtimeOrClasspathChanges(@TempDir Path dir) throws IOException {
+            var projDir = dir.resolve("proj");
+            var srcDir = projDir.resolve("src/main/java/demo");
+            Files.createDirectories(srcDir);
+            Files.writeString(projDir.resolve("settings.gradle.kts"), "rootProject.name = \"demo\"\n");
+            var buildFile = projDir.resolve("build.gradle.kts");
+            Files.writeString(buildFile, "plugins { java }\n");
+            var javaFile = srcDir.resolve("App.java");
+            Files.writeString(javaFile, "package demo; public class App {}\n");
+
+            var extJar = dir.resolve("ext/lib.jar");
+            Files.createDirectories(extJar.getParent());
+            Files.writeString(extJar, "jar-bytes");
+            var cpJson = "[\"" + extJar.toString().replace("\\", "\\\\") + "\"]";
+
+            var producedDir = dir.resolve("produced");
+            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
+                    "[]", false, cpJson);
+
+            var fp1 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+            assertThat(fp1).isNotNull();
+
+            var cacheDir = dir.resolve("cache");
+            GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp1);
+
+            // Cache hit with identical build definition and existing classpath jar
+            var hit = GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1);
+            assertThat(hit).isNotNull();
+            assertThat(hit.units()).extracting(u -> u.unitId()).containsExactly(":/main");
+
+            // End-to-end loadFromGradle serves from external cache without spawning Gradle
+            var sysCacheRoot = dir.resolve("sys-cache");
+            var prevProp = System.getProperty("jakiri.cacheDir");
+            System.setProperty("jakiri.cacheDir", sysCacheRoot.toString());
+            try {
+                var resolvedCache = GradleModelLoader.resolveCacheDir(projDir);
+                GradleModelLoader.saveCachedModel(producedDir, resolvedCache, fp1);
+                var loaded = GradleModelLoader.loadFromGradle(projDir, Set.of());
+                assertThat(loaded.units()).extracting(u -> u.unitId()).containsExactly(":/main");
+            } finally {
+                if (prevProp == null) {
+                    System.clearProperty("jakiri.cacheDir");
+                } else {
+                    System.setProperty("jakiri.cacheDir", prevProp);
+                }
+            }
+
+            // Editing a regular Java source file does not invalidate the build fingerprint
+            Files.writeString(javaFile, "package demo; public class App { void ok() {} }\n");
+            assertThat(GradleModelLoader.computeBuildFingerprint(projDir, Set.of())).isEqualTo(fp1);
+
+            // Bumping build.gradle.kts mtime invalidates fingerprint and misses cache
+            var origMtime = Files.getLastModifiedTime(buildFile).toMillis();
+            Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime + 5_000L));
+            var fp2 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+            assertThat(fp2).isNotEqualTo(fp1);
+            assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2)).isNull();
+
+            // Restoring mtime but deleting a referenced classpath JAR misses cache
+            Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime));
+            assertThat(GradleModelLoader.computeBuildFingerprint(projDir, Set.of())).isEqualTo(fp1);
+            Files.delete(extJar);
+            assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1)).isNull();
+        }
+
+        @Test
+        void hasSourceGenTaskDepsBypassesModelCache(@TempDir Path dir) throws IOException {
+            var projDir = dir.resolve("proj");
+            Files.createDirectories(projDir);
+            Files.writeString(projDir.resolve("settings.gradle.kts"), "rootProject.name = \"gen\"\n");
+            Files.writeString(projDir.resolve("build.gradle.kts"), "plugins { java }\n");
+
+            var producedDir = dir.resolve("produced");
+            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
+                    "[]", false, "[]");
+            writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
+                    projDir.resolve("codegen/src/main/java"), "[]", true, "[]");
+
+            var fp = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+            assertThat(fp).isNotNull();
+
+            var cacheDir = dir.resolve("cache");
+            GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp);
+
+            assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
+        }
     }
 
     private static void writeModelJson(
@@ -165,6 +254,19 @@ final class MainAndGradleModelLoaderTest {
             Path javaDir,
             String depsJson
     ) throws IOException {
+        writeModelJson(modelDir, fileName, projectPath, projectDir, javaDir, depsJson, false, "[]");
+    }
+
+    private static void writeModelJson(
+            Path modelDir,
+            String fileName,
+            String projectPath,
+            Path projectDir,
+            Path javaDir,
+            String depsJson,
+            boolean hasSourceGenTaskDeps,
+            String classpathJson
+    ) throws IOException {
         Files.createDirectories(modelDir);
         Files.writeString(modelDir.resolve(fileName), """
                 {
@@ -173,6 +275,7 @@ final class MainAndGradleModelLoaderTest {
                   "projectPath": "%s",
                   "buildDir": "%s",
                   "isLibrary": false,
+                  "hasSourceGenTaskDeps": %s,
                   "mainClasses": [],
                   "manifestClasses": [],
                   "artifacts": {},
@@ -183,7 +286,7 @@ final class MainAndGradleModelLoaderTest {
                       "generatedDirs": [],
                       "otherSourceDirs": [],
                       "resourceDirs": [],
-                      "classpath": [],
+                      "classpath": %s,
                       "directClasspath": [],
                       "annotationProcessorPath": [],
                       "dependencies": %s,
@@ -199,7 +302,9 @@ final class MainAndGradleModelLoaderTest {
                 """.formatted(
                 Version.CURRENT, projectPath,
                 projectDir.resolve("build").toString().replace("\\", "\\\\"),
+                hasSourceGenTaskDeps,
                 javaDir.toString().replace("\\", "\\\\"),
+                classpathJson,
                 depsJson
         ));
     }

@@ -6,8 +6,12 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -30,29 +34,43 @@ public final class InertConfigFieldRule {
     private InertConfigFieldRule() {}
 
     public static List<Finding.Item> check(Program program) {
-        if (program.facts.units().stream().noneMatch(u -> !u.isTest() && !u.configClassFqNames().isEmpty())) {
+        Set<String> configClasses = new TreeSet<>();
+        for (UnitFacts u : program.facts.units()) {
+            if (!u.isTest() && !u.configClassFqNames().isEmpty()) {
+                configClasses.addAll(u.configClassFqNames());
+            }
+        }
+        if (configClasses.isEmpty()) {
             return List.of();
         }
+
+        List<DeclEntry> candidates = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
+        for (String cfgFq : configClasses) {
+            List<DeclEntry> members = program.declsByOwner.get(cfgFq);
+            if (members == null) continue;
+            for (DeclEntry entry : members) {
+                if (!program.isProductionDecl(entry)) continue;
+                DeclFact d = entry.decl();
+                if (d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT) continue;
+                if (d.isStatic()) continue;
+                if (d.ownerFqName() == null || !entry.unit().configClassFqNames().contains(d.ownerFqName())) continue;
+                if (!entry.equals(program.declsByKey.get(d.key())) || !seenKeys.add(d.key())) continue;
+                candidates.add(entry);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        candidates.sort(Comparator.comparing(e -> e.decl().key()));
+
         Rules.Rule rule = Rules.require("inert-config-field");
         List<Finding.Item> findings = new ArrayList<>();
         Set<String> referencedPropertyKeys = null;
+        Map<String, List<String>> ownerPrefixesCache = new HashMap<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
-            }
+        for (DeclEntry entry : candidates) {
             DeclFact d = entry.decl();
-            if (d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT) {
-                continue;
-            }
-            if (d.isStatic()) {
-                continue;
-            }
-            boolean inConfigClass = d.ownerFqName() != null
-                    && entry.unit().configClassFqNames().contains(d.ownerFqName());
-            if (!inConfigClass) {
-                continue;
-            }
             if (program.isExternalApi(entry)) {
                 continue;
             }
@@ -65,7 +83,7 @@ public final class InertConfigFieldRule {
             if (referencedPropertyKeys == null) {
                 referencedPropertyKeys = collectReferencedPropertyKeys(program);
             }
-            if (isReferencedByPropertyAnnotation(program, d, referencedPropertyKeys)) {
+            if (isReferencedByPropertyAnnotation(program, d, referencedPropertyKeys, ownerPrefixesCache)) {
                 continue;
             }
 
@@ -103,16 +121,14 @@ public final class InertConfigFieldRule {
         }
         // Check record accessor or Lombok getter (`getX()` / `isX()` / `x()`) on the owner AND any supertype
         if (field.ownerKey() != null) {
+            String directSuffix = "#" + field.name() + "()";
+            String getSuffix = "#get" + cap + "()";
+            String isSuffix = "#is" + cap + "()";
             for (var ownerKey : program.supertypeClosure(field.ownerKey())) {
-                List<String> candidateAccessors = List.of(
-                        ownerKey + "#" + field.name() + "()",
-                        ownerKey + "#get" + cap + "()",
-                        ownerKey + "#is" + cap + "()"
-                );
-                for (String acc : candidateAccessors) {
-                    if (!program.refsByTarget.getOrDefault(acc, List.of()).isEmpty()) {
-                        return true;
-                    }
+                if (!program.refsByTarget.getOrDefault(ownerKey + directSuffix, List.of()).isEmpty()
+                        || !program.refsByTarget.getOrDefault(ownerKey + getSuffix, List.of()).isEmpty()
+                        || !program.refsByTarget.getOrDefault(ownerKey + isSuffix, List.of()).isEmpty()) {
+                    return true;
                 }
             }
         }
@@ -120,7 +136,7 @@ public final class InertConfigFieldRule {
     }
 
     private static Set<String> collectReferencedPropertyKeys(Program program) {
-        var keys = new TreeSet<String>();
+        var keys = new HashSet<String>();
         for (var entry : program.declsByKey.values()) {
             for (var a : entry.decl().annotations()) {
                 if (PROPERTY_REF_ANNOTATIONS.contains(a.fqName())) {
@@ -148,18 +164,26 @@ public final class InertConfigFieldRule {
         return keys;
     }
 
-    private static boolean isReferencedByPropertyAnnotation(Program program, DeclFact field, Set<String> refKeys) {
+    private static boolean isReferencedByPropertyAnnotation(
+            Program program,
+            DeclFact field,
+            Set<String> refKeys,
+            Map<String, List<String>> ownerPrefixesCache
+    ) {
         if (refKeys.isEmpty() || field.ownerKey() == null) return false;
-        var owner = program.declsByKey.get(field.ownerKey());
-        if (owner == null) return false;
-        var prefixes = new ArrayList<String>();
-        for (var a : owner.decl().annotations()) {
-            if (a.simpleName().equals("ConfigurationProperties") || a.simpleName().equals("ConfigMapping")) {
-                for (var arg : a.stringArgs()) {
-                    if (!arg.isEmpty()) prefixes.add(arg.toLowerCase(Locale.ROOT));
+        var prefixes = ownerPrefixesCache.computeIfAbsent(field.ownerKey(), ownerKey -> {
+            var owner = program.declsByKey.get(ownerKey);
+            if (owner == null) return List.of();
+            var list = new ArrayList<String>();
+            for (var a : owner.decl().annotations()) {
+                if (a.simpleName().equals("ConfigurationProperties") || a.simpleName().equals("ConfigMapping")) {
+                    for (var arg : a.stringArgs()) {
+                        if (!arg.isEmpty()) list.add(arg.toLowerCase(Locale.ROOT));
+                    }
                 }
             }
-        }
+            return list.isEmpty() ? List.of() : list;
+        });
         if (prefixes.isEmpty()) return false;
         var lowerName = field.name().toLowerCase(Locale.ROOT);
         var kebabName = toKebabCase(field.name());

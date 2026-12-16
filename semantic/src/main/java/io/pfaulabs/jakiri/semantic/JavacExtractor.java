@@ -1,40 +1,34 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.util.JavacTask;
-import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
-import java.io.File;
+import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BatchResult;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BuildGraph;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.SubgraphRequest;
+import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
+import io.pfaulabs.jakiri.semantic.JavacOptions.SourceEntry;
 import java.io.IOException;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Stream;
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
 
 /**
- * Runs {@link JavacTask} across every unit of a {@link BuildModel} in topological order
- * using an in-memory file manager, extracting deterministic {@link ProgramFacts} without
- * writing into the analyzed project.
+ * Runs javac across every unit of a {@link BuildModel} in topological order using an in-memory
+ * file manager, extracting deterministic {@link ProgramFacts} without writing into the analyzed
+ * project.
  */
 public final class JavacExtractor {
-    private static final int MAX_REPORTED_ERRORS = 30;
-    private static final int HOST_JAVA_FEATURE = Runtime.version().feature();
-
     private JavacExtractor() {}
 
     public static ProgramFacts extract(
@@ -42,38 +36,52 @@ public final class JavacExtractor {
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
     ) {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            throw new IllegalStateException(
-                    "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
-            );
-        }
-        var notes = new ArrayList<String>();
-        var unitFacts = new ArrayList<UnitFacts>();
-        var allStringLiteralFqNames = new TreeSet<String>();
-        try {
-            runAllUnits(compiler, model, fileOverrides, deletedFiles, true, unitFacts, allStringLiteralFqNames, notes);
-        } catch (IOException e) {
-            throw new IllegalStateException("Cannot create JPMS scratch directory: " + e.getMessage(), e);
-        }
+        return extractWithCache(model, fileOverrides, deletedFiles, UnitCache.defaultInstance());
+    }
 
-        var externalRefs = ExternalScanner.scan(model, allStringLiteralFqNames);
-        unitFacts.sort(Comparator.comparing(UnitFacts::unitId));
-        return new ProgramFacts(
-                unitFacts,
-                model.usedByExcluded(),
-                model.mainClasses(),
-                model.manifestClasses(),
-                externalRefs,
-                notes
-        );
+    static ProgramFacts extractWithCache(
+            BuildModel model,
+            Map<Path, String> fileOverrides,
+            Set<Path> deletedFiles,
+            UnitCache cache
+    ) {
+        JavaCompiler compiler = requireCompiler();
+        var normOverrides = normalizeOverrides(fileOverrides);
+        var normDeleted = normalizeDeleted(deletedFiles);
+        var graph = BuildGraph.of(model.units());
+        var runCaches = new RunCaches();
+        var activeCache = normOverrides.isEmpty() && normDeleted.isEmpty() && cache != null && cache.isEnabled()
+                ? cache
+                : null;
+
+        BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                compiler,
+                model.rootDir(),
+                graph.ordered(),
+                graph.byId(),
+                graph.directDeps(),
+                graph.reverseDeps(),
+                graph.transDeps(),
+                graph.hasCycle(),
+                Map.of(),
+                null,
+                normOverrides,
+                normDeleted,
+                true,
+                false,
+                false,
+                activeCache,
+                runCaches,
+                isFullApMode()
+        ));
+        return assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
     }
 
     /**
-     * Fast diagnostics-only compilation over an in-memory source overlay, used by {@code jakiri fix}
-     * to verify candidate edits and bisect breaking changes without touching disk or Gradle.
+     * Fast diagnostics-only compilation over an in-memory source overlay, used to verify candidate
+     * edits without touching disk or Gradle.
      */
-    public static List<String> diagnose(
+    static List<String> diagnose(
             BuildModel model,
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
@@ -82,565 +90,404 @@ public final class JavacExtractor {
         if (compiler == null) {
             return List.of("No system Java compiler available");
         }
+        var normOverrides = normalizeOverrides(fileOverrides);
+        var normDeleted = normalizeDeleted(deletedFiles);
+        var graph = BuildGraph.of(model.units());
+        var runCaches = new RunCaches();
         try {
-            runAllUnits(compiler, model, fileOverrides, deletedFiles, false, null, null, new ArrayList<>());
+            JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                    compiler,
+                    model.rootDir(),
+                    graph.ordered(),
+                    graph.byId(),
+                    graph.directDeps(),
+                    graph.reverseDeps(),
+                    graph.transDeps(),
+                    graph.hasCycle(),
+                    Map.of(),
+                    null,
+                    normOverrides,
+                    normDeleted,
+                    false,
+                    false,
+                    false,
+                    null,
+                    runCaches,
+                    isFullApMode()
+            ));
             return List.of();
         } catch (CompilationException ce) {
             return ce.errors();
-        } catch (IOException e) {
-            return List.of("Cannot create JPMS scratch directory: " + e.getMessage());
+        } catch (IllegalStateException ise) {
+            if (ise.getCause() instanceof IOException ioe) {
+                return List.of("Cannot create JPMS scratch directory: " + ioe.getMessage());
+            }
+            throw ise;
         }
     }
 
-    private static void runAllUnits(
-            JavaCompiler compiler,
-            BuildModel model,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles,
-            boolean extractFacts,
-            List<UnitFacts> unitFactsOut,
-            Set<String> stringLiteralsOut,
-            List<String> notes
-    ) throws IOException {
-        var byId = indexById(model.units());
-        var directDeps = buildDirectDeps(model.units(), byId);
-        var ordered = topologicalOrder(byId, directDeps);
-        var jpmsScratch = hasAnyModuleInfo(ordered, deletedFiles)
-                ? Files.createTempDirectory("jakiri-jpms-")
-                : null;
-        try {
-            var unitBytecode = new TreeMap<String, Map<String, byte[]>>();
-            var unitClassDirs = new TreeMap<String, Path>();
-
-            for (var unit : ordered) {
-                var depIds = transitiveDependencyIds(unit.unitId(), directDeps);
-                var upstream = new TreeMap<String, byte[]>();
-                var upstreamDirs = new ArrayList<Path>();
-                for (var depId : depIds) {
-                    var bc = unitBytecode.get(depId);
-                    if (bc != null) upstream.putAll(bc);
-                    var dir = unitClassDirs.get(depId);
-                    if (dir != null) upstreamDirs.add(dir);
-                }
-
-                var res = runUnit(
-                        compiler, model.rootDir(), unit, upstream, upstreamDirs,
-                        fileOverrides, deletedFiles, extractFacts, notes
-                );
-                unitBytecode.put(unit.unitId(), res.bytecode());
-                if (jpmsScratch != null && !res.bytecode().isEmpty()) {
-                    unitClassDirs.put(unit.unitId(), writeExplodedClasses(jpmsScratch, unit.unitId(), res.bytecode()));
-                }
-                if (extractFacts && res.facts() != null) {
-                    unitFactsOut.add(res.facts());
-                    stringLiteralsOut.addAll(res.stringLiteralFqNames());
-                }
-            }
-        } finally {
-            if (jpmsScratch != null) {
-                deleteRecursively(jpmsScratch);
-            }
-        }
+    /**
+     * Opens a reusable incremental extraction session over {@code model}. The initial whole-program
+     * extraction retains baseline per-unit sources, facts, and non-leaf bytecode indices so
+     * subsequent {@link Session#diagnose} and {@link Session#reextract} calls only recompile the
+     * affected unit subgraph.
+     */
+    public static Session openSession(BuildModel model) {
+        return openSessionWithCache(model, UnitCache.defaultInstance());
     }
 
-    private record UnitExtractionResult(
-            UnitFacts facts,
-            Map<String, byte[]> bytecode,
-            Set<String> stringLiteralFqNames
-    ) {}
+    static Session openSessionWithCache(BuildModel model, UnitCache cache) {
+        JavaCompiler compiler = requireCompiler();
+        var graph = BuildGraph.of(model.units());
+        var runCaches = new RunCaches();
+        var activeCache = cache != null && cache.isEnabled() ? cache : null;
+        boolean fullAp = isFullApMode();
 
-    private record SourceEntry(
-            Path path,
-            String relPath,
-            String content,
-            boolean generated,
-            JavaFileObject fileObject
-    ) {}
-
-    private static UnitExtractionResult runUnit(
-            JavaCompiler compiler,
-            Path rootDir,
-            UnitModel unit,
-            Map<String, byte[]> upstreamClasses,
-            List<Path> upstreamClassDirs,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles,
-            boolean extractFacts,
-            List<String> notes
-    ) {
-        var sources = collectUnitSources(rootDir, unit, fileOverrides, deletedFiles);
-        if (sources.isEmpty()) {
-            UnitFacts emptyFacts = extractFacts ? emptyUnitFacts(unit) : null;
-            return new UnitExtractionResult(emptyFacts, Map.of(), Set.of());
-        }
-
-        var effectiveRel = effectiveRelease(unit);
-        var moduleInfoEntries = sources.stream()
-                .filter(s -> s.path().getFileName().toString().equals("module-info.java"))
-                .toList();
-        var compileModuleInfo = !moduleInfoEntries.isEmpty() && (effectiveRel == null || effectiveRel >= 9);
-        var compileSources = compileModuleInfo
-                ? sources
-                : sources.stream().filter(s -> !s.path().getFileName().toString().equals("module-info.java")).toList();
-        if (compileSources.isEmpty()) {
-            UnitFacts emptyFacts = extractFacts ? emptyUnitFacts(unit) : null;
-            return new UnitExtractionResult(emptyFacts, Map.of(), Set.of());
-        }
-        var diagnostics = new DiagnosticCollector<JavaFileObject>();
-        var stdFm = compiler.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8);
-
-        try (var fm = new InMemoryFileManager(stdFm, compileModuleInfo ? Map.of() : upstreamClasses)) {
-            var options = buildCompilerOptions(unit, compileModuleInfo, upstreamClassDirs, notes);
-            var compilationUnits = compileSources.stream().map(SourceEntry::fileObject).toList();
-            var prevOut = System.out;
-            System.setOut(System.err);
-            try {
-                var task = (JavacTask) compiler.getTask(java.io.Writer.nullWriter(), fm, diagnostics, options, null, compilationUnits);
-
-                var parsed = task.parse();
-                task.analyze();
-
-                var errors = collectErrors(rootDir, diagnostics);
-                if (!errors.isEmpty()) {
-                    throw new CompilationException(
-                            "javac failed for unit " + unit.unitId() + " with " + errors.size() + " error(s)",
-                            errors
-                    );
-                }
-
-                UnitFacts uf = null;
-                Set<String> stringLiteralFqNames = Set.of();
-                if (extractFacts) {
-                    var byUri = new TreeMap<String, SourceEntry>();
-                    for (var se : sources) {
-                        byUri.put(se.fileObject().toUri().toString(), se);
-                    }
-
-                    // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
-                    var trees = Trees.instance(task);
-                    var extractor = new AstExtractor(trees, task.getElements(), task.getTypes());
-                    var collector = new AstExtractor.Collector();
-                    if (!compileModuleInfo && !moduleInfoEntries.isEmpty()) {
-                        parseDeferredModuleInfo(moduleInfoEntries, collector);
-                    }
-
-                    for (var cu : parsed) {
-                        var uri = cu.getSourceFile().toUri().toString();
-                        var se = byUri.get(uri);
-                        if (se != null) {
-                            extractor.extractFile(cu, se.relPath(), se.content(), unit.isTest(), se.generated(), collector);
-                        } else {
-                            var genContent = readCharContentSafe(cu.getSourceFile());
-                            var genPath = "generated/" + cu.getSourceFile().getName();
-                            extractor.extractFile(cu, genPath, genContent, unit.isTest(), true, collector);
-                        }
-                    }
-
-                    collector.files.sort(Comparator.comparing(Facts.FileFact::path));
-                    collector.declarations.sort(Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos));
-
-                    var traits = detectTraits(unit);
-                    uf = new UnitFacts(
-                            unit.unitId(),
-                            unit.projectPath(),
-                            unit.sourceSet(),
-                            unit.isTest(),
-                            unit.isLibrary(),
-                            traits.hasReflectiveSerializer(),
-                            traits.hasDaggerOrGuice(),
-                            collector.hasModuleInfo,
-                            collector.jpmsExportedPackages,
-                            collector.jpmsServiceProviders,
-                            collector.files,
-                            collector.declarations,
-                            collector.references,
-                            collector.calls,
-                            collector.catches,
-                            collector.blockingCalls,
-                            collector.timeCalls,
-                            collector.packageDeps,
-                            collector.configClassFqNames,
-                            collector.throwSites,
-                            collector.messageMatches
-                    );
-                    stringLiteralFqNames = collector.stringLiteralFqNames;
-                }
-
-                // Generate in-memory .class files so downstream units compile against this unit.
-                task.generate();
-                errors = collectErrors(rootDir, diagnostics);
-                if (!errors.isEmpty()) {
-                    throw new CompilationException(
-                            "javac code generation failed for unit " + unit.unitId(),
-                            errors
-                    );
-                }
-
-                return new UnitExtractionResult(uf, fm.compiledClasses(), stringLiteralFqNames);
-            } finally {
-                System.setOut(prevOut);
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to compile unit " + unit.unitId() + ": " + e.getMessage(), e);
-        }
-    }
-
-    private static List<SourceEntry> collectUnitSources(
-            Path rootDir,
-            UnitModel unit,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles
-    ) {
-        Charset charset = Charset.forName(unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding());
-        Map<Path, Boolean> discovered = new TreeMap<>();
-        for (Path dir : unit.javaDirs()) {
-            collectJavaFiles(dir, false, discovered);
-        }
-        for (Path dir : unit.generatedDirs()) {
-            collectJavaFiles(dir, true, discovered);
-        }
-
-        List<SourceEntry> entries = new ArrayList<>();
-        for (Map.Entry<Path, Boolean> e : discovered.entrySet()) {
-            Path abs = e.getKey().toAbsolutePath().normalize();
-            if (deletedFiles.contains(abs)) {
-                continue;
-            }
-            String content;
-            if (fileOverrides.containsKey(abs)) {
-                content = fileOverrides.get(abs);
-            } else {
-                try {
-                    content = Files.readString(abs, charset);
-                } catch (IOException ex) {
-                    throw new IllegalStateException("Cannot read source file " + abs + ": " + ex.getMessage(), ex);
-                }
-            }
-            // Normalize BOM and CRLF -> LF so javac offsets match FixEdits LF offsets identically.
-            if (!content.isEmpty() && content.charAt(0) == '\uFEFF') {
-                content = content.substring(1);
-            }
-            if (content.contains("\r\n")) {
-                content = content.replace("\r\n", "\n");
-            }
-            String rel = relativePath(rootDir, abs);
-            JavaFileObject jfo = InMemoryFileManager.inMemorySource(abs.toUri(), content);
-            entries.add(new SourceEntry(abs, rel, content, e.getValue(), jfo));
-        }
-        return entries;
-    }
-
-    private static void collectJavaFiles(Path dir, boolean generated, Map<Path, Boolean> out) {
-        if (!Files.isDirectory(dir)) {
-            return;
-        }
-        try (Stream<Path> walk = Files.walk(dir)) {
-            walk.filter(Files::isRegularFile)
-                    .filter(p -> p.getFileName().toString().endsWith(".java"))
-                    .sorted()
-                    .forEach(p -> out.putIfAbsent(p.toAbsolutePath().normalize(), generated));
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static List<String> buildCompilerOptions(
-            UnitModel unit,
-            boolean unitHasModuleInfo,
-            List<Path> upstreamClassDirs,
-            List<String> notes
-    ) {
-        var opts = new ArrayList<String>();
-        opts.add("-encoding");
-        opts.add(unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding());
-        opts.add("-Xlint:none");
-
-        var release = unit.release();
-        if (release != null) {
-            if (release < 8) {
-                notes.add("unit " + unit.unitId() + " targets Java " + release + "; analyzing with --release 8");
-                release = 8;
-            } else if (release > HOST_JAVA_FEATURE) {
-                notes.add("unit " + unit.unitId() + " targets Java " + release
-                        + " but jakiri runs on Java " + HOST_JAVA_FEATURE + "; analyzing with --release " + HOST_JAVA_FEATURE);
-                release = HOST_JAVA_FEATURE;
-            }
-            opts.add("--release");
-            opts.add(Integer.toString(release));
-        } else if (unit.sourceCompatibility() != null && !unit.sourceCompatibility().isBlank()) {
-            var parsed = parseJavaVersion(unit.sourceCompatibility());
-            if (parsed != null && parsed >= 8 && parsed <= HOST_JAVA_FEATURE) {
-                var hasAddExports = unit.compilerArgs().stream()
-                        .anyMatch(a -> a.startsWith("--add-exports") || a.startsWith("--add-opens"));
-                if (!hasAddExports) {
-                    opts.add("--release");
-                    opts.add(Integer.toString(parsed));
-                }
-            }
-        }
-
-        var cp = new ArrayList<String>();
-        if (unitHasModuleInfo) {
-            for (var dir : upstreamClassDirs) {
-                if (Files.isDirectory(dir)) cp.add(dir.toString());
-            }
-        }
-        for (var p : unit.classpath()) {
-            if (Files.exists(p)) {
-                cp.add(p.toString());
-            }
-        }
-        if (!cp.isEmpty()) {
-            opts.add(unitHasModuleInfo ? "--module-path" : "-classpath");
-            opts.add(String.join(File.pathSeparator, cp));
-        }
-
-        List<String> ap = new ArrayList<>();
-        for (Path p : unit.annotationProcessorPath()) {
-            if (Files.exists(p)) {
-                ap.add(p.toString());
-            }
-        }
-        if (!ap.isEmpty()) {
-            opts.add("-processorpath");
-            opts.add(String.join(File.pathSeparator, ap));
-            opts.add("-proc:full");
-        } else {
-            opts.add("-proc:none");
-        }
-
-        for (String arg : unit.compilerArgs()) {
-            if (!arg.equals("-Werror") && !arg.startsWith("-Xlint")) {
-                opts.add(arg);
-            }
-        }
-        return opts;
-    }
-
-    private static Integer effectiveRelease(UnitModel unit) {
-        if (unit.release() != null) return unit.release();
-        var raw = unit.targetCompatibility() != null ? unit.targetCompatibility() : unit.sourceCompatibility();
-        return raw != null ? parseJavaVersion(raw) : null;
-    }
-
-    private static void parseDeferredModuleInfo(List<SourceEntry> entries, AstExtractor.Collector out) {
-        out.hasModuleInfo = true;
-        var exportPat = java.util.regex.Pattern.compile("\\b(?:exports|opens)\\s+([a-zA-Z0-9_.]+)");
-        var providesPat = java.util.regex.Pattern.compile("\\bprovides\\s+([a-zA-Z0-9_.]+)\\s+with\\s+([^;]+);");
-        for (var e : entries) {
-            var stripped = e.content().replaceAll("/\\*[\\s\\S]*?\\*/", "").replaceAll("//[^\n]*", "");
-            var m = exportPat.matcher(stripped);
-            while (m.find()) {
-                out.jpmsExportedPackages.add(m.group(1));
-            }
-            var pm = providesPat.matcher(stripped);
-            while (pm.find()) {
-                out.jpmsServiceProviders.add(pm.group(1));
-                for (var impl : pm.group(2).split(",")) {
-                    var t = impl.trim();
-                    if (!t.isEmpty()) out.jpmsServiceProviders.add(t);
-                }
-            }
-        }
-    }
-
-    private static Integer parseJavaVersion(String raw) {
-        String s = raw.trim();
-        if (s.startsWith("1.")) {
-            s = s.substring(2);
-        }
-        int dot = s.indexOf('.');
-        if (dot >= 0) {
-            s = s.substring(0, dot);
-        }
-        try {
-            return Integer.parseInt(s);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private static List<String> collectErrors(Path rootDir, DiagnosticCollector<JavaFileObject> diagnostics) {
-        List<String> errors = new ArrayList<>();
-        for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
-            if (d.getKind() == Diagnostic.Kind.ERROR) {
-                String loc = "<compiler>";
-                if (d.getSource() != null) {
-                    var uri = d.getSource().toUri();
-                    var fileLabel = "file".equals(uri.getScheme())
-                            ? relativePath(rootDir, Path.of(uri))
-                            : d.getSource().getName();
-                    loc = fileLabel + ":" + d.getLineNumber() + ":" + d.getColumnNumber();
-                }
-                errors.add(loc + ": " + d.getMessage(Locale.ROOT));
-                if (errors.size() >= MAX_REPORTED_ERRORS) {
-                    break;
-                }
-            }
-        }
-        return errors;
-    }
-
-    private static boolean hasAnyModuleInfo(List<UnitModel> units, Set<Path> deletedFiles) {
-        for (var u : units) {
-            for (var dir : u.javaDirs()) {
-                var mi = dir.resolve("module-info.java").toAbsolutePath().normalize();
-                if (Files.isRegularFile(mi) && !deletedFiles.contains(mi)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static Map<String, UnitModel> indexById(List<UnitModel> units) {
-        var map = new TreeMap<String, UnitModel>();
-        for (var u : units) {
-            map.put(u.unitId(), u);
-        }
-        return map;
-    }
-
-    private static Map<String, Set<String>> buildDirectDeps(List<UnitModel> units, Map<String, UnitModel> byId) {
-        var deps = new TreeMap<String, Set<String>>();
-        for (var u : units) {
-            var d = new TreeSet<String>();
-            for (var dep : u.dependencies()) {
-                if (byId.containsKey(dep) && !dep.equals(u.unitId())) {
-                    d.add(dep);
-                }
-            }
-            if (!u.sourceSet().equals("main")) {
-                var ownMain = u.projectPath() + "/main";
-                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) {
-                    d.add(ownMain);
-                }
-            }
-            deps.put(u.unitId(), d);
-        }
-        return deps;
-    }
-
-    private static Set<String> transitiveDependencyIds(String unitId, Map<String, Set<String>> directDeps) {
-        var needed = new TreeSet<String>();
-        var queue = new ArrayList<>(directDeps.getOrDefault(unitId, Set.of()));
-        while (!queue.isEmpty()) {
-            var dep = queue.remove(queue.size() - 1);
-            if (!needed.add(dep)) {
-                continue;
-            }
-            queue.addAll(directDeps.getOrDefault(dep, Set.of()));
-        }
-        return needed;
-    }
-
-    private static Path writeExplodedClasses(Path scratchRoot, String unitId, Map<String, byte[]> bytecode) {
-        var safe = unitId.replace(':', '_').replace('/', '_');
-        var outDir = scratchRoot.resolve(safe);
-        try {
-            Files.createDirectories(outDir);
-            for (var e : bytecode.entrySet()) {
-                var rel = e.getKey().replace('.', '/') + ".class";
-                var target = outDir.resolve(rel);
-                if (target.getParent() != null) Files.createDirectories(target.getParent());
-                Files.write(target, e.getValue());
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("Cannot write JPMS class cache for " + unitId + ": " + e.getMessage(), e);
-        }
-        return outDir;
-    }
-
-    private static void deleteRecursively(Path dir) {
-        try (var walk = Files.walk(dir)) {
-            walk.sorted(Comparator.reverseOrder()).forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                }
-            });
-        } catch (IOException ignored) {
-        }
-    }
-
-    private static List<UnitModel> topologicalOrder(
-            Map<String, UnitModel> byId,
-            Map<String, Set<String>> deps
-    ) {
-        var result = new ArrayList<UnitModel>(byId.size());
-        var emitted = new TreeSet<String>();
-        while (result.size() < byId.size()) {
-            String ready = null;
-            for (var id : byId.keySet()) {
-                if (emitted.contains(id)) continue;
-                if (emitted.containsAll(deps.get(id))) {
-                    ready = id;
-                    break;
-                }
-            }
-            if (ready == null) {
-                // Break any cycle deterministically by unitId
-                for (var id : byId.keySet()) {
-                    if (!emitted.contains(id)) {
-                        ready = id;
-                        break;
-                    }
-                }
-            }
-            emitted.add(ready);
-            result.add(byId.get(ready));
-        }
-        return result;
-    }
-
-    private record ClasspathTraits(
-            boolean hasReflectiveSerializer,
-            boolean hasDaggerOrGuice
-    ) {}
-
-    private static ClasspathTraits detectTraits(UnitModel unit) {
-        boolean reflective = false;
-        boolean daggerOrGuice = false;
-        List<Path> all = new ArrayList<>(unit.classpath());
-        all.addAll(unit.annotationProcessorPath());
-        for (Path p : all) {
-            String name = p.getFileName() == null ? "" : p.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (name.contains("jackson-databind") || name.contains("gson-") || name.contains("moshi-")
-                    || name.contains("hibernate-core") || name.contains("jakarta.persistence")
-                    || name.contains("javax.persistence") || name.contains("spring-data-")) {
-                reflective = true;
-            }
-            if (name.startsWith("dagger-") || name.startsWith("guice-")) {
-                daggerOrGuice = true;
-            }
-        }
-        return new ClasspathTraits(reflective, daggerOrGuice);
-    }
-
-    private static UnitFacts emptyUnitFacts(UnitModel unit) {
-        ClasspathTraits t = detectTraits(unit);
-        return new UnitFacts(
-                unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(),
-                false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), Set.of(), List.of(), List.of()
+        BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                compiler,
+                model.rootDir(),
+                graph.ordered(),
+                graph.byId(),
+                graph.directDeps(),
+                graph.reverseDeps(),
+                graph.transDeps(),
+                graph.hasCycle(),
+                Map.of(),
+                null,
+                Map.of(),
+                Set.of(),
+                true,
+                true,
+                true,
+                activeCache,
+                runCaches,
+                fullAp
+        ));
+        ProgramFacts initial = assembleProgramFacts(
+                model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes()
+        );
+        return new Session(
+                model,
+                compiler,
+                initial,
+                graph,
+                batch.sources(),
+                batch.indices(),
+                batch.unitFacts(),
+                batch.stringLiterals(),
+                batch.notes(),
+                runCaches,
+                fullAp
         );
     }
 
-    private static String relativePath(Path rootDir, Path abs) {
-        Path normRoot = rootDir.toAbsolutePath().normalize();
-        Path normAbs = abs.toAbsolutePath().normalize();
-        if (normAbs.startsWith(normRoot)) {
-            return normRoot.relativize(normAbs).toString().replace('\\', '/');
+    /**
+     * Immutable baseline compilation session supporting fast affected-subgraph diagnostics and
+     * incremental fact re-extraction over in-memory overlays.
+     */
+    public static final class Session {
+        private final BuildModel model;
+        private final JavaCompiler compiler;
+        private final ProgramFacts initialFacts;
+        private final BuildGraph graph;
+        private final Map<String, List<SourceEntry>> baseSources;
+        private final Map<String, UnitIndex> baseIndices;
+        private final Map<String, UnitFacts> baseUnitFacts;
+        private final Map<String, Set<String>> baseStringLiterals;
+        private final Map<String, List<String>> baseNotes;
+        private final Map<Path, Set<String>> pathToUnitIds;
+        private final Map<String, List<Path>> normalizedSourceDirs;
+        private final RunCaches runCaches;
+        private final boolean fullApMode;
+
+        private Session(
+                BuildModel model,
+                JavaCompiler compiler,
+                ProgramFacts initialFacts,
+                BuildGraph graph,
+                Map<String, List<SourceEntry>> baseSources,
+                Map<String, UnitIndex> baseIndices,
+                Map<String, UnitFacts> baseUnitFacts,
+                Map<String, Set<String>> baseStringLiterals,
+                Map<String, List<String>> baseNotes,
+                RunCaches runCaches,
+                boolean fullApMode
+        ) {
+            this.model = model;
+            this.compiler = compiler;
+            this.initialFacts = initialFacts;
+            this.graph = graph;
+            this.baseSources = baseSources;
+            this.baseIndices = baseIndices;
+            this.baseUnitFacts = baseUnitFacts;
+            this.baseStringLiterals = baseStringLiterals;
+            this.baseNotes = baseNotes;
+            this.runCaches = runCaches;
+            this.fullApMode = fullApMode;
+
+            var pMap = new TreeMap<Path, Set<String>>();
+            for (var e : baseSources.entrySet()) {
+                for (var se : e.getValue()) {
+                    pMap.computeIfAbsent(se.path(), k -> new TreeSet<>()).add(e.getKey());
+                }
+            }
+            this.pathToUnitIds = pMap;
+
+            var dirMap = new TreeMap<String, List<Path>>();
+            for (var u : graph.ordered()) {
+                var dirs = new ArrayList<Path>(u.javaDirs().size() + u.generatedDirs().size());
+                for (var d : u.javaDirs()) {
+                    dirs.add(d.toAbsolutePath().normalize());
+                }
+                for (var d : u.generatedDirs()) {
+                    dirs.add(d.toAbsolutePath().normalize());
+                }
+                dirMap.put(u.unitId(), List.copyOf(dirs));
+            }
+            this.normalizedSourceDirs = dirMap;
         }
-        return normAbs.toString().replace('\\', '/');
+
+        public ProgramFacts initialFacts() {
+            return initialFacts;
+        }
+
+        public List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
+            var normOverrides = normalizeOverrides(fileOverrides);
+            var normDeleted = normalizeDeleted(deletedFiles);
+            var affected = computeAffectedUnits(normOverrides, normDeleted);
+            if (affected.isEmpty()) {
+                return List.of();
+            }
+            var sub = buildAffectedSubgraph(affected);
+            try {
+                JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                        compiler,
+                        model.rootDir(),
+                        sub.ordered(),
+                        graph.byId(),
+                        sub.directDeps(),
+                        sub.reverseDeps(),
+                        graph.transDeps(),
+                        graph.hasCycle(),
+                        baseIndices,
+                        baseSources,
+                        normOverrides,
+                        normDeleted,
+                        false,
+                        false,
+                        false,
+                        null,
+                        runCaches,
+                        fullApMode
+                ));
+                return List.of();
+            } catch (CompilationException ce) {
+                return ce.errors();
+            } catch (IllegalStateException ise) {
+                if (ise.getCause() instanceof IOException ioe) {
+                    return List.of("Cannot create JPMS scratch directory: " + ioe.getMessage());
+                }
+                throw ise;
+            }
+        }
+
+        public ProgramFacts reextract(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
+            var normOverrides = normalizeOverrides(fileOverrides);
+            var normDeleted = normalizeDeleted(deletedFiles);
+            var affected = computeAffectedUnits(normOverrides, normDeleted);
+            if (affected.isEmpty()) {
+                return initialFacts;
+            }
+            var sub = buildAffectedSubgraph(affected);
+            BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                    compiler,
+                    model.rootDir(),
+                    sub.ordered(),
+                    graph.byId(),
+                    sub.directDeps(),
+                    sub.reverseDeps(),
+                    graph.transDeps(),
+                    graph.hasCycle(),
+                    baseIndices,
+                    baseSources,
+                    normOverrides,
+                    normDeleted,
+                    true,
+                    false,
+                    false,
+                    null,
+                    runCaches,
+                    fullApMode
+            ));
+
+            var mergedFacts = new TreeMap<String, UnitFacts>(baseUnitFacts);
+            var mergedLiterals = new TreeMap<String, Set<String>>(baseStringLiterals);
+            var mergedNotes = new TreeMap<String, List<String>>(baseNotes);
+            for (String id : affected) {
+                mergedFacts.remove(id);
+                mergedLiterals.remove(id);
+                mergedNotes.remove(id);
+            }
+            mergedFacts.putAll(batch.unitFacts());
+            mergedLiterals.putAll(batch.stringLiterals());
+            mergedNotes.putAll(batch.notes());
+
+            return assembleProgramFacts(model, graph.ordered(), mergedFacts, mergedLiterals, mergedNotes);
+        }
+
+        private Set<String> computeAffectedUnits(Map<Path, String> normOverrides, Set<Path> normDeleted) {
+            if (normOverrides.isEmpty() && normDeleted.isEmpty()) {
+                return Set.of();
+            }
+            var directlyAffected = new TreeSet<String>();
+            var changedPaths = new TreeSet<Path>();
+            changedPaths.addAll(normOverrides.keySet());
+            changedPaths.addAll(normDeleted);
+
+            for (Path p : changedPaths) {
+                Set<String> known = pathToUnitIds.get(p);
+                if (known != null) {
+                    directlyAffected.addAll(known);
+                }
+                for (var e : normalizedSourceDirs.entrySet()) {
+                    if (directlyAffected.contains(e.getKey())) {
+                        continue;
+                    }
+                    for (Path dir : e.getValue()) {
+                        if (p.startsWith(dir)) {
+                            directlyAffected.add(e.getKey());
+                            break;
+                        }
+                    }
+                }
+            }
+            if (directlyAffected.isEmpty()) {
+                return Set.of();
+            }
+
+            var closure = new TreeSet<String>();
+            Deque<String> queue = new ArrayDeque<>(directlyAffected);
+            while (!queue.isEmpty()) {
+                String id = queue.poll();
+                if (!closure.add(id)) {
+                    continue;
+                }
+                for (String dependent : graph.reverseDeps().getOrDefault(id, Set.of())) {
+                    if (!closure.contains(dependent)) {
+                        queue.add(dependent);
+                    }
+                }
+            }
+            return closure;
+        }
+
+        private AffectedSubgraph buildAffectedSubgraph(Set<String> affected) {
+            var affectedOrdered = new ArrayList<UnitModel>(affected.size());
+            var subDirect = new TreeMap<String, Set<String>>();
+            var subReverse = new TreeMap<String, Set<String>>();
+            for (var u : graph.ordered()) {
+                String id = u.unitId();
+                if (!affected.contains(id)) {
+                    continue;
+                }
+                affectedOrdered.add(u);
+                var dSet = new TreeSet<String>();
+                for (String dep : graph.directDeps().getOrDefault(id, Set.of())) {
+                    if (affected.contains(dep)) {
+                        dSet.add(dep);
+                    }
+                }
+                subDirect.put(id, dSet);
+
+                var rSet = new TreeSet<String>();
+                for (String depOf : graph.reverseDeps().getOrDefault(id, Set.of())) {
+                    if (affected.contains(depOf)) {
+                        rSet.add(depOf);
+                    }
+                }
+                subReverse.put(id, rSet);
+            }
+            return new AffectedSubgraph(affectedOrdered, subDirect, subReverse);
+        }
     }
 
-    private static String readCharContentSafe(JavaFileObject jfo) {
-        try {
-            CharSequence cs = jfo.getCharContent(true);
-            return cs == null ? "" : cs.toString();
-        } catch (IOException ignored) {
-            return "";
+    private record AffectedSubgraph(
+            List<UnitModel> ordered,
+            Map<String, Set<String>> directDeps,
+            Map<String, Set<String>> reverseDeps
+    ) {}
+
+    private static JavaCompiler requireCompiler() {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException(
+                    "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
+            );
         }
+        return compiler;
+    }
+
+    private static ProgramFacts assembleProgramFacts(
+            BuildModel model,
+            List<UnitModel> ordered,
+            Map<String, UnitFacts> factsByUnit,
+            Map<String, Set<String>> literalsByUnit,
+            Map<String, List<String>> notesByUnit
+    ) {
+        var unitFacts = new ArrayList<UnitFacts>(ordered.size());
+        var allStringLiteralFqNames = new TreeSet<String>();
+        var allNotes = new ArrayList<String>();
+        for (var u : ordered) {
+            String id = u.unitId();
+            UnitFacts uf = factsByUnit.get(id);
+            if (uf != null) {
+                unitFacts.add(uf);
+            }
+            Set<String> lits = literalsByUnit.get(id);
+            if (lits != null) {
+                allStringLiteralFqNames.addAll(lits);
+            }
+            List<String> unitNotes = notesByUnit.get(id);
+            if (unitNotes != null) {
+                allNotes.addAll(unitNotes);
+            }
+        }
+        var externalRefs = ExternalScanner.scan(model, allStringLiteralFqNames);
+        unitFacts.sort(Comparator.comparing(UnitFacts::unitId));
+        return new ProgramFacts(
+                unitFacts,
+                model.usedByExcluded(),
+                model.mainClasses(),
+                model.manifestClasses(),
+                externalRefs,
+                allNotes
+        );
+    }
+
+    private static boolean isFullApMode() {
+        String env = System.getenv("JAKIRI_FULL_AP");
+        return "1".equals(env) || "true".equalsIgnoreCase(env);
+    }
+
+    private static Map<Path, String> normalizeOverrides(Map<Path, String> fileOverrides) {
+        if (fileOverrides == null || fileOverrides.isEmpty()) {
+            return Map.of();
+        }
+        var out = new TreeMap<Path, String>();
+        for (var e : fileOverrides.entrySet()) {
+            out.put(e.getKey().toAbsolutePath().normalize(), e.getValue());
+        }
+        return out;
+    }
+
+    private static Set<Path> normalizeDeleted(Set<Path> deletedFiles) {
+        if (deletedFiles == null || deletedFiles.isEmpty()) {
+            return Set.of();
+        }
+        var out = new TreeSet<Path>();
+        for (Path p : deletedFiles) {
+            out.add(p.toAbsolutePath().normalize());
+        }
+        return out;
     }
 }

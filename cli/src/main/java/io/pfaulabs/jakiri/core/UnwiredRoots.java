@@ -2,9 +2,13 @@ package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
+import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
@@ -15,7 +19,15 @@ import java.util.regex.Pattern;
 final class UnwiredRoots {
     private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
-    private static final Set<String> INERT_ANNOTATION_PACKAGES = Set.of(
+    private static final Set<String> INERT_ANNOTATION_EXACT = Set.of(
+            "Override",
+            "Deprecated",
+            "SuppressWarnings",
+            "FunctionalInterface",
+            "SafeVarargs",
+            "Nullable",
+            "NonNull",
+            "NotNull",
             "java.lang",
             "org.jspecify.annotations",
             "org.jetbrains.annotations",
@@ -26,6 +38,18 @@ final class UnwiredRoots {
             "com.google.errorprone.annotations",
             "lombok"
     );
+
+    private static final String[] INERT_ANNOTATION_PREFIXES = {
+            "java.lang.",
+            "org.jspecify.annotations.",
+            "org.jetbrains.annotations.",
+            "edu.umd.cs.findbugs.annotations.",
+            "javax.annotation.",
+            "jakarta.annotation.",
+            "org.checkerframework.",
+            "com.google.errorprone.annotations.",
+            "lombok."
+    };
 
     private static final Set<String> KEEPING_INERT_ANNOTATIONS = Set.of(
             "jakarta.annotation.PostConstruct",
@@ -52,14 +76,23 @@ final class UnwiredRoots {
             "com.fasterxml.jackson.databind.annotation.JsonDeserialize"
     );
 
+    private static final Set<String> UNUSED_SUPPRESS_VALUES = Set.of(
+            "unused",
+            "all",
+            "UnusedVariable",
+            "UnusedMethod",
+            "UnusedNestedClass",
+            "UnusedDeclaration"
+    );
+
     private UnwiredRoots() {}
 
     static Set<String> computeRoots(Program program) {
-        Set<String> roots = new TreeSet<>();
+        Set<String> roots = new LinkedHashSet<>();
         ProgramFacts facts = program.facts;
         ExternalRefs ext = facts.externalRefs();
 
-        Set<String> namedRootClasses = new TreeSet<>();
+        Set<String> namedRootClasses = new HashSet<>();
         namedRootClasses.addAll(facts.mainClasses());
         namedRootClasses.addAll(facts.manifestClasses());
         namedRootClasses.addAll(ext.serviceProviders());
@@ -69,14 +102,44 @@ final class UnwiredRoots {
             namedRootClasses.addAll(u.jpmsServiceProviders());
         }
 
-        // Identify project-local annotations that are NOT meta-annotated by any framework
-        Set<String> inertProjectAnnotations = findInertProjectAnnotations(program);
+        // Single fused scan to collect:
+        // 1) project-local inert annotations (not meta-annotated by any framework)
+        // 2) classes containing a JVM cache-line padding block (>= 4 primitive pN/padN fields)
+        // 3) methods/fields referenced by string in JUnit @MethodSource/@FieldSource/@EnabledIf/@DisabledIf
+        Set<String> inertProjectAnnotations = new HashSet<>();
+        Map<String, Integer> paddingCounts = new HashMap<>();
+        Set<String> junitMethodRefs = new HashSet<>();
+        for (DeclEntry entry : program.declsByKey.values()) {
+            DeclFact d = entry.decl();
+            if (d.kind() == DeclKind.ANNOTATION) {
+                boolean activeAnnotation = false;
+                for (AnnotationFact a : d.annotations()) {
+                    if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
+                        activeAnnotation = true;
+                        break;
+                    }
+                }
+                if (!activeAnnotation) {
+                    inertProjectAnnotations.add(d.fqName());
+                }
+            }
+            if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
+                paddingCounts.merge(d.ownerKey(), 1, Integer::sum);
+            }
+            if (!d.annotations().isEmpty()) {
+                collectJunitReflectiveMemberRefs(program, d, junitMethodRefs);
+            }
+        }
 
-        // Precompute classes containing a JVM cache-line padding block (>= 4 primitive pN/padN fields)
-        Set<String> paddingOwnerKeys = findCacheLinePaddingOwners(program);
+        Set<String> paddingOwnerKeys = new HashSet<>();
+        for (var e : paddingCounts.entrySet()) {
+            if (e.getValue() >= 4) {
+                paddingOwnerKeys.add(e.getKey());
+            }
+        }
 
-        // Precompute methods/fields referenced by string in JUnit @MethodSource/@FieldSource/@EnabledIf/@DisabledIf
-        Set<String> junitMethodRefs = findJunitReflectiveMemberRefs(program);
+        // Precompute per-file @SuppressWarnings("unused") spans (empty for 99% of files)
+        Map<String, List<Pos>> unusedSuppressSpans = buildUnusedSuppressSpans(program);
 
         for (DeclEntry entry : program.declsByKey.values()) {
             UnitFacts u = entry.unit();
@@ -95,7 +158,7 @@ final class UnwiredRoots {
             }
 
             // 3. Published library API or public API used by excluded modules
-            if (isPublishedApi(program, entry)) {
+            if (program.isExternalApi(entry)) {
                 roots.add(d.key());
                 continue;
             }
@@ -134,7 +197,7 @@ final class UnwiredRoots {
             }
 
             // 9. Standard @SuppressWarnings("unused"), JVM cache-line padding fields, and JUnit reflective refs
-            if (hasSuppressUnused(program, d)
+            if (hasSuppressUnused(unusedSuppressSpans, d)
                     || isCacheLinePaddingField(d, paddingOwnerKeys)
                     || isJunitReflectiveMember(d, junitMethodRefs)) {
                 roots.add(d.key());
@@ -160,7 +223,7 @@ final class UnwiredRoots {
         }
         if (d.visibility() == Visibility.PROTECTED && d.ownerKey() != null) {
             DeclEntry owner = program.declsByKey.get(d.ownerKey());
-            return owner != null && !owner.decl().isFinal() && isPublishedApi(program, owner);
+            return owner != null && !owner.decl().isFinal() && program.isExternalApi(owner);
         }
         return false;
     }
@@ -191,28 +254,6 @@ final class UnwiredRoots {
         }
     }
 
-    private static Set<String> findInertProjectAnnotations(Program program) {
-        Set<String> inert = new TreeSet<>();
-
-        for (DeclEntry entry : program.declsByKey.values()) {
-            DeclFact d = entry.decl();
-            if (d.kind() != DeclKind.ANNOTATION) {
-                continue;
-            }
-            boolean activeAnnotation = false;
-            for (AnnotationFact a : d.annotations()) {
-                if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
-                    activeAnnotation = true;
-                    break;
-                }
-            }
-            if (!activeAnnotation) {
-                inert.add(d.fqName());
-            }
-        }
-        return inert;
-    }
-
     private static boolean hasFrameworkRootAnnotation(UnitFacts u, DeclFact d, Set<String> inertProjectAnnotations) {
         for (AnnotationFact a : d.annotations()) {
             String fq = a.fqName();
@@ -236,13 +277,11 @@ final class UnwiredRoots {
     }
 
     private static boolean isInertAnnotationFq(String fq) {
-        if (fq.equals("Override") || fq.equals("Deprecated") || fq.equals("SuppressWarnings")
-                || fq.equals("FunctionalInterface") || fq.equals("SafeVarargs")
-                || fq.equals("Nullable") || fq.equals("NonNull") || fq.equals("NotNull")) {
+        if (INERT_ANNOTATION_EXACT.contains(fq)) {
             return true;
         }
-        for (String pkg : INERT_ANNOTATION_PACKAGES) {
-            if (fq.equals(pkg) || fq.startsWith(pkg + ".")) {
+        for (String prefix : INERT_ANNOTATION_PREFIXES) {
+            if (fq.startsWith(prefix)) {
                 return true;
             }
         }
@@ -266,23 +305,6 @@ final class UnwiredRoots {
         return false;
     }
 
-    private static Set<String> findCacheLinePaddingOwners(Program program) {
-        var counts = new java.util.TreeMap<String, Integer>();
-        for (var entry : program.declsByKey.values()) {
-            var d = entry.decl();
-            if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
-                counts.merge(d.ownerKey(), 1, Integer::sum);
-            }
-        }
-        var owners = new TreeSet<String>();
-        for (var e : counts.entrySet()) {
-            if (e.getValue() >= 4) {
-                owners.add(e.getKey());
-            }
-        }
-        return owners;
-    }
-
     private static boolean isCacheLinePaddingField(DeclFact d, Set<String> paddingOwnerKeys) {
         if (!isPaddingFieldNameAndType(d)) {
             return false;
@@ -303,41 +325,36 @@ final class UnwiredRoots {
         return PADDING_FIELD_NAME.matcher(d.name()).matches();
     }
 
-    private static Set<String> findJunitReflectiveMemberRefs(Program program) {
-        var refs = new TreeSet<String>();
-        for (var entry : program.declsByKey.values()) {
-            var d = entry.decl();
-            var ownerFq = Program.isTypeDecl(d.kind()) ? d.fqName() : d.ownerFqName();
-            if (ownerFq == null || ownerFq.isEmpty()) continue;
-            for (var a : d.annotations()) {
-                var sn = a.simpleName();
-                if (!sn.equals("MethodSource") && !sn.equals("FieldSource")
-                        && !sn.equals("EnabledIf") && !sn.equals("DisabledIf")) {
-                    continue;
-                }
-                if (a.stringArgs().isEmpty() && sn.equals("MethodSource")) {
-                    addJunitRefForHierarchy(program, ownerFq, d.name(), refs);
-                    continue;
-                }
-                for (var raw : a.stringArgs()) {
-                    var cleaned = raw.trim();
-                    var paren = cleaned.indexOf('(');
-                    if (paren >= 0) cleaned = cleaned.substring(0, paren);
-                    if (cleaned.isEmpty()) continue;
-                    var hash = cleaned.indexOf('#');
-                    if (hash >= 0) {
-                        var targetClass = cleaned.substring(0, hash).replace('$', '.');
-                        var targetMember = cleaned.substring(hash + 1);
-                        if (!targetMember.isEmpty()) {
-                            addJunitRefForHierarchy(program, targetClass, targetMember, refs);
-                        }
-                    } else {
-                        addJunitRefForHierarchy(program, ownerFq, cleaned, refs);
+    private static void collectJunitReflectiveMemberRefs(Program program, DeclFact d, Set<String> refs) {
+        var ownerFq = Program.isTypeDecl(d.kind()) ? d.fqName() : d.ownerFqName();
+        if (ownerFq == null || ownerFq.isEmpty()) return;
+        for (var a : d.annotations()) {
+            var sn = a.simpleName();
+            if (!sn.equals("MethodSource") && !sn.equals("FieldSource")
+                    && !sn.equals("EnabledIf") && !sn.equals("DisabledIf")) {
+                continue;
+            }
+            if (a.stringArgs().isEmpty() && sn.equals("MethodSource")) {
+                addJunitRefForHierarchy(program, ownerFq, d.name(), refs);
+                continue;
+            }
+            for (var raw : a.stringArgs()) {
+                var cleaned = raw.trim();
+                var paren = cleaned.indexOf('(');
+                if (paren >= 0) cleaned = cleaned.substring(0, paren);
+                if (cleaned.isEmpty()) continue;
+                var hash = cleaned.indexOf('#');
+                if (hash >= 0) {
+                    var targetClass = cleaned.substring(0, hash).replace('$', '.');
+                    var targetMember = cleaned.substring(hash + 1);
+                    if (!targetMember.isEmpty()) {
+                        addJunitRefForHierarchy(program, targetClass, targetMember, refs);
                     }
+                } else {
+                    addJunitRefForHierarchy(program, ownerFq, cleaned, refs);
                 }
             }
         }
-        return refs;
     }
 
     private static void addJunitRefForHierarchy(Program program, String startFq, String memberName, Set<String> refs) {
@@ -347,23 +364,50 @@ final class UnwiredRoots {
     }
 
     private static boolean isJunitReflectiveMember(DeclFact d, Set<String> junitMethodRefs) {
-        if (d.kind() != DeclKind.METHOD && d.kind() != DeclKind.FIELD) {
+        if (junitMethodRefs.isEmpty() || (d.kind() != DeclKind.METHOD && d.kind() != DeclKind.FIELD)) {
             return false;
         }
         return d.ownerFqName() != null && junitMethodRefs.contains(d.ownerFqName() + "#" + d.name());
     }
 
-    private static boolean hasSuppressUnused(Program program, DeclFact d) {
-        Program.FileEntry fe = program.filesByPath.get(d.pos().file());
-        if (fe == null) return false;
-        for (SuppressAnnotationFact sa : fe.file().suppressAnnotations()) {
-            if (sa.values().contains("unused") || sa.values().contains("all")
-                    || sa.values().contains("UnusedVariable") || sa.values().contains("UnusedMethod")
-                    || sa.values().contains("UnusedNestedClass") || sa.values().contains("UnusedDeclaration")) {
-                if (d.pos().startOffset() >= sa.coversPos().startOffset()
-                        && d.pos().startOffset() <= sa.coversPos().endOffset()) {
-                    return true;
+    private static Map<String, List<Pos>> buildUnusedSuppressSpans(Program program) {
+        Map<String, List<Pos>> byFile = new HashMap<>();
+        for (var fe : program.filesByPath.values()) {
+            var annos = fe.file().suppressAnnotations();
+            if (annos.isEmpty()) continue;
+            List<Pos> spans = null;
+            for (SuppressAnnotationFact sa : annos) {
+                if (containsUnusedSuppressValue(sa.values())) {
+                    if (spans == null) {
+                        spans = new ArrayList<>();
+                    }
+                    spans.add(sa.coversPos());
                 }
+            }
+            if (spans != null) {
+                byFile.put(fe.file().path(), spans);
+            }
+        }
+        return byFile;
+    }
+
+    private static boolean containsUnusedSuppressValue(List<String> values) {
+        for (String v : values) {
+            if (UNUSED_SUPPRESS_VALUES.contains(v)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasSuppressUnused(Map<String, List<Pos>> unusedSuppressSpans, DeclFact d) {
+        if (unusedSuppressSpans.isEmpty()) return false;
+        List<Pos> spans = unusedSuppressSpans.get(d.pos().file());
+        if (spans == null) return false;
+        int start = d.pos().startOffset();
+        for (Pos span : spans) {
+            if (start >= span.startOffset() && start <= span.endOffset()) {
+                return true;
             }
         }
         return false;

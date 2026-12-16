@@ -3,16 +3,21 @@ package io.pfaulabs.jakiri.core;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
  * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
- * Every map and set uses {@link TreeMap}/{@link TreeSet} for byte-identical ordering.
+ * Order-sensitive collections use sorted {@link LinkedHashMap}/{@link TreeSet} for byte-identical
+ * ordering while pure lookup tables use {@link HashMap}/{@link HashSet} for O(1) access.
  */
 public final class Program {
     public record DeclEntry(UnitFacts unit, DeclFact decl) {}
@@ -20,55 +25,94 @@ public final class Program {
     public record FileEntry(UnitFacts unit, FileFact file) {}
 
     public final ProgramFacts facts;
-    public final Map<String, DeclEntry> declsByKey = new TreeMap<>();
-    public final Map<String, List<DeclEntry>> declsByOwner = new TreeMap<>();
-    public final Map<String, FileEntry> filesByPath = new TreeMap<>();
-    public final Map<String, List<RefFact>> refsByTarget = new TreeMap<>();
-    public final Map<String, List<CallFact>> callsByTarget = new TreeMap<>();
-    public final Map<String, Set<String>> implementorsBySuperFq = new TreeMap<>();
-    public final Map<String, Set<String>> overridesBySuperKey = new TreeMap<>();
-    public final Set<String> mockedTypeFqNames = new TreeSet<>();
-    public final Set<String> allProdPackages = new TreeSet<>();
-    private final Set<String> liveKeys = new TreeSet<>();
-    public final Set<String> rootKeys = new TreeSet<>();
+    public final Map<String, DeclEntry> declsByKey;
+    public final Map<String, List<DeclEntry>> declsByOwner;
+    public final Map<String, FileEntry> filesByPath;
+    public final List<DeclEntry> prodDecls;
+    public final Map<String, List<RefFact>> refsByTarget;
+    public final Map<String, List<CallFact>> callsByTarget;
+    public final Map<String, Set<String>> implementorsBySuperFq;
+    public final Map<String, Set<String>> overridesBySuperKey;
+    public final Set<String> mockedTypeFqNames;
+    public final Set<String> allProdPackages;
+    private final Set<String> liveKeys = new HashSet<>();
+    public final Set<String> rootKeys = new LinkedHashSet<>();
+    private final Map<String, Boolean> externalApiCache = new HashMap<>();
+    private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
 
-    private Program(ProgramFacts facts) {
+    private Program(
+            ProgramFacts facts,
+            Map<String, FileEntry> filesByPath,
+            Map<String, DeclEntry> declsByKey,
+            List<DeclEntry> prodDecls,
+            Map<String, List<DeclEntry>> declsByOwner,
+            Map<String, List<RefFact>> refsByTarget,
+            Map<String, List<CallFact>> callsByTarget,
+            Map<String, Set<String>> implementorsBySuperFq,
+            Map<String, Set<String>> overridesBySuperKey,
+            Set<String> mockedTypeFqNames,
+            Set<String> allProdPackages
+    ) {
         this.facts = facts;
+        this.filesByPath = filesByPath;
+        this.declsByKey = declsByKey;
+        this.prodDecls = prodDecls;
+        this.declsByOwner = declsByOwner;
+        this.refsByTarget = refsByTarget;
+        this.callsByTarget = callsByTarget;
+        this.implementorsBySuperFq = implementorsBySuperFq;
+        this.overridesBySuperKey = overridesBySuperKey;
+        this.mockedTypeFqNames = mockedTypeFqNames;
+        this.allProdPackages = allProdPackages;
     }
 
     public static Program build(ProgramFacts facts) {
-        Program p = new Program(facts);
-        Map<String, List<RefFact>> refsBySourceDecl = new TreeMap<>();
+        int fileEstimate = 0;
+        int declEstimate = 0;
+        for (UnitFacts u : facts.units()) {
+            fileEstimate += u.files().size();
+            declEstimate += u.declarations().size();
+        }
+        Map<String, FileEntry> tempFiles = HashMap.newHashMap(fileEstimate);
+        Map<String, DeclEntry> tempDecls = HashMap.newHashMap(declEstimate);
+        Set<String> prodPackages = new TreeSet<>();
+        Map<String, List<DeclEntry>> declsByOwner = new HashMap<>();
+        Map<String, List<RefFact>> refsByTarget = new HashMap<>();
+        Map<String, List<CallFact>> callsByTarget = new HashMap<>();
+        Map<String, Set<String>> implementorsBySuperFq = new HashMap<>();
+        Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
+        Set<String> mockedTypeFqNames = new HashSet<>();
+        Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
 
         for (UnitFacts u : facts.units()) {
             for (FileFact f : u.files()) {
                 var fe = new FileEntry(u, f);
-                p.filesByPath.put(f.path(), fe);
+                tempFiles.put(f.path(), fe);
                 if (isProductionFile(fe) && !f.packageName().isEmpty()) {
-                    p.allProdPackages.add(f.packageName());
+                    prodPackages.add(f.packageName());
                 }
             }
             for (DeclFact d : u.declarations()) {
                 DeclEntry entry = new DeclEntry(u, d);
-                p.declsByKey.putIfAbsent(d.key(), entry);
+                tempDecls.putIfAbsent(d.key(), entry);
                 if (d.ownerKey() != null) {
-                    p.declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
+                    declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
                 }
                 if (isTypeDecl(d.kind())) {
                     for (String sup : d.supertypes()) {
-                        p.implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
+                        implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
                     }
                 }
                 for (String ov : d.overriddenKeys()) {
-                    p.overridesBySuperKey.computeIfAbsent(ov, k -> new TreeSet<>()).add(d.key());
+                    overridesBySuperKey.computeIfAbsent(ov, k -> new TreeSet<>()).add(d.key());
                 }
             }
             for (RefFact r : u.references()) {
                 if (r.targetKey() != null) {
-                    p.refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
+                    refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
                     if (r.kind() == RefKind.ANONYMOUS_IMPL) {
                         var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
-                        p.implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
+                        implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                     }
                 }
                 if (r.fromDeclKey() != null) {
@@ -77,13 +121,51 @@ public final class Program {
             }
             for (CallFact c : u.calls()) {
                 if (c.targetKey() != null) {
-                    p.callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(c);
+                    callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(c);
                 }
                 if (c.mockedTypeFqName() != null && !c.mockedTypeFqName().isEmpty()) {
-                    p.mockedTypeFqNames.add(c.mockedTypeFqName());
+                    mockedTypeFqNames.add(c.mockedTypeFqName());
                 }
             }
         }
+
+        List<Map.Entry<String, FileEntry>> sortedFiles = new ArrayList<>(tempFiles.entrySet());
+        sortedFiles.sort(Map.Entry.comparingByKey());
+        Map<String, FileEntry> filesByPath = LinkedHashMap.newLinkedHashMap(sortedFiles.size());
+        for (var e : sortedFiles) {
+            filesByPath.put(e.getKey(), e.getValue());
+        }
+
+        List<Map.Entry<String, DeclEntry>> sortedDecls = new ArrayList<>(tempDecls.entrySet());
+        sortedDecls.sort(Map.Entry.comparingByKey());
+        Map<String, DeclEntry> declsByKey = LinkedHashMap.newLinkedHashMap(sortedDecls.size());
+        List<DeclEntry> prod = new ArrayList<>(sortedDecls.size());
+        for (var e : sortedDecls) {
+            DeclEntry entry = e.getValue();
+            declsByKey.put(e.getKey(), entry);
+            if (!entry.unit().isTest()
+                    && !entry.decl().isGenerated()
+                    && !entry.decl().isSynthetic()) {
+                var fe = filesByPath.get(entry.decl().pos().file());
+                if (fe == null || isProductionFile(fe)) {
+                    prod.add(entry);
+                }
+            }
+        }
+
+        Program p = new Program(
+                facts,
+                filesByPath,
+                declsByKey,
+                Collections.unmodifiableList(prod),
+                declsByOwner,
+                refsByTarget,
+                callsByTarget,
+                implementorsBySuperFq,
+                overridesBySuperKey,
+                mockedTypeFqNames,
+                prodPackages
+        );
 
         // Compute liveness from closed-world entry roots
         p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
@@ -195,7 +277,14 @@ public final class Program {
     }
 
     public boolean isExternalApi(DeclEntry entry) {
-        return UnwiredRoots.isPublishedApi(this, entry);
+        String key = entry.decl().key();
+        Boolean cached = externalApiCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        boolean result = UnwiredRoots.isPublishedApi(this, entry);
+        externalApiCache.put(key, result);
+        return result;
     }
 
     public static boolean isProductionFile(FileEntry fe) {
@@ -215,6 +304,10 @@ public final class Program {
     }
 
     public Set<String> supertypeClosure(String startKey) {
+        Set<String> cached = supertypeClosureCache.get(startKey);
+        if (cached != null) {
+            return cached;
+        }
         var visited = new TreeSet<String>();
         var queue = new ArrayDeque<String>();
         visited.add(startKey);
@@ -229,7 +322,9 @@ public final class Program {
                 }
             }
         }
-        return visited;
+        Set<String> result = Collections.unmodifiableSet(visited);
+        supertypeClosureCache.put(startKey, result);
+        return result;
     }
 
     public static boolean isTypeDecl(DeclKind kind) {

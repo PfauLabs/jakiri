@@ -1,0 +1,704 @@
+package io.pfaulabs.jakiri.semantic;
+
+import com.sun.source.util.JavacTask;
+import com.sun.source.util.Trees;
+import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
+import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
+import io.pfaulabs.jakiri.semantic.JavacOptions.CompilerOptions;
+import io.pfaulabs.jakiri.semantic.JavacOptions.FmKey;
+import io.pfaulabs.jakiri.semantic.JavacOptions.FmPool;
+import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
+import io.pfaulabs.jakiri.semantic.JavacOptions.SourceEntry;
+import io.pfaulabs.jakiri.semantic.UnitCache.CachedUnit;
+import io.pfaulabs.jakiri.semantic.UnitCache.SourceInput;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import javax.tools.DiagnosticCollector;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
+
+/**
+ * Dependency graph builder and bounded-parallel DAG compiler executing {@link JavacTask} across a
+ * {@link BuildModel} subgraph with in-memory bytecode handoff and async disk cache writes.
+ */
+final class JavacBatchRunner {
+    private static final int CACHE_WRITER_QUEUE_CAPACITY = 32;
+
+    record BuildGraph(
+            Map<String, UnitModel> byId,
+            Map<String, Set<String>> directDeps,
+            Map<String, Set<String>> reverseDeps,
+            Map<String, Set<String>> transDeps,
+            List<UnitModel> ordered,
+            boolean hasCycle
+    ) {
+        static BuildGraph of(List<UnitModel> units) {
+            var byId = new TreeMap<String, UnitModel>();
+            for (var u : units) {
+                byId.put(u.unitId(), u);
+            }
+            var directDeps = buildDirectDeps(units, byId);
+            var reverseDeps = buildReverseDeps(byId.keySet(), directDeps);
+            var transDeps = new TreeMap<String, Set<String>>();
+            for (String id : byId.keySet()) {
+                transDeps.put(id, transitiveDependencyIds(id, directDeps));
+            }
+            var topo = topologicalOrderKahn(byId, directDeps, reverseDeps);
+            return new BuildGraph(byId, directDeps, reverseDeps, transDeps, topo.ordered(), topo.hasCycle());
+        }
+    }
+
+    private record TopoResult(List<UnitModel> ordered, boolean hasCycle) {}
+
+    record BatchResult(
+            Map<String, UnitFacts> unitFacts,
+            Map<String, Set<String>> stringLiterals,
+            Map<String, List<String>> notes,
+            Map<String, UnitIndex> indices,
+            Map<String, List<SourceEntry>> sources
+    ) {}
+
+    record SubgraphRequest(
+            JavaCompiler compiler,
+            Path rootDir,
+            List<UnitModel> targetOrdered,
+            Map<String, UnitModel> byId,
+            Map<String, Set<String>> targetDirectDeps,
+            Map<String, Set<String>> targetReverseDeps,
+            Map<String, Set<String>> fullTransDeps,
+            boolean hasCycle,
+            Map<String, UnitIndex> baselineIndices,
+            Map<String, List<SourceEntry>> baselineSources,
+            Map<Path, String> normOverrides,
+            Set<Path> normDeleted,
+            boolean extractFacts,
+            boolean retainNonLeafIndices,
+            boolean retainSources,
+            UnitCache unitCache,
+            RunCaches runCaches,
+            boolean fullApMode
+    ) {}
+
+    private record UnitOutcome(
+            String unitId, UnitFacts facts, UnitIndex index, Path classDir, String abiHash,
+            Set<String> stringLiteralFqNames, List<String> notes, List<SourceEntry> sources, Throwable failure
+    ) {
+        static UnitOutcome failed(String unitId, Throwable failure) {
+            return new UnitOutcome(unitId, null, UnitIndex.EMPTY, null, "", Set.of(), List.of(), List.of(), failure);
+        }
+    }
+
+    private record UpstreamSnapshot(List<UnitIndex> indices, List<Path> classDirs, Map<String, String> abiHashes) {}
+
+    private record UnitSources(
+            List<SourceEntry> all, List<SourceEntry> compile, List<SourceEntry> moduleInfos, boolean compileModuleInfo
+    ) {}
+
+    private record CompiledUnit(
+            UnitFacts facts, Map<String, byte[]> bytecode, Set<String> stringLiteralFqNames, List<String> notes
+    ) {}
+
+    // Immutable per-run configuration (safe to read from worker threads).
+    private final SubgraphRequest req;
+    private final Path jpmsScratch;
+    private final FmPool fmPool;
+    private final ExecutorService cacheWriter;
+
+    // Coordinator-thread-only accumulated state.
+    private final Map<String, UnitFacts> unitFacts = new TreeMap<>();
+    private final Map<String, Set<String>> stringLiterals = new TreeMap<>();
+    private final Map<String, List<String>> unitNotes = new TreeMap<>();
+    private final Map<String, UnitIndex> unitIndices = new TreeMap<>();
+    private final Map<String, Path> unitClassDirs = new TreeMap<>();
+    private final Map<String, String> unitAbiHashes = new TreeMap<>();
+    private final Map<String, List<SourceEntry>> retainedSources = new TreeMap<>();
+    private final Map<String, Integer> remainingTransDependents = new TreeMap<>();
+
+    private JavacBatchRunner(SubgraphRequest req, Path jpmsScratch, FmPool fmPool, ExecutorService cacheWriter) {
+        this.req = req;
+        this.jpmsScratch = jpmsScratch;
+        this.fmPool = fmPool;
+        this.cacheWriter = cacheWriter;
+        if (!req.retainNonLeafIndices()) {
+            for (var u : req.targetOrdered()) {
+                remainingTransDependents.put(u.unitId(), 0);
+            }
+            for (var u : req.targetOrdered()) {
+                for (String dep : req.fullTransDeps().getOrDefault(u.unitId(), Set.of())) {
+                    Integer cur = remainingTransDependents.get(dep);
+                    if (cur != null) {
+                        remainingTransDependents.put(dep, cur + 1);
+                    }
+                }
+            }
+        }
+    }
+
+    static BatchResult executeSubgraph(SubgraphRequest req) {
+        Path jpmsScratch = null;
+        if (JavacOptions.hasAnyModuleInfo(req.targetOrdered(), req.normDeleted(), req.baselineSources())) {
+            try {
+                jpmsScratch = Files.createTempDirectory("jakiri-jpms-");
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot create JPMS scratch directory: " + e.getMessage(), e);
+            }
+        }
+
+        var failuresByUnit = new TreeMap<String, Throwable>();
+        int workers = req.hasCycle() ? 1 : resolveWorkerCount(req.targetOrdered().size());
+        ExecutorService cacheWriter = (req.unitCache() != null && req.extractFacts())
+                ? new ThreadPoolExecutor(
+                        1, 1, 0L, TimeUnit.MILLISECONDS,
+                        new ArrayBlockingQueue<>(CACHE_WRITER_QUEUE_CAPACITY),
+                        r -> {
+                            Thread t = new Thread(r, "jakiri-cache-writer");
+                            t.setDaemon(true);
+                            return t;
+                        },
+                        new ThreadPoolExecutor.CallerRunsPolicy()
+                )
+                : null;
+
+        JavacBatchRunner runner;
+        JavacOptions.pushStdoutRedirect();
+        try (var fmPool = new FmPool()) {
+            runner = new JavacBatchRunner(req, jpmsScratch, fmPool, cacheWriter);
+            if (workers <= 1) {
+                runner.runSerial(failuresByUnit);
+            } else {
+                runner.runParallel(workers, failuresByUnit);
+            }
+        } finally {
+            if (cacheWriter != null) {
+                drainCacheWriter(cacheWriter);
+            }
+            JavacOptions.popStdoutRedirect();
+            if (jpmsScratch != null) {
+                JavacOptions.deleteRecursively(jpmsScratch);
+            }
+        }
+
+        if (!failuresByUnit.isEmpty()) {
+            for (var u : req.targetOrdered()) {
+                Throwable failure = failuresByUnit.get(u.unitId());
+                if (failure != null) {
+                    rethrowFailure(failure);
+                }
+            }
+        }
+        return new BatchResult(
+                runner.unitFacts, runner.stringLiterals, runner.unitNotes, runner.unitIndices, runner.retainedSources
+        );
+    }
+
+    private void runSerial(Map<String, Throwable> failuresByUnit) {
+        for (var unit : req.targetOrdered()) {
+            String id = unit.unitId();
+            boolean needBytecode = !req.targetReverseDeps().getOrDefault(id, Set.of()).isEmpty();
+            var upstream = buildUpstreamSnapshot(id);
+            try {
+                recordOutcome(compileOneUnit(unit, upstream, needBytecode), needBytecode);
+            } catch (Throwable t) {
+                failuresByUnit.put(id, t);
+                break;
+            }
+        }
+    }
+
+    private void runParallel(int workers, Map<String, Throwable> failuresByUnit) {
+        var inDegree = new TreeMap<String, Integer>();
+        var ready = new PriorityQueue<String>();
+        for (var u : req.targetOrdered()) {
+            int deg = req.targetDirectDeps().getOrDefault(u.unitId(), Set.of()).size();
+            inDegree.put(u.unitId(), deg);
+            if (deg == 0) ready.add(u.unitId());
+        }
+
+        var completed = new LinkedBlockingQueue<UnitOutcome>();
+        int inFlight = 0;
+        ExecutorService executor = Executors.newFixedThreadPool(workers, r -> {
+            Thread t = new Thread(r, "jakiri-javac-worker");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            while (!ready.isEmpty() || inFlight > 0) {
+                while (!ready.isEmpty()) {
+                    String nextId = ready.poll();
+                    UnitModel unit = req.byId().get(nextId);
+                    boolean needBytecode = !req.targetReverseDeps().getOrDefault(nextId, Set.of()).isEmpty();
+                    var upstream = buildUpstreamSnapshot(nextId);
+                    inFlight++;
+                    executor.submit(() -> {
+                        try {
+                            completed.put(compileOneUnit(unit, upstream, needBytecode));
+                        } catch (Throwable t) {
+                            try {
+                                completed.put(UnitOutcome.failed(nextId, t));
+                            } catch (InterruptedException ie) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
+                    });
+                }
+
+                UnitOutcome outcome = completed.take();
+                inFlight--;
+                String doneId = outcome.unitId();
+                if (outcome.failure() != null) {
+                    failuresByUnit.put(doneId, outcome.failure());
+                } else {
+                    boolean needBytecode = !req.targetReverseDeps().getOrDefault(doneId, Set.of()).isEmpty();
+                    recordOutcome(outcome, needBytecode);
+                    for (String dependent : req.targetReverseDeps().getOrDefault(doneId, Set.of())) {
+                        int rem = inDegree.get(dependent) - 1;
+                        inDegree.put(dependent, rem);
+                        if (rem == 0) ready.add(dependent);
+                    }
+                }
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted during javac extraction", ie);
+        } finally {
+            executor.shutdownNow();
+            boolean wasInterrupted = Thread.interrupted();
+            try {
+                executor.awaitTermination(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ie) {
+                wasInterrupted = true;
+            } finally {
+                if (wasInterrupted) Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static void drainCacheWriter(ExecutorService cacheWriter) {
+        if (Thread.currentThread().isInterrupted()) {
+            cacheWriter.shutdownNow();
+            return;
+        }
+        cacheWriter.shutdown();
+        try {
+            while (!cacheWriter.awaitTermination(1, TimeUnit.MINUTES)) {
+                // Keep waiting until all queued cache writes flush to disk.
+            }
+        } catch (InterruptedException ie) {
+            cacheWriter.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private UpstreamSnapshot buildUpstreamSnapshot(String unitId) {
+        Set<String> depIds = req.fullTransDeps().getOrDefault(unitId, Set.of());
+        if (depIds.isEmpty()) {
+            return new UpstreamSnapshot(List.of(), List.of(), Map.of());
+        }
+        var indices = new ArrayList<UnitIndex>(depIds.size());
+        var dirs = new ArrayList<Path>();
+        var abis = new TreeMap<String, String>();
+        for (String depId : depIds) {
+            UnitIndex idx = unitIndices.get(depId);
+            boolean fromBaseline = false;
+            if (idx == null) {
+                idx = req.baselineIndices().get(depId);
+                fromBaseline = idx != null;
+            }
+            if (idx != null && !idx.isEmpty()) indices.add(idx);
+            if (jpmsScratch != null) {
+                Path dir = unitClassDirs.get(depId);
+                if (dir == null && fromBaseline && !idx.isEmpty()) {
+                    dir = JavacOptions.writeExplodedClasses(jpmsScratch, depId, idx.rawClasses());
+                    unitClassDirs.put(depId, dir);
+                }
+                if (dir != null) dirs.add(dir);
+            }
+            String abi = unitAbiHashes.get(depId);
+            abis.put(depId, abi != null ? abi : "");
+        }
+        return new UpstreamSnapshot(List.copyOf(indices), List.copyOf(dirs), abis);
+    }
+
+    private void recordOutcome(UnitOutcome out, boolean needBytecode) {
+        String id = out.unitId();
+        if (out.facts() != null) unitFacts.put(id, out.facts());
+        stringLiterals.put(id, out.stringLiteralFqNames());
+        unitNotes.put(id, out.notes());
+        if (needBytecode && !out.index().isEmpty()) unitIndices.put(id, out.index());
+        if (out.classDir() != null) unitClassDirs.put(id, out.classDir());
+        unitAbiHashes.put(id, out.abiHash());
+        if (req.retainSources()) retainedSources.put(id, out.sources());
+
+        // Evict upstream bytecode as soon as its last transitive dependent completes.
+        if (!req.retainNonLeafIndices()) {
+            for (String depId : req.fullTransDeps().getOrDefault(id, Set.of())) {
+                Integer rem = remainingTransDependents.get(depId);
+                if (rem != null) {
+                    int next = rem - 1;
+                    remainingTransDependents.put(depId, next);
+                    if (next == 0) unitIndices.remove(depId);
+                }
+            }
+        }
+    }
+
+    private static void rethrowFailure(Throwable failure) {
+        if (failure instanceof CompilationException ce) throw ce;
+        if (failure instanceof RuntimeException re) throw re;
+        if (failure instanceof Error err) throw err;
+        throw new IllegalStateException("Unit extraction failed: " + failure.getMessage(), failure);
+    }
+
+    private UnitOutcome compileOneUnit(UnitModel unit, UpstreamSnapshot upstream, boolean needBytecode) {
+        List<SourceEntry> sources = req.baselineSources() != null
+                ? JavacOptions.applyOverlayToBaseline(
+                        req.rootDir(), unit, req.baselineSources().getOrDefault(unit.unitId(), List.of()),
+                        req.normOverrides(), req.normDeleted())
+                : JavacOptions.collectUnitSources(req.rootDir(), unit, req.normOverrides(), req.normDeleted());
+
+        if (sources.isEmpty()) {
+            return emptyOutcome(unit, sources);
+        }
+
+        UnitSources unitSources = partitionSources(unit, sources);
+        if (unitSources.compile().isEmpty()) {
+            return emptyOutcome(unit, sources);
+        }
+
+        UnitCache unitCache = req.unitCache();
+        String cacheKey = null;
+        if (unitCache != null && req.extractFacts()) {
+            var sourceInputs = new ArrayList<SourceInput>(sources.size());
+            for (var s : sources) {
+                sourceInputs.add(new SourceInput(s.relPath(), s.generated(), s.content()));
+            }
+            cacheKey = unitCache.computeKey(
+                    unit, sourceInputs, needBytecode, req.fullApMode(), upstream.abiHashes(), req.runCaches().fileMeta
+            );
+            if (cacheKey != null) {
+                CachedUnit hit = unitCache.get(cacheKey);
+                if (hit != null) {
+                    UnitIndex idx = needBytecode ? UnitIndex.of(hit.bytecode()) : UnitIndex.EMPTY;
+                    Path classDir = (jpmsScratch != null && needBytecode && !hit.bytecode().isEmpty())
+                            ? JavacOptions.writeExplodedClasses(jpmsScratch, unit.unitId(), hit.bytecode())
+                            : null;
+                    return new UnitOutcome(
+                            unit.unitId(), hit.facts(), idx, classDir, hit.abiHash(),
+                            hit.stringLiteralFqNames(), hit.notes(), req.retainSources() ? sources : List.of(), null
+                    );
+                }
+            }
+        }
+
+        CompiledUnit compiled = compileWithJavac(unit, unitSources, upstream, needBytecode);
+        Map<String, byte[]> bytecode = compiled.bytecode();
+        String abiHash = (needBytecode && unitCache != null) ? AbiHasher.hash(bytecode) : "";
+        UnitIndex idx = needBytecode ? UnitIndex.of(bytecode) : UnitIndex.EMPTY;
+        Path classDir = (jpmsScratch != null && needBytecode && !bytecode.isEmpty())
+                ? JavacOptions.writeExplodedClasses(jpmsScratch, unit.unitId(), bytecode)
+                : null;
+
+        if (cacheKey != null && cacheWriter != null) {
+            String key = cacheKey;
+            var entry = new CachedUnit(
+                    compiled.facts(), compiled.stringLiteralFqNames(), compiled.notes(), abiHash, bytecode
+            );
+            cacheWriter.execute(() -> unitCache.put(key, entry));
+        }
+        return new UnitOutcome(
+                unit.unitId(), compiled.facts(), idx, classDir, abiHash,
+                compiled.stringLiteralFqNames(), compiled.notes(), req.retainSources() ? sources : List.of(), null
+        );
+    }
+
+    private UnitOutcome emptyOutcome(UnitModel unit, List<SourceEntry> sources) {
+        UnitFacts emptyFacts = req.extractFacts() ? JavacOptions.emptyUnitFacts(unit) : null;
+        return new UnitOutcome(
+                unit.unitId(), emptyFacts, UnitIndex.EMPTY, null, "",
+                Set.of(), List.of(), req.retainSources() ? sources : List.of(), null
+        );
+    }
+
+    private static UnitSources partitionSources(UnitModel unit, List<SourceEntry> sources) {
+        var effectiveRel = JavacOptions.effectiveRelease(unit);
+        var moduleInfos = new ArrayList<SourceEntry>();
+        for (var s : sources) {
+            if (s.path().getFileName().toString().equals("module-info.java")) {
+                moduleInfos.add(s);
+            }
+        }
+        boolean compileModuleInfo = !moduleInfos.isEmpty() && (effectiveRel == null || effectiveRel >= 9);
+        if (compileModuleInfo || moduleInfos.isEmpty()) {
+            return new UnitSources(sources, sources, moduleInfos, compileModuleInfo);
+        }
+        var compile = new ArrayList<SourceEntry>(sources.size() - moduleInfos.size());
+        for (var s : sources) {
+            if (!s.path().getFileName().toString().equals("module-info.java")) {
+                compile.add(s);
+            }
+        }
+        return new UnitSources(sources, compile, moduleInfos, false);
+    }
+
+    private CompiledUnit compileWithJavac(
+            UnitModel unit, UnitSources unitSources, UpstreamSnapshot upstream, boolean needBytecode
+    ) {
+        var unitNotes = new ArrayList<String>();
+        var opts = JavacOptions.buildCompilerOptions(
+                unit, unitSources.compileModuleInfo(), upstream.classDirs(), req.runCaches(), req.fullApMode(), unitNotes
+        );
+        try {
+            return invokeJavac(unit, unitSources, upstream.indices(), needBytecode, opts, unitNotes);
+        } catch (CompilationException ce) {
+            if (opts.apFiltered() && !req.fullApMode()) {
+                // Automatic zero-risk fallback: retry with full annotation processing enabled.
+                var retryNotes = new ArrayList<String>();
+                var fullOpts = JavacOptions.buildCompilerOptions(
+                        unit, unitSources.compileModuleInfo(), upstream.classDirs(), req.runCaches(), true, retryNotes
+                );
+                return invokeJavac(unit, unitSources, upstream.indices(), needBytecode, fullOpts, retryNotes);
+            }
+            throw ce;
+        }
+    }
+
+    private CompiledUnit invokeJavac(
+            UnitModel unit,
+            UnitSources unitSources,
+            List<UnitIndex> upstreamIndices,
+            boolean needBytecode,
+            CompilerOptions opts,
+            List<String> unitNotes
+    ) {
+        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        String encodingName = unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding();
+        Charset charset = Charset.forName(encodingName);
+
+        boolean pooled = opts.canPoolFileManager();
+        StandardJavaFileManager stdFm;
+        if (pooled) {
+            stdFm = fmPool.acquire(req.compiler(), new FmKey(false, opts.releaseFlag(), encodingName), charset);
+            try {
+                if (!opts.hasClasspath()) {
+                    stdFm.setLocation(StandardLocation.CLASS_PATH, List.of());
+                }
+                if (!opts.hasProcessorPath()) {
+                    stdFm.setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, List.of());
+                }
+            } catch (IOException e) {
+                throw new IllegalStateException("Failed to reset pooled file manager for " + unit.unitId(), e);
+            }
+        } else {
+            stdFm = req.compiler().getStandardFileManager(diagnostics, Locale.ROOT, charset);
+        }
+
+        List<UnitIndex> effectiveUpstream = unitSources.compileModuleInfo() ? List.of() : upstreamIndices;
+        try (var fm = new InMemoryFileManager(stdFm, effectiveUpstream, !pooled)) {
+            var compilationUnits = new ArrayList<JavaFileObject>(unitSources.compile().size());
+            for (var se : unitSources.compile()) {
+                compilationUnits.add(se.fileObject());
+            }
+            var task = (JavacTask) req.compiler().getTask(
+                    java.io.Writer.nullWriter(), fm, diagnostics, opts.options(), null, compilationUnits
+            );
+
+            var parsed = task.parse();
+            task.analyze();
+
+            var errors = JavacOptions.collectErrors(req.rootDir(), diagnostics);
+            if (!errors.isEmpty()) {
+                throw new CompilationException(
+                        "javac failed for unit " + unit.unitId() + " with " + errors.size() + " error(s)", errors
+                );
+            }
+
+            UnitFacts uf = null;
+            Set<String> stringLiteralFqNames = Set.of();
+            if (req.extractFacts()) {
+                var byUri = new TreeMap<String, SourceEntry>();
+                for (var se : unitSources.all()) {
+                    byUri.put(se.fileObject().toUri().toString(), se);
+                }
+
+                // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
+                var extractor = new AstExtractor(Trees.instance(task), task.getElements(), task.getTypes());
+                var collector = new AstExtractor.Collector();
+                if (!unitSources.compileModuleInfo() && !unitSources.moduleInfos().isEmpty()) {
+                    JavacOptions.parseDeferredModuleInfo(unitSources.moduleInfos(), collector);
+                }
+
+                for (var cu : parsed) {
+                    var se = byUri.get(cu.getSourceFile().toUri().toString());
+                    if (se != null) {
+                        extractor.extractFile(cu, se.relPath(), se.content(), unit.isTest(), se.generated(), collector);
+                    } else {
+                        var genContent = readCharContentSafe(cu.getSourceFile());
+                        extractor.extractFile(cu, "generated/" + cu.getSourceFile().getName(), genContent, unit.isTest(), true, collector);
+                    }
+                }
+
+                collector.files.sort(Comparator.comparing(Facts.FileFact::path));
+                collector.declarations.sort(Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos));
+
+                var traits = JavacOptions.detectTraits(unit);
+                uf = new UnitFacts(
+                        unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
+                        traits.hasReflectiveSerializer(), traits.hasDaggerOrGuice(),
+                        collector.hasModuleInfo, collector.jpmsExportedPackages, collector.jpmsServiceProviders,
+                        collector.files, collector.declarations, collector.references, collector.calls,
+                        collector.catches, collector.blockingCalls, collector.timeCalls, collector.packageDeps,
+                        collector.configClassFqNames, collector.throwSites, collector.messageMatches
+                );
+                stringLiteralFqNames = collector.stringLiteralFqNames;
+            }
+
+            Map<String, byte[]> bytecode = Map.of();
+            if (needBytecode) {
+                // Generate in-memory .class files so downstream units compile against this unit.
+                task.generate();
+                errors = JavacOptions.collectErrors(req.rootDir(), diagnostics);
+                if (!errors.isEmpty()) {
+                    throw new CompilationException("javac code generation failed for unit " + unit.unitId(), errors);
+                }
+                bytecode = fm.compiledClasses();
+            }
+            return new CompiledUnit(uf, bytecode, stringLiteralFqNames, unitNotes);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to compile unit " + unit.unitId() + ": " + e.getMessage(), e);
+        }
+    }
+
+    private static int resolveWorkerCount(int unitCount) {
+        if (unitCount <= 1) return 1;
+        String env = System.getenv("JAKIRI_JOBS");
+        if (env != null && !env.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(env.trim());
+                if (parsed > 0) return Math.min(parsed, unitCount);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        int defaultWorkers = Math.min(Math.max(2, Runtime.getRuntime().availableProcessors() / 2), 6);
+        return Math.min(defaultWorkers, unitCount);
+    }
+
+    private static Map<String, Set<String>> buildDirectDeps(List<UnitModel> units, Map<String, UnitModel> byId) {
+        var deps = new TreeMap<String, Set<String>>();
+        for (var u : units) {
+            var d = new TreeSet<String>();
+            for (var dep : u.dependencies()) {
+                if (byId.containsKey(dep) && !dep.equals(u.unitId())) d.add(dep);
+            }
+            if (!u.sourceSet().equals("main")) {
+                var ownMain = u.projectPath() + "/main";
+                if (byId.containsKey(ownMain) && !ownMain.equals(u.unitId())) d.add(ownMain);
+            }
+            deps.put(u.unitId(), d);
+        }
+        return deps;
+    }
+
+    private static Map<String, Set<String>> buildReverseDeps(Set<String> allIds, Map<String, Set<String>> directDeps) {
+        var rev = new TreeMap<String, Set<String>>();
+        for (String id : allIds) rev.put(id, new TreeSet<>());
+        for (var e : directDeps.entrySet()) {
+            for (String dep : e.getValue()) {
+                rev.computeIfAbsent(dep, k -> new TreeSet<>()).add(e.getKey());
+            }
+        }
+        return rev;
+    }
+
+    private static Set<String> transitiveDependencyIds(String unitId, Map<String, Set<String>> directDeps) {
+        var needed = new TreeSet<String>();
+        var queue = new ArrayList<>(directDeps.getOrDefault(unitId, Set.of()));
+        while (!queue.isEmpty()) {
+            var dep = queue.remove(queue.size() - 1);
+            if (needed.add(dep)) {
+                queue.addAll(directDeps.getOrDefault(dep, Set.of()));
+            }
+        }
+        return needed;
+    }
+
+    private static TopoResult topologicalOrderKahn(
+            Map<String, UnitModel> byId,
+            Map<String, Set<String>> directDeps,
+            Map<String, Set<String>> reverseDeps
+    ) {
+        var inDegree = new TreeMap<String, Integer>();
+        var ready = new PriorityQueue<String>();
+        for (String id : byId.keySet()) {
+            int deg = directDeps.getOrDefault(id, Set.of()).size();
+            inDegree.put(id, deg);
+            if (deg == 0) ready.add(id);
+        }
+
+        var result = new ArrayList<UnitModel>(byId.size());
+        var emitted = new TreeSet<String>();
+        while (!ready.isEmpty()) {
+            String id = ready.poll();
+            emitted.add(id);
+            result.add(byId.get(id));
+            for (String depOf : reverseDeps.getOrDefault(id, Set.of())) {
+                int rem = inDegree.get(depOf) - 1;
+                inDegree.put(depOf, rem);
+                if (rem == 0) ready.add(depOf);
+            }
+        }
+
+        boolean hasCycle = result.size() < byId.size();
+        if (hasCycle) {
+            // Break cycles deterministically by lexicographically smallest unitId (matching stock behavior).
+            while (result.size() < byId.size()) {
+                String next = null;
+                for (String id : byId.keySet()) {
+                    if (!emitted.contains(id) && emitted.containsAll(directDeps.get(id))) {
+                        next = id;
+                        break;
+                    }
+                }
+                if (next == null) {
+                    for (String id : byId.keySet()) {
+                        if (!emitted.contains(id)) {
+                            next = id;
+                            break;
+                        }
+                    }
+                }
+                emitted.add(next);
+                result.add(byId.get(next));
+            }
+        }
+        return new TopoResult(result, hasCycle);
+    }
+
+    private static String readCharContentSafe(JavaFileObject jfo) {
+        try {
+            CharSequence cs = jfo.getCharContent(true);
+            return cs == null ? "" : cs.toString();
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+}

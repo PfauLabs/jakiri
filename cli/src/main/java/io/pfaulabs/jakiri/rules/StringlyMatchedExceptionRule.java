@@ -8,11 +8,12 @@ import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.ThrowFact;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
@@ -35,8 +36,8 @@ public final class StringlyMatchedExceptionRule {
         }
         var rule = Rules.require("stringly-matched-exception");
 
-        var throwsByDecl = new TreeMap<String, List<ThrowFact>>();
-        var calleesByDecl = new TreeMap<String, Set<String>>();
+        var throwsByDecl = new HashMap<String, List<ThrowFact>>();
+        var calleesByDecl = new HashMap<String, Set<String>>();
         for (var u : program.facts.units()) {
             if (u.isTest()) continue;
             for (var tf : u.throwSites()) {
@@ -91,12 +92,23 @@ public final class StringlyMatchedExceptionRule {
             Map<String, List<ThrowFact>> throwsByDecl,
             Map<String, Set<String>> calleesByDecl
     ) {
+        Pattern compiledRegex = null;
+        if ("matches".equals(mm.matchMethod())) {
+            try {
+                var flags = mm.caseInsensitive() ? Pattern.CASE_INSENSITIVE : 0;
+                compiledRegex = Pattern.compile(mm.needle(), flags);
+            } catch (PatternSyntaxException ignored) {
+                return null;
+            }
+        }
+        var needle = mm.caseInsensitive() ? mm.needle().toLowerCase(Locale.ROOT) : mm.needle();
+
         for (var tf : mm.tryDirectThrows()) {
-            if (matchesThrow(mm, tf)) return tf;
+            if (matchesThrow(mm, needle, compiledRegex, tf)) return tf;
         }
 
         var queue = new ArrayDeque<Hop>();
-        var visited = new TreeSet<String>();
+        var visited = new HashSet<String>();
         for (var callee : mm.tryCalleeKeys()) {
             enqueueWithOverrides(program, callee, 1, visited, queue);
         }
@@ -104,7 +116,7 @@ public final class StringlyMatchedExceptionRule {
         while (!queue.isEmpty()) {
             var cur = queue.poll();
             for (var tf : throwsByDecl.getOrDefault(cur.declKey(), List.of())) {
-                if (matchesThrow(mm, tf)) return tf;
+                if (matchesThrow(mm, needle, compiledRegex, tf)) return tf;
             }
             if (cur.depth() >= MAX_HOPS) continue;
             for (var next : calleesByDecl.getOrDefault(cur.declKey(), Set.of())) {
@@ -131,10 +143,9 @@ public final class StringlyMatchedExceptionRule {
         }
     }
 
-    private static boolean matchesThrow(MessageMatchFact mm, ThrowFact tf) {
+    private static boolean matchesThrow(MessageMatchFact mm, String needle, Pattern compiledRegex, ThrowFact tf) {
         var parts = tf.literalParts();
         if (parts.isEmpty()) return false;
-        var needle = mm.caseInsensitive() ? mm.needle().toLowerCase(Locale.ROOT) : mm.needle();
         var joined = String.join("", parts);
         var normJoined = mm.caseInsensitive() ? joined.toLowerCase(Locale.ROOT) : joined;
         var first = mm.caseInsensitive() ? parts.get(0).toLowerCase(Locale.ROOT) : parts.get(0);
@@ -145,14 +156,7 @@ public final class StringlyMatchedExceptionRule {
             case "startsWith" -> first.startsWith(needle);
             case "endsWith" -> last.endsWith(needle);
             case "equals", "equalsIgnoreCase" -> normJoined.equals(needle);
-            case "matches" -> {
-                try {
-                    var flags = mm.caseInsensitive() ? Pattern.CASE_INSENSITIVE : 0;
-                    yield Pattern.compile(mm.needle(), flags).matcher(joined).find();
-                } catch (PatternSyntaxException ignored) {
-                    yield false;
-                }
-            }
+            case "matches" -> compiledRegex != null && compiledRegex.matcher(joined).find();
             default -> false;
         };
     }

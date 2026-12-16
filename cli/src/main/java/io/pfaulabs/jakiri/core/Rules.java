@@ -147,19 +147,24 @@ public final class Rules {
         return r;
     }
 
+    private static final ThreadLocal<MessageDigest> SHA256 = ThreadLocal.withInitial(() -> {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    });
+
     /**
      * Stable, line-number-independent 32-hex-char fingerprint: first 16 bytes of SHA-256(rule + NUL + key).
      */
     public static String fingerprint(String rule, String key) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            md.update(rule.getBytes(StandardCharsets.UTF_8));
-            md.update((byte) 0);
-            md.update(key.getBytes(StandardCharsets.UTF_8));
-            byte[] digest = md.digest();
-            return HexFormat.of().formatHex(digest, 0, 16);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+        MessageDigest md = SHA256.get();
+        md.reset();
+        md.update(rule.getBytes(StandardCharsets.UTF_8));
+        md.update((byte) 0);
+        md.update(key.getBytes(StandardCharsets.UTF_8));
+        byte[] digest = md.digest();
+        return HexFormat.of().formatHex(digest, 0, 16);
     }
 }

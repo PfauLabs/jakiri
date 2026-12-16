@@ -10,6 +10,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -30,7 +32,7 @@ public final class PackageCycleRule {
         }
 
         Map<String, Set<String>> graph = new TreeMap<>();
-        Map<String, PackageDepFact> edgeEvidence = new TreeMap<>();
+        Map<String, PackageDepFact> edgeEvidence = new HashMap<>();
         for (String pkg : ownPackages) {
             graph.put(pkg, new TreeSet<>());
         }
@@ -57,7 +59,7 @@ public final class PackageCycleRule {
                 continue;
             }
             Collections.sort(scc);
-            Set<String> memberSet = new TreeSet<>(scc);
+            Set<String> memberSet = new HashSet<>(scc);
 
             List<String> evidence = new ArrayList<>();
             Pos anchor = null;
@@ -96,12 +98,21 @@ public final class PackageCycleRule {
         return findings;
     }
 
-    private record TarjanFrame(String node, List<String> neighbors, int edgeIdx) {}
+    private static final class TarjanFrame {
+        final String node;
+        final List<String> neighbors;
+        int edgeIdx;
+
+        TarjanFrame(String node, List<String> neighbors) {
+            this.node = node;
+            this.neighbors = neighbors;
+        }
+    }
 
     private static List<List<String>> tarjanScc(Map<String, Set<String>> graph) {
-        Map<String, Integer> index = new TreeMap<>();
-        Map<String, Integer> lowlink = new TreeMap<>();
-        Set<String> onStack = new TreeSet<>();
+        Map<String, Integer> index = new HashMap<>();
+        Map<String, Integer> lowlink = new HashMap<>();
+        Set<String> onStack = new HashSet<>();
         Deque<String> stack = new ArrayDeque<>();
         List<List<String>> sccs = new ArrayList<>();
         int nextIndex = 0;
@@ -114,29 +125,29 @@ public final class PackageCycleRule {
             nextIndex = discover(start, nextIndex, graph, index, lowlink, stack, onStack, callStack);
 
             while (!callStack.isEmpty()) {
-                TarjanFrame f = callStack.pop();
-                if (f.edgeIdx() < f.neighbors().size()) {
-                    String w = f.neighbors().get(f.edgeIdx());
-                    callStack.push(new TarjanFrame(f.node(), f.neighbors(), f.edgeIdx() + 1));
+                TarjanFrame f = callStack.peek();
+                if (f.edgeIdx < f.neighbors.size()) {
+                    String w = f.neighbors.get(f.edgeIdx++);
                     if (!index.containsKey(w)) {
                         nextIndex = discover(w, nextIndex, graph, index, lowlink, stack, onStack, callStack);
                     } else if (onStack.contains(w)) {
-                        lowlink.put(f.node(), Math.min(lowlink.get(f.node()), index.get(w)));
+                        lowlink.put(f.node, Math.min(lowlink.get(f.node), index.get(w)));
                     }
                 } else {
-                    if (lowlink.get(f.node()).equals(index.get(f.node()))) {
+                    callStack.pop();
+                    if (lowlink.get(f.node).equals(index.get(f.node))) {
                         List<String> comp = new ArrayList<>();
                         while (true) {
                             String w = stack.pop();
                             onStack.remove(w);
                             comp.add(w);
-                            if (w.equals(f.node())) break;
+                            if (w.equals(f.node)) break;
                         }
                         sccs.add(comp);
                     }
                     if (!callStack.isEmpty()) {
-                        String parent = callStack.peek().node();
-                        lowlink.put(parent, Math.min(lowlink.get(parent), lowlink.get(f.node())));
+                        String parent = callStack.peek().node;
+                        lowlink.put(parent, Math.min(lowlink.get(parent), lowlink.get(f.node)));
                     }
                 }
             }
@@ -158,7 +169,7 @@ public final class PackageCycleRule {
         lowlink.put(node, nextIndex);
         stack.push(node);
         onStack.add(node);
-        callStack.push(new TarjanFrame(node, List.copyOf(graph.getOrDefault(node, Set.of())), 0));
+        callStack.push(new TarjanFrame(node, List.copyOf(graph.getOrDefault(node, Set.of()))));
         return nextIndex + 1;
     }
 }

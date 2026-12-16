@@ -19,12 +19,24 @@ public final class OverwideContractRule {
         Rules.Rule rule = Rules.require("overwide-contract");
         List<Finding.Item> findings = new ArrayList<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
-            }
+        for (DeclEntry entry : program.prodDecls) {
             DeclFact d = entry.decl();
             if (d.kind() != DeclKind.METHOD && d.kind() != DeclKind.CONSTRUCTOR) {
+                continue;
+            }
+            boolean hasCheckableParam = false;
+            for (ParamFact param : d.params()) {
+                if (param.type().isNullableAnnotated() || param.type().isOptional()) {
+                    hasCheckableParam = true;
+                    break;
+                }
+            }
+            boolean hasCheckableReturn = d.kind() == DeclKind.METHOD
+                    && d.returnType() != null
+                    && d.body() != null
+                    && d.body().hasBody()
+                    && (d.returnType().isNullableAnnotated() || d.returnType().isOptional());
+            if (!hasCheckableParam && !hasCheckableReturn) {
                 continue;
             }
             if (!program.isLive(d.key()) || program.isExternalApi(entry)) {
@@ -33,47 +45,54 @@ public final class OverwideContractRule {
             if (d.isOverride() || !program.overridesBySuperKey.getOrDefault(d.key(), java.util.Set.of()).isEmpty()) {
                 continue; // Contract is shared with supertype/subtypes
             }
-            // Skip methods used via method reference (call arguments not directly visible)
-            boolean hasMethodRef = program.refsByTarget.getOrDefault(d.key(), List.of()).stream()
-                    .anyMatch(r -> r.kind() == RefKind.METHOD_REF);
 
             // 1. Check parameters (@Nullable and Optional<T>)
-            if (!hasMethodRef) {
-                List<CallFact> calls = program.callsByTarget.getOrDefault(d.key(), List.of());
-                if (!calls.isEmpty()) {
-                    for (ParamFact param : d.params()) {
-                        if (param.type().isNullableAnnotated()) {
-                            if (allCallArgsMatch(calls, param.index(), ArgNullability.NON_NULL)) {
-                                Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
-                                        ? new Finding.StripNullable(param.type().nullableAnnotationPos())
-                                        : null;
-                                findings.add(new Finding.Item(
-                                        rule,
-                                        d.key() + "#param:" + param.name(),
-                                        "parameter `" + param.name() + "` of `" + d.fqName() + "` is `@Nullable` but every caller passes a non-null value",
-                                        param.pos(),
-                                        List.of(
-                                                "checked " + calls.size() + " call site(s) across the build; 0 pass null or a nullable expression"
-                                        ),
-                                        "remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `" + d.name() + "`",
-                                        "a caller outside this build or future caller may pass null — suppress with `" + rule.suppression() + "`",
-                                        autofix
-                                ));
-                            }
-                        } else if (param.type().isOptional()) {
-                            if (allCallArgsMatch(calls, param.index(), ArgNullability.OPTIONAL_OF)) {
-                                findings.add(new Finding.Item(
-                                        rule,
-                                        d.key() + "#param:" + param.name(),
-                                        "parameter `" + param.name() + "` of `" + d.fqName() + "` is `Optional` but every caller passes `Optional.of(...)`",
-                                        param.pos(),
-                                        List.of(
-                                                "checked " + calls.size() + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"
-                                        ),
-                                        "change parameter `" + param.name() + "` to the unwrapped value type",
-                                        "future callers will pass `Optional.empty()` — suppress with `" + rule.suppression() + "`",
-                                        null
-                                ));
+            if (hasCheckableParam) {
+                // Skip methods used via method reference (call arguments not directly visible)
+                boolean hasMethodRef = false;
+                for (RefFact r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+                    if (r.kind() == RefKind.METHOD_REF) {
+                        hasMethodRef = true;
+                        break;
+                    }
+                }
+                if (!hasMethodRef) {
+                    List<CallFact> calls = program.callsByTarget.getOrDefault(d.key(), List.of());
+                    if (!calls.isEmpty()) {
+                        for (ParamFact param : d.params()) {
+                            if (param.type().isNullableAnnotated()) {
+                                if (allCallArgsMatch(calls, param.index(), ArgNullability.NON_NULL)) {
+                                    Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
+                                            ? new Finding.StripNullable(param.type().nullableAnnotationPos())
+                                            : null;
+                                    findings.add(new Finding.Item(
+                                            rule,
+                                            d.key() + "#param:" + param.name(),
+                                            "parameter `" + param.name() + "` of `" + d.fqName() + "` is `@Nullable` but every caller passes a non-null value",
+                                            param.pos(),
+                                            List.of(
+                                                    "checked " + calls.size() + " call site(s) across the build; 0 pass null or a nullable expression"
+                                            ),
+                                            "remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `" + d.name() + "`",
+                                            "a caller outside this build or future caller may pass null — suppress with `" + rule.suppression() + "`",
+                                            autofix
+                                    ));
+                                }
+                            } else if (param.type().isOptional()) {
+                                if (allCallArgsMatch(calls, param.index(), ArgNullability.OPTIONAL_OF)) {
+                                    findings.add(new Finding.Item(
+                                            rule,
+                                            d.key() + "#param:" + param.name(),
+                                            "parameter `" + param.name() + "` of `" + d.fqName() + "` is `Optional` but every caller passes `Optional.of(...)`",
+                                            param.pos(),
+                                            List.of(
+                                                    "checked " + calls.size() + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"
+                                            ),
+                                            "change parameter `" + param.name() + "` to the unwrapped value type",
+                                            "future callers will pass `Optional.empty()` — suppress with `" + rule.suppression() + "`",
+                                            null
+                                    ));
+                                }
                             }
                         }
                     }
@@ -81,7 +100,7 @@ public final class OverwideContractRule {
             }
 
             // 2. Check return type (@Nullable and Optional<T>)
-            if (d.kind() == DeclKind.METHOD && d.returnType() != null && d.body() != null && d.body().hasBody()) {
+            if (hasCheckableReturn) {
                 if (d.returnType().isNullableAnnotated() && d.body().returnNullability() == ReturnNullability.ALWAYS_NON_NULL) {
                     Finding.Autofix autofix = d.returnType().nullableAnnotationPos() != null
                             ? new Finding.StripNullable(d.returnType().nullableAnnotationPos())

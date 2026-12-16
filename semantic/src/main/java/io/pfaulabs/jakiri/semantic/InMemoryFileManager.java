@@ -10,6 +10,8 @@ import java.io.Writer;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,15 +27,73 @@ import javax.tools.StandardLocation;
  * In-memory {@link javax.tools.JavaFileManager} that keeps compiled {@code .class} outputs and
  * annotation-processor generated {@code .java} files in memory so jakiri never writes into
  * the analyzed project's build directory, while exposing upstream workspace units' bytecode to
- * downstream units.
+ * downstream units via O(1) package-indexed {@link UnitIndex} tables.
  */
 final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFileManager> {
-    private final Map<String, byte[]> upstreamClasses;
+    private final List<UnitIndex> upstream;
+    private final boolean closeDelegate;
     private final Map<String, MemoryClassFile> outputClasses = new TreeMap<>();
 
-    InMemoryFileManager(StandardJavaFileManager delegate, Map<String, byte[]> upstreamClasses) {
+    InMemoryFileManager(
+            StandardJavaFileManager delegate,
+            List<UnitIndex> upstream,
+            boolean closeDelegate
+    ) {
         super(delegate);
-        this.upstreamClasses = upstreamClasses;
+        this.upstream = upstream == null ? List.of() : upstream;
+        this.closeDelegate = closeDelegate;
+    }
+
+    /**
+     * Immutable, thread-safe package-indexed view of a single compiled unit's bytecode.
+     * Each {@link ReadOnlyClassFile} is created once and safely shared across downstream units.
+     */
+    static final class UnitIndex {
+        static final UnitIndex EMPTY = new UnitIndex(Map.of());
+
+        private final Map<String, List<JavaFileObject>> byPackage;
+        private final TreeMap<String, List<JavaFileObject>> sortedByPackage;
+        private final Map<String, byte[]> rawClasses;
+
+        private UnitIndex(Map<String, byte[]> classes) {
+            if (classes == null || classes.isEmpty()) {
+                this.byPackage = Map.of();
+                this.sortedByPackage = new TreeMap<>();
+                this.rawClasses = Map.of();
+                return;
+            }
+            var sortedRaw = new TreeMap<String, byte[]>(classes);
+            var grouped = new TreeMap<String, List<JavaFileObject>>();
+            for (var e : sortedRaw.entrySet()) {
+                String binaryName = e.getKey();
+                int lastDot = binaryName.lastIndexOf('.');
+                String pkg = lastDot >= 0 ? binaryName.substring(0, lastDot) : "";
+                grouped.computeIfAbsent(pkg, k -> new ArrayList<>())
+                        .add(new ReadOnlyClassFile(binaryName, e.getValue()));
+            }
+            var sortedImmutable = new TreeMap<String, List<JavaFileObject>>();
+            var hashed = new HashMap<String, List<JavaFileObject>>(Math.max(16, grouped.size() * 2));
+            for (var e : grouped.entrySet()) {
+                List<JavaFileObject> immutableList = List.copyOf(e.getValue());
+                sortedImmutable.put(e.getKey(), immutableList);
+                hashed.put(e.getKey(), immutableList);
+            }
+            this.sortedByPackage = sortedImmutable;
+            this.byPackage = hashed;
+            this.rawClasses = Collections.unmodifiableMap(sortedRaw);
+        }
+
+        static UnitIndex of(Map<String, byte[]> classes) {
+            return classes == null || classes.isEmpty() ? EMPTY : new UnitIndex(classes);
+        }
+
+        boolean isEmpty() {
+            return rawClasses.isEmpty();
+        }
+
+        Map<String, byte[]> rawClasses() {
+            return rawClasses;
+        }
     }
 
     Map<String, byte[]> compiledClasses() {
@@ -57,8 +117,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             return file;
         }
         if (location == StandardLocation.SOURCE_OUTPUT && kind == JavaFileObject.Kind.SOURCE) {
-            MemorySourceFile file = new MemorySourceFile(className);
-            return file;
+            return new MemorySourceFile(className);
         }
         return super.getJavaFileForOutput(location, className, kind, sibling);
     }
@@ -85,20 +144,51 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         if (location != StandardLocation.CLASS_PATH || !kinds.contains(JavaFileObject.Kind.CLASS)) {
             return base;
         }
-        if (upstreamClasses.isEmpty()) {
+        if (upstream.isEmpty()) {
             return base;
         }
-        List<JavaFileObject> combined = new ArrayList<>();
-        for (Map.Entry<String, byte[]> e : upstreamClasses.entrySet()) {
-            String binaryName = e.getKey();
-            int lastDot = binaryName.lastIndexOf('.');
-            String pkg = lastDot >= 0 ? binaryName.substring(0, lastDot) : "";
-            boolean matches = recurse
-                    ? (packageName.isEmpty() || pkg.equals(packageName) || pkg.startsWith(packageName + "."))
-                    : pkg.equals(packageName);
-            if (matches) {
-                combined.add(new ReadOnlyClassFile(binaryName, e.getValue()));
+        List<JavaFileObject> combined = null;
+        if (!recurse) {
+            for (int i = 0, n = upstream.size(); i < n; i++) {
+                List<JavaFileObject> found = upstream.get(i).byPackage.get(packageName);
+                if (found != null) {
+                    if (combined == null) {
+                        combined = new ArrayList<>();
+                    }
+                    combined.addAll(found);
+                }
             }
+        } else if (packageName.isEmpty()) {
+            for (int i = 0, n = upstream.size(); i < n; i++) {
+                for (List<JavaFileObject> list : upstream.get(i).sortedByPackage.values()) {
+                    if (combined == null) {
+                        combined = new ArrayList<>();
+                    }
+                    combined.addAll(list);
+                }
+            }
+        } else {
+            String prefixStart = packageName + ".";
+            String prefixEnd = packageName + "/";
+            for (int i = 0, n = upstream.size(); i < n; i++) {
+                UnitIndex idx = upstream.get(i);
+                List<JavaFileObject> exact = idx.byPackage.get(packageName);
+                if (exact != null) {
+                    if (combined == null) {
+                        combined = new ArrayList<>();
+                    }
+                    combined.addAll(exact);
+                }
+                for (List<JavaFileObject> sub : idx.sortedByPackage.subMap(prefixStart, true, prefixEnd, false).values()) {
+                    if (combined == null) {
+                        combined = new ArrayList<>();
+                    }
+                    combined.addAll(sub);
+                }
+            }
+        }
+        if (combined == null) {
+            return base;
         }
         for (JavaFileObject f : base) {
             combined.add(f);
@@ -125,6 +215,15 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return super.hasLocation(location);
     }
 
+    @Override
+    public void close() throws IOException {
+        if (closeDelegate) {
+            super.close();
+        } else {
+            flush();
+        }
+    }
+
     static JavaFileObject inMemorySource(URI uri, String content) {
         return new SimpleJavaFileObject(uri, JavaFileObject.Kind.SOURCE) {
             @Override
@@ -135,7 +234,15 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static URI fakeFileUri(String bucket, String path) {
-        var clean = path.replace('\\', '/').replaceAll("^/+", "");
+        String clean = path.indexOf('\\') >= 0 ? path.replace('\\', '/') : path;
+        int start = 0;
+        int len = clean.length();
+        while (start < len && clean.charAt(start) == '/') {
+            start++;
+        }
+        if (start > 0) {
+            clean = clean.substring(start);
+        }
         return URI.create("file:///jakiri-mem/" + bucket + "/" + clean);
     }
 

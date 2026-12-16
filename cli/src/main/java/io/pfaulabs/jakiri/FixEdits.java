@@ -12,12 +12,19 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * Source text edit primitives for {@code jakiri fix}, preserving CRLF line endings and UTF-8 BOM,
  * cleaning blank lines around whole-line deletions, and detecting files emptied of all code.
  */
 final class FixEdits {
+    private static final Pattern MULTI_BLANK_LINES = Pattern.compile("\n{3,}");
+    private static final Pattern BLANK_AFTER_OPEN_BRACE = Pattern.compile("\\{\n\n+");
+    private static final Pattern BLANK_BEFORE_CLOSE_BRACE = Pattern.compile("\n\n+([ \t]*\\})");
+    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
+    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n]*");
+
     private FixEdits() {}
 
     record Span(String relPath, int start, int end, String replacement) {
@@ -26,7 +33,7 @@ final class FixEdits {
         }
     }
 
-    record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf) {
+    record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf, boolean hasCode) {
         static SourceFile read(Path projectRoot, String relPath) throws IOException {
             Path abs = projectRoot.resolve(relPath).toAbsolutePath().normalize();
             String raw = Files.readString(abs, StandardCharsets.UTF_8);
@@ -34,7 +41,7 @@ final class FixEdits {
             String noBom = bom ? raw.substring(1) : raw;
             boolean crlf = noBom.contains("\r\n");
             String lf = crlf ? noBom.replace("\r\n", "\n") : noBom;
-            return new SourceFile(abs, lf, bom, crlf);
+            return new SourceFile(abs, lf, bom, crlf, hasCodeDeclarations(lf));
         }
 
         String restoreFormatting(String editedLf) {
@@ -275,7 +282,7 @@ final class FixEdits {
             sb.append(sf.lfText(), cursor, sf.lfText().length());
             String edited = tidyBlankLines(sb.toString());
 
-            if (hasCodeDeclarations(sf.lfText()) && !hasCodeDeclarations(edited)) {
+            if (sf.hasCode() && !hasCodeDeclarations(edited)) {
                 deleted.add(sf.absPath());
             } else {
                 overrides.put(sf.absPath(), edited);
@@ -306,18 +313,24 @@ final class FixEdits {
     }
 
     private static String tidyBlankLines(String text) {
-        String collapsed = text.replaceAll("\n{3,}", "\n\n");
-        return collapsed.replaceAll("\\{\n\n+", "{\n").replaceAll("\n\n+([ \t]*\\})", "\n$1");
+        String collapsed = MULTI_BLANK_LINES.matcher(text).replaceAll("\n\n");
+        String afterOpen = BLANK_AFTER_OPEN_BRACE.matcher(collapsed).replaceAll("{\n");
+        return BLANK_BEFORE_CLOSE_BRACE.matcher(afterOpen).replaceAll("\n$1");
     }
 
     static boolean hasCodeDeclarations(String lfText) {
-        String stripped = lfText.replaceAll("/\\*[\\s\\S]*?\\*/", "").replaceAll("//[^\n]*", "");
-        for (String line : stripped.split("\n")) {
-            String t = line.trim();
-            if (t.isEmpty() || t.startsWith("package ") || t.startsWith("import ")) {
-                continue;
+        String stripped = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(lfText).replaceAll("")).replaceAll("");
+        int len = stripped.length();
+        int lineStart = 0;
+        while (lineStart <= len) {
+            int nl = stripped.indexOf('\n', lineStart);
+            int lineEnd = nl >= 0 ? nl : len;
+            String t = stripped.substring(lineStart, lineEnd).trim();
+            if (!t.isEmpty() && !t.startsWith("package ") && !t.startsWith("import ")) {
+                return true;
             }
-            return true;
+            if (nl < 0) break;
+            lineStart = nl + 1;
         }
         return false;
     }
