@@ -59,6 +59,9 @@ public final class WriteOnlyStateRule {
             if (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey())) {
                 continue;
             }
+            if (program.facts.externalRefs().bytecodeFields().contains(d.key())) {
+                continue;
+            }
 
             List<RefFact> refs = program.refsByTarget.getOrDefault(d.key(), List.of());
             int writes = 0;

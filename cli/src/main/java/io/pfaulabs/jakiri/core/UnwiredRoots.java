@@ -169,7 +169,13 @@ final class UnwiredRoots {
                 continue;
             }
 
-            // 5. Cross-language references (Kotlin/Groovy/Scala sources mentioning simple name)
+            // 5. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
+            if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
+                    || ext.bytecodeMethods().contains(d.key())
+                    || ext.bytecodeFields().contains(d.key())) {
+                roots.add(d.key());
+                continue;
+            }
             if (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name())) {
                 roots.add(d.key());
                 continue;

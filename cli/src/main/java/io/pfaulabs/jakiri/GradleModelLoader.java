@@ -431,6 +431,7 @@ final class GradleModelLoader {
                 List<Path> javaDirs = uo.stringList("javaDirs").stream().map(Path::of).toList();
                 List<Path> genDirs = uo.stringList("generatedDirs").stream().map(Path::of).toList();
                 List<Path> otherDirs = uo.stringList("otherSourceDirs").stream().map(Path::of).toList();
+                List<Path> otherClassesDirs = uo.stringList("otherClassesDirs").stream().map(Path::of).toList();
                 List<Path> resDirs = uo.stringList("resourceDirs").stream().map(Path::of).toList();
 
                 List<Path> cp = new ArrayList<>();
@@ -502,6 +503,7 @@ final class GradleModelLoader {
                         javaDirs,
                         genDirs,
                         otherDirs,
+                        otherClassesDirs,
                         resDirs,
                         cp,
                         ap,

@@ -25,8 +25,9 @@ public final class UnusedContractMemberRule {
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("unused-contract-member");
         var findings = new ArrayList<Finding.Item>();
-        Map<String, Boolean> usedThroughContractCache = new HashMap<>();
-        Map<String, Set<String>> concreteImplsCache = new HashMap<>();
+        var usedThroughContractCache = new HashMap<String, Boolean>();
+        var concreteImplsCache = new HashMap<String, Set<String>>();
+        var ext = program.facts.externalRefs();
 
         for (var entry : program.prodDecls) {
             var iface = entry.decl();
@@ -34,6 +35,7 @@ public final class UnusedContractMemberRule {
             if (!program.isLive(iface.key()) || program.isExternalApi(entry)) continue;
             if (program.mockedTypeFqNames.contains(iface.fqName())) continue;
             if (isSerializedInterface(entry)) continue;
+            if (!ext.scannedOtherBytecode() && ext.otherLangIdentifiers().contains(iface.name())) continue;
 
             var impls = findConcreteImplementors(program, iface.fqName(), concreteImplsCache);
             if (impls.isEmpty()) continue;
@@ -115,6 +117,11 @@ public final class UnusedContractMemberRule {
         Boolean cached = cache.get(memberKey);
         if (cached != null) return cached;
         if (!visited.add(memberKey)) return false;
+        var bytecodeMethods = program.facts.externalRefs().bytecodeMethods();
+        if (bytecodeMethods.contains(memberKey)) {
+            cache.put(memberKey, true);
+            return true;
+        }
         for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
             var kind = r.kind();
             if (kind == RefKind.CALL || kind == RefKind.METHOD_REF) {
@@ -131,6 +138,22 @@ public final class UnusedContractMemberRule {
                         && isUsedThroughContractDfs(program, ovKey, visited, cache)) {
                     cache.put(memberKey, true);
                     return true;
+                }
+            }
+        }
+        // Check bytecode calls dispatched through sub-interfaces inheriting this method without redeclaring it
+        if (!bytecodeMethods.isEmpty()) {
+            var hash = memberKey.indexOf('#');
+            if (hash > 0) {
+                var ownerFq = memberKey.substring(0, hash);
+                var sig = memberKey.substring(hash);
+                for (var subFq : program.implementorsBySuperFq.getOrDefault(ownerFq, Set.of())) {
+                    var sub = program.declsByKey.get(subFq);
+                    if (sub != null && sub.decl().kind() == DeclKind.INTERFACE
+                            && isUsedThroughContractDfs(program, subFq + sig, visited, cache)) {
+                        cache.put(memberKey, true);
+                        return true;
+                    }
                 }
             }
         }
