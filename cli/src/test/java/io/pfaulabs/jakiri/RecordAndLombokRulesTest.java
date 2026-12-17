@@ -4,14 +4,11 @@ import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
-import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
-import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,8 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class RecordAndLombokRulesTest {
-    private static final Set<String> ALL_NEW_RULES = Set.of(
-            "class-could-be-record",
+    private static final Set<String> LOMBOK_RULES = Set.of(
             "lombok-utility-class",
             "lombok-logger",
             "lombok-data-class",
@@ -31,6 +27,27 @@ final class RecordAndLombokRulesTest {
             "lombok-standard-methods",
             "lombok-builder"
     );
+
+    private static final String HTTP_REQUEST_SOURCE = """
+            package demo;
+            public final class HttpRequest {
+                private final String url;
+                private final int timeout;
+                private HttpRequest(String url, int timeout) {
+                    this.url = url;
+                    this.timeout = timeout;
+                }
+                public String describe() { return url + ":" + timeout; }
+                public static Builder builder() { return new Builder(); }
+                public static final class Builder {
+                    private String url;
+                    private int timeout;
+                    public Builder url(String url) { this.url = url; return this; }
+                    public Builder timeout(int timeout) { this.timeout = timeout; return this; }
+                    public HttpRequest build() { return new HttpRequest(url, timeout); }
+                }
+            }
+            """;
 
     private static Path lombokJar() {
         var raw = System.getProperty("jakiri.lombokJar");
@@ -43,45 +60,13 @@ final class RecordAndLombokRulesTest {
     private static Finding.Report analyze(
             Path dir,
             Map<String, String> mainFiles,
-            Map<String, String> testFiles,
             boolean isLibrary,
             boolean withLombok,
             int release,
             Set<String> rules
     ) throws IOException {
-        var mainSrc = dir.resolve("src/main/java");
-        var testSrc = dir.resolve("src/test/java");
-        Files.createDirectories(mainSrc);
-        for (var e : mainFiles.entrySet()) {
-            var p = mainSrc.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
-        var cp = withLombok ? List.of(lombokJar()) : List.<Path>of();
-        var ap = withLombok ? List.of(lombokJar()) : List.<Path>of();
-        var relStr = Integer.toString(release);
-
-        var units = new ArrayList<BuildModel.UnitModel>();
-        units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                cp, ap, List.of(), release, relStr, relStr, "UTF-8", List.of()
-        ));
-        if (!testFiles.isEmpty()) {
-            Files.createDirectories(testSrc);
-            for (var e : testFiles.entrySet()) {
-                var p = testSrc.resolve(e.getKey());
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue());
-            }
-            units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test",
-                    true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),
-                    cp, ap, List.of(":/main"), release, relStr, relStr, "UTF-8", List.of()
-            ));
-        }
-        var model = new BuildModel(dir, units, Set.of(), List.of(), List.of());
-        return Analyzer.analyze(model, Configuration.EMPTY, new TreeSet<>(rules), null, Map.of(), Set.of()).report();
+        var jars = withLombok ? List.of(lombokJar()) : List.<Path>of();
+        return TestModels.analyzeSingleProject(dir, mainFiles, Map.of(), isLibrary, jars, jars, release, rules);
     }
 
     @Nested
@@ -131,7 +116,7 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """
-            ), Map.of(), false, false, 21, Set.of("class-could-be-record"));
+            ), false, false, 21, Set.of("class-could-be-record"));
 
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
@@ -213,7 +198,7 @@ final class RecordAndLombokRulesTest {
                                 public int x() { return x; }
                             }
                             """
-            ), Map.of(), true, false, 21, Set.of("class-could-be-record"));
+            ), true, false, 21, Set.of("class-could-be-record"));
 
             // Only PublicFluentApi should be flagged in a published library (no breaking rename!)
             assertThat(report.findings())
@@ -239,7 +224,7 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """
-            ), Map.of(), false, false, 11, Set.of("class-could-be-record"));
+            ), false, false, 11, Set.of("class-could-be-record"));
 
             assertThat(report.findings()).isEmpty();
         }
@@ -279,10 +264,7 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """
-            ), Map.of(), false, false, 21, Set.of(
-                    "lombok-utility-class", "lombok-logger", "lombok-data-class",
-                    "lombok-constructor", "lombok-accessor", "lombok-standard-methods", "lombok-builder"
-            ));
+            ), false, false, 21, LOMBOK_RULES);
 
             assertThat(report.findings()).isEmpty();
         }
@@ -389,26 +371,7 @@ final class RecordAndLombokRulesTest {
                             }
                             """,
                     // Positive 7: lombok-builder (INFO)
-                    "demo/HttpRequest.java", """
-                            package demo;
-                            public final class HttpRequest {
-                                private final String url;
-                                private final int timeout;
-                                private HttpRequest(String url, int timeout) {
-                                    this.url = url;
-                                    this.timeout = timeout;
-                                }
-                                public String describe() { return url + ":" + timeout; }
-                                public static Builder builder() { return new Builder(); }
-                                public static final class Builder {
-                                    private String url;
-                                    private int timeout;
-                                    public Builder url(String url) { this.url = url; return this; }
-                                    public Builder timeout(int timeout) { this.timeout = timeout; return this; }
-                                    public HttpRequest build() { return new HttpRequest(url, timeout); }
-                                }
-                            }
-                            """,
+                    "demo/HttpRequest.java", HTTP_REQUEST_SOURCE,
                     // Record candidate (verify non-overlap: ONLY class-could-be-record fires!)
                     "demo/Coord.java", """
                             package demo;
@@ -438,7 +401,7 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """
-            ), Map.of(), false, true, 21, ALL_NEW_RULES);
+            ), false, true, 21, allNewRules());
 
             assertThat(report.findings())
                     .extracting(f -> f.rule().name() + ":" + f.key())
@@ -480,26 +443,7 @@ final class RecordAndLombokRulesTest {
             Files.writeString(dir.resolve("settings.gradle.kts"), "rootProject.name = \"info-demo\"\n");
             var srcDir = dir.resolve("src/main/java/demo");
             Files.createDirectories(srcDir);
-            Files.writeString(srcDir.resolve("HttpRequest.java"), """
-                    package demo;
-                    public final class HttpRequest {
-                        private final String url;
-                        private final int timeout;
-                        private HttpRequest(String url, int timeout) {
-                            this.url = url;
-                            this.timeout = timeout;
-                        }
-                        public String describe() { return url + ":" + timeout; }
-                        public static Builder builder() { return new Builder(); }
-                        public static final class Builder {
-                            private String url;
-                            private int timeout;
-                            public Builder url(String url) { this.url = url; return this; }
-                            public Builder timeout(int timeout) { this.timeout = timeout; return this; }
-                            public HttpRequest build() { return new HttpRequest(url, timeout); }
-                        }
-                    }
-                    """);
+            Files.writeString(srcDir.resolve("HttpRequest.java"), HTTP_REQUEST_SOURCE);
             Files.writeString(srcDir.resolve("App.java"), """
                     package demo;
                     public class App {
@@ -510,7 +454,9 @@ final class RecordAndLombokRulesTest {
                     """);
 
             var modelDir = dir.resolve("model");
-            writeModelJsonWithLombok(modelDir, dir, dir.resolve("src/main/java"));
+            var lombokArray = "[\"" + lombokJar().toString().replace("\\", "\\\\") + "\"]";
+            TestModels.writeModelJson(modelDir, "root.json", ":", dir, dir.resolve("src/main/java"),
+                    "[]", false, lombokArray, lombokArray);
 
             // INFO-only exits 0 while still rendering text output
             var textOut = Main.execute(
@@ -607,48 +553,11 @@ final class RecordAndLombokRulesTest {
                     .isInstanceOf(ToolError.class)
                     .hasMessageContaining("unknown ignored profile");
         }
+    }
 
-        private static void writeModelJsonWithLombok(Path modelDir, Path projectDir, Path javaDir) throws IOException {
-            Files.createDirectories(modelDir);
-            var jar = lombokJar().toString().replace("\\", "\\\\");
-            Files.writeString(modelDir.resolve("root.json"), """
-                    {
-                      "formatVersion": 1,
-                      "jakiriVersion": "%s",
-                      "projectPath": ":",
-                      "buildDir": "%s",
-                      "isLibrary": false,
-                      "hasSourceGenTaskDeps": false,
-                      "mainClasses": [],
-                      "manifestClasses": [],
-                      "artifacts": {},
-                      "units": [
-                        {
-                          "sourceSet": "main",
-                          "javaDirs": ["%s"],
-                          "generatedDirs": [],
-                          "otherSourceDirs": [],
-                          "resourceDirs": [],
-                          "classpath": ["%s"],
-                          "directClasspath": [],
-                          "annotationProcessorPath": ["%s"],
-                          "dependencies": [],
-                          "projectVariants": [],
-                          "release": 21,
-                          "sourceCompatibility": "21",
-                          "targetCompatibility": "21",
-                          "encoding": "UTF-8",
-                          "compilerArgs": []
-                        }
-                      ]
-                    }
-                    """.formatted(
-                    Version.CURRENT,
-                    projectDir.resolve("build").toString().replace("\\", "\\\\"),
-                    javaDir.toString().replace("\\", "\\\\"),
-                    jar,
-                    jar
-            ));
-        }
+    private static Set<String> allNewRules() {
+        var rules = new TreeSet<>(LOMBOK_RULES);
+        rules.add("class-could-be-record");
+        return rules;
     }
 }
