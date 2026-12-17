@@ -17,10 +17,26 @@ def setting = { String name -> extra.has(name) ? extra.get(name) : gradle.startP
 def modelDir = setting('jakiri.modelDir')
 def jakiriVersion = setting('jakiri.version')
 def skipArtifacts = setting('jakiri.skipArtifacts')?.toString() == 'true'
+def excludedPatterns = new TreeSet<String>()
+def rawExcluded = setting('jakiriExcluded')?.toString()
+if (rawExcluded != null && !rawExcluded.isBlank()) {
+    rawExcluded.split(',').each { String raw ->
+        def trimmed = raw.trim()
+        if (!trimmed.isEmpty()) {
+            excludedPatterns << (trimmed.startsWith(':') ? trimmed : ':' + trimmed)
+        }
+    }
+}
 if (modelDir == null || extra.has('jakiri.modelRegistered')) {
     return
 }
 extra.set('jakiri.modelRegistered', true)
+
+def isProjectExcluded = { String projectPath ->
+    excludedPatterns.any { String pat ->
+        projectPath == pat || projectPath.startsWith(pat + ':')
+    }
+}
 
 def libraryPlugins = [
     'maven-publish',
@@ -165,6 +181,88 @@ def newCanon = {
     return { File f -> cache.computeIfAbsent(f) { it.canonicalPath } }
 }
 
+def hasSourceFiles = { Collection<String> dirs ->
+    def visited = new HashSet<String>()
+    for (String dirPath : dirs) {
+        def root = new File(dirPath)
+        if (!root.isDirectory()) {
+            continue
+        }
+        try {
+            if (!visited.add(root.canonicalPath)) {
+                continue
+            }
+        } catch (Throwable ignored) {
+            continue
+        }
+        def stack = [root]
+        while (!stack.isEmpty()) {
+            def cur = stack.remove(stack.size() - 1)
+            def children = cur.listFiles()
+            if (children == null) {
+                continue
+            }
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    try {
+                        if (visited.add(child.canonicalPath)) {
+                            stack << child
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                } else if (child.isFile()) {
+                    def name = child.name
+                    if (name.endsWith('.java') || name.endsWith('.kt') || name.endsWith('.kts')
+                            || name.endsWith('.groovy') || name.endsWith('.scala')) {
+                        return true
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+def declaredProjectDependencies = { Project project ->
+    def deps = new TreeSet<String>()
+    try {
+        project.configurations.toList().each { cfg ->
+            cfg.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
+                try {
+                    def p = dep.metaClass.respondsTo(dep, 'getPath') ? dep.path : dep.dependencyProject.path
+                    if (p != null && p != project.path) {
+                        deps << p.toString()
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    } catch (Throwable ignored) {
+    }
+    deps.toList()
+}
+
+def excludedModelSpec = { Project project ->
+    def canon = newCanon()
+    def model = new TreeMap()
+    model.formatVersion = 2
+    model.jakiriVersion = jakiriVersion
+    model.projectPath = project.path
+    model.buildDir = canon(project.layout.buildDirectory.get().asFile)
+    model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    model.hasSourceGenTaskDeps = false
+    model.mainClasses = []
+    model.manifestClasses = []
+    model.projectDependencies = declaredProjectDependencies(project)
+
+    def spec = [model: model, units: []]
+    spec.artifacts = skipArtifacts
+        ? [:]
+        : project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
+            .collectEntries { [(it.name): it.outgoing.artifacts.files] }
+    spec
+}
+
 def modelSpec = { Project project ->
     def canon = newCanon()
     def model = new TreeMap()
@@ -212,6 +310,7 @@ def modelSpec = { Project project ->
         }
     }
     model.manifestClasses = manifestClassNames.toList()
+    model.projectDependencies = declaredProjectDependencies(project)
 
     def spec = [model: model, units: []]
     spec.artifacts = skipArtifacts
@@ -282,18 +381,31 @@ def modelSpec = { Project project ->
             unit.compilerArgs = []
         }
 
+        def allSourceDirs = []
+        allSourceDirs.addAll(javaDirs)
+        allSourceDirs.addAll(generatedDirs)
+        allSourceDirs.addAll(otherSourceDirs)
+        def hasGeneratedDir = !generatedDirs.isEmpty() || otherSourceDirs.any { String p ->
+            p.startsWith(buildDirPath + File.separator) || p == buildDirPath
+        }
+        def needsResolution = hasSourceFiles(allSourceDirs) || hasGeneratedDir
+
         def apFiles = null
-        if (compileTask instanceof JavaCompile && compileTask.options.annotationProcessorPath != null) {
-            apFiles = compileTask.options.annotationProcessorPath
-        } else {
-            apFiles = ss.annotationProcessorPath
+        if (needsResolution) {
+            if (compileTask instanceof JavaCompile && compileTask.options.annotationProcessorPath != null) {
+                apFiles = compileTask.options.annotationProcessorPath
+            } else {
+                apFiles = ss.annotationProcessorPath
+            }
         }
 
         spec.units << [
             fixed      : unit,
             apFiles    : apFiles,
-            classesDirs: ss.output.classesDirs,
-            classpath  : classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name),
+            classesDirs: needsResolution ? ss.output.classesDirs : null,
+            classpath  : needsResolution
+                ? classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name)
+                : null,
         ]
     }
     spec
@@ -305,6 +417,21 @@ def writeModel = { Map spec, File out ->
     def units = []
     spec.units.each { u ->
         def unit = new TreeMap(u.fixed)
+        def allSourceDirs = []
+        allSourceDirs.addAll(unit.javaDirs)
+        allSourceDirs.addAll(unit.generatedDirs)
+        allSourceDirs.addAll(unit.otherSourceDirs)
+        if (u.classpath == null || !hasSourceFiles(allSourceDirs)) {
+            unit.classpath = []
+            unit.directClasspath = []
+            unit.dependencies = []
+            unit.projectVariants = []
+            unit.externalArtifacts = []
+            unit.annotationProcessorPath = []
+            unit.otherClassesDirs = []
+            units << unit
+            return
+        }
         def (classpath, direct, dependencies, projectVariants, externalArtifacts) = resolveClasspath(u.classpath, canon)
         unit.classpath = classpath
         unit.directClasspath = direct
@@ -356,14 +483,24 @@ def modelFile = { String projectPath ->
 }
 
 def registerProject = { Project project ->
+    def excluded = isProjectExcluded(project.path)
     project.tasks.register('jakiriModel') { Task task ->
         task.group = 'verification'
         task.description = 'Writes the jakiri build model for this project.'
         task.inputs.property('jakiriVersion', (jakiriVersion ?: '').toString())
         task.inputs.property('skipArtifacts', skipArtifacts)
+        task.inputs.property('excluded', excluded)
         task.outputs.upToDateWhen { false }
         def outFile = modelFile(project.path)
         task.outputs.file(outFile)
+
+        if (excluded) {
+            def spec = project.provider { excludedModelSpec(project) }
+            task.doLast {
+                writeModel(spec.get(), outFile)
+            }
+            return
+        }
 
         // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
         // in mixed Java+Kotlin modules) without compiling Java itself.

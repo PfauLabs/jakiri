@@ -84,6 +84,7 @@ final class GradleModelLoader {
             boolean isLibrary,
             List<String> mainClasses,
             List<String> manifestClasses,
+            List<String> projectDependencies,
             Map<String, List<Path>> artifacts,
             List<Json.Obj> rawUnits
     ) {}
@@ -184,10 +185,10 @@ final class GradleModelLoader {
         deleteMatchingFiles(modelDir, ".json");
 
         var skipArtifacts = excludedProjects.isEmpty();
-        var run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, false);
+        var run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, excludedProjects, false);
         if (run.exitCode() != 0 && isConfigCacheFailure(run.output())) {
             deleteMatchingFiles(modelDir, ".json");
-            run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, true);
+            run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, excludedProjects, true);
         }
         if (run.exitCode() != 0) {
             throw new ToolError("Gradle model task failed (exit " + run.exitCode()
@@ -417,7 +418,6 @@ final class GradleModelLoader {
         var isLibrary = obj.boolOr("isLibrary", false);
         var mainClasses = obj.stringList("mainClasses");
         var manifestClasses = obj.stringList("manifestClasses");
-
         var artifacts = new TreeMap<String, List<Path>>();
         var artsObj = obj.object("artifacts");
         if (artsObj != null) {
@@ -427,11 +427,10 @@ final class GradleModelLoader {
         }
         var rawUnits = new ArrayList<Json.Obj>();
         for (var u : obj.array("units").items()) {
-            if (u instanceof Json.Obj uo) {
-                rawUnits.add(uo);
-            }
+            if (u instanceof Json.Obj uo) rawUnits.add(uo);
         }
-        return new RawProject(projectPath, buildDir, isLibrary, mainClasses, manifestClasses, artifacts, rawUnits);
+        return new RawProject(projectPath, buildDir, isLibrary, mainClasses, manifestClasses,
+                obj.stringList("projectDependencies"), artifacts, rawUnits);
     }
 
     private static Set<String> computeExcludedProjects(Set<String> allProjects, Set<String> excludedPatterns) {
@@ -452,6 +451,7 @@ final class GradleModelLoader {
         var projectDeps = new TreeMap<String, Set<String>>();
         for (var rp : projects.values()) {
             var deps = new TreeSet<String>();
+            rp.projectDependencies().stream().filter(d -> !d.equals(rp.projectPath())).forEach(deps::add);
             for (var uo : rp.rawUnits()) {
                 for (var depUnit : uo.stringList("dependencies")) {
                     var slash = depUnit.lastIndexOf('/');
@@ -612,6 +612,7 @@ final class GradleModelLoader {
             Path initScript,
             Path modelDir,
             boolean skipArtifacts,
+            Set<String> excludedProjects,
             boolean disableConfigCache
     ) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>();
@@ -627,6 +628,16 @@ final class GradleModelLoader {
         cmd.add("-Pjakiri.version=" + Version.CURRENT);
         if (skipArtifacts) {
             cmd.add("-Pjakiri.skipArtifacts=true");
+        }
+        var excludedCsv = excludedProjects.stream()
+                .filter(ex -> ex != null && !ex.isBlank())
+                .map(String::trim)
+                .sorted()
+                .distinct()
+                .reduce((a, b) -> a + "," + b)
+                .orElse("");
+        if (!excludedCsv.isEmpty()) {
+            cmd.add("-PjakiriExcluded=" + excludedCsv);
         }
         cmd.add("--parallel");
         if (disableConfigCache) {
