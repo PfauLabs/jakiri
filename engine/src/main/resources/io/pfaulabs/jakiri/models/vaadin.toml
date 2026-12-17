@@ -7,7 +7,6 @@ entry_annotations = [
     "com.vaadin.flow.router.RouteAlias",
     "com.vaadin.flow.router.Layout",
     "com.vaadin.flow.component.Tag",
-    "com.vaadin.flow.component.webcomponent.WebComponentExporter",
 ]
 entry_supertypes = [
     "com.vaadin.flow.component.page.AppShellConfigurator",

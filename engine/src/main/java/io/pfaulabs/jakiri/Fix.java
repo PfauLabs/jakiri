@@ -13,7 +13,10 @@ import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
 import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -63,6 +66,8 @@ final class Fix {
             List<Span> spans
     ) {}
 
+    private record RejectedCandidate(Candidate candidate, String error) {}
+
     static FixSummary run(
             Path projectRoot,
             BuildModel model,
@@ -82,17 +87,29 @@ final class Fix {
                 session.initialFacts(), models, config, selectedRules, baselineFingerprints
         );
 
+        var fileCharsets = buildFileCharsets(model, initial.program());
         var fileCache = new TreeMap<String, SourceFile>();
         var planned = new ArrayList<Candidate>();
         var unmatched = new ArrayList<String>();
-        planCandidates(projectRoot, initial.program(), initial.report(), fileCache, planned, unmatched);
+        planCandidates(projectRoot, initial.program(), initial.report(), fileCharsets, fileCache, planned, unmatched);
 
         var chosen = resolveConflicts(planned, unmatched);
-        var broken = new ArrayList<BrokenCandidate>();
+        var rejected = new ArrayList<RejectedCandidate>();
         var kept = new ArrayList<Candidate>();
         if (!chosen.isEmpty()) {
-            bisectKeep(projectRoot, session, fileCache, chosen, List.of(), null, kept, broken);
+            bisectKeep(projectRoot, session, fileCache, chosen, List.of(), null, kept, rejected);
+            if (!kept.isEmpty() && !rejected.isEmpty()) {
+                var retryBatch = rejected.stream().map(RejectedCandidate::candidate).toList();
+                var retryKept = new ArrayList<Candidate>();
+                var retryRejected = new ArrayList<RejectedCandidate>();
+                bisectKeep(projectRoot, session, fileCache, retryBatch, kept, null, retryKept, retryRejected);
+                kept.addAll(retryKept);
+                rejected = retryRejected;
+            }
         }
+        var broken = rejected.stream()
+                .map(r -> new BrokenCandidate(r.candidate().label(), r.error()))
+                .toList();
         if (kept.isEmpty()) {
             return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report());
         }
@@ -219,10 +236,37 @@ final class Fix {
                 .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
     }
 
+    private static Map<String, Charset> buildFileCharsets(BuildModel model, Program program) {
+        var unitCharsets = new HashMap<String, Charset>();
+        for (var u : model.units()) {
+            unitCharsets.put(u.unitId(), parseCharset(u.encoding()));
+        }
+        var byFile = new HashMap<String, Charset>();
+        for (var e : program.filesByPath.entrySet()) {
+            var cs = unitCharsets.get(e.getValue().unit().unitId());
+            if (cs != null) {
+                byFile.put(e.getKey(), cs);
+            }
+        }
+        return byFile;
+    }
+
+    private static Charset parseCharset(String encoding) {
+        if (encoding == null || encoding.isBlank()) {
+            return StandardCharsets.UTF_8;
+        }
+        try {
+            return Charset.forName(encoding.trim());
+        } catch (IllegalCharsetNameException | UnsupportedCharsetException ignored) {
+            return StandardCharsets.UTF_8;
+        }
+    }
+
     private static void planCandidates(
             Path projectRoot,
             Program program,
             Finding.Report report,
+            Map<String, Charset> fileCharsets,
             Map<String, SourceFile> fileCache,
             List<Candidate> planned,
             List<String> unmatched
@@ -245,7 +289,7 @@ final class Fix {
             String label = (f.pos() != null ? f.pos().file() + ":" + f.pos().line() + ":" + f.pos().column() + ": " : "")
                     + f.rule().name() + " `" + f.key() + "`";
             try {
-                List<Span> spans = buildSpansForFinding(projectRoot, program, fileCache, f);
+                List<Span> spans = buildSpansForFinding(projectRoot, program, fileCharsets, fileCache, f);
                 if (spans.isEmpty()) {
                     unmatched.add(label);
                 } else {
@@ -265,7 +309,10 @@ final class Fix {
             Pos pos = n.pos();
             String label = pos.file() + ":" + pos.line() + ":" + pos.column() + ": unused suppression";
             try {
-                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, pos.file());
+                SourceFile sf = FixEdits.loadCached(
+                        projectRoot, fileCache, pos.file(),
+                        fileCharsets.getOrDefault(pos.file(), StandardCharsets.UTF_8)
+                );
                 Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
                 planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
             } catch (IOException e) {
@@ -277,6 +324,7 @@ final class Fix {
     private static List<Span> buildSpansForFinding(
             Path projectRoot,
             Program program,
+            Map<String, Charset> fileCharsets,
             Map<String, SourceFile> fileCache,
             Finding.Item f
     ) throws IOException {
@@ -285,7 +333,9 @@ final class Fix {
                 DeclEntry de = program.declsByKey.get(del.declKey());
                 if (de == null) yield List.of();
                 String rel = de.decl().declPos().file();
-                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, rel);
+                SourceFile sf = FixEdits.loadCached(
+                        projectRoot, fileCache, rel, fileCharsets.getOrDefault(rel, StandardCharsets.UTF_8)
+                );
                 yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
@@ -293,22 +343,31 @@ final class Fix {
                 if (de == null) yield List.of();
                 List<Span> spans = new ArrayList<>();
                 String fieldFile = de.decl().declPos().file();
-                SourceFile fieldSf = FixEdits.loadCached(projectRoot, fileCache, fieldFile);
+                SourceFile fieldSf = FixEdits.loadCached(
+                        projectRoot, fileCache, fieldFile, fileCharsets.getOrDefault(fieldFile, StandardCharsets.UTF_8)
+                );
                 spans.add(FixEdits.expandDeclarationDelete(fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
                 for (Pos wp : dwo.writeStatementPositions()) {
-                    SourceFile wsf = FixEdits.loadCached(projectRoot, fileCache, wp.file());
+                    SourceFile wsf = FixEdits.loadCached(
+                            projectRoot, fileCache, wp.file(),
+                            fileCharsets.getOrDefault(wp.file(), StandardCharsets.UTF_8)
+                    );
                     spans.add(FixEdits.expandDeclarationDelete(wp.file(), wsf.lfText(), wp, false));
                 }
                 yield spans;
             }
             case Finding.StripNullable sn -> {
                 Pos p = sn.nullableAnnotationPos();
-                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(
+                        projectRoot, fileCache, p.file(), fileCharsets.getOrDefault(p.file(), StandardCharsets.UTF_8)
+                );
                 yield List.of(FixEdits.stripAnnotation(p.file(), sf.lfText(), p));
             }
             case Finding.NarrowVisibility nv -> {
                 Pos p = nv.declPos();
-                SourceFile sf = FixEdits.loadCached(projectRoot, fileCache, p.file());
+                SourceFile sf = FixEdits.loadCached(
+                        projectRoot, fileCache, p.file(), fileCharsets.getOrDefault(p.file(), StandardCharsets.UTF_8)
+                );
                 Span sp = FixEdits.narrowVisibility(p.file(), sf.lfText(), p, nv.targetVisibility());
                 yield sp != null ? List.of(sp) : List.of();
             }
@@ -352,7 +411,7 @@ final class Fix {
             List<Candidate> committed,
             List<String> knownFailure,
             List<Candidate> keptOut,
-            List<BrokenCandidate> brokenOut
+            List<RejectedCandidate> rejectedOut
     ) {
         List<String> errors;
         if (knownFailure != null) {
@@ -368,7 +427,7 @@ final class Fix {
             return;
         }
         if (batch.size() == 1) {
-            brokenOut.add(new BrokenCandidate(batch.get(0).label(), errors.get(0)));
+            rejectedOut.add(new RejectedCandidate(batch.get(0), errors.get(0)));
             return;
         }
         int mid = batch.size() / 2;
@@ -376,14 +435,14 @@ final class Fix {
         List<Candidate> right = batch.subList(mid, batch.size());
 
         List<Candidate> keptLeft = new ArrayList<>();
-        bisectKeep(projectRoot, session, fileCache, left, committed, null, keptLeft, brokenOut);
+        bisectKeep(projectRoot, session, fileCache, left, committed, null, keptLeft, rejectedOut);
         keptOut.addAll(keptLeft);
 
         List<Candidate> withLeft = new ArrayList<>(committed.size() + keptLeft.size());
         withLeft.addAll(committed);
         withLeft.addAll(keptLeft);
         List<String> rightKnownFailure = keptLeft.size() == left.size() ? errors : null;
-        bisectKeep(projectRoot, session, fileCache, right, withLeft, rightKnownFailure, keptOut, brokenOut);
+        bisectKeep(projectRoot, session, fileCache, right, withLeft, rightKnownFailure, keptOut, rejectedOut);
     }
 
     private static List<String> verifyCandidates(
@@ -405,8 +464,9 @@ final class Fix {
         try {
             for (Map.Entry<Path, String> e : draft.overrides().entrySet()) {
                 SourceFile orig = draft.touchedOriginals().get(e.getKey());
+                Charset cs = orig != null ? orig.charset() : StandardCharsets.UTF_8;
                 String out = orig != null ? orig.restoreFormatting(e.getValue()) : e.getValue();
-                Files.writeString(e.getKey(), out, StandardCharsets.UTF_8);
+                Files.writeString(e.getKey(), out, cs);
             }
             for (Path del : draft.deletedFiles()) {
                 Files.deleteIfExists(del);
@@ -415,7 +475,7 @@ final class Fix {
             // Best-effort rollback of originals
             for (SourceFile orig : draft.touchedOriginals().values()) {
                 try {
-                    Files.writeString(orig.absPath(), orig.restoreFormatting(orig.lfText()), StandardCharsets.UTF_8);
+                    Files.writeString(orig.absPath(), orig.restoreFormatting(orig.lfText()), orig.charset());
                 } catch (IOException ignored) {
                 }
             }

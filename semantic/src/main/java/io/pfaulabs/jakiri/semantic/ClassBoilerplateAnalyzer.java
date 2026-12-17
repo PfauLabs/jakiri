@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
@@ -29,7 +28,6 @@ import javax.lang.model.util.Types;
  * filtering out javac-synthesized and Lombok-generated AST nodes even without {@code lombok.config}.
  */
 final class ClassBoilerplateAnalyzer {
-    private static final Set<String> NON_NULL_SIMPLE_NAMES = Set.of("NonNull", "NotNull", "Nonnull");
     private static final Set<String> SERIALIZATION_METHODS = Set.of(
             "readObject", "writeObject", "readResolve", "writeReplace", "readObjectNoData"
     );
@@ -139,7 +137,7 @@ final class ClassBoilerplateAnalyzer {
         var fieldLombok = new TreeSet<String>();
         var nonNull = false;
         for (var a : annos) {
-            if (NON_NULL_SIMPLE_NAMES.contains(a.simpleName())) nonNull = true;
+            if (a.fqName().equals("lombok.NonNull")) nonNull = true;
             if (a.fqName().startsWith("lombok.")) fieldLombok.add(a.simpleName());
         }
         var isFinal = ve.getModifiers().contains(Modifier.FINAL);
@@ -566,7 +564,12 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private boolean typesMatch(VariableElement field, VariableElement param) {
-        return symbols.erasedTypeName(field.asType()).equals(symbols.erasedTypeName(param.asType()));
+        var fieldType = field.asType();
+        var paramType = param.asType();
+        if (fieldType != null && paramType != null) {
+            return types.isSameType(fieldType, paramType);
+        }
+        return symbols.erasedTypeName(fieldType).equals(symbols.erasedTypeName(paramType));
     }
 
     private static Set<String> extractLombokSimpleNames(List<AnnotationFact> annos) {
@@ -586,17 +589,17 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private boolean implementsExternalizable(TypeElement te) {
-        for (var iface : te.getInterfaces()) {
-            if (symbols.erasedTypeName(iface).equals("java.io.Externalizable")) return true;
-        }
-        return false;
+        return symbols.isSubtypeOf(te.asType(), "java.io.Externalizable");
     }
 
     private static boolean containsSynchronizedBlock(BlockTree body) {
         if (body == null) return false;
-        var scanner = new SynchronizedFinder();
-        scanner.scan(body, null);
-        return scanner.found;
+        return new TreePredicateScanner() {
+            @Override
+            public Void visitSynchronized(SynchronizedTree node, Void p) {
+                return markFound();
+            }
+        }.matches(body);
     }
 
     private static boolean hasNonOverrideAnnotation(List<AnnotationFact> annos) {
@@ -639,20 +642,5 @@ final class ClassBoilerplateAnalyzer {
         boolean hasBoilerplateHashCode;
         boolean hasBoilerplateToString;
         Pos toStringPos;
-    }
-
-    private static final class SynchronizedFinder extends TreeScanner<Void, Void> {
-        boolean found;
-
-        @Override
-        public Void scan(Tree tree, Void p) {
-            return found ? null : super.scan(tree, p);
-        }
-
-        @Override
-        public Void visitSynchronized(SynchronizedTree node, Void p) {
-            found = true;
-            return null;
-        }
     }
 }

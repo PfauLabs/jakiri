@@ -47,3 +47,8 @@ entry_supertypes = [
     "android.view.View",
     "androidx.*",
 ]
+
+[boilerplate]
+entity_annotations = [
+    "androidx.room.Entity",
+]

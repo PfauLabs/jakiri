@@ -1,0 +1,12 @@
+[library]
+name = "bukkit-paper"
+
+[roots]
+binding_annotations = [
+    "org.bukkit.event.EventHandler",
+]
+entry_supertypes = [
+    "org.bukkit.plugin.java.JavaPlugin",
+    "io.papermc.paper.plugin.bootstrap.PluginBootstrap",
+    "io.papermc.paper.plugin.loader.PluginLoader",
+]

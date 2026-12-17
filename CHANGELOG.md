@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Declarative `[models.roots] member_ref_attributes` (e.g. `"io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker#fallbackMethod"`) so reflective member references stored in annotation attributes flow through the liveness graph (covering Resilience4j, Hystrix, MicroProfile Fault Tolerance, Spring `@Bean(initMethod/destroyMethod)` and `@Retryable(recover)`, MapStruct `@Mapping(qualifiedByName)`, JUnit `@MethodSource`/`@FieldSource`/`@EnabledIf`/`@DisabledIf`, and TestNG `@Test(dataProvider)`) (#24).
+- New built-in `resilience4j` and `bukkit-paper` presets (34 presets total) plus expanded JDK/RxJava/Mutiny blocking calls, legacy wall clocks (`new Date()`, `new GregorianCalendar()`, `Calendar.getInstance()`, `Clock.system*()`, `Year`/`YearMonth`/`MonthDay.now()`, Joda constructors), Spring Data concrete repository supertypes, Spring 6 `@HttpExchange`, Quarkus Panache, and JAXB artifacts (#24, #26).
+- Configurable `maxHeapSize` option on the Gradle `jakiri { }` extension and tasks (default `2g`).
+
+### Changed
+
+- Extracted the whole-program analysis engine (`:engine`) out of `:cli`; `:cli` is now a thin argument-parsing entrypoint and `:jakiri-gradle-plugin` bundles `:engine`, `:semantic`, and `:engine-api` directly with zero dependency on `:cli`.
+
+### Fixed
+
+- Stop flagging encapsulated queries/delegates over `private` fields in `pass-through` when external callers cannot access the private field directly (#25).
+- Scan single-segment class names on resource entrypoint keys (such as `main: demo.DemoPlugin` in `plugin.yml`/`paper-plugin.yml`) and stop suggesting telemetry annotations like Micrometer `@Timed` as `binding_annotations` in `unwired-code` diagnostics (#24, #26).
+- Fix `blocking-in-async` subtype matching for exact-method and `*` specs (`BlockingQueue#take`, `Future#get`, `Socket#connect`, etc.), downstream scheduler tracking (`publishOn`, `observeOn`, `emitOn`), `Thread.ofVirtual().start(...)` / `Executors.newVirtualThreadPerTaskExecutor()` virtual thread detection, and `non_blocking_calls` for in-memory streams.
+- Prevent `write-only-state` autofix from deleting statements inside unbraced `if`/`for`/`while` bodies, guard `MUTATE_COLLECTION` to actual mutable containers/atomics, and stop a single `@Value`/`@ConfigProperty` field from treating an entire `@Service` class as a config class.
+- Fix `SymbolKeys` annotation alignment on `TYPE_USE`/`@Repeatable` annotations and `TypeVariable`/`IntersectionType` subtype checks, `record` component duplicate declarations, `MethodBodyAnalyzer` false `fake-implementation` hits on identifiers like `getTodos()`, `DirectiveScanner` parens inside annotation strings, `GraphqlSchemaScanner` bodyless declarations, and line-free fingerprints in `blocking-in-async`, `time-in-test`, `silent-exception`, and `exception-cause-erasure`.
+- Fix Gradle plugin worker environment scrubbing (`setEnvironment`), stale `URLClassLoader` caching and JAR pruning in `JakiriWork`/`BundledRuntimeSource`, relative `--baseline`/`--write-baseline`/`--output` path resolution, Windows `/classes/java/` separator handling in `GradleModelLoader`, and project model filename collisions in `jakiri-model.init.gradle`.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

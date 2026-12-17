@@ -4,10 +4,19 @@ artifacts = [
     "jakarta.persistence:jakarta.persistence-api",
     "javax.persistence:javax.persistence-api",
     "javax.persistence:persistence-api",
+    "org.hibernate.javax.persistence:*",
+    "jakarta.xml.bind:jakarta.xml.bind-api",
+    "javax.xml.bind:jaxb-api",
+    "jakarta.platform:jakarta.jakartaee-api",
+    "javax:javaee-api",
 ]
 jar_prefixes = [
     "jakarta.persistence",
     "javax.persistence",
+    "jakarta.xml.bind",
+    "jaxb-api",
+    "jakarta.jakartaee-api",
+    "javaee-api",
 ]
 
 [roots]

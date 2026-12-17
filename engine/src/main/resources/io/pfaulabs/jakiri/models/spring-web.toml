@@ -15,6 +15,18 @@ entry_annotations = [
     "org.springframework.web.bind.annotation.ExceptionHandler",
     "org.springframework.web.bind.annotation.InitBinder",
     "org.springframework.web.bind.annotation.ModelAttribute",
+    "org.springframework.web.service.annotation.HttpExchange",
+    "org.springframework.web.service.annotation.GetExchange",
+    "org.springframework.web.service.annotation.PostExchange",
+    "org.springframework.web.service.annotation.PutExchange",
+    "org.springframework.web.service.annotation.DeleteExchange",
+    "org.springframework.web.service.annotation.PatchExchange",
+]
+entry_supertypes = [
+    "org.springframework.web.filter.OncePerRequestFilter",
+    "org.springframework.web.servlet.HandlerInterceptor",
+    "org.springframework.web.servlet.config.annotation.WebMvcConfigurer",
+    "org.springframework.web.reactive.config.WebFluxConfigurer",
 ]
 
 [reflection]

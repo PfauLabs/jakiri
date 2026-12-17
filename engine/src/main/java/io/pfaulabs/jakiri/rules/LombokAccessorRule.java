@@ -28,9 +28,11 @@ public final class LombokAccessorRule {
             List<AccessorFact> getters,
             TreeSet<String> getterFields,
             int eligibleGetterFields,
+            boolean allowClassLevelFluentGetter,
             List<AccessorFact> setters,
             TreeSet<String> setterFields,
-            int eligibleSetterFields
+            int eligibleSetterFields,
+            boolean allowClassLevelFluentSetter
     ) {
         boolean isEmpty() {
             return getters.isEmpty() && setters.isEmpty();
@@ -54,10 +56,16 @@ public final class LombokAccessorRule {
 
             var suggestions = new ArrayList<String>();
             if (!plan.getters().isEmpty()) {
-                appendSuggestions("@Getter", plan.getters(), plan.getterFields().size(), plan.eligibleGetterFields(), suggestions);
+                appendSuggestions(
+                        "@Getter", plan.getters(), plan.getterFields().size(), plan.eligibleGetterFields(),
+                        plan.allowClassLevelFluentGetter(), suggestions
+                );
             }
             if (!plan.setters().isEmpty()) {
-                appendSuggestions("@Setter", plan.setters(), plan.setterFields().size(), plan.eligibleSetterFields(), suggestions);
+                appendSuggestions(
+                        "@Setter", plan.setters(), plan.setterFields().size(), plan.eligibleSetterFields(),
+                        plan.allowClassLevelFluentSetter(), suggestions
+                );
             }
 
             var methodNames = new TreeSet<String>();
@@ -98,6 +106,7 @@ public final class LombokAccessorRule {
     private static AccessorPlan planAccessors(ClassStructureFact cs) {
         var classHasGetter = cs.hasAnyLombok(CLASS_GETTER_ANNOS);
         var classHasSetter = cs.hasAnyLombok(CLASS_SETTER_ANNOS);
+        var classHasAccessors = cs.hasLombok("Accessors");
 
         var fieldsByName = new HashMap<String, FieldStructureFact>(cs.instanceFields().size() * 2);
         var eligibleGetterFields = 0;
@@ -107,6 +116,21 @@ public final class LombokAccessorRule {
             if (!f.hasLombok("Getter")) eligibleGetterFields++;
             if (!f.isFinal() && !f.hasLombok("Setter")) eligibleSetterFields++;
         }
+
+        // Lombok's @Accessors(fluent = true) applies to both @Getter and @Setter on the same target.
+        // Avoid emitting fluent suggestions where the opposite accessor uses standard bean naming.
+        var nonFluentGetterFields = new HashSet<String>();
+        var nonFluentSetterFields = new HashSet<String>();
+        for (var a : cs.accessors()) {
+            if (!a.isEligibleForLombok() || !fieldsByName.containsKey(a.fieldName())) continue;
+            if (a.isGetter() && !a.style().isFluent()) {
+                nonFluentGetterFields.add(a.fieldName());
+            } else if (!a.isGetter() && !a.style().isFluent()) {
+                nonFluentSetterFields.add(a.fieldName());
+            }
+        }
+        var hasNonFluentSetter = !nonFluentSetterFields.isEmpty() || (classHasSetter && !classHasAccessors);
+        var hasNonFluentGetter = !nonFluentGetterFields.isEmpty() || (classHasGetter && !classHasAccessors);
 
         var getters = new ArrayList<AccessorFact>();
         var setters = new ArrayList<AccessorFact>();
@@ -119,15 +143,30 @@ public final class LombokAccessorRule {
             if (f == null) continue;
             if (a.isGetter()) {
                 if (!classHasGetter && !f.hasLombok("Getter")) {
-                    getters.add(a);
-                    getterFields.add(a.fieldName());
+                    var conflictsWithStandardSetter = a.style().isFluent()
+                            && (nonFluentSetterFields.contains(a.fieldName())
+                            || (!f.isFinal() && (classHasSetter || f.hasLombok("Setter"))
+                                    && !classHasAccessors && !f.hasLombok("Accessors")));
+                    if (!conflictsWithStandardSetter) {
+                        getters.add(a);
+                        getterFields.add(a.fieldName());
+                    }
                 }
             } else if (!classHasSetter && !f.hasLombok("Setter")) {
-                setters.add(a);
-                setterFields.add(a.fieldName());
+                var conflictsWithStandardGetter = a.style().isFluent()
+                        && (nonFluentGetterFields.contains(a.fieldName())
+                        || ((classHasGetter || f.hasLombok("Getter"))
+                                && !classHasAccessors && !f.hasLombok("Accessors")));
+                if (!conflictsWithStandardGetter) {
+                    setters.add(a);
+                    setterFields.add(a.fieldName());
+                }
             }
         }
-        return new AccessorPlan(getters, getterFields, eligibleGetterFields, setters, setterFields, eligibleSetterFields);
+        return new AccessorPlan(
+                getters, getterFields, eligibleGetterFields, !hasNonFluentSetter,
+                setters, setterFields, eligibleSetterFields, !hasNonFluentGetter
+        );
     }
 
     private static void appendSuggestions(
@@ -135,6 +174,7 @@ public final class LombokAccessorRule {
             List<AccessorFact> group,
             int coveredFieldCount,
             int eligibleFieldCount,
+            boolean allowClassLevelFluent,
             List<String> out
     ) {
         var byAnnotation = new TreeMap<String, TreeSet<String>>();
@@ -144,7 +184,10 @@ public final class LombokAccessorRule {
                     + a.style().lombokAccessorsModifier();
             byAnnotation.computeIfAbsent(ann, k -> new TreeSet<>()).add(a.fieldName());
         }
-        if (byAnnotation.size() == 1 && coveredFieldCount >= eligibleFieldCount && eligibleFieldCount > 0) {
+        var isFluentGroup = byAnnotation.size() == 1
+                && byAnnotation.firstKey().contains("@Accessors(fluent = true)");
+        if (byAnnotation.size() == 1 && coveredFieldCount >= eligibleFieldCount && eligibleFieldCount > 0
+                && (!isFluentGroup || allowClassLevelFluent)) {
             out.add("class-level `" + byAnnotation.firstKey() + "`");
             return;
         }

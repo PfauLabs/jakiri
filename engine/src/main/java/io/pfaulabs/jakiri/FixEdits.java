@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -21,9 +21,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class FixEdits {
-    private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
-    private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n]*");
-
     private record DeletionSeam(int offset, boolean directlyAfterOpenBrace, boolean directlyBeforeCloseBrace) {}
 
 
@@ -33,15 +30,20 @@ final class FixEdits {
         }
     }
 
-    record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf, boolean hasCode) {
+    record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf, boolean hasCode, Charset charset) {
         static SourceFile read(Path projectRoot, String relPath) throws IOException {
+            return read(projectRoot, relPath, StandardCharsets.UTF_8);
+        }
+
+        static SourceFile read(Path projectRoot, String relPath, Charset charset) throws IOException {
+            var cs = charset != null ? charset : StandardCharsets.UTF_8;
             Path abs = projectRoot.resolve(relPath).toAbsolutePath().normalize();
-            String raw = Files.readString(abs, StandardCharsets.UTF_8);
+            String raw = Files.readString(abs, cs);
             boolean bom = !raw.isEmpty() && raw.charAt(0) == '\uFEFF';
             String noBom = bom ? raw.substring(1) : raw;
             boolean crlf = noBom.contains("\r\n");
             String lf = crlf ? noBom.replace("\r\n", "\n") : noBom;
-            return new SourceFile(abs, lf, bom, crlf, hasCodeDeclarations(lf));
+            return new SourceFile(abs, lf, bom, crlf, hasCodeDeclarations(lf), cs);
         }
 
         String restoreFormatting(String editedLf) {
@@ -57,9 +59,18 @@ final class FixEdits {
     ) {}
 
     static SourceFile loadCached(Path projectRoot, Map<String, SourceFile> cache, String rel) throws IOException {
+        return loadCached(projectRoot, cache, rel, StandardCharsets.UTF_8);
+    }
+
+    static SourceFile loadCached(
+            Path projectRoot,
+            Map<String, SourceFile> cache,
+            String rel,
+            Charset charset
+    ) throws IOException {
         SourceFile sf = cache.get(rel);
         if (sf == null) {
-            sf = SourceFile.read(projectRoot, rel);
+            sf = SourceFile.read(projectRoot, rel, charset);
             cache.put(rel, sf);
         }
         return sf;
@@ -155,7 +166,13 @@ final class FixEdits {
                 var close = lfText.indexOf("*/", i + 2);
                 i = close >= 0 ? Math.min(end, close + 2) : end;
             } else if (c == '"') {
-                i = skipStringLiteral(lfText, i + 1, end);
+                if (i + 2 < end && lfText.charAt(i + 1) == '"' && lfText.charAt(i + 2) == '"') {
+                    i = skipTextBlock(lfText, i + 3, end);
+                } else {
+                    i = skipQuotedLiteral(lfText, i + 1, end, '"');
+                }
+            } else if (c == '\'') {
+                i = skipQuotedLiteral(lfText, i + 1, end, '\'');
             } else if (c == '(') {
                 parenDepth++;
                 i++;
@@ -173,16 +190,30 @@ final class FixEdits {
         return null;
     }
 
-    private static int skipStringLiteral(String text, int i, int end) {
+    private static int skipQuotedLiteral(String text, int i, int end, char quote) {
         while (i < end) {
             var c = text.charAt(i);
             if (c == '\\') {
-                i += 2;
+                i = Math.min(end, i + 2);
             } else {
                 i++;
-                if (c == '"') {
+                if (c == quote) {
                     return i;
                 }
+            }
+        }
+        return end;
+    }
+
+    private static int skipTextBlock(String text, int i, int end) {
+        while (i < end) {
+            var c = text.charAt(i);
+            if (c == '\\') {
+                i = Math.min(end, i + 2);
+            } else if (c == '"' && i + 2 < end && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                return i + 3;
+            } else {
+                i++;
             }
         }
         return end;
@@ -222,7 +253,7 @@ final class FixEdits {
             int prevStart = lineStart(text, prevEnd);
             String line = text.substring(prevStart, prevEnd).trim();
             if (line.startsWith("//")) {
-                if (isPreservedComment(line)) {
+                if (isPreservedLineComment(line)) {
                     break;
                 }
                 cur = prevStart;
@@ -233,6 +264,9 @@ final class FixEdits {
                 if (blockStart >= 0) {
                     int blockLineStart = lineStart(text, blockStart);
                     if (text.substring(blockLineStart, blockStart).isBlank()) {
+                        if (isPreservedBlockComment(text, blockStart, prevEnd)) {
+                            break;
+                        }
                         cur = blockLineStart;
                         continue;
                     }
@@ -243,21 +277,56 @@ final class FixEdits {
         return cur;
     }
 
-    private static int findBlockCommentStart(String text, int endIdx) {
-        int idx = text.lastIndexOf("/*", endIdx);
-        if (idx < 0) return -1;
-        // Make sure there isn't an earlier `*/` between idx and endIdx - 2
-        int close = text.indexOf("*/", idx + 2);
-        return close >= 0 && close <= endIdx ? idx : -1;
+    private static int findBlockCommentStart(String text, int prevEnd) {
+        int closePos = text.lastIndexOf("*/", prevEnd - 2);
+        if (closePos < 0 || !text.substring(closePos + 2, prevEnd).isBlank()) {
+            return -1;
+        }
+        int targetEnd = closePos + 2;
+        int i = 0;
+        while (i < targetEnd) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < targetEnd && text.charAt(i + 1) == '/') {
+                int nl = text.indexOf('\n', i + 2);
+                i = nl >= 0 ? nl + 1 : targetEnd;
+            } else if (c == '/' && i + 1 < targetEnd && text.charAt(i + 1) == '*') {
+                int close = text.indexOf("*/", i + 2);
+                if (close < 0) {
+                    return -1;
+                }
+                int commentEnd = close + 2;
+                if (commentEnd == targetEnd) {
+                    return i;
+                }
+                i = commentEnd;
+            } else if (c == '"') {
+                if (i + 2 < targetEnd && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                    i = skipTextBlock(text, i + 3, targetEnd);
+                } else {
+                    i = skipQuotedLiteral(text, i + 1, targetEnd, '"');
+                }
+            } else if (c == '\'') {
+                i = skipQuotedLiteral(text, i + 1, targetEnd, '\'');
+            } else {
+                i++;
+            }
+        }
+        return -1;
     }
 
-    private static boolean isPreservedComment(String trimmed) {
-        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
-        return lower.startsWith("// region")
-                || lower.startsWith("// endregion")
-                || lower.startsWith("// <editor-fold")
-                || lower.startsWith("// </editor-fold")
-                || lower.startsWith("// jakiri-ignore-file");
+    private static boolean isPreservedLineComment(String trimmed) {
+        String body = trimmed.substring(2).trim().toLowerCase(java.util.Locale.ROOT);
+        return body.startsWith("region")
+                || body.startsWith("endregion")
+                || body.startsWith("<editor-fold")
+                || body.startsWith("</editor-fold")
+                || body.startsWith("jakiri-ignore-file");
+    }
+
+    private static boolean isPreservedBlockComment(String text, int blockStart, int prevEnd) {
+        return text.substring(blockStart, prevEnd)
+                .toLowerCase(java.util.Locale.ROOT)
+                .contains("jakiri-ignore-file");
     }
 
     static DraftResult applyEdits(
@@ -427,7 +496,7 @@ final class FixEdits {
     }
 
     static boolean hasCodeDeclarations(String lfText) {
-        String stripped = LINE_COMMENT.matcher(BLOCK_COMMENT.matcher(lfText).replaceAll("")).replaceAll("");
+        String stripped = stripCommentsAndStrings(lfText);
         int len = stripped.length();
         int lineStart = 0;
         while (lineStart <= len) {
@@ -441,5 +510,49 @@ final class FixEdits {
             lineStart = nl + 1;
         }
         return false;
+    }
+
+    private static String stripCommentsAndStrings(String text) {
+        int n = text.length();
+        var sb = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            char c = text.charAt(i);
+            if (c == '/' && i + 1 < n && text.charAt(i + 1) == '/') {
+                i += 2;
+                while (i < n && text.charAt(i) != '\n') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '*') {
+                sb.append(' ');
+                i += 2;
+                while (i < n) {
+                    char bc = text.charAt(i);
+                    if (bc == '*' && i + 1 < n && text.charAt(i + 1) == '/') {
+                        i += 2;
+                        break;
+                    }
+                    if (bc == '\n') {
+                        sb.append('\n');
+                    }
+                    i++;
+                }
+            } else if (c == '"') {
+                if (i + 2 < n && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                    sb.append("\"\"\"\"\"\"");
+                    i = skipTextBlock(text, i + 3, n);
+                } else {
+                    sb.append("\"\"");
+                    i = skipQuotedLiteral(text, i + 1, n, '"');
+                }
+            } else if (c == '\'') {
+                sb.append("''");
+                i = skipQuotedLiteral(text, i + 1, n, '\'');
+            } else {
+                sb.append(c);
+                i++;
+            }
+        }
+        return sb.toString();
     }
 }

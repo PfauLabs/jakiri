@@ -144,10 +144,13 @@ public final class Program {
                         && hasMatchingAnnotation(d, mockAnnos)) {
                     mockedTypeFqNames.add(d.fieldType().fqName());
                 }
-                if (d.ownerFqName() != null && hasMatchingAnnotation(d, cfg.fieldAnnotations())) {
-                    if (!entry.unit().isTest()) {
-                        configClassFqNames.add(d.ownerFqName());
-                    }
+            }
+        }
+        if (!directConfigClassFqNames.isEmpty()) {
+            for (var entry : declsByKey.values()) {
+                var d = entry.decl();
+                if (isTypeDecl(d.kind()) && !entry.unit().isTest() && isNestedInConfigClass(d)) {
+                    configClassFqNames.add(d.fqName());
                 }
             }
         }
@@ -164,6 +167,10 @@ public final class Program {
 
     public boolean isConfigClass(DeclFact d) {
         return d != null && directConfigClassFqNames.contains(d.fqName());
+    }
+
+    public boolean hasConfigFieldAnnotation(DeclFact field) {
+        return hasMatchingAnnotation(field, models.config().fieldAnnotations());
     }
 
     public boolean hasReflectiveSerializer(UnitFacts unit) {
@@ -186,7 +193,14 @@ public final class Program {
             "edu.umd.cs.findbugs.annotations.*",
             "org.checkerframework.*",
             "com.google.errorprone.annotations.*",
-            "lombok.*"
+            "lombok.*",
+            "org.springframework.lang.*",
+            "jakarta.validation.constraints.*",
+            "javax.validation.constraints.*",
+            "io.swagger.*",
+            "io.micrometer.core.annotation.*",
+            "io.micrometer.observation.annotation.*",
+            "io.opentelemetry.instrumentation.annotations.*"
     ));
 
     private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
@@ -242,12 +256,14 @@ public final class Program {
         if (d.annotations().isEmpty()) {
             return List.of();
         }
+        var entryAnnotations = models.roots().entryAnnotations();
         var found = new TreeSet<String>();
         for (var a : d.annotations()) {
             var fq = a.fqName();
             if (fq != null && !fq.isEmpty()
                     && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
-                    && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))) {
+                    && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))
+                    && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))) {
                 found.add(fq);
             }
         }
@@ -360,7 +376,9 @@ public final class Program {
 
         private void indexDecl(UnitFacts u, DeclFact d) {
             var entry = new DeclEntry(u, d);
-            tempDecls.putIfAbsent(d.key(), entry);
+            if (tempDecls.putIfAbsent(d.key(), entry) != null) {
+                return;
+            }
             if (d.ownerKey() != null) {
                 declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
             }
@@ -454,6 +472,98 @@ public final class Program {
             for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
                 enqueueIfPresent(r.targetKey(), queue);
                 enqueueIfPresent(r.targetOwnerFqName(), queue);
+            }
+
+            // Follow reflective member references declared in annotation attributes (e.g. Resilience4j fallbackMethod)
+            if (!d.annotations().isEmpty()) {
+                enqueueAnnotationMemberRefs(d, queue);
+            }
+        }
+    }
+
+    private void enqueueAnnotationMemberRefs(DeclFact d, Deque<String> queue) {
+        var memberRefAttrs = models.roots().memberRefAttributes();
+        if (memberRefAttrs.isEmpty()) {
+            return;
+        }
+        for (var a : d.annotations()) {
+            var attrs = matchingMemberRefAttributes(a, memberRefAttrs);
+            if (attrs.isEmpty()) {
+                continue;
+            }
+            var resolvedNames = new ArrayList<String>();
+            if (attrs.contains("*")) {
+                resolvedNames.addAll(a.stringArgs());
+            } else {
+                for (var attr : attrs) {
+                    var vals = a.attrStrings().get(attr);
+                    if (vals != null) {
+                        resolvedNames.addAll(vals);
+                    }
+                }
+            }
+            for (var raw : resolvedNames) {
+                enqueueMemberRefTarget(d, raw, queue);
+            }
+        }
+    }
+
+    private Set<String> matchingMemberRefAttributes(AnnotationFact a, Map<String, Set<String>> memberRefAttrs) {
+        var direct = memberRefAttrs.get(a.fqName());
+        if (direct != null) {
+            return direct;
+        }
+        if (models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.OFF) {
+            return Set.of();
+        }
+        var metas = models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.ALL
+                ? a.metaAnnotationFqNames()
+                : projectMetaClosure(a.fqName());
+        for (var meta : metas) {
+            var matched = memberRefAttrs.get(meta);
+            if (matched != null) {
+                return matched;
+            }
+        }
+        return Set.of();
+    }
+
+    private void enqueueMemberRefTarget(DeclFact source, String rawRef, Deque<String> queue) {
+        if (rawRef == null || rawRef.isBlank()) {
+            return;
+        }
+        var cleaned = rawRef.trim();
+        var paren = cleaned.indexOf('(');
+        if (paren > 0) {
+            cleaned = cleaned.substring(0, paren).trim();
+        }
+        var hash = cleaned.indexOf('#');
+        if (hash > 0 && hash < cleaned.length() - 1) {
+            var targetOwner = cleaned.substring(0, hash).replace('$', '.').trim();
+            var memberName = cleaned.substring(hash + 1).trim();
+            enqueueMatchingMembers(targetOwner, memberName, queue);
+            return;
+        }
+        // Check enclosing type (and outer types for @Nested) plus returned bean type (e.g. @Bean(initMethod = ...))
+        var ownerKey = source.ownerKey();
+        while (ownerKey != null) {
+            enqueueMatchingMembers(ownerKey, cleaned, queue);
+            var ownerEntry = declsByKey.get(ownerKey);
+            ownerKey = ownerEntry != null ? ownerEntry.decl().ownerKey() : null;
+        }
+        if (source.returnType() != null && source.returnType().fqName() != null) {
+            enqueueMatchingMembers(source.returnType().fqName(), cleaned, queue);
+        }
+    }
+
+    private void enqueueMatchingMembers(String ownerKey, String memberName, Deque<String> queue) {
+        if (ownerKey == null || memberName.isEmpty()) {
+            return;
+        }
+        for (var member : declsByOwner.getOrDefault(ownerKey, List.of())) {
+            var md = member.decl();
+            if ((md.kind() == DeclKind.METHOD || md.kind() == DeclKind.FIELD) && md.name().equals(memberName)) {
+                enqueueIfPresent(md.key(), queue);
             }
         }
     }
@@ -616,12 +726,19 @@ public final class Program {
                 || member.kind() == DeclKind.RECORD_COMPONENT
                 || member.kind() == DeclKind.ENUM_CONSTANT
                 || (owner.kind() == DeclKind.ANNOTATION && member.kind() == DeclKind.METHOD)
-                || (isConfigHolder && member.visibility() == Visibility.PUBLIC
-                        && ((member.kind() == DeclKind.METHOD && member.name().startsWith("set") && member.params().size() == 1)
-                        || (member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())))
+                || (isConfigHolder
+                        && ((member.visibility() == Visibility.PUBLIC
+                                && member.kind() == DeclKind.METHOD
+                                && member.name().startsWith("set")
+                                && member.params().size() == 1)
+                        || (member.kind() == DeclKind.CONSTRUCTOR
+                                && (member.visibility() == Visibility.PUBLIC
+                                        || member.visibility() == Visibility.PACKAGE))))
                 || (hasFrameworkAnnotatedField && member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())
                 || isStandardObjectOrSerializationMethod(member)
-                || (hasReflectiveSerializer && (member.kind() == DeclKind.FIELD || member.kind() == DeclKind.CONSTRUCTOR))
+                || (hasReflectiveSerializer
+                        && ((member.kind() == DeclKind.FIELD && !member.isStatic())
+                                || member.kind() == DeclKind.CONSTRUCTOR))
                 || (isReflectiveProjection && isProjectionAccessorMethod(member))
                 || (hasNativeMethod && member.kind() == DeclKind.FIELD);
     }
@@ -710,11 +827,19 @@ public final class Program {
 
     public static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
         if (d.kind() != DeclKind.METHOD) return false;
+        var params = d.params();
         return switch (d.name()) {
-            case "equals", "hashCode", "toString", "compareTo", "clone",
-                    "readResolve", "writeReplace", "readObject", "writeObject", "close" -> true;
+            case "equals" -> params.size() == 1 && hasParamType(params.get(0), "java.lang.Object");
+            case "hashCode", "toString", "clone", "close", "readResolve", "writeReplace" -> params.isEmpty();
+            case "compareTo" -> params.size() == 1;
+            case "readObject" -> params.size() == 1 && hasParamType(params.get(0), "java.io.ObjectInputStream");
+            case "writeObject" -> params.size() == 1 && hasParamType(params.get(0), "java.io.ObjectOutputStream");
             default -> false;
         };
+    }
+
+    private static boolean hasParamType(ParamFact param, String expectedFqName) {
+        return param.type() != null && expectedFqName.equals(param.type().fqName());
     }
 
     public static int visibilityRank(Visibility v) {

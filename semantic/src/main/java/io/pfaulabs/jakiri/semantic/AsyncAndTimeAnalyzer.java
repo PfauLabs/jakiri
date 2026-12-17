@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
@@ -22,6 +23,10 @@ import javax.lang.model.element.TypeElement;
  * driven declaratively by {@link SemanticModels}.
  */
 final class AsyncAndTimeAnalyzer {
+    private static final Set<String> DOWNSTREAM_SCHEDULER_METHODS = Set.of(
+            "publishOn", "observeOn", "emitOn"
+    );
+
     private final SymbolKeys symbols;
     private final CallMatcher blockingMatcher;
     private final CallMatcher nonBlockingMatcher;
@@ -90,13 +95,14 @@ final class AsyncAndTimeAnalyzer {
 
     private record CallMatcher(
             Map<String, MethodRule> byOwner,
-            List<SubtypeRule> subtypeRules
+            Map<String, List<String>> subtypeOwnersByExactMethod,
+            List<SubtypeRule> wildcardSubtypeRules
     ) {
         static CallMatcher compile(Iterable<String> specs) {
             var exactByOwner = new HashMap<String, Set<String>>();
-            var prefixByOwner = new HashMap<String, List<String>>();
+            var prefixByOwner = new HashMap<String, Set<String>>();
             var allByOwner = new HashSet<String>();
-            var allOwners = new HashSet<String>();
+            var allOwners = new TreeSet<String>();
 
             for (var raw : specs) {
                 var hash = raw.indexOf('#');
@@ -109,28 +115,34 @@ final class AsyncAndTimeAnalyzer {
                 if (method.equals("*")) {
                     allByOwner.add(owner);
                 } else if (method.endsWith("*")) {
-                    prefixByOwner.computeIfAbsent(owner, k -> new ArrayList<>())
+                    prefixByOwner.computeIfAbsent(owner, k -> new TreeSet<>())
                             .add(method.substring(0, method.length() - 1));
                 } else {
-                    exactByOwner.computeIfAbsent(owner, k -> new HashSet<>()).add(method);
+                    exactByOwner.computeIfAbsent(owner, k -> new TreeSet<>()).add(method);
                 }
             }
 
             var byOwner = new HashMap<String, MethodRule>();
-            var subtypeRules = new ArrayList<SubtypeRule>();
+            var exactSubtypes = new HashMap<String, List<String>>();
+            var wildcardSubtypeRules = new ArrayList<SubtypeRule>();
             for (var owner : allOwners) {
-                var rule = new MethodRule(
-                        Set.copyOf(exactByOwner.getOrDefault(owner, Set.of())),
-                        List.copyOf(prefixByOwner.getOrDefault(owner, List.of())),
-                        allByOwner.contains(owner)
-                );
+                var exactSet = exactByOwner.getOrDefault(owner, Set.of());
+                var prefixes = List.copyOf(prefixByOwner.getOrDefault(owner, Set.of()));
+                var all = allByOwner.contains(owner);
+                var rule = new MethodRule(Set.copyOf(exactSet), prefixes, all);
                 byOwner.put(owner, rule);
-                // Prefix rules (e.g. java.io.InputStream#read*, java.sql.Statement#execute*) also match subtypes.
-                if (!rule.methodPrefixes().isEmpty()) {
-                    subtypeRules.add(new SubtypeRule(owner, rule));
+                for (var method : exactSet) {
+                    exactSubtypes.computeIfAbsent(method, k -> new ArrayList<>()).add(owner);
+                }
+                if (all || !prefixes.isEmpty()) {
+                    wildcardSubtypeRules.add(new SubtypeRule(owner, rule));
                 }
             }
-            return new CallMatcher(byOwner, List.copyOf(subtypeRules));
+            var frozenExactSubtypes = new HashMap<String, List<String>>(exactSubtypes.size());
+            for (var e : exactSubtypes.entrySet()) {
+                frozenExactSubtypes.put(e.getKey(), List.copyOf(e.getValue()));
+            }
+            return new CallMatcher(byOwner, frozenExactSubtypes, List.copyOf(wildcardSubtypeRules));
         }
 
         boolean matchesDirect(String ownerFq, String methodName) {
@@ -142,11 +154,20 @@ final class AsyncAndTimeAnalyzer {
             if (matchesDirect(ownerFq, methodName)) {
                 return true;
             }
-            if (subtypeRules.isEmpty() || !(ee.getEnclosingElement() instanceof TypeElement te)) {
+            if ((subtypeOwnersByExactMethod.isEmpty() && wildcardSubtypeRules.isEmpty())
+                    || ee == null || !(ee.getEnclosingElement() instanceof TypeElement te)) {
                 return false;
             }
             var tm = te.asType();
-            for (var sr : subtypeRules) {
+            var exactOwners = subtypeOwnersByExactMethod.get(methodName);
+            if (exactOwners != null) {
+                for (var superOwner : exactOwners) {
+                    if (symbols.isSubtypeOf(tm, superOwner)) {
+                        return true;
+                    }
+                }
+            }
+            for (var sr : wildcardSubtypeRules) {
                 if (sr.rule().matchesMethod(methodName) && symbols.isSubtypeOf(tm, sr.superOwner())) {
                     return true;
                 }
@@ -183,11 +204,40 @@ final class AsyncAndTimeAnalyzer {
         return new TimeCallFact(fromDeclKey, pos, ownerFq + "." + methodName, kind);
     }
 
+    TimeCallFact detectTimeConstructor(
+            String fromDeclKey,
+            String ownerFq,
+            NewClassTree node,
+            TreePath callPath,
+            Pos pos
+    ) {
+        if (node.getArguments().isEmpty()
+                && wallClockCallMatcher.matchesDirect(ownerFq, "<init>")
+                && isInsideAssertion(callPath)) {
+            return new TimeCallFact(fromDeclKey, pos, ownerFq + ".<init>", TimeCallKind.WALL_CLOCK);
+        }
+        return null;
+    }
+
     private static boolean isZeroDurationArg(List<? extends ExpressionTree> args) {
-        if (args.size() == 1 && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof Number n) {
-            return n.longValue() == 0L;
+        if (args.size() == 1) {
+            var arg = args.get(0);
+            if (isZeroLiteral(arg)) {
+                return true;
+            }
+            if (arg instanceof MemberSelectTree ms && ms.getIdentifier().contentEquals("ZERO")) {
+                return true;
+            }
+            return arg instanceof IdentifierTree id && id.getName().contentEquals("ZERO");
+        }
+        if (args.size() == 2) {
+            return isZeroLiteral(args.get(0)) && isZeroLiteral(args.get(1));
         }
         return false;
+    }
+
+    private static boolean isZeroLiteral(ExpressionTree expr) {
+        return expr instanceof LiteralTree lt && lt.getValue() instanceof Number n && n.longValue() == 0L;
     }
 
     private static boolean isInsideAssertion(TreePath callPath) {
@@ -233,6 +283,8 @@ final class AsyncAndTimeAnalyzer {
                 || lower.startsWith("plus") || lower.startsWith("minus")
                 || lower.equals("compareto") || lower.equals("between")
                 || lower.equals("toepochmilli") || lower.equals("getepochsecond")
+                || lower.equals("gettime") || lower.equals("gettimeinmillis")
+                || lower.equals("millis") || lower.equals("instant")
                 || lower.equals("truncatedto") || lower.equals("atzone") || lower.equals("atoffset")
                 || lower.equals("toinstant") || lower.startsWith("tolocaldate")
                 || lower.equals("equalto") || lower.startsWith("lessthan") || lower.startsWith("greaterthan")
@@ -369,7 +421,7 @@ final class AsyncAndTimeAnalyzer {
     }
 
     boolean isBlockingCall(String ownerFq, String methodName, ExecutableElement ee) {
-        if (nonBlockingMatcher.matchesDirect(ownerFq, methodName)) {
+        if (nonBlockingMatcher.matchesWithSubtypes(ownerFq, methodName, ee, symbols)) {
             return false;
         }
         return blockingMatcher.matchesWithSubtypes(ownerFq, methodName, ee, symbols);
@@ -416,12 +468,38 @@ final class AsyncAndTimeAnalyzer {
         return null;
     }
 
-    boolean isBlockingSchedulerSwitch(String methodName, MethodInvocationTree node) {
+    boolean isUpstreamBlockingSchedulerSwitch(String methodName, MethodInvocationTree node) {
         if (blockingOffloadMethods.contains(methodName)) {
             return true;
         }
-        if (blockingSchedulerMethods.contains(methodName)) {
+        if (blockingSchedulerMethods.contains(methodName) && !DOWNSTREAM_SCHEDULER_METHODS.contains(methodName)) {
             return argsSpecifyBlockingScheduler(node.getArguments());
+        }
+        return false;
+    }
+
+    boolean hasDownstreamBlockingSchedulerInReceiver(MethodInvocationTree node) {
+        if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        ExpressionTree cur = ms.getExpression();
+        while (cur != null) {
+            if (cur instanceof ParenthesizedTree pt) {
+                cur = pt.getExpression();
+                continue;
+            }
+            if (!(cur instanceof MethodInvocationTree call)) {
+                break;
+            }
+            var callName = extractSimpleCallName(call);
+            if (DOWNSTREAM_SCHEDULER_METHODS.contains(callName)) {
+                return argsSpecifyBlockingScheduler(call.getArguments());
+            }
+            if (call.getMethodSelect() instanceof MemberSelectTree callMs) {
+                cur = callMs.getExpression();
+            } else {
+                break;
+            }
         }
         return false;
     }
@@ -465,10 +543,41 @@ final class AsyncAndTimeAnalyzer {
                 || (expr instanceof MemberSelectTree ms && ms.getIdentifier().contentEquals(name));
     }
 
-    boolean isVirtualThreadInvocation(String ownerFq, String methodName) {
-        return (ownerFq.equals("java.lang.Thread")
-                && (methodName.equals("startVirtualThread") || methodName.equals("ofVirtual")))
-                || (ownerFq.equals("java.util.concurrent.Executors")
-                && methodName.equals("newVirtualThreadPerTaskExecutor"));
+    boolean isVirtualThreadStartCall(String ownerFq, String methodName, MethodInvocationTree node) {
+        if (ownerFq.equals("java.lang.Thread") && methodName.equals("startVirtualThread")) {
+            return true;
+        }
+        return (methodName.equals("start") || methodName.equals("unstarted"))
+                && receiverChainContainsCall(node, "ofVirtual");
+    }
+
+    boolean isVirtualThreadExecutorFactory(String ownerFq, String methodName) {
+        return ownerFq.equals("java.util.concurrent.Executors")
+                && methodName.equals("newVirtualThreadPerTaskExecutor");
+    }
+
+    private static boolean receiverChainContainsCall(MethodInvocationTree node, String targetMethodName) {
+        if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        ExpressionTree cur = ms.getExpression();
+        while (cur != null) {
+            if (cur instanceof ParenthesizedTree pt) {
+                cur = pt.getExpression();
+                continue;
+            }
+            if (!(cur instanceof MethodInvocationTree call)) {
+                break;
+            }
+            if (extractSimpleCallName(call).equals(targetMethodName)) {
+                return true;
+            }
+            if (call.getMethodSelect() instanceof MemberSelectTree callMs) {
+                cur = callMs.getExpression();
+            } else {
+                break;
+            }
+        }
+        return false;
     }
 }

@@ -129,7 +129,11 @@ public final class TextRenderer {
 
     private static void appendAutofixHint(StringBuilder sb, Finding.Report report, boolean fromPlugin) {
         var fixableFindings = report.findings().stream().filter(Finding.Item::fixable).count();
-        var removableNotes = report.notes().stream().filter(n -> n.unusedSuppression() != null).count();
+        var removableNotes = report.notes().stream()
+                .filter(n -> n.unusedSuppression() != null
+                        && !n.unusedSuppression().isAnnotation()
+                        && n.pos() != null)
+                .count();
         if (fixableFindings == 0 && removableNotes == 0) {
             return;
         }

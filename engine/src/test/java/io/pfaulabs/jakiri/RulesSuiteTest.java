@@ -241,6 +241,123 @@ final class RulesSuiteTest {
     }
 
     @Test
+    void passThroughSkipsEncapsulatedPrivateFieldQueryCalledExternally(@TempDir Path dir) throws IOException {
+        var r = analyzeSingleProject(dir, Map.of(
+                "demo/Tally.java", """
+                        package demo;
+                        import java.util.HashMap;
+                        import java.util.Map;
+                        final class Tally {
+                            private final Map<String, Integer> counts = new HashMap<>();
+                            void add(String key) { counts.merge(key, 1, Integer::sum); }
+                            boolean isEmpty() { return counts.isEmpty(); }
+                        }
+                        """,
+                "demo/Main.java", """
+                        package demo;
+                        public final class Main {
+                            public static void main(String[] args) {
+                                var tally = new Tally();
+                                for (var arg : args) tally.add(arg);
+                                System.out.println(tally.isEmpty());
+                            }
+                        }
+                        """
+        ), Map.of(), false, "pass-through");
+        assertThat(r.findings()).isEmpty();
+    }
+
+    @Test
+    void auditRegressionsDateClockBlockingSubtypesUnbracedIfAndTodoIdentifier(@TempDir Path dir) throws IOException {
+        // 1. new Date(), Calendar.getInstance(), Clock.systemUTC() in test assertions; Thread.sleep(Duration.ZERO) ignored
+        var timeReport = analyzeSingleProject(
+                dir.resolve("time"),
+                Map.of("demo/App.java", "package demo; public class App { public static void main(String[] args) {} }"),
+                Map.of(
+                        "demo/ClockTest.java", """
+                                package demo;
+                                import java.time.Clock;
+                                import java.time.Duration;
+                                import java.util.Calendar;
+                                import java.util.Date;
+                                class ClockTest {
+                                    void testLegacyClocks() throws Exception {
+                                        Thread.sleep(Duration.ZERO);
+                                        assert new Date().getTime() > 0;
+                                        assert Calendar.getInstance().getTimeInMillis() > 0;
+                                        assert Clock.systemUTC().millis() > 0;
+                                    }
+                                }
+                                """
+                ),
+                false,
+                "time-in-test"
+        );
+        assertThat(timeReport.findings())
+                .extracting(f -> f.message())
+                .anyMatch(m -> m.contains("java.util.Date.<init>"))
+                .anyMatch(m -> m.contains("java.util.Calendar.getInstance"))
+                .anyMatch(m -> m.contains("java.time.Clock.systemUTC"))
+                .noneMatch(m -> m.contains("Thread.sleep"));
+
+        // 2. BlockingQueue concrete subtype take() caught; Thread.ofVirtual().start(...) allowed
+        var asyncReport = analyzeSingleProject(dir.resolve("async"), Map.of(
+                "demo/AsyncApp.java", """
+                        package demo;
+                        import java.util.concurrent.CompletableFuture;
+                        import java.util.concurrent.LinkedBlockingQueue;
+                        public class AsyncApp {
+                            private static final LinkedBlockingQueue<String> Q = new LinkedBlockingQueue<>();
+                            public static void main(String[] args) {
+                                CompletableFuture.runAsync(() -> {
+                                    try { Q.take(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                                });
+                                Thread.ofVirtual().start(() -> {
+                                    try { Q.take(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                                });
+                            }
+                        }
+                        """
+        ), Map.of(), false, "blocking-in-async");
+        assertThat(asyncReport.findings())
+                .singleElement()
+                .satisfies(f -> assertThat(f.message()).contains("take"));
+
+        // 3. Unbraced if write-only field does NOT attach unsafe DeleteWriteOnly autofix
+        var writeOnly = analyzeSingleProject(dir.resolve("unbraced"), Map.of(
+                "demo/Guard.java", """
+                        package demo;
+                        public class Guard {
+                            private int dead;
+                            void run(boolean cond) {
+                                if (cond)
+                                    this.dead = 1;
+                                System.out.println("work");
+                            }
+                            public static void main(String[] args) { new Guard().run(args.length > 0); }
+                        }
+                        """
+        ), Map.of(), false, "write-only-state");
+        assertThat(writeOnly.findings())
+                .singleElement()
+                .satisfies(f -> assertThat(f.autofix()).isNull());
+
+        // 4. List<Todo> getTodos() is NOT flagged as fake-implementation
+        var fakeReport = analyzeSingleProject(dir.resolve("todo"), Map.of(
+                "demo/TodoService.java", """
+                        package demo;
+                        import java.util.List;
+                        record Todo(String title) {}
+                        public class TodoService {
+                            List<Todo> getTodos() { return List.of(); }
+                            public static void main(String[] args) { System.out.println(new TodoService().getTodos()); }
+                        }
+                        """
+        ), Map.of(), false, "fake-implementation");
+        assertThat(fakeReport.findings()).isEmpty();
+    }
+
+    @Test
     void overwideContractReportsNullableAndOptional(@TempDir Path dir) throws IOException {
         var r = analyzeSingleProject(dir, Map.of(
                 "demo/Nullable.java", "package demo; public @interface Nullable {}",

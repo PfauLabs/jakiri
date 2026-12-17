@@ -23,7 +23,7 @@ public final class SingleImplAbstractionRule {
         var rule = Rules.require("single-impl-abstraction");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.declsByKey.values()) {
+        for (var entry : program.prodDecls) {
             if (!isCandidateAbstraction(program, entry)) {
                 continue;
             }
@@ -52,11 +52,12 @@ public final class SingleImplAbstractionRule {
     }
 
     private static boolean isCandidateAbstraction(Program program, DeclEntry entry) {
-        if (!program.isProductionDecl(entry)) {
-            return false;
-        }
         var d = entry.decl();
         if (d.kind() != DeclKind.INTERFACE && !(d.kind() == DeclKind.CLASS && d.isAbstract())) {
+            return false;
+        }
+        var cs = program.classStructuresByKey.get(d.key());
+        if (cs != null && cs.isSealed()) {
             return false;
         }
         return program.isLive(d.key())
@@ -76,6 +77,9 @@ public final class SingleImplAbstractionRule {
             return null;
         }
         var soleImplFq = impls.iterator().next();
+        if (soleImplFq.startsWith("<anonymous>@")) {
+            return null;
+        }
         var implEntry = program.declsByKey.get(soleImplFq);
         // Skip abstract/interface partial hierarchies, generated impls, or cross-module dependency-inversion ports
         if (implEntry != null && (implEntry.decl().isAbstract()

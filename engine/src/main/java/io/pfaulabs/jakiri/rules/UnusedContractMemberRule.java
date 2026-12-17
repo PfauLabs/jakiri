@@ -252,12 +252,8 @@ public final class UnusedContractMemberRule {
     }
 
     private static boolean isSerializedInterface(Program program, DeclEntry entry) {
-        if (!program.hasReflectiveSerializer(entry.unit())) return false;
-        for (var a : entry.decl().annotations()) {
-            if (a.fqName().startsWith("com.fasterxml.jackson.") || a.fqName().startsWith("com.google.gson.")) {
-                return true;
-            }
-        }
-        return false;
+        return program.hasReflectiveSerializer(entry.unit())
+                && program.hasMatchingAnnotation(
+                        entry.decl(), program.models.reflection().serializerTypeAnnotations());
     }
 }

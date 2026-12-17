@@ -7,8 +7,13 @@ import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -19,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.PatternSyntaxException;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -40,9 +46,10 @@ import lombok.experimental.Accessors;
 public final class LibraryModels {
     private static final String MODELS_RESOURCE_PREFIX = "/io/pfaulabs/jakiri/models/";
     private static final String INDEX_RESOURCE = MODELS_RESOURCE_PREFIX + "index.txt";
+    private static final Set<String> SKIPPED_WALK_DIRS = Set.of(".git", "build", ".gradle", "node_modules");
 
     private static final Map<String, Set<String>> KNOWN_LIST_KEYS = Map.of(
-            "roots", Set.of("entry_annotations", "binding_annotations", "entry_supertypes"),
+            "roots", Set.of("entry_annotations", "binding_annotations", "entry_supertypes", "member_ref_attributes"),
             "reflection", Set.of(
                     "payload_param_annotations", "instantiated_supertypes", "serializer_type_annotations"
             ),
@@ -135,6 +142,7 @@ public final class LibraryModels {
             FqMatcher entryAnnotations,
             FqMatcher bindingAnnotations,
             FqMatcher entrySupertypes,
+            Map<String, Set<String>> memberRefAttributes,
             List<ArtifactRule> diContainerRules
     ) {}
 
@@ -364,9 +372,17 @@ public final class LibraryModels {
         if (spec == null || spec.isBlank()) {
             throw new ToolError("empty path in models.files");
         }
-        var hasGlob = spec.indexOf('*') >= 0 || spec.indexOf('?') >= 0 || spec.indexOf('[') >= 0;
+        var hasGlob = spec.indexOf('*') >= 0
+                || spec.indexOf('?') >= 0
+                || spec.indexOf('[') >= 0
+                || spec.indexOf('{') >= 0;
         if (!hasGlob) {
-            var rawPath = Path.of(spec);
+            final Path rawPath;
+            try {
+                rawPath = Path.of(spec);
+            } catch (InvalidPathException e) {
+                throw new ToolError("invalid model file path `" + spec + "`: " + e.getMessage(), e);
+            }
             var resolved = rawPath.isAbsolute() || projectRoot == null
                     ? rawPath.toAbsolutePath().normalize()
                     : projectRoot.resolve(rawPath).toAbsolutePath().normalize();
@@ -376,13 +392,45 @@ public final class LibraryModels {
             return List.of(resolved);
         }
         var root = (projectRoot != null ? projectRoot : Path.of(".")).toAbsolutePath().normalize();
-        var matcher = FileSystems.getDefault().getPathMatcher("glob:" + spec.replace('\\', '/'));
+        final PathMatcher matcher;
+        try {
+            matcher = FileSystems.getDefault().getPathMatcher("glob:" + spec.replace('\\', '/'));
+        } catch (PatternSyntaxException | InvalidPathException e) {
+            throw new ToolError("invalid model file pattern `" + spec + "`: " + e.getMessage(), e);
+        }
         var matches = new ArrayList<Path>();
-        try (var walk = Files.walk(root)) {
-            walk.filter(Files::isRegularFile).forEach(p -> {
-                var rel = Path.of(root.relativize(p).toString().replace('\\', '/'));
-                if (matcher.matches(rel)) {
-                    matches.add(p.toAbsolutePath().normalize());
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                    if (!dir.equals(root)) {
+                        var name = dir.getFileName();
+                        if (name != null && SKIPPED_WALK_DIRS.contains(name.toString())) {
+                            return FileVisitResult.SKIP_SUBTREE;
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                    if (attrs.isRegularFile()) {
+                        var rel = Path.of(root.relativize(file).toString().replace('\\', '/'));
+                        if (matcher.matches(rel)) {
+                            matches.add(file.toAbsolutePath().normalize());
+                        }
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exc) {
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path dir, IOException exc) {
+                    return FileVisitResult.CONTINUE;
                 }
             });
         } catch (IOException e) {
@@ -496,6 +544,7 @@ public final class LibraryModels {
                     FqMatcher.compile(get("roots", "entry_annotations")),
                     FqMatcher.compile(get("roots", "binding_annotations")),
                     FqMatcher.compile(get("roots", "entry_supertypes")),
+                    compileMemberRefAttributes(get("roots", "member_ref_attributes")),
                     List.copyOf(diContainerRules)
             );
             var reflection = new Reflection(
@@ -533,6 +582,27 @@ public final class LibraryModels {
                     get("time_in_test", "sleep")
             );
             return new LibraryModels(roots, reflection, config, boilerplate, test, semantic, mode, activePacks);
+        }
+
+        private static Map<String, Set<String>> compileMemberRefAttributes(Set<String> specs) {
+            if (specs.isEmpty()) {
+                return Map.of();
+            }
+            var map = new TreeMap<String, Set<String>>();
+            for (var spec : specs) {
+                var hash = spec.indexOf('#');
+                if (hash > 0 && hash < spec.length() - 1) {
+                    map.computeIfAbsent(spec.substring(0, hash), k -> new TreeSet<>())
+                            .add(spec.substring(hash + 1));
+                } else if (!spec.isBlank()) {
+                    map.computeIfAbsent(spec.trim(), k -> new TreeSet<>()).add("*");
+                }
+            }
+            var out = new TreeMap<String, Set<String>>();
+            for (var e : map.entrySet()) {
+                out.put(e.getKey(), Collections.unmodifiableSet(e.getValue()));
+            }
+            return Collections.unmodifiableMap(out);
         }
     }
 }

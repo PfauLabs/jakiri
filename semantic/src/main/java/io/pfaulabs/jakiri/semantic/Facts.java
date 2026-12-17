@@ -180,11 +180,21 @@ public final class Facts {
             String fqName,
             String simpleName,
             List<String> stringArgs,
-            List<String> metaAnnotationFqNames
+            List<String> metaAnnotationFqNames,
+            Map<String, List<String>> attrStrings
     ) {
         public AnnotationFact {
             stringArgs = List.copyOf(stringArgs);
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
+            if (attrStrings == null || attrStrings.isEmpty()) {
+                attrStrings = Map.of();
+            } else {
+                var sorted = new TreeMap<String, List<String>>();
+                for (var e : attrStrings.entrySet()) {
+                    sorted.put(e.getKey(), List.copyOf(e.getValue()));
+                }
+                attrStrings = Collections.unmodifiableMap(sorted);
+            }
         }
     }
 

@@ -74,14 +74,15 @@ public final class WriteOnlyStateRule {
         for (var entry : program.declsByKey.values()) {
             for (var param : entry.decl().params()) {
                 if (param.type() != null && program.hasMatchingParamAnnotation(param, payloadAnnos)) {
-                    var fq = param.type().fqName();
-                    if (fq != null && !fq.isEmpty() && payloadTypes.add(fq)) {
-                        queue.add(fq);
-                    }
+                    OverwideVisibilityRule.collectTypeNames(param.type(), fq -> {
+                        if (!fq.isEmpty() && payloadTypes.add(fq)) {
+                            queue.add(fq);
+                        }
+                    });
                 }
             }
         }
-        // Propagate to supertypes (Feign/serializers encode superclass fields), subtypes, and nested field DTOs.
+        // Propagate to supertypes (Feign/serializers encode superclass fields), subtypes, and nested field/record DTOs.
         while (!queue.isEmpty()) {
             var fq = queue.poll();
             for (var sup : program.supertypeClosure(fq)) {
@@ -96,11 +97,14 @@ public final class WriteOnlyStateRule {
             }
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
-                if (md.kind() == DeclKind.FIELD && !md.isStatic() && md.fieldType() != null) {
-                    var ft = md.fieldType().fqName();
-                    if (ft != null && program.declsByKey.containsKey(ft) && payloadTypes.add(ft)) {
-                        queue.add(ft);
-                    }
+                if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
+                        && !md.isStatic() && md.fieldType() != null) {
+                    OverwideVisibilityRule.collectTypeNames(md.fieldType(), ft -> {
+                        if ((program.declsByKey.containsKey(ft) || program.implementorsBySuperFq.containsKey(ft))
+                                && payloadTypes.add(ft)) {
+                            queue.add(ft);
+                        }
+                    });
                 }
             }
         }
@@ -119,6 +123,7 @@ public final class WriteOnlyStateRule {
                 || program.isExternalApi(entry)
                 || (d.name().equals("serialVersionUID") && d.isStatic() && d.isFinal())
                 || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
+                || program.hasConfigFieldAnnotation(d)
                 || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
                 || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
                 || program.hasFrameworkBindingAnnotation(d)
@@ -164,8 +169,8 @@ public final class WriteOnlyStateRule {
         var owner = program.declsByKey.get(field.ownerKey());
         if (owner == null) return false;
         var od = owner.decl();
-        for (var sup : od.supertypes()) {
-            if (sup.equals("java.io.Serializable")) return true;
+        if (program.supertypeClosure(od.fqName()).contains("java.io.Serializable")) {
+            return true;
         }
         return program.hasMatchingAnnotation(od, program.models.reflection().serializerTypeAnnotations())
                 || program.hasMatchingAnnotation(od, program.models.boilerplate().entityAnnotations())

@@ -29,6 +29,19 @@ entry_annotations = [
     "org.jboss.resteasy.reactive.server.ServerRequestFilter",
     "org.jboss.resteasy.reactive.server.ServerResponseFilter",
 ]
+binding_annotations = [
+    "org.eclipse.microprofile.rest.client.inject.RestClient",
+]
+entry_supertypes = [
+    "io.quarkus.hibernate.orm.panache.PanacheEntity",
+    "io.quarkus.hibernate.orm.panache.PanacheEntityBase",
+    "io.quarkus.hibernate.orm.panache.PanacheRepository",
+    "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase",
+    "io.quarkus.hibernate.reactive.panache.PanacheEntity",
+    "io.quarkus.hibernate.reactive.panache.PanacheEntityBase",
+    "io.quarkus.hibernate.reactive.panache.PanacheRepository",
+    "io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase",
+]
 
 [config]
 annotations = [
@@ -40,4 +53,14 @@ annotations = [
 bean_annotations = [
     "io.quarkus.runtime.annotations.ConfigRoot",
     "io.quarkus.arc.Unremovable",
+]
+field_di_annotations = [
+    "org.eclipse.microprofile.rest.client.inject.RestClient",
+]
+
+[test]
+mock_annotations = [
+    "io.quarkus.test.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectSpy",
 ]

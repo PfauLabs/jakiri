@@ -59,13 +59,14 @@ public final class PassThroughRule {
     ) {
         var d = entry.decl();
         if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()
-                || !program.isLive(d.key()) || program.isExternalApi(entry)) {
+                || !program.isLive(d.key()) || program.isExternalApi(entry)
+                || program.hasFrameworkBindingAnnotation(d)) {
             return false;
         }
         var targetKey = d.body().passThroughTargetKey();
         var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
-        // Skip visibility-widening facades and cross-module facades
-        if (target != null && (Program.visibilityRank(target.decl().visibility()) < Program.visibilityRank(d.visibility())
+        // Skip visibility-widening facades (including narrower enclosing target types) and cross-module facades
+        if (target != null && (hasNarrowerVisibility(program, target.decl(), d.visibility())
                 || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
             return false;
         }
@@ -83,6 +84,25 @@ public final class PassThroughRule {
         return true;
     }
 
+    static boolean hasNarrowerVisibility(Program program, DeclFact target, Visibility wrapperVisibility) {
+        var wrapperRank = Program.visibilityRank(wrapperVisibility);
+        if (Program.visibilityRank(target.visibility()) < wrapperRank) {
+            return true;
+        }
+        var ownerKey = target.ownerKey();
+        while (ownerKey != null) {
+            var owner = program.declsByKey.get(ownerKey);
+            if (owner == null) {
+                break;
+            }
+            if (Program.visibilityRank(owner.decl().visibility()) < wrapperRank) {
+                return true;
+            }
+            ownerKey = owner.decl().ownerKey();
+        }
+        return false;
+    }
+
     private static boolean isEncapsulatedPrivateFieldDelegation(
             Program program,
             DeclFact d,
@@ -94,6 +114,16 @@ public final class PassThroughRule {
         if (fieldEntry == null || fieldEntry.decl().visibility() != Visibility.PRIVATE) return false;
         var owner = program.declsByKey.get(d.ownerKey());
         if (owner == null) return false;
+        // If any caller lives outside the enclosing class, it cannot reach the private field directly.
+        for (var ref : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+            if (ref.fromDeclKey() != null) {
+                var caller = program.declsByKey.get(ref.fromDeclKey());
+                var callerOwner = caller != null ? caller.decl().ownerKey() : null;
+                if (callerOwner != null && !callerOwner.equals(d.ownerKey())) {
+                    return true;
+                }
+            }
+        }
         if (!owner.decl().supertypes().isEmpty() || owner.decl().kind() == DeclKind.RECORD) {
             return true;
         }

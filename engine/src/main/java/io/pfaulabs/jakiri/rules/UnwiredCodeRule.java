@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
-import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
@@ -24,10 +23,7 @@ public final class UnwiredCodeRule {
         Rules.Rule rule = Rules.require("unwired-code");
         List<Finding.Item> findings = new ArrayList<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
-            }
+        for (var entry : program.prodDecls) {
             DeclFact d = entry.decl();
             if (program.isLive(d.key())) {
                 continue;
@@ -80,7 +76,7 @@ public final class UnwiredCodeRule {
             return "invoked by a custom framework annotation (" + quoted + ") — add it to `[models.roots] "
                     + key + "` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
         }
-        return "called via reflection, DI container, or external consumer not visible in this Gradle build — suppress with `"
+        return "called via reflection, DI container, annotation attribute (configure `[models.roots] member_ref_attributes` in `jakiri.toml`), or external consumer not visible in this Gradle build — suppress with `"
                 + rule.suppression() + "`";
     }
 }

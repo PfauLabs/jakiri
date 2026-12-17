@@ -5,7 +5,10 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -17,33 +20,45 @@ public final class SilentExceptionRule {
 
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("silent-exception");
-        var findings = new ArrayList<Finding.Item>();
+        var catches = new ArrayList<CatchFact>();
 
         for (var u : program.facts.units()) {
             if (u.isTest()) {
                 continue;
             }
             for (var c : u.catches()) {
-                var item = evaluateCatch(program, rule, c);
-                if (item != null) {
-                    findings.add(item);
+                if (program.isProductionFile(c.pos().file())) {
+                    catches.add(c);
                 }
+            }
+        }
+        catches.sort(Comparator.comparing(CatchFact::pos));
+
+        var findings = new ArrayList<Finding.Item>();
+        var occurrences = new HashMap<String, Integer>();
+        for (var c : catches) {
+            var item = evaluateCatch(program, rule, c, occurrences);
+            if (item != null) {
+                findings.add(item);
             }
         }
         return findings;
     }
 
-    private static Finding.Item evaluateCatch(Program program, Rules.Rule rule, CatchFact c) {
-        if (!program.isProductionFile(c.pos().file()) || c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
+    private static Finding.Item evaluateCatch(
+            Program program, Rules.Rule rule, CatchFact c, Map<String, Integer> occurrences
+    ) {
+        if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
             return null;
         }
         var caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
         var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
         if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
+            var baseKey = owner + "#interrupted";
             return new Finding.Item(
                     rule,
-                    owner + "#interrupted:" + c.pos().line(),
+                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
                     "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
                     c.pos(),
                     List.of("catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
@@ -57,9 +72,13 @@ public final class SilentExceptionRule {
             return null;
         }
         if (c.isEmpty()) {
-            return c.emptyHasIntentComment() ? null : new Finding.Item(
+            if (c.emptyHasIntentComment()) {
+                return null;
+            }
+            var baseKey = owner + "#empty-catch:" + caughtLabel;
+            return new Finding.Item(
                     rule,
-                    owner + "#empty-catch:" + caughtLabel + ":" + c.pos().line(),
+                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
                     "empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure",
                     c.pos(),
                     List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"),
@@ -70,12 +89,13 @@ public final class SilentExceptionRule {
             );
         }
         if (c.onlyLogs() && !c.inCleanupOrBoundary() && (c.printsToConsole() || !c.logsExceptionObject())) {
-            return logSwallowFinding(rule, c, owner, caughtLabel);
+            return logSwallowFinding(rule, c, owner, caughtLabel, occurrences);
         }
         if (c.returnsFallback() && !c.hasErrorHandlerCall() && !c.hasLoggingCall()) {
+            var baseKey = owner + "#fallback-swallow:" + caughtLabel;
             return new Finding.Item(
                     rule,
-                    owner + "#fallback-swallow:" + caughtLabel + ":" + c.pos().line(),
+                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
                     "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
                     c.pos(),
                     List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText() + "` without propagating or logging"),
@@ -104,7 +124,9 @@ public final class SilentExceptionRule {
                 && (c.varName().equals("ignored") || c.varName().equals("ignore") || c.varName().equals("_"));
     }
 
-    private static Finding.Item logSwallowFinding(Rules.Rule rule, CatchFact c, String owner, String caughtLabel) {
+    private static Finding.Item logSwallowFinding(
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, Map<String, Integer> occurrences
+    ) {
         var msg = c.printsToConsole()
                 ? "`catch (" + caughtLabel + " " + c.varName() + ")` only prints to stdout/stderr and swallows the exception"
                 : "`catch (" + caughtLabel + " " + c.varName() + ")` swallows the exception and logs without passing `" + c.varName() + "` (stack trace lost)";
@@ -114,9 +136,10 @@ public final class SilentExceptionRule {
         var fix = c.printsToConsole()
                 ? "rethrow or handle the failure with a structured logger instead of printing to stderr/stdout"
                 : "rethrow the failure, or pass `" + c.varName() + "` to the logger so the stack trace is preserved";
+        var baseKey = owner + "#log-swallow:" + caughtLabel;
         return new Finding.Item(
                 rule,
-                owner + "#log-swallow:" + caughtLabel + ":" + c.pos().line(),
+                baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
                 msg,
                 c.pos(),
                 List.of(evidence),

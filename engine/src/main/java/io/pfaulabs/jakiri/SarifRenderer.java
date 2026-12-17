@@ -75,11 +75,17 @@ public final class SarifRenderer {
         msgText.append("\nlegit if: ").append(f.legitIf());
 
         var pos = f.pos() != null ? f.pos() : new Pos("build.gradle.kts", 0, 0, 1, 1, 1, 1);
+        var startLine = Math.max(1, pos.line());
+        var startColumn = Math.max(1, pos.column());
+        var endLine = Math.max(startLine, pos.endLine());
+        var endColumn = pos.endLine() <= pos.line()
+                ? Math.max(startColumn + 1, pos.endColumn())
+                : Math.max(1, pos.endColumn());
         var region = Json.obj()
-                .put("startLine", Math.max(1, pos.line()))
-                .put("startColumn", Math.max(1, pos.column()))
-                .put("endLine", Math.max(1, pos.endLine()))
-                .put("endColumn", Math.max(pos.column() + 1, pos.endColumn()))
+                .put("startLine", startLine)
+                .put("startColumn", startColumn)
+                .put("endLine", endLine)
+                .put("endColumn", endColumn)
                 .build();
 
         var phys = Json.obj()

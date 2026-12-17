@@ -30,6 +30,9 @@ public final class OverwideContractRule {
                 continue;
             }
             if (!program.isLive(d.key()) || program.isExternalApi(entry)
+                    || program.rootKeys.contains(d.key())
+                    || program.hasFrameworkBindingAnnotation(d)
+                    || program.facts.externalRefs().bytecodeMethods().contains(d.key())
                     || d.isOverride()
                     || !program.overridesBySuperKey.getOrDefault(d.key(), java.util.Set.of()).isEmpty()) {
                 continue;
@@ -77,8 +80,11 @@ public final class OverwideContractRule {
         if (calls.isEmpty()) {
             return;
         }
+        var lastParamIndex = d.params().size() - 1;
         for (var param : d.params()) {
-            if (param.type().isNullableAnnotated() && allCallArgsMatch(calls, param.index(), ArgNullability.NON_NULL)) {
+            var isLastParam = param.index() == lastParamIndex;
+            if (param.type().isNullableAnnotated()
+                    && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.NON_NULL)) {
                 Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
                         ? new Finding.StripNullable(param.type().nullableAnnotationPos())
                         : null;
@@ -92,7 +98,8 @@ public final class OverwideContractRule {
                         "a caller outside this build or future caller may pass null — suppress with `" + rule.suppression() + "`",
                         autofix
                 ));
-            } else if (param.type().isOptional() && allCallArgsMatch(calls, param.index(), ArgNullability.OPTIONAL_OF)) {
+            } else if (param.type().isOptional()
+                    && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.OPTIONAL_OF)) {
                 findings.add(new Finding.Item(
                         rule,
                         d.key() + "#param:" + param.name(),
@@ -136,11 +143,19 @@ public final class OverwideContractRule {
         }
     }
 
-    private static boolean allCallArgsMatch(List<CallFact> calls, int paramIndex, ArgNullability expected) {
+    private static boolean allCallArgsMatch(
+            List<CallFact> calls, int paramIndex, boolean isLastParam, ArgNullability expected
+    ) {
         for (var call : calls) {
-            if (paramIndex >= call.argNullabilities().size()
-                    || call.argNullabilities().get(paramIndex) != expected) {
+            var args = call.argNullabilities();
+            if (paramIndex >= args.size()) {
                 return false;
+            }
+            var end = isLastParam ? args.size() : paramIndex + 1;
+            for (var i = paramIndex; i < end; i++) {
+                if (args.get(i) != expected) {
+                    return false;
+                }
             }
         }
         return true;

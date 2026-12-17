@@ -110,6 +110,12 @@ final class UnwiredRoots {
                 || program.isExternalApi(entry)
                 || d.isGenerated()) {
             roots.add(d.key());
+            if (!u.isTest() && Program.isTypeDecl(d.kind())
+                    && (namedRootClasses.contains(d.fqName())
+                            || hasFrameworkRootAnnotation(program, u, d)
+                            || implementsFrameworkEntrySupertype(program, d))) {
+                rootTypeAndPublicMembers(program, d.key(), roots);
+            }
             return;
         }
 
@@ -125,6 +131,11 @@ final class UnwiredRoots {
                 || ext.bytecodeFields().contains(d.key())
                 || (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name()))) {
             roots.add(d.key());
+            if (Program.isTypeDecl(d.kind())
+                    && (hasFrameworkRootAnnotation(program, u, d)
+                            || implementsFrameworkEntrySupertype(program, d))) {
+                rootTypeAndPublicMembers(program, d.key(), roots);
+            }
             return;
         }
 
@@ -179,10 +190,19 @@ final class UnwiredRoots {
             if (owner == null) {
                 return true;
             }
-            if (owner.decl().visibility() != Visibility.PUBLIC && owner.decl().visibility() != Visibility.PROTECTED) {
+            var ownerDecl = owner.decl();
+            if (ownerDecl.visibility() == Visibility.PROTECTED) {
+                var enclosingKey = ownerDecl.ownerKey();
+                if (enclosingKey != null) {
+                    var enclosing = program.declsByKey.get(enclosingKey);
+                    if (enclosing != null && enclosing.decl().isFinal()) {
+                        return false;
+                    }
+                }
+            } else if (ownerDecl.visibility() != Visibility.PUBLIC) {
                 return false;
             }
-            ownerKey = owner.decl().ownerKey();
+            ownerKey = ownerDecl.ownerKey();
         }
         return true;
     }
@@ -205,7 +225,7 @@ final class UnwiredRoots {
         }
         var daggerOrGuice = program.hasDaggerOrGuice(u);
         for (var a : d.annotations()) {
-            if (daggerOrGuice && DI_SCOPE_ANNOTATIONS.contains(a.fqName())) {
+            if (daggerOrGuice && program.annotationMatchesAny(a, DI_SCOPE_ANNOTATIONS)) {
                 continue;
             }
             if (program.annotationMatchesAny(a, entries)) {
@@ -217,8 +237,11 @@ final class UnwiredRoots {
 
     private static boolean implementsFrameworkEntrySupertype(Program program, DeclFact d) {
         var entrySupers = program.models.roots().entrySupertypes();
-        for (var sup : d.supertypes()) {
-            if (entrySupers.matches(sup)) {
+        if (entrySupers.isEmpty()) {
+            return false;
+        }
+        for (var sup : program.supertypeClosure(d.fqName())) {
+            if (!sup.equals(d.fqName()) && entrySupers.matches(sup)) {
                 return true;
             }
         }
@@ -257,8 +280,8 @@ final class UnwiredRoots {
             if (!memberRefAnnos.contains(sn) && !memberRefAnnos.contains(a.fqName())) {
                 continue;
             }
-            if (a.stringArgs().isEmpty() && sn.equals("MethodSource")) {
-                addJunitRefForHierarchy(program, ownerFq, d.name(), refs);
+            if (a.stringArgs().isEmpty() && (sn.equals("MethodSource") || sn.equals("FieldSource"))) {
+                addJunitRefForOwnerAndEnclosing(program, ownerFq, d.name(), refs);
                 continue;
             }
             for (var raw : a.stringArgs()) {
@@ -274,9 +297,27 @@ final class UnwiredRoots {
                         addJunitRefForHierarchy(program, targetClass, targetMember, refs);
                     }
                 } else {
-                    addJunitRefForHierarchy(program, ownerFq, cleaned, refs);
+                    addJunitRefForOwnerAndEnclosing(program, ownerFq, cleaned, refs);
                 }
             }
+        }
+    }
+
+    private static void addJunitRefForOwnerAndEnclosing(
+            Program program,
+            String startFq,
+            String memberName,
+            Set<String> refs
+    ) {
+        var curFq = startFq;
+        var seenOwners = new HashSet<String>();
+        while (curFq != null && !curFq.isEmpty() && seenOwners.add(curFq)) {
+            addJunitRefForHierarchy(program, curFq, memberName, refs);
+            var ownerEntry = program.declsByKey.get(curFq);
+            if (ownerEntry == null) {
+                break;
+            }
+            curFq = ownerEntry.decl().ownerFqName();
         }
     }
 

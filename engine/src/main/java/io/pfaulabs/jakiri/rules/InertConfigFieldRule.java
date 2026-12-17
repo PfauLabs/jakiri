@@ -44,12 +44,15 @@ public final class InertConfigFieldRule {
                 continue;
             }
 
+            var evidenceOrigin = program.configClassFqNames.contains(d.ownerFqName())
+                    ? "declared on config type `" + d.ownerFqName() + "`"
+                    : "injected config field on `" + d.ownerFqName() + "`";
             findings.add(new Finding.Item(
                     rule,
                     d.key(),
                     "config field `" + d.fqName() + "` is populated but never read",
                     d.pos(),
-                    List.of("declared on config type `" + d.ownerFqName() + "` with 0 reads (and 0 calls to its getter) across the build"),
+                    List.of(evidenceOrigin + " with 0 reads (and 0 calls to its getter) across the build"),
                     "wire `" + d.name() + "` into the behavior it configures, or remove the dead setting",
                     "bound for external configuration validation or documentation — suppress with `" + rule.suppression() + "`",
                     null
@@ -59,14 +62,9 @@ public final class InertConfigFieldRule {
     }
 
     private static List<DeclEntry> collectCandidateConfigFields(Program program) {
-        var configClasses = program.configClassFqNames;
-        if (configClasses.isEmpty()) {
-            return List.of();
-        }
-
         var candidates = new ArrayList<DeclEntry>();
         var seenKeys = new HashSet<String>();
-        for (var cfgFq : configClasses) {
+        for (var cfgFq : program.configClassFqNames) {
             var members = program.declsByOwner.get(cfgFq);
             if (members == null) {
                 continue;
@@ -85,6 +83,17 @@ public final class InertConfigFieldRule {
                 }
                 candidates.add(entry);
             }
+        }
+        for (var entry : program.prodDecls) {
+            var d = entry.decl();
+            if ((d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT)
+                    || d.isStatic()
+                    || d.ownerFqName() == null
+                    || !program.hasConfigFieldAnnotation(d)
+                    || !seenKeys.add(d.key())) {
+                continue;
+            }
+            candidates.add(entry);
         }
         candidates.sort(Comparator.comparing(e -> e.decl().key()));
         return candidates;
@@ -146,11 +155,11 @@ public final class InertConfigFieldRule {
                     for (var arg : args) {
                         keys.add(arg.toLowerCase(Locale.ROOT));
                     }
-                    // Handle Spring @ConditionalOnProperty(prefix = "a.b", name = "enabled")
+                    // Handle Spring @ConditionalOnProperty(prefix = "a.b", name = "enabled") and single-segment prefixes
                     if (args.size() >= 2) {
                         for (var i = 0; i < args.size(); i++) {
                             var pref = args.get(i).toLowerCase(Locale.ROOT);
-                            if (!pref.contains(".")) continue;
+                            if (pref.isEmpty()) continue;
                             for (var j = 0; j < args.size(); j++) {
                                 if (i == j) continue;
                                 var name = args.get(j).toLowerCase(Locale.ROOT);
@@ -175,10 +184,11 @@ public final class InertConfigFieldRule {
         if (refKeys.isEmpty() || field.ownerKey() == null) return false;
         var prefixes = ownerPrefixesCache.computeIfAbsent(field.ownerKey(), ownerKey -> {
             var owner = program.declsByKey.get(ownerKey);
-            if (owner == null) return List.of();
+            var cfgAnnos = program.models.config().annotations();
+            if (owner == null || !program.hasMatchingAnnotation(owner.decl(), cfgAnnos)) return List.of();
             var list = new ArrayList<String>();
             for (var a : owner.decl().annotations()) {
-                if (a.simpleName().equals("ConfigurationProperties") || a.simpleName().equals("ConfigMapping")) {
+                if (program.annotationMatchesAny(a, cfgAnnos)) {
                     for (var arg : a.stringArgs()) {
                         if (!arg.isEmpty()) list.add(arg.toLowerCase(Locale.ROOT));
                     }

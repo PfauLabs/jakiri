@@ -151,7 +151,7 @@ final class MethodBodyAnalyzer {
         var stmts = body.getStatements();
         if (!isTestMethod && !isMainMethod && !owner.getModifiers().contains(Modifier.ABSTRACT) && stmts.size() <= 1) {
             if (stmts.isEmpty()) {
-                if (containsTodoMarker(locator.slice(declPos))) {
+                if (containsTodoMarker(locator.slice(locator.treePos(body)))) {
                     isFake = true;
                     fakeReason = "empty method body with TODO/FIXME comment";
                 }
@@ -176,14 +176,14 @@ final class MethodBodyAnalyzer {
                         if (!intentionalUnsupported
                                 && (!isOverride
                                 || mentionsNotImplemented(nc.getArguments())
-                                || containsTodoMarker(locator.slice(declPos)))) {
+                                || containsTodoMarker(locator.slice(locator.treePos(body))))) {
                             isFake = true;
                             fakeReason = "throws " + thrown + " placeholder";
                         }
                     }
                 } else if (st instanceof ReturnTree rt
                         && isTrivialStubReturn(rt.getExpression())
-                        && containsTodoMarker(locator.slice(declPos))) {
+                        && containsTodoMarker(locator.slice(locator.treePos(body)))) {
                     isFake = true;
                     fakeReason = "returns placeholder `" + rt.getExpression() + "` with TODO/FIXME comment";
                 }
@@ -291,11 +291,13 @@ final class MethodBodyAnalyzer {
     }
 
     private boolean isJavaMainMethod(ExecutableElement ee) {
-        if (!ee.getSimpleName().contentEquals("main") || ee.getReturnType().getKind() != TypeKind.VOID) {
+        if (!ee.getSimpleName().contentEquals("main")
+                || ee.getReturnType().getKind() != TypeKind.VOID
+                || ee.getModifiers().contains(Modifier.PRIVATE)) {
             return false;
         }
         if (ee.getParameters().isEmpty()) {
-            return !ee.getModifiers().contains(Modifier.PRIVATE);
+            return true;
         }
         return ee.getParameters().size() == 1
                 && symbols.erasedTypeName(ee.getParameters().get(0).asType()).equals("java.lang.String[]");
@@ -391,6 +393,82 @@ final class MethodBodyAnalyzer {
     }
 
     static boolean containsTodoMarker(String text) {
+        var len = text.length();
+        var i = 0;
+        while (i < len) {
+            var c = text.charAt(i);
+            var next = i + 1 < len ? text.charAt(i + 1) : '\0';
+            if (c == '/' && next == '/') {
+                var start = i + 2;
+                i = start;
+                while (i < len && text.charAt(i) != '\n') {
+                    i++;
+                }
+                if (hasTodoKeyword(text.substring(start, i))) {
+                    return true;
+                }
+            } else if (c == '/' && next == '*') {
+                var start = i + 2;
+                var end = text.indexOf("*/", start);
+                var commentEnd = end >= 0 ? end : len;
+                if (hasTodoKeyword(text.substring(start, commentEnd))) {
+                    return true;
+                }
+                i = end >= 0 ? end + 2 : len;
+            } else if (c == '"' && i + 2 < len && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                var start = i + 3;
+                i = start;
+                while (i < len) {
+                    if (text.charAt(i) == '\\' && i + 1 < len) {
+                        i += 2;
+                    } else if (i + 2 < len && text.charAt(i) == '"' && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+                        break;
+                    } else {
+                        i++;
+                    }
+                }
+                if (hasTodoKeyword(text.substring(start, Math.min(i, len)))) {
+                    return true;
+                }
+                i = Math.min(len, i + 3);
+            } else if (c == '"') {
+                var start = i + 1;
+                i = start;
+                while (i < len) {
+                    var ch = text.charAt(i);
+                    if (ch == '\\' && i + 1 < len) {
+                        i += 2;
+                    } else if (ch == '"') {
+                        break;
+                    } else {
+                        i++;
+                    }
+                }
+                if (hasTodoKeyword(text.substring(start, Math.min(i, len)))) {
+                    return true;
+                }
+                i = Math.min(len, i + 1);
+            } else if (c == '\'') {
+                i++;
+                while (i < len) {
+                    var ch = text.charAt(i);
+                    if (ch == '\\' && i + 1 < len) {
+                        i += 2;
+                    } else {
+                        i++;
+                        if (ch == '\'') {
+                            break;
+                        }
+                    }
+                }
+            } else {
+                i++;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTodoKeyword(String text) {
         var upper = text.toUpperCase(Locale.ROOT);
         return upper.contains("TODO") || upper.contains("FIXME") || upper.contains("XXX")
                 || upper.contains("NOT IMPLEMENTED") || upper.contains("NOT YET IMPLEMENTED")
@@ -416,7 +494,7 @@ final class MethodBodyAnalyzer {
         for (var arg : args) {
             if (arg instanceof LiteralTree lt && lt.getValue() instanceof String s) {
                 var lower = s.toLowerCase(Locale.ROOT);
-                if (containsTodoMarker(s) || lower.contains("unimplemented") || lower.contains("stub")) {
+                if (hasTodoKeyword(s) || lower.contains("unimplemented") || lower.contains("stub")) {
                     return true;
                 }
             }

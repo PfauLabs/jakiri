@@ -9,6 +9,8 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
@@ -19,6 +21,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -28,8 +31,10 @@ import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import lombok.RequiredArgsConstructor;
@@ -50,6 +55,7 @@ final class SymbolKeys {
 
     private static final String NULL_SYMBOL_KEY = "\0";
 
+    private final Trees trees;
     private final Elements elements;
     private final Types types;
     private final Map<Element, String> symbolKeyCache = new HashMap<>();
@@ -129,22 +135,51 @@ final class SymbolKeys {
     }
 
     boolean isSubtypeOf(TypeMirror type, String targetFqName) {
-        if (type == null || type.getKind() != TypeKind.DECLARED) {
+        if (type == null) {
             return false;
         }
-        var targetErased = erasedTargetTypeCache.get(targetFqName);
+        var kind = type.getKind();
+        if (kind != TypeKind.DECLARED && kind != TypeKind.TYPEVAR && kind != TypeKind.INTERSECTION) {
+            return false;
+        }
+        var targetErased = resolveErasedTarget(targetFqName);
         if (targetErased == null) {
-            if (erasedTargetTypeCache.containsKey(targetFqName)) {
-                return false;
+            return false;
+        }
+        return isSubtypeOfErased(type, targetErased, 0);
+    }
+
+    private TypeMirror resolveErasedTarget(String targetFqName) {
+        var targetErased = erasedTargetTypeCache.get(targetFqName);
+        if (targetErased != null || erasedTargetTypeCache.containsKey(targetFqName)) {
+            return targetErased;
+        }
+        var target = elements.getTypeElement(targetFqName);
+        targetErased = target == null ? null : types.erasure(target.asType());
+        erasedTargetTypeCache.put(targetFqName, targetErased);
+        return targetErased;
+    }
+
+    private boolean isSubtypeOfErased(TypeMirror type, TypeMirror targetErased, int depth) {
+        if (type == null || depth >= 8) {
+            return false;
+        }
+        if (type instanceof IntersectionType it) {
+            for (var bound : it.getBounds()) {
+                if (isSubtypeOfErased(bound, targetErased, depth + 1)) {
+                    return true;
+                }
             }
-            var target = elements.getTypeElement(targetFqName);
-            targetErased = target == null ? null : types.erasure(target.asType());
-            erasedTargetTypeCache.put(targetFqName, targetErased);
-            if (targetErased == null) {
-                return false;
+            return false;
+        }
+        if (type instanceof TypeVariable tv) {
+            var upper = tv.getUpperBound();
+            if (upper != null && upper.getKind() == TypeKind.INTERSECTION) {
+                return isSubtypeOfErased(upper, targetErased, depth + 1);
             }
         }
-        return types.isSubtype(types.erasure(type), targetErased);
+        var erased = types.erasure(type);
+        return erased != null && erased.getKind() == TypeKind.DECLARED && types.isSubtype(erased, targetErased);
     }
 
     List<String> collectOverriddenKeys(ExecutableElement method) {
@@ -273,24 +308,60 @@ final class SymbolKeys {
     }
 
     List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el) {
+        var declPath = (trees != null && el != null) ? trees.getPath(el) : null;
+        return extractAnnotations(mods, el, declPath);
+    }
+
+    List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el, TreePath declPath) {
         var result = new ArrayList<AnnotationFact>();
         if (mods == null) {
             return result;
         }
-        var treeList = mods.getAnnotations();
-        var mirrors = el.getAnnotationMirrors();
-        for (var i = 0; i < treeList.size(); i++) {
-            var at = treeList.get(i);
+        var modsPath = declPath != null ? new TreePath(declPath, mods) : null;
+        for (var at : mods.getAnnotations()) {
             var simple = simpleTreeName(at.getAnnotationType());
             var fq = simple;
             var meta = List.<String>of();
-            if (i < mirrors.size() && mirrors.get(i).getAnnotationType().asElement() instanceof TypeElement te) {
+            var te = resolveAnnotationType(at, modsPath, el, simple);
+            if (te != null) {
                 fq = te.getQualifiedName().toString();
                 meta = extractMetaAnnotations(te);
             }
-            result.add(new AnnotationFact(fq, simple, extractAnnotationStringArgs(at), meta));
+            var attrStrings = extractAnnotationAttrStrings(at);
+            var flatArgs = new ArrayList<String>();
+            for (var vals : attrStrings.values()) {
+                flatArgs.addAll(vals);
+            }
+            result.add(new AnnotationFact(fq, simple, flatArgs, meta, attrStrings));
         }
         return result;
+    }
+
+    private TypeElement resolveAnnotationType(AnnotationTree at, TreePath modsPath, Element el, String simple) {
+        if (trees != null && modsPath != null) {
+            var tm = trees.getTypeMirror(new TreePath(modsPath, at));
+            if (tm != null && tm.getKind() == TypeKind.DECLARED
+                    && tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+                return te;
+            }
+        }
+        if (el != null) {
+            var rawName = at.getAnnotationType().toString();
+            TypeElement simpleMatch = null;
+            for (var mirror : el.getAnnotationMirrors()) {
+                var annType = mirror.getAnnotationType();
+                if (annType.getKind() == TypeKind.DECLARED && annType.asElement() instanceof TypeElement te) {
+                    if (te.getQualifiedName().contentEquals(rawName)) {
+                        return te;
+                    }
+                    if (simpleMatch == null && te.getSimpleName().contentEquals(simple)) {
+                        simpleMatch = te;
+                    }
+                }
+            }
+            return simpleMatch;
+        }
+        return null;
     }
 
     private List<String> extractMetaAnnotations(TypeElement annotationType) {
@@ -327,6 +398,34 @@ final class SymbolKeys {
             found.add(fq);
             collectMetaAnnotations(metaTe, visited, found, depth + 1);
         }
+    }
+
+    static Map<String, List<String>> extractAnnotationAttrStrings(AnnotationTree at) {
+        if (at.getArguments().isEmpty()) {
+            return Map.of();
+        }
+        var byAttr = new TreeMap<String, List<String>>();
+        for (var arg : at.getArguments()) {
+            String attrName;
+            ExpressionTree rhs;
+            if (arg instanceof AssignmentTree assign) {
+                attrName = assign.getVariable().toString();
+                rhs = assign.getExpression();
+            } else {
+                attrName = "value";
+                rhs = arg;
+            }
+            if (rhs instanceof LiteralTree lt && lt.getValue() instanceof String s) {
+                byAttr.computeIfAbsent(attrName, k -> new ArrayList<>()).add(s);
+            } else if (rhs instanceof NewArrayTree nat && nat.getInitializers() != null) {
+                for (var init : nat.getInitializers()) {
+                    if (init instanceof LiteralTree lt && lt.getValue() instanceof String s) {
+                        byAttr.computeIfAbsent(attrName, k -> new ArrayList<>()).add(s);
+                    }
+                }
+            }
+        }
+        return byAttr;
     }
 
     static List<String> extractAnnotationStringArgs(AnnotationTree at) {

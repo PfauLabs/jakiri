@@ -29,6 +29,9 @@ final class BoilerplateRulesSupport {
 
     private static final Set<String> RECORD_DISQUALIFYING_LOMBOK = Set.of("Value", "Data", "Builder", "SuperBuilder");
     private static final Set<String> DATA_OR_VALUE = Set.of("Data", "Value");
+    private static final Set<String> FORBIDDEN_RECORD_COMPONENT_NAMES = Set.of(
+            "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait"
+    );
     static final Set<String> LOMBOK_LOGGER_ANNOTATIONS = Set.of(
             "Slf4j", "Log4j2", "Log", "CommonsLog", "JBossLog", "CustomLog", "Flogger", "XSlf4j"
     );
@@ -157,7 +160,7 @@ final class BoilerplateRulesSupport {
         if (nonFinalCount == 0) {
             return isValueCandidate(program, d, cs, getters) ? DataClassKind.VALUE : DataClassKind.NONE;
         }
-        return isDataCandidate(cs, getters, nonFinalCount) ? DataClassKind.DATA : DataClassKind.NONE;
+        return isDataCandidate(program, d, cs, getters, nonFinalCount) ? DataClassKind.DATA : DataClassKind.NONE;
     }
 
     private static boolean isValueCandidate(
@@ -179,8 +182,17 @@ final class BoilerplateRulesSupport {
     }
 
     private static boolean isDataCandidate(
-            ClassStructureFact cs, Map<String, AccessorFact> getters, int nonFinalCount
+            Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters, int nonFinalCount
     ) {
+        if ((hasHandWrittenEquals(program, d) && !cs.hasBoilerplateEquals())
+                || (hasHandWrittenHashCode(program, d) && !cs.hasBoilerplateHashCode())) {
+            return false;
+        }
+        for (var c : cs.constructors()) {
+            if (!isDataCompatibleConstructor(c)) {
+                return false;
+            }
+        }
         var setters = validAccessorsByField(cs, false);
         var covering = new ArrayList<AccessorFact>(cs.instanceFields().size() + nonFinalCount);
         var coveredGetters = 0;
@@ -209,6 +221,7 @@ final class BoilerplateRulesSupport {
         var hasArrayField = false;
         for (var f : cs.instanceFields()) {
             if (!f.isFinal() || f.isVolatile() || f.isTransient() || f.hasInitializer()) return false;
+            if (FORBIDDEN_RECORD_COMPONENT_NAMES.contains(f.name())) return false;
             if (hasCollectionMutation(program, f)) return false;
             if (f.typeFq().endsWith("[]")) hasArrayField = true;
         }
@@ -231,15 +244,19 @@ final class BoilerplateRulesSupport {
     private static boolean areFieldsExposedForRecord(Program program, DeclEntry entry, ClassStructureFact cs) {
         var gettersByField = validAccessorsByField(cs, true);
         var usesBeanGetter = false;
+        var hasPublicField = false;
         for (var f : cs.instanceFields()) {
+            if (f.visibility() == Visibility.PUBLIC) {
+                hasPublicField = true;
+            }
             var getter = gettersByField.get(f.name());
             if (getter == null && f.visibility() != Visibility.PUBLIC) return false;
             if (getter != null && getter.style().isStandardBeanGetter() && !hasFluentGetterForField(cs, f.name())) {
                 usesBeanGetter = true;
             }
         }
-        // Public API safety: never suggest renaming getX()/isX() to x() on published library APIs
-        return !program.isExternalApi(entry) || !usesBeanGetter;
+        // Public API safety: never suggest renaming getX()/isX() to x() or hiding public final fields on published library APIs
+        return !program.isExternalApi(entry) || (!usesBeanGetter && !hasPublicField);
     }
 
     private static boolean isFrameworkBeanOrEntity(Program program, DeclFact d) {
@@ -259,7 +276,17 @@ final class BoilerplateRulesSupport {
 
     private static boolean hasResourceOrConcurrencyField(Program program, ClassStructureFact cs) {
         var resources = program.models.boilerplate().resourceTypes();
-        return cs.instanceFields().stream().anyMatch(f -> resources.matches(f.typeFq()));
+        for (var f : cs.instanceFields()) {
+            if (resources.matches(f.typeFq())) {
+                return true;
+            }
+            for (var sup : program.supertypeClosure(f.typeFq())) {
+                if (resources.matches(sup)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean hasCollectionMutation(Program program, FieldStructureFact field) {
@@ -319,7 +346,18 @@ final class BoilerplateRulesSupport {
 
     private static boolean hasMatchingPureAllArgsCtor(ClassStructureFact cs) {
         return cs.constructors().stream()
-                .anyMatch(c -> c.isPureFieldAssignment() && c.assignsAllLombokFieldsInOrder() && c.isUnannotated());
+                .anyMatch(c -> c.visibility() == Visibility.PUBLIC
+                        && c.isPureFieldAssignment()
+                        && c.assignsAllLombokFieldsInOrder()
+                        && c.isUnannotated());
+    }
+
+    private static boolean isDataCompatibleConstructor(CtorStructureFact c) {
+        if (!c.isUnannotated() || c.visibility() != Visibility.PUBLIC || c.callsSuperWithArgs() || c.callsThis()) {
+            return false;
+        }
+        return (c.paramCount() == 0 && c.isEmptyBody())
+                || (c.isPureFieldAssignment() && c.assignsAllRequiredFieldsInOrder());
     }
 
     private static boolean hasHandWrittenEquals(Program program, DeclFact owner) {
@@ -327,5 +365,12 @@ final class BoilerplateRulesSupport {
                 .map(DeclEntry::decl)
                 .anyMatch(md -> md.kind() == DeclKind.METHOD && !md.isSynthetic() && md.name().equals("equals")
                         && md.params().size() == 1 && md.params().get(0).type().fqName().equals("java.lang.Object"));
+    }
+
+    private static boolean hasHandWrittenHashCode(Program program, DeclFact owner) {
+        return program.declsByOwner.getOrDefault(owner.key(), List.of()).stream()
+                .map(DeclEntry::decl)
+                .anyMatch(md -> md.kind() == DeclKind.METHOD && !md.isSynthetic() && md.name().equals("hashCode")
+                        && md.params().isEmpty());
     }
 }

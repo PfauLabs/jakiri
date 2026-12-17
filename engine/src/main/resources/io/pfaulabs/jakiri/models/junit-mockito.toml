@@ -59,6 +59,13 @@ entry_supertypes = [
     "org.testng.ITestListener",
     "org.testng.IAnnotationTransformer",
 ]
+member_ref_attributes = [
+    "org.junit.jupiter.params.provider.MethodSource#value",
+    "org.junit.jupiter.params.provider.FieldSource#value",
+    "org.junit.jupiter.api.condition.EnabledIf#value",
+    "org.junit.jupiter.api.condition.DisabledIf#value",
+    "org.testng.annotations.Test#dataProvider",
+]
 
 [boilerplate]
 bean_annotations = [

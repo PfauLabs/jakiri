@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
@@ -23,18 +22,12 @@ public final class PassThroughLayerRule {
     private static final Set<String> OBJECT_METHODS = Set.of(
             "equals", "hashCode", "toString", "compareTo", "clone", "close"
     );
-    private static final Set<String> INERT_CLASS_ANNOTATIONS = Set.of(
-            "java.lang.Deprecated",
-            "java.lang.SuppressWarnings",
-            "lombok.RequiredArgsConstructor",
-            "lombok.AllArgsConstructor"
-    );
 
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("pass-through-layer");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.declsByKey.values()) {
+        for (var entry : program.prodDecls) {
             var item = evaluateClass(program, rule, entry);
             if (item != null) {
                 findings.add(item);
@@ -44,14 +37,12 @@ public final class PassThroughLayerRule {
     }
 
     private static Finding.Item evaluateClass(Program program, Rules.Rule rule, Program.DeclEntry entry) {
-        if (!program.isProductionDecl(entry)) {
-            return null;
-        }
         var d = entry.decl();
         if (d.kind() != DeclKind.CLASS || d.isAbstract()
                 || !program.isLive(d.key()) || program.isExternalApi(entry)
                 || !d.supertypes().isEmpty()
-                || hasFrameworkClassAnnotation(d.annotations())) {
+                || program.hasFrameworkBindingAnnotation(d)
+                || !program.customAnnotations(d).isEmpty()) {
             return null;
         }
 
@@ -93,8 +84,12 @@ public final class PassThroughLayerRule {
         }
         var targetTypeFq = fieldEntry.decl().fieldType().fqName();
         var rawFieldType = fieldEntry.decl().fieldType().rawText();
-        // Wrapping an external library class is an intentional anti-corruption layer; generic specialization narrows the contract
-        if (targetTypeFq == null || !program.declsByKey.containsKey(targetTypeFq)
+        var targetTypeEntry = targetTypeFq != null ? program.declsByKey.get(targetTypeFq) : null;
+        // Wrapping an external library class is an intentional anti-corruption layer; generic specialization narrows the contract;
+        // wrapping a narrower-visibility or cross-module type is an intentional facade
+        if (targetTypeEntry == null
+                || !targetTypeEntry.unit().projectPath().equals(entry.unit().projectPath())
+                || PassThroughRule.hasNarrowerVisibility(program, targetTypeEntry.decl(), d.visibility())
                 || (rawFieldType != null && rawFieldType.contains("<"))) {
             return null;
         }
@@ -139,14 +134,5 @@ public final class PassThroughLayerRule {
             sample.add("and " + (forwarders.size() - 4) + " more");
         }
         return String.join(", ", sample);
-    }
-
-    private static boolean hasFrameworkClassAnnotation(List<AnnotationFact> annos) {
-        for (var a : annos) {
-            if (!INERT_CLASS_ANNOTATIONS.contains(a.fqName())) {
-                return true;
-            }
-        }
-        return false;
     }
 }

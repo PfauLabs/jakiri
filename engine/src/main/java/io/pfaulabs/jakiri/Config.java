@@ -54,7 +54,7 @@ final class Config {
         }
         var fs = FileSystems.getDefault();
         List<PathMatcher> matchers = config.excludePaths().stream()
-                .map(glob -> fs.getPathMatcher("glob:" + glob))
+                .map(glob -> fs.getPathMatcher("glob:" + glob.replace('\\', '/')))
                 .toList();
         return relPath -> {
             var p = Path.of(relPath.replace('\\', '/'));
@@ -97,13 +97,19 @@ final class Config {
             addProfileRules("all", selected);
         }
 
-        removeProfiles(!cliIgnoreProfiles.isEmpty() ? cliIgnoreProfiles : config.ignoreProfiles(), selected);
+        if (cliProfile == null && cliIgnoreProfiles.isEmpty()) {
+            removeProfiles(config.ignoreProfiles(), selected);
+        }
 
         if (cliProfile == null && config.only().isEmpty()) {
             for (var e : config.ruleEnabled().entrySet()) {
                 if (Boolean.TRUE.equals(e.getValue())) selected.add(e.getKey());
                 else selected.remove(e.getKey());
             }
+        }
+
+        if (!cliIgnoreProfiles.isEmpty()) {
+            removeProfiles(cliIgnoreProfiles, selected);
         }
 
         if (!cliIgnore.isEmpty()) selected.removeAll(cliIgnore);
@@ -148,13 +154,42 @@ final class Config {
         for (var r : cfg.ruleEnabled().keySet()) Rules.require(r);
         for (var glob : cfg.excludePaths()) {
             try {
-                FileSystems.getDefault().getPathMatcher("glob:" + glob);
+                FileSystems.getDefault().getPathMatcher("glob:" + glob.replace('\\', '/'));
             } catch (IllegalArgumentException e) {
                 throw new ToolError(source + ": invalid glob `" + glob + "` in exclude_paths: " + e.getMessage(), e);
             }
         }
         LibraryModels.MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
         LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
+        validateInlineModels(cfg, source);
+    }
+
+    private static void validateInlineModels(Configuration cfg, String source) {
+        for (var sec : cfg.inlineModels().entrySet()) {
+            var section = sec.getKey();
+            if (!LibraryModels.isKnownModelSection(section)) {
+                throw new ToolError(source + ": unknown model section `[models." + section + "]`");
+            }
+            for (var key : sec.getValue().keySet()) {
+                if (!LibraryModels.isKnownListKey(section, key)) {
+                    throw new ToolError(source + ": unknown key `" + key + "` in `[models." + section + "]`");
+                }
+            }
+        }
+        for (var flagKey : cfg.inlineModelFlags().keySet()) {
+            var dot = flagKey.indexOf('.');
+            if (dot <= 0 || dot == flagKey.length() - 1) {
+                throw new ToolError(source + ": invalid model flag `" + flagKey + "`");
+            }
+            var section = flagKey.substring(0, dot);
+            var key = flagKey.substring(dot + 1);
+            if (!LibraryModels.isKnownModelSection(section)) {
+                throw new ToolError(source + ": unknown model section `[models." + section + "]`");
+            }
+            if (!LibraryModels.isKnownBoolKey(section, key)) {
+                throw new ToolError(source + ": unknown key `" + key + "` in `[models." + section + "]`");
+            }
+        }
     }
 
     private static void validateProfile(String profile, String source) {

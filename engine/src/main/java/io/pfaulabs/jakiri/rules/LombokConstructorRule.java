@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
@@ -88,7 +89,7 @@ public final class LombokConstructorRule {
         if (ctor.paramCount() == 0 && ctor.isEmptyBody() && isNoArgCandidate(program, d, cs, ctor, hasOtherLombokCtor)) {
             return new CtorSuggestion(
                     "@NoArgsConstructor" + accessSuffix,
-                    "empty no-arg constructor with " + ctor.visibility().name().toLowerCase() + " visibility"
+                    "empty no-arg constructor with " + ctor.visibility().name().toLowerCase(Locale.ROOT) + " visibility"
             );
         }
         return null;

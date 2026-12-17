@@ -64,7 +64,7 @@ final class SourceLocator {
         }
         var s = (int) Math.min(start, sourceText.length());
         var e = (int) Math.min(Math.max(end, start), sourceText.length());
-        return findIdentifierInRange(s, Math.min(e, s + 600), name, true, false);
+        return findIdentifierInRange(s, e, name, true, false);
     }
 
     Pos namePosFromIndex(long start, long end, String name, int headerIdx) {
@@ -88,7 +88,8 @@ final class SourceLocator {
     Pos enclosingStatementPos(TreePath path) {
         for (var p = path; p != null; p = p.getParentPath()) {
             if (p.getLeaf() instanceof ExpressionStatementTree est) {
-                return treePos(est);
+                var parent = p.getParentPath();
+                return parent != null && parent.getLeaf() instanceof BlockTree ? treePos(est) : null;
             }
             if (p.getLeaf() instanceof BlockTree || p.getLeaf() instanceof MethodTree) {
                 break;
@@ -138,7 +139,7 @@ final class SourceLocator {
             } else if (c == '/' && next == '*') {
                 i = skipBlockComment(i + 2, n);
             } else if (c == '"' || c == '\'') {
-                i = skipQuotedLiteral(i + 1, n, c);
+                i = skipQuotedLiteral(i, n);
             } else if (c == '@') {
                 i = skipAnnotationHeader(i, n);
             } else if (stopAtBodyOrSemi && (c == '{' || c == ';')) {
@@ -183,7 +184,12 @@ final class SourceLocator {
         return Math.min(n, i + 2);
     }
 
-    private int skipQuotedLiteral(int i, int n, char quote) {
+    private int skipQuotedLiteral(int i, int n) {
+        var quote = sourceText.charAt(i);
+        if (quote == '"' && i + 2 < n && sourceText.charAt(i + 1) == '"' && sourceText.charAt(i + 2) == '"') {
+            return skipTextBlock(i + 3, n);
+        }
+        i++;
         while (i < n) {
             var c = sourceText.charAt(i);
             if (c == '\\') {
@@ -193,6 +199,20 @@ final class SourceLocator {
                 if (c == quote) {
                     return i;
                 }
+            }
+        }
+        return n;
+    }
+
+    private int skipTextBlock(int i, int n) {
+        while (i < n) {
+            var c = sourceText.charAt(i);
+            if (c == '\\') {
+                i += 2;
+            } else if (c == '"' && i + 2 < n && sourceText.charAt(i + 1) == '"' && sourceText.charAt(i + 2) == '"') {
+                return i + 3;
+            } else {
+                i++;
             }
         }
         return n;
@@ -215,19 +235,32 @@ final class SourceLocator {
     }
 
     private int skipAnnotationHeader(int i, int n) {
-        i++;
+        i = skipSpacesAndComments(i + 1, n);
         while (i < n && (Character.isJavaIdentifierPart(sourceText.charAt(i)) || sourceText.charAt(i) == '.')) {
             i++;
         }
-        if (i < n && sourceText.charAt(i) == '(') {
+        var nextNonWs = skipSpacesAndComments(i, n);
+        if (nextNonWs < n && sourceText.charAt(nextNonWs) == '(') {
             var depth = 1;
-            i++;
+            i = nextNonWs + 1;
             while (i < n && depth > 0) {
-                var ch = sourceText.charAt(i++);
-                if (ch == '"') {
-                    i = skipQuotedLiteral(i, n, '"');
-                } else if (ch == '(') depth++;
-                else if (ch == ')') depth--;
+                var ch = sourceText.charAt(i);
+                var next = i + 1 < n ? sourceText.charAt(i + 1) : '\0';
+                if (ch == '/' && next == '/') {
+                    i = skipLineComment(i + 2, n);
+                } else if (ch == '/' && next == '*') {
+                    i = skipBlockComment(i + 2, n);
+                } else if (ch == '"' || ch == '\'') {
+                    i = skipQuotedLiteral(i, n);
+                } else if (ch == '(') {
+                    depth++;
+                    i++;
+                } else if (ch == ')') {
+                    depth--;
+                    i++;
+                } else {
+                    i++;
+                }
             }
         }
         return i;

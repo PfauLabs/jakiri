@@ -23,12 +23,12 @@ final class LibraryModelsTest {
     void allBuiltinPresetsParseAndLoadDeterministically() {
         var models = LibraryModels.resolve(null, Configuration.EMPTY);
         assertThat(models.activePackNames()).containsExactlyInAnyOrder(
-                "aws", "dagger-guice", "database", "feign", "gradle-android",
+                "aws", "bukkit-paper", "dagger-guice", "database", "feign", "gradle-android",
                 "graphql", "grpc", "gson-moshi", "guava", "hibernate",
                 "http-clients", "jackson", "jakarta-ee", "jdk", "joda-time",
                 "junit-mockito", "kora", "logging", "mapstruct", "messaging-cache",
                 "micronaut", "mybatis", "observability", "picocli", "quarkus",
-                "reactive", "retrofit", "spring", "spring-data", "spring-web",
+                "reactive", "resilience4j", "retrofit", "spring", "spring-data", "spring-web",
                 "static-analysis", "vaadin"
         );
         assertThat(models.reflection().payloadParamAnnotations())
@@ -405,7 +405,7 @@ final class LibraryModelsTest {
         assertThat(defaultReport.findings())
                 .filteredOn(f -> f.key().equals("demo.TrulyDead"))
                 .singleElement()
-                .satisfies(f -> assertThat(f.legitIf()).doesNotContain("jakiri.toml"));
+                .satisfies(f -> assertThat(f.legitIf()).doesNotContain("entry_annotations", "Nullable", "Deprecated"));
 
         // Registering @InternalEndpoint as entry_annotations and @CustomBind as binding_annotations:
         // CustomService and LiveBean#bound become clean, while UnreferencedWithBind and TrulyDead stay flagged.
@@ -419,6 +419,131 @@ final class LibraryModelsTest {
                 .extracting(f -> f.rule().name() + ":" + f.key())
                 .contains("unwired-code:demo.TrulyDead", "unwired-code:demo.UnreferencedWithBind")
                 .doesNotContain("unwired-code:demo.CustomService", "write-only-state:demo.LiveBean#bound");
+    }
+
+    @Test
+    void memberRefAttributesKeepResilience4jFallbacksLiveWithoutMisleadingTimedHint(@TempDir Path tempDir)
+            throws IOException {
+        var r4jCb = tempDir.resolve("src/main/java/io/github/resilience4j/circuitbreaker/annotation");
+        var r4jRetry = tempDir.resolve("src/main/java/io/github/resilience4j/retry/annotation");
+        var micro = tempDir.resolve("src/main/java/io/micrometer/core/annotation");
+        var demo = tempDir.resolve("src/main/java/demo");
+        Files.createDirectories(r4jCb);
+        Files.createDirectories(r4jRetry);
+        Files.createDirectories(micro);
+        Files.createDirectories(demo);
+
+        Files.writeString(r4jCb.resolve("CircuitBreaker.java"), """
+                package io.github.resilience4j.circuitbreaker.annotation;
+                import java.lang.annotation.*;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface CircuitBreaker { String name(); String fallbackMethod() default ""; }
+                """);
+        Files.writeString(r4jRetry.resolve("Retry.java"), """
+                package io.github.resilience4j.retry.annotation;
+                import java.lang.annotation.*;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface Retry { String name(); String fallbackMethod() default ""; }
+                """);
+        Files.writeString(micro.resolve("Timed.java"), """
+                package io.micrometer.core.annotation;
+                import java.lang.annotation.*;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface Timed { String value() default ""; }
+                """);
+        Files.writeString(demo.resolve("UserClient.java"), """
+                package demo;
+                import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+                import io.github.resilience4j.retry.annotation.Retry;
+                import io.micrometer.core.annotation.Timed;
+                import java.util.List;
+
+                public class UserClient {
+                    @CircuitBreaker(name = "users", fallbackMethod = "fetchFallback")
+                    public List<String> fetchUsers() { return List.of("a"); }
+
+                    List<String> fetchFallback(Exception ex) { return List.of(); }
+
+                    @Retry(name = "groups", fallbackMethod = "groupsFallback")
+                    public List<String> fetchGroups() { return List.of("g"); }
+
+                    @Timed("groups.fallback")
+                    List<String> groupsFallback(Exception ex) { return List.of(); }
+
+                    @Timed("dead.metric")
+                    void deadTimedHelper() {}
+
+                    public static void main(String[] args) {
+                        var c = new UserClient();
+                        System.out.println(c.fetchUsers() + "" + c.fetchGroups());
+                    }
+                }
+                """);
+
+        var model = TestModels.singleUnitModel(tempDir);
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        assertThat(report.findings())
+                .extracting(f -> f.key())
+                .doesNotContain("demo.UserClient#fetchFallback(java.lang.Exception)",
+                        "demo.UserClient#groupsFallback(java.lang.Exception)")
+                .contains("demo.UserClient#deadTimedHelper()");
+        assertThat(report.findings())
+                .filteredOn(f -> f.key().equals("demo.UserClient#deadTimedHelper()"))
+                .singleElement()
+                .satisfies(f -> assertThat(f.legitIf()).doesNotContain("Timed", "binding_annotations"));
+    }
+
+    @Test
+    void bukkitPaperPresetAndSingleSegmentPluginYmlKeepPluginAndEventHandlersLive(@TempDir Path tempDir)
+            throws IOException {
+        var bukkitPlugin = tempDir.resolve("src/main/java/org/bukkit/plugin/java");
+        var bukkitEvent = tempDir.resolve("src/main/java/org/bukkit/event");
+        var demo = tempDir.resolve("src/main/java/demo");
+        var res = tempDir.resolve("src/main/resources");
+        Files.createDirectories(bukkitPlugin);
+        Files.createDirectories(bukkitEvent);
+        Files.createDirectories(demo);
+        Files.createDirectories(res);
+
+        Files.writeString(bukkitPlugin.resolve("JavaPlugin.java"), """
+                package org.bukkit.plugin.java;
+                public abstract class JavaPlugin { public void onEnable() {} }
+                """);
+        Files.writeString(bukkitEvent.resolve("EventHandler.java"), """
+                package org.bukkit.event;
+                import java.lang.annotation.*;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface EventHandler {}
+                """);
+        Files.writeString(res.resolve("plugin.yml"), """
+                name: Demo
+                main: demo.DemoPlugin
+                """);
+        Files.writeString(demo.resolve("DemoPlugin.java"), """
+                package demo;
+                import org.bukkit.plugin.java.JavaPlugin;
+                public final class DemoPlugin extends JavaPlugin {
+                    @Override
+                    public void onEnable() {
+                        System.out.println(new JoinListener().getClass().getName());
+                    }
+                }
+                """);
+        Files.writeString(demo.resolve("JoinListener.java"), """
+                package demo;
+                import org.bukkit.event.EventHandler;
+                final class JoinListener {
+                    @EventHandler
+                    public void onJoin() { greet(); }
+                    private static void greet() { System.out.println("hi"); }
+                }
+                """);
+
+        var model = TestModels.singleUnitModel(tempDir);
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        assertThat(report.findings())
+                .extracting(f -> f.key())
+                .doesNotContain("demo.DemoPlugin", "demo.JoinListener#onJoin()", "demo.JoinListener#greet()");
     }
 
     @Test

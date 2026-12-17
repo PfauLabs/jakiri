@@ -59,13 +59,19 @@ public final class TomlReader {
     }
 
     public static String parseString(String val, String source, int line) {
-        if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
-            return unescape(val.substring(1, val.length() - 1));
+        if (val.isEmpty()) {
+            throw new ToolError(source + ":" + line + ": expected string, got `" + val + "`");
         }
-        if (val.length() >= 2 && val.startsWith("'") && val.endsWith("'")) {
-            return val.substring(1, val.length() - 1);
+        var q = val.charAt(0);
+        if (q != '"' && q != '\'') {
+            throw new ToolError(source + ":" + line + ": expected string, got `" + val + "`");
         }
-        throw new ToolError(source + ":" + line + ": expected string, got `" + val + "`");
+        var sb = new StringBuilder(val.length());
+        var endIdx = parseQuotedString(val, 0, q, sb, source, line);
+        if (endIdx != val.length()) {
+            throw new ToolError(source + ":" + line + ": unexpected trailing characters in string `" + val + "`");
+        }
+        return sb.toString();
     }
 
     public static List<String> parseStringList(String val, String source, int line) {
@@ -80,7 +86,7 @@ public final class TomlReader {
         var idx = 0;
         var n = inner.length();
         while (idx < n) {
-            while (idx < n && (Character.isWhitespace(inner.charAt(idx)) || inner.charAt(idx) == ',')) {
+            while (idx < n && Character.isWhitespace(inner.charAt(idx))) {
                 idx++;
             }
             if (idx >= n) {
@@ -91,28 +97,16 @@ public final class TomlReader {
                 throw new ToolError(source + ":" + line + ": expected quoted string in array, got `" + inner.substring(idx) + "`");
             }
             var sb = new StringBuilder();
-            idx++;
-            var closed = false;
-            while (idx < n) {
-                var c = inner.charAt(idx++);
-                if (q == '"' && c == '\\' && idx < n) {
-                    sb.append(unescapeChar(inner.charAt(idx++)));
-                } else if (c == q) {
-                    closed = true;
-                    break;
-                } else {
-                    sb.append(c);
-                }
-            }
-            if (!closed) {
-                throw new ToolError(source + ":" + line + ": unterminated string in array");
-            }
+            idx = parseQuotedString(inner, idx, q, sb, source, line);
             out.add(sb.toString());
             while (idx < n && Character.isWhitespace(inner.charAt(idx))) {
                 idx++;
             }
-            if (idx < n && inner.charAt(idx) != ',') {
-                throw new ToolError(source + ":" + line + ": expected `,` between array items");
+            if (idx < n) {
+                if (inner.charAt(idx) != ',') {
+                    throw new ToolError(source + ":" + line + ": expected `,` between array items");
+                }
+                idx++;
             }
         }
         return out;
@@ -175,27 +169,66 @@ public final class TomlReader {
         return false;
     }
 
-    private static String unescape(String s) {
-        var sb = new StringBuilder(s.length());
-        for (var i = 0; i < s.length(); i++) {
-            var c = s.charAt(i);
-            if (c == '\\' && i + 1 < s.length()) {
-                sb.append(unescapeChar(s.charAt(++i)));
+    private static int parseQuotedString(
+            String text,
+            int startIdx,
+            char quote,
+            StringBuilder out,
+            String source,
+            int line
+    ) {
+        var idx = startIdx + 1;
+        var n = text.length();
+        while (idx < n) {
+            var c = text.charAt(idx++);
+            if (quote == '"' && c == '\\') {
+                if (idx >= n) {
+                    throw new ToolError(source + ":" + line + ": unterminated escape sequence in string");
+                }
+                idx = appendUnescaped(text, idx, out, source, line);
+            } else if (c == quote) {
+                return idx;
             } else {
-                sb.append(c);
+                out.append(c);
             }
         }
-        return sb.toString();
+        throw new ToolError(source + ":" + line + ": unterminated string");
     }
 
-    private static char unescapeChar(char c) {
-        return switch (c) {
-            case 'n' -> '\n';
-            case 't' -> '\t';
-            case 'r' -> '\r';
-            case '\\' -> '\\';
-            case '"' -> '"';
-            default -> c;
-        };
+    private static int appendUnescaped(String text, int idx, StringBuilder out, String source, int line) {
+        var esc = text.charAt(idx++);
+        switch (esc) {
+            case 'n' -> out.append('\n');
+            case 't' -> out.append('\t');
+            case 'r' -> out.append('\r');
+            case 'b' -> out.append('\b');
+            case 'f' -> out.append('\f');
+            case '\\' -> out.append('\\');
+            case '"' -> out.append('"');
+            case 'u' -> {
+                if (idx + 4 > text.length()) {
+                    throw new ToolError(source + ":" + line + ": incomplete \\uXXXX escape sequence");
+                }
+                var cp = 0;
+                for (var k = 0; k < 4; k++) {
+                    var digit = hexDigit(text.charAt(idx + k));
+                    if (digit < 0) {
+                        throw new ToolError(source + ":" + line + ": invalid hex digit in \\uXXXX escape sequence");
+                    }
+                    cp = (cp << 4) | digit;
+                }
+                out.append((char) cp);
+                return idx + 4;
+            }
+            default -> throw new ToolError(source + ":" + line + ": unknown escape sequence `\\" + esc + "`");
+        }
+        return idx;
+    }
+
+    private static int hexDigit(char c) {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
     }
 }

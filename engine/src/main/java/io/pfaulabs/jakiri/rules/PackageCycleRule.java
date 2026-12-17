@@ -63,7 +63,8 @@ public final class PackageCycleRule {
                 continue;
             }
             for (var dep : u.packageDeps()) {
-                if (ownPackages.contains(dep.fromPackage())
+                if (program.isProductionFile(dep.file())
+                        && ownPackages.contains(dep.fromPackage())
                         && ownPackages.contains(dep.toPackage())
                         && !dep.fromPackage().equals(dep.toPackage())) {
                     graph.get(dep.fromPackage()).add(dep.toPackage());

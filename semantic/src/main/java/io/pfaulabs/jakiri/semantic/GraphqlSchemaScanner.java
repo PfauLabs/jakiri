@@ -13,6 +13,9 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 final class GraphqlSchemaScanner {
     private static final Set<String> TYPE_KEYWORDS = Set.of("type", "interface", "input");
+    private static final Set<String> TOP_LEVEL_KEYWORDS = Set.of(
+            "type", "interface", "input", "enum", "union", "scalar", "schema", "directive", "extend"
+    );
 
     static void scan(String content, Map<String, Set<String>> out) {
         var clean = stripCommentsAndStrings(content);
@@ -65,6 +68,15 @@ final class GraphqlSchemaScanner {
                 return parseFields(s, i + 1, typeName, out);
             } else if (parenDepth == 0 && (c == '}' || c == '=')) {
                 return i;
+            } else if (parenDepth == 0 && c == '@') {
+                i = readIdentEnd(s, i + 1);
+            } else if (parenDepth == 0 && isIdentStart(c)) {
+                var wordStart = i;
+                var wordEnd = readIdentEnd(s, i);
+                if (TOP_LEVEL_KEYWORDS.contains(s.substring(wordStart, wordEnd))) {
+                    return wordStart;
+                }
+                i = wordEnd;
             } else {
                 i++;
             }

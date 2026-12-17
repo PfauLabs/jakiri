@@ -7,9 +7,6 @@ entry_annotations = [
     "org.springframework.stereotype.Service",
     "org.springframework.stereotype.Repository",
     "org.springframework.stereotype.Controller",
-    "org.springframework.web.bind.annotation.RestController",
-    "org.springframework.web.bind.annotation.ControllerAdvice",
-    "org.springframework.web.bind.annotation.RestControllerAdvice",
     "org.springframework.context.annotation.Configuration",
     "org.springframework.context.annotation.Bean",
     "org.springframework.boot.autoconfigure.SpringBootApplication",
@@ -76,8 +73,15 @@ binding_annotations = [
     "org.springframework.beans.factory.annotation.Value",
     "org.springframework.beans.factory.annotation.Lookup",
     "org.springframework.beans.factory.annotation.Qualifier",
+    "org.springframework.boot.context.properties.bind.ConstructorBinding",
+    "org.springframework.retry.annotation.Recover",
     "org.springframework.context.annotation.Conditional",
     "org.springframework.boot.autoconfigure.condition.*",
+]
+member_ref_attributes = [
+    "org.springframework.context.annotation.Bean#initMethod",
+    "org.springframework.context.annotation.Bean#destroyMethod",
+    "org.springframework.retry.annotation.Retryable#recover",
 ]
 entry_supertypes = [
     "org.springframework.boot.CommandLineRunner",
@@ -91,10 +95,6 @@ entry_supertypes = [
     "org.springframework.context.annotation.ImportBeanDefinitionRegistrar",
     "org.springframework.boot.actuate.health.HealthIndicator",
     "org.springframework.boot.actuate.health.ReactiveHealthIndicator",
-    "org.springframework.web.filter.OncePerRequestFilter",
-    "org.springframework.web.servlet.HandlerInterceptor",
-    "org.springframework.web.servlet.config.annotation.WebMvcConfigurer",
-    "org.springframework.web.reactive.config.WebFluxConfigurer",
     "org.springframework.core.convert.converter.Converter",
     "org.springframework.core.convert.converter.GenericConverter",
     "org.springframework.format.Formatter",
@@ -145,5 +145,7 @@ field_di_annotations = [
 [test]
 mock_annotations = [
     "org.springframework.boot.test.mock.mockito.MockBean",
+    "org.springframework.boot.test.mock.mockito.SpyBean",
     "org.springframework.test.context.bean.override.mockito.MockitoBean",
+    "org.springframework.test.context.bean.override.mockito.MockitoSpyBean",
 ]

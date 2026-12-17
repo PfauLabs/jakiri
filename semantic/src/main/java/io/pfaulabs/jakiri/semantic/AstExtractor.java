@@ -17,6 +17,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import lombok.AccessLevel;
@@ -33,6 +36,9 @@ final class AstExtractor {
             "clear", "remove", "removeAll", "retainAll", "compute", "merge", "replace",
             "lazySet", "setRelease", "setOpaque", "getAndSet", "append"
     );
+    private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of(
+            "submit", "execute", "invokeAll", "invokeAny"
+    );
 
     private final Trees trees;
     private final SourcePositions positions;
@@ -45,7 +51,7 @@ final class AstExtractor {
     AstExtractor(Trees trees, Elements elements, Types types, SemanticModels semanticModels) {
         this.trees = trees;
         this.positions = trees.getSourcePositions();
-        this.symbols = new SymbolKeys(elements, types);
+        this.symbols = new SymbolKeys(trees, elements, types);
         this.catchAnalyzer = new CatchAnalyzer(trees, symbols);
         this.bodyAnalyzer = new MethodBodyAnalyzer(trees, symbols);
         this.asyncTimeAnalyzer = new AsyncAndTimeAnalyzer(symbols, semanticModels);
@@ -136,7 +142,9 @@ final class AstExtractor {
         private final Deque<String> declKeyStack = new ArrayDeque<>();
         private final Deque<TypeElement> typeStack = new ArrayDeque<>();
         private final Deque<AsyncContext> asyncStack = new ArrayDeque<>();
+        private final Deque<Set<String>> virtualThreadExecutorVarStack = new ArrayDeque<>();
         private final Set<String> recordedPkgDeps = new HashSet<>();
+        private final Set<String> emittedRecordComponents = new HashSet<>();
         private final Map<MethodTree, Boolean> methodHasAllOf = new HashMap<>();
         private int blockingSchedulerDepth;
         private int virtualThreadDepth;
@@ -160,7 +168,7 @@ final class AstExtractor {
 
             var key = symbols.symbolKey(te);
             var kind = declKindOf(te);
-            var annos = symbols.extractAnnotations(node.getModifiers(), te);
+            var annos = symbols.extractAnnotations(node.getModifiers(), te, getCurrentPath());
             extractSuppressWarnings(node.getModifiers(), node);
 
             var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
@@ -190,16 +198,19 @@ final class AstExtractor {
                 out.classStructures.add(
                         boilerplateAnalyzer.analyzeClass(node, getCurrentPath(), te, key, annos, locator));
             }
-            if (kind == DeclKind.RECORD) recordRecordComponents(te, key, fqName, nPos, declPos, generated);
 
             declKeyStack.push(key);
             typeStack.push(te);
             try {
-                return super.visitClass(node, p);
+                super.visitClass(node, p);
             } finally {
                 typeStack.pop();
                 declKeyStack.pop();
             }
+            if (kind == DeclKind.RECORD) {
+                recordMissingRecordComponents(te, key, fqName, nPos, declPos, generated);
+            }
+            return null;
         }
 
         private static DeclKind declKindOf(TypeElement te) {
@@ -212,12 +223,16 @@ final class AstExtractor {
             };
         }
 
-        private void recordRecordComponents(
+        private void recordMissingRecordComponents(
                 TypeElement te, String ownerKey, String fqName, Pos nPos, Pos declPos, boolean generated
         ) {
             for (var rc : te.getRecordComponents()) {
+                var rcKey = symbols.symbolKey(rc);
+                if (rcKey != null && !emittedRecordComponents.add(rcKey)) {
+                    continue;
+                }
                 out.declarations.add(new DeclFact(
-                        symbols.symbolKey(rc), DeclKind.RECORD_COMPONENT, rc.getSimpleName().toString(),
+                        rcKey, DeclKind.RECORD_COMPONENT, rc.getSimpleName().toString(),
                         fqName + "." + rc.getSimpleName(), ownerKey, fqName, packageName, nPos, declPos,
                         Visibility.PRIVATE, false, false, true, false, false, generated, false,
                         List.of(), List.of(), List.of(), null, List.of(),
@@ -238,13 +253,13 @@ final class AstExtractor {
             var key = symbols.symbolKey(ee);
             var isCtor = ee.getKind() == ElementKind.CONSTRUCTOR;
             var displayName = isCtor ? owner.getSimpleName().toString() : ee.getSimpleName().toString();
-            var annos = symbols.extractAnnotations(node.getModifiers(), ee);
+            var annos = symbols.extractAnnotations(node.getModifiers(), ee, getCurrentPath());
             extractSuppressWarnings(node.getModifiers(), node);
 
             var start = locator.startOffset(node);
             var end = locator.endOffset(node);
             var headerIdx = locator.findHeaderIndex(start, end, displayName);
-            var synthetic = isSyntheticMethod(ee, annos, start, end, headerIdx);
+            var synthetic = isSyntheticMethod(ee, annos, displayName, start, end);
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
             var overridden = symbols.collectOverriddenKeys(ee);
             var isOverride = !overridden.isEmpty() || SymbolKeys.hasAnnotation(annos, "java.lang.Override");
@@ -274,23 +289,24 @@ final class AstExtractor {
 
             var methodAsync = isTestUnit ? null : asyncTimeAnalyzer.detectMethodAsyncContext(ee, overridden);
             declKeyStack.push(key);
+            virtualThreadExecutorVarStack.push(new HashSet<>());
             if (methodAsync != null) asyncStack.push(methodAsync);
             try {
                 return super.visitMethod(node, p);
             } finally {
                 if (methodAsync != null) asyncStack.pop();
+                virtualThreadExecutorVarStack.pop();
                 declKeyStack.pop();
             }
         }
 
         private boolean isSyntheticMethod(
-                ExecutableElement ee, List<AnnotationFact> annos, long start, long end, int headerIdx
+                ExecutableElement ee, List<AnnotationFact> annos, String displayName, long start, long end
         ) {
             if (!symbols.isExplicit(ee) || start < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated")) {
                 return true;
             }
-            return ee.getKind() == ElementKind.METHOD && end >= start
-                    && (headerIdx < 0 || headerIdx >= (int) Math.min(end, start + 400));
+            return ee.getKind() == ElementKind.METHOD && !locator.hasMethodOrCtorHeader(start, end, displayName);
         }
 
         private List<ParamFact> extractParameters(MethodTree node, ExecutableElement ee) {
@@ -301,7 +317,7 @@ final class AstExtractor {
             for (var i = 0; i < count; i++) {
                 var pt = paramTrees.get(i);
                 var pe = paramEls.get(i);
-                var paramAnnos = symbols.extractAnnotations(pt.getModifiers(), pe);
+                var paramAnnos = symbols.extractAnnotations(pt.getModifiers(), pe, new TreePath(getCurrentPath(), pt));
                 var annoFqNames = paramAnnos.isEmpty()
                         ? List.<String>of()
                         : paramAnnos.stream().map(AnnotationFact::fqName).toList();
@@ -324,20 +340,34 @@ final class AstExtractor {
         public Void visitVariable(VariableTree node, Void p) {
             var el = trees.getElement(getCurrentPath());
             if (el instanceof VariableElement ve
-                    && (ve.getKind() == ElementKind.FIELD || ve.getKind() == ElementKind.ENUM_CONSTANT)
+                    && (ve.getKind() == ElementKind.FIELD
+                        || ve.getKind() == ElementKind.ENUM_CONSTANT
+                        || ve.getKind() == ElementKind.RECORD_COMPONENT)
                     && ve.getEnclosingElement() instanceof TypeElement owner
                     && !owner.getQualifiedName().toString().isEmpty()) {
                 var ownerFq = owner.getQualifiedName().toString();
                 var key = symbols.symbolKey(ve);
-                var annos = symbols.extractAnnotations(node.getModifiers(), ve);
+                var annos = symbols.extractAnnotations(node.getModifiers(), ve, getCurrentPath());
                 extractSuppressWarnings(node.getModifiers(), node);
+
+                var isRecordComponent = ve.getKind() == ElementKind.RECORD_COMPONENT
+                        || (owner.getKind() == ElementKind.RECORD
+                            && ve.getKind() == ElementKind.FIELD
+                            && !ve.getModifiers().contains(Modifier.STATIC)
+                            && isRecordComponent(owner, ve));
+                var declKind = isRecordComponent
+                        ? DeclKind.RECORD_COMPONENT
+                        : (ve.getKind() == ElementKind.ENUM_CONSTANT ? DeclKind.ENUM_CONSTANT : DeclKind.FIELD);
+                if (isRecordComponent && key != null) {
+                    emittedRecordComponents.add(key);
+                }
 
                 var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
                 var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
                 var initPure = node.getInitializer() == null || SourceLocator.isPureExpr(node.getInitializer());
 
                 out.declarations.add(new DeclFact(
-                        key, ve.getKind() == ElementKind.ENUM_CONSTANT ? DeclKind.ENUM_CONSTANT : DeclKind.FIELD,
+                        key, declKind,
                         ve.getSimpleName().toString(), ownerFq + "." + ve.getSimpleName(),
                         symbols.symbolKey(owner), ownerFq, packageName,
                         locator.namePos(node, ve.getSimpleName().toString()), locator.treePos(node),
@@ -355,7 +385,61 @@ final class AstExtractor {
                     declKeyStack.pop();
                 }
             }
+            if (el instanceof VariableElement ve
+                    && (ve.getKind() == ElementKind.LOCAL_VARIABLE || ve.getKind() == ElementKind.RESOURCE_VARIABLE)
+                    && node.getInitializer() != null
+                    && !virtualThreadExecutorVarStack.isEmpty()
+                    && isVirtualThreadExecutorInit(node.getInitializer(), getCurrentPath())) {
+                virtualThreadExecutorVarStack.peek().add(node.getName().toString());
+            }
             return super.visitVariable(node, p);
+        }
+
+        private static boolean isRecordComponent(TypeElement owner, VariableElement ve) {
+            for (var rc : owner.getRecordComponents()) {
+                if (rc.getSimpleName().equals(ve.getSimpleName())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isVirtualThreadExecutorInit(ExpressionTree expr, TreePath parentPath) {
+            var cur = expr;
+            var curPath = new TreePath(parentPath, expr);
+            while (cur instanceof ParenthesizedTree pt) {
+                cur = pt.getExpression();
+                curPath = new TreePath(curPath, cur);
+            }
+            if (!(cur instanceof MethodInvocationTree)) {
+                return false;
+            }
+            return trees.getElement(curPath) instanceof ExecutableElement ee
+                    && ee.getEnclosingElement() instanceof TypeElement te
+                    && asyncTimeAnalyzer.isVirtualThreadExecutorFactory(
+                            te.getQualifiedName().toString(),
+                            ee.getSimpleName().toString()
+                    );
+        }
+
+        private boolean isVirtualThreadExecutorVar(String name) {
+            for (var scope : virtualThreadExecutorVarStack) {
+                if (scope.contains(name)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isVirtualThreadExecutorCall(String methodName, MethodInvocationTree node) {
+            if (!EXECUTOR_SUBMIT_METHODS.contains(methodName)
+                    || !(node.getMethodSelect() instanceof MemberSelectTree ms)) {
+                return false;
+            }
+            if (ms.getExpression() instanceof IdentifierTree id) {
+                return isVirtualThreadExecutorVar(id.getName().toString());
+            }
+            return isVirtualThreadExecutorInit(ms.getExpression(), new TreePath(getCurrentPath(), ms));
         }
 
         @Override
@@ -373,16 +457,32 @@ final class AstExtractor {
 
             AsyncContext lambdaAsync = null;
             var entersBlocking = false;
+            var downstreamBlockingArgs = false;
             var entersVirtual = false;
             if (!isTestUnit) {
                 lambdaAsync = asyncTimeAnalyzer.detectInvocationAsyncContext(ownerFq, methodName, node);
-                entersBlocking = asyncTimeAnalyzer.isBlockingSchedulerSwitch(methodName, node);
-                entersVirtual = asyncTimeAnalyzer.isVirtualThreadInvocation(ownerFq, methodName);
+                entersBlocking = asyncTimeAnalyzer.isUpstreamBlockingSchedulerSwitch(methodName, node);
+                downstreamBlockingArgs = !entersBlocking
+                        && (!asyncStack.isEmpty() || lambdaAsync != null)
+                        && asyncTimeAnalyzer.hasDownstreamBlockingSchedulerInReceiver(node);
+                entersVirtual = asyncTimeAnalyzer.isVirtualThreadStartCall(ownerFq, methodName, node)
+                        || isVirtualThreadExecutorCall(methodName, node);
             }
             if (lambdaAsync != null) asyncStack.push(lambdaAsync);
             if (entersBlocking) blockingSchedulerDepth++;
             if (entersVirtual) virtualThreadDepth++;
             try {
+                if (downstreamBlockingArgs) {
+                    scan(node.getTypeArguments(), p);
+                    scan(node.getMethodSelect(), p);
+                    blockingSchedulerDepth++;
+                    try {
+                        scan(node.getArguments(), p);
+                    } finally {
+                        blockingSchedulerDepth--;
+                    }
+                    return null;
+                }
                 return super.visitMethodInvocation(node, p);
             } finally {
                 if (entersVirtual) virtualThreadDepth--;
@@ -402,8 +502,8 @@ final class AstExtractor {
             recordCollectionMutationIfApplicable(node, methodName, pos);
 
             var args = node.getArguments();
-            var mockedType = detectMockedType(ownerFq, methodName, args);
-            var reflectiveClass = detectReflectiveClassLiteral(ownerFq, methodName, args);
+            var mockedType = AstWriteAndMockHelper.detectMockedType(ownerFq, methodName, args, getCurrentPath(), trees, symbols);
+            var reflectiveClass = AstWriteAndMockHelper.detectReflectiveClassLiteral(ownerFq, methodName, args);
             if (reflectiveClass != null) out.stringLiteralFqNames.add(reflectiveClass);
             var skipArgs = (args.isEmpty() && !ee.isVarArgs()) || ownerFq.startsWith("java.");
             if (!skipArgs) {
@@ -420,11 +520,13 @@ final class AstExtractor {
         private void recordCollectionMutationIfApplicable(MethodInvocationTree node, String methodName, Pos pos) {
             if (!(node.getMethodSelect() instanceof MemberSelectTree ms)
                     || !COLLECTION_MUTATORS.contains(methodName)
-                    || !isStatementResultUnused(getCurrentPath())) {
+                    || !AstWriteAndMockHelper.isStatementResultUnused(getCurrentPath())) {
                 return;
             }
             var recvPath = new TreePath(new TreePath(getCurrentPath(), ms), ms.getExpression());
-            if (!(trees.getElement(recvPath) instanceof VariableElement ve) || ve.getKind() != ElementKind.FIELD) {
+            if (!(trees.getElement(recvPath) instanceof VariableElement ve)
+                    || ve.getKind() != ElementKind.FIELD
+                    || !AstWriteAndMockHelper.isMutableContainerType(ve.asType(), symbols)) {
                 return;
             }
             var fk = symbols.symbolKey(ve);
@@ -456,27 +558,23 @@ final class AstExtractor {
                         out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), null));
                     }
                 }
+                var tc = asyncTimeAnalyzer.detectTimeConstructor(currentDeclKey(), ownerFq, node, getCurrentPath(), pos);
+                if (tc != null) out.timeCalls.add(tc);
             }
             return super.visitNewClass(node, p);
         }
 
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
-            var tm = trees.getTypeMirror(getCurrentPath());
-            if (tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
-                var fq = te.getQualifiedName().toString();
-                if (!fq.isEmpty()) {
-                    var pos = locator.treePos(node);
-                    out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
-                }
-            }
+            recordFunctionalTargetType(trees.getTypeMirror(getCurrentPath()), locator.treePos(node));
             return super.visitLambdaExpression(node, p);
         }
 
         @Override
         public Void visitMemberReference(MemberReferenceTree node, Void p) {
+            var pos = locator.treePos(node);
+            recordFunctionalTargetType(trees.getTypeMirror(getCurrentPath()), pos);
             if (trees.getElement(getCurrentPath()) instanceof ExecutableElement ee) {
-                var pos = locator.treePos(node);
                 var targetKey = symbols.symbolKey(ee);
                 var ownerFq = ee.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
                 var methodName = ee.getSimpleName().toString();
@@ -487,6 +585,22 @@ final class AstExtractor {
                 recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
             }
             return super.visitMemberReference(node, p);
+        }
+
+        private void recordFunctionalTargetType(TypeMirror tm, Pos pos) {
+            if (tm == null) {
+                return;
+            }
+            if (tm.getKind() == TypeKind.DECLARED && tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+                var fq = te.getQualifiedName().toString();
+                if (!fq.isEmpty()) {
+                    out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
+                }
+            } else if (tm instanceof IntersectionType it) {
+                for (var bound : it.getBounds()) {
+                    recordFunctionalTargetType(bound, pos);
+                }
+            }
         }
 
         private List<ArgNullability> classifyArgs(List<? extends ExpressionTree> args, ExecutableElement ee) {
@@ -606,7 +720,7 @@ final class AstExtractor {
             }
         }
 
-        private static boolean isIgnoredRefNode(TreePath path, Tree node) {
+        private boolean isIgnoredRefNode(TreePath path, Tree node) {
             if (node instanceof IdentifierTree id
                     && (id.getName().contentEquals("this") || id.getName().contentEquals("super"))) {
                 return true;
@@ -620,9 +734,13 @@ final class AstExtractor {
             }
             if (parent instanceof MemberSelectTree ms && ms.getExpression() == node) {
                 var gp = path.getParentPath().getParentPath() != null ? path.getParentPath().getParentPath().getLeaf() : null;
-                return gp instanceof MethodInvocationTree mi && mi.getMethodSelect() == ms
+                if (gp instanceof MethodInvocationTree mi && mi.getMethodSelect() == ms
                         && COLLECTION_MUTATORS.contains(ms.getIdentifier().toString())
-                        && isStatementResultUnused(path.getParentPath().getParentPath());
+                        && AstWriteAndMockHelper.isStatementResultUnused(path.getParentPath().getParentPath())) {
+                    return trees.getElement(path) instanceof VariableElement ve
+                            && ve.getKind() == ElementKind.FIELD
+                            && AstWriteAndMockHelper.isMutableContainerType(ve.asType(), symbols);
+                }
             }
             return false;
         }
@@ -634,13 +752,15 @@ final class AstExtractor {
             }
             var pos = locator.treePos(node);
             var ownerFq = ve.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
-            if (isAssignmentTarget(path)) {
-                var kind = isAliasParameterAssign(path) ? RefKind.ALIAS_WRITE : RefKind.WRITE;
+            if (AstWriteAndMockHelper.isAssignmentTarget(path)) {
+                var kind = AstWriteAndMockHelper.isAliasParameterAssign(path, trees, symbols)
+                        ? RefKind.ALIAS_WRITE : RefKind.WRITE;
                 out.references.add(new RefFact(
                         currentDeclKey(), key, ownerFq,
-                        kind, pos, locator.enclosingStatementPos(path), isWriteStatementPure(path)
+                        kind, pos, locator.enclosingStatementPos(path),
+                        AstWriteAndMockHelper.isWriteStatementPure(path)
                 ));
-            } else if (isCompoundOrUnaryWrite(path)) {
+            } else if (AstWriteAndMockHelper.isCompoundOrUnaryWrite(path)) {
                 out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
                 out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
             } else {
@@ -676,45 +796,6 @@ final class AstExtractor {
             }
         }
 
-        private String detectMockedType(String ownerFq, String methodName, List<? extends ExpressionTree> args) {
-            if ((ownerFq.equals("org.mockito.Mockito") || ownerFq.equals("org.easymock.EasyMock"))
-                    && (methodName.equals("mock") || methodName.equals("spy") || methodName.equals("createMock"))
-                    && !args.isEmpty() && args.get(0) instanceof MemberSelectTree ms
-                    && ms.getIdentifier().contentEquals("class")) {
-                var argPath = new TreePath(new TreePath(getCurrentPath(), ms), ms.getExpression());
-                return symbols.erasedTypeName(trees.getTypeMirror(argPath));
-            }
-            if (ownerFq.equals("java.lang.reflect.Proxy") && methodName.equals("newProxyInstance") && args.size() >= 2) {
-                var found = new ArrayList<String>();
-                new TreePathScanner<Void, Void>() {
-                    @Override
-                    public Void scan(Tree tree, Void p) {
-                        if (!found.isEmpty()) return null;
-                        return super.scan(tree, p);
-                    }
-
-                    @Override
-                    public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                        if (node.getIdentifier().contentEquals("class")) {
-                            var n = symbols.erasedTypeName(trees.getTypeMirror(new TreePath(getCurrentPath(), node.getExpression())));
-                            if (!n.isEmpty()) found.add(n);
-                        }
-                        return super.visitMemberSelect(node, p);
-                    }
-                }.scan(new TreePath(getCurrentPath(), args.get(1)), null);
-                return found.isEmpty() ? null : found.get(0);
-            }
-            return null;
-        }
-
-        private static String detectReflectiveClassLiteral(String ownerFq, String methodName, List<? extends ExpressionTree> args) {
-            if (ownerFq.equals("java.lang.Class") && methodName.equals("forName")
-                    && !args.isEmpty() && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                return s;
-            }
-            return null;
-        }
-
         private boolean isCompletedAllOfJoin(String ownerFq, String methodName, TreePath callPath) {
             if (!ownerFq.equals("java.util.concurrent.CompletableFuture")
                     || (!methodName.equals("join") && !methodName.equals("get"))) {
@@ -727,71 +808,12 @@ final class AstExtractor {
                     if (cached != null) {
                         return cached;
                     }
-                    var found = containsCompletableFutureAllOf(mt.getBody());
+                    var found = AstWriteAndMockHelper.containsCompletableFutureAllOf(mt.getBody());
                     methodHasAllOf.put(mt, found);
                     return found;
                 }
             }
             return false;
-        }
-
-        private static boolean containsCompletableFutureAllOf(BlockTree body) {
-            return new TreePredicateScanner() {
-                @Override
-                public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                    if (node.getMethodSelect() instanceof MemberSelectTree ms
-                            && ms.getIdentifier().contentEquals("allOf")) {
-                        var expr = ms.getExpression();
-                        if ((expr instanceof IdentifierTree id && id.getName().contentEquals("CompletableFuture"))
-                                || (expr instanceof MemberSelectTree ownerMs
-                                && ownerMs.getIdentifier().contentEquals("CompletableFuture"))) {
-                            return markFound();
-                        }
-                    }
-                    return super.visitMethodInvocation(node, p);
-                }
-            }.matches(body);
-        }
-
-        private boolean isAliasParameterAssign(TreePath lhsPath) {
-            var parent = lhsPath.getParentPath();
-            if (parent == null || !(parent.getLeaf() instanceof AssignmentTree at)) return false;
-            var rhsEl = trees.getElement(new TreePath(parent, at.getExpression()));
-            if (!(rhsEl instanceof VariableElement ve) || ve.getKind() != ElementKind.PARAMETER) return false;
-            var tm = ve.asType();
-            return !tm.getKind().isPrimitive() && !symbols.erasedTypeName(tm).equals("java.lang.String");
-        }
-
-        private static boolean isStatementResultUnused(TreePath path) {
-            return path != null && path.getParentPath() != null
-                    && path.getParentPath().getLeaf() instanceof ExpressionStatementTree;
-        }
-
-        private static boolean isAssignmentTarget(TreePath path) {
-            var parent = path.getParentPath();
-            return parent != null && parent.getLeaf() instanceof AssignmentTree at && at.getVariable() == path.getLeaf();
-        }
-
-        private static boolean isCompoundOrUnaryWrite(TreePath path) {
-            var parent = path.getParentPath();
-            if (parent == null) return false;
-            var leaf = parent.getLeaf();
-            if (leaf instanceof CompoundAssignmentTree cat && cat.getVariable() == path.getLeaf()) return true;
-            if (leaf instanceof UnaryTree ut && ut.getExpression() == path.getLeaf()) {
-                return switch (ut.getKind()) {
-                    case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> true;
-                    default -> false;
-                };
-            }
-            return false;
-        }
-
-        private static boolean isWriteStatementPure(TreePath lhsPath) {
-            var parent = lhsPath.getParentPath();
-            if (parent == null || !(parent.getLeaf() instanceof AssignmentTree at)) return false;
-            return parent.getParentPath() != null
-                    && parent.getParentPath().getLeaf() instanceof ExpressionStatementTree
-                    && SourceLocator.isPureExpr(at.getExpression());
         }
     }
 }

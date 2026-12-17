@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -312,19 +314,92 @@ public final class OverwideVisibilityRule {
     }
 
     private static void addSignatureTypes(DeclFact d, Set<String> exposed, ArrayDeque<String> queue) {
-        if (d.returnType() != null) addExposed(d.returnType().fqName(), exposed, queue);
-        if (d.fieldType() != null) addExposed(d.fieldType().fqName(), exposed, queue);
+        Consumer<String> sink = fq -> addExposed(fq, exposed, queue);
+        collectTypeNames(d.returnType(), sink);
+        collectTypeNames(d.fieldType(), sink);
         for (var p : d.params()) {
-            if (p.type() != null) addExposed(p.type().fqName(), exposed, queue);
+            collectTypeNames(p.type(), sink);
         }
         for (var sup : d.supertypes()) {
-            addExposed(sup, exposed, queue);
+            addExposed(stripArraySuffix(sup), exposed, queue);
         }
     }
 
     private static void addExposed(String fqName, Set<String> exposed, ArrayDeque<String> queue) {
-        if (fqName != null && exposed.add(fqName) && queue != null) {
+        if (fqName != null && !fqName.isEmpty() && exposed.add(fqName) && queue != null) {
             queue.add(fqName);
+        }
+    }
+
+    static void collectTypeNames(TypeFact type, Consumer<String> out) {
+        if (type == null) {
+            return;
+        }
+        var base = stripArraySuffix(type.fqName());
+        if (base != null && !base.isEmpty()) {
+            out.accept(base);
+        }
+        var raw = type.rawText();
+        if (raw == null || raw.isEmpty() || raw.equals(type.fqName())) {
+            return;
+        }
+        extractReferencedTypeNames(raw, out);
+    }
+
+    static String stripArraySuffix(String fqName) {
+        if (fqName == null) {
+            return null;
+        }
+        var end = fqName.length();
+        while (end >= 2 && fqName.charAt(end - 2) == '[' && fqName.charAt(end - 1) == ']') {
+            end -= 2;
+        }
+        return end == fqName.length() ? fqName : fqName.substring(0, end);
+    }
+
+    private static void extractReferencedTypeNames(String raw, Consumer<String> out) {
+        var len = raw.length();
+        var i = 0;
+        while (i < len) {
+            var c = raw.charAt(i);
+            if (c == '@') {
+                i++;
+                while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
+                    i++;
+                }
+                if (i < len && raw.charAt(i) == '(') {
+                    var depth = 1;
+                    i++;
+                    while (i < len && depth > 0) {
+                        var ch = raw.charAt(i++);
+                        if (ch == '"') {
+                            while (i < len) {
+                                var sc = raw.charAt(i++);
+                                if (sc == '\\' && i < len) i++;
+                                else if (sc == '"') break;
+                            }
+                        } else if (ch == '(') {
+                            depth++;
+                        } else if (ch == ')') {
+                            depth--;
+                        }
+                    }
+                }
+                continue;
+            }
+            if (Character.isJavaIdentifierStart(c)) {
+                var start = i;
+                i++;
+                while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
+                    i++;
+                }
+                var token = raw.substring(start, i);
+                if (!token.equals("extends") && !token.equals("super")) {
+                    out.accept(token);
+                }
+            } else {
+                i++;
+            }
         }
     }
 }

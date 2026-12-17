@@ -98,7 +98,9 @@ final class TomlParser {
 
     private static String parseRuleName(String header, String source, int lineNum) {
         var ruleName = header.substring("rules.".length()).trim();
-        if (ruleName.startsWith("\"") && ruleName.endsWith("\"") && ruleName.length() >= 2) {
+        if (ruleName.length() >= 2
+                && ((ruleName.startsWith("\"") && ruleName.endsWith("\""))
+                        || (ruleName.startsWith("'") && ruleName.endsWith("'")))) {
             ruleName = ruleName.substring(1, ruleName.length() - 1);
         }
         if (ruleName.isEmpty() || ruleName.contains(".")) {

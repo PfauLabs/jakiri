@@ -156,7 +156,7 @@ public final class StringlyMatchedExceptionRule {
             case "startsWith" -> first.startsWith(needle);
             case "endsWith" -> last.endsWith(needle);
             case "equals", "equalsIgnoreCase" -> normJoined.equals(needle);
-            case "matches" -> compiledRegex != null && compiledRegex.matcher(joined).find();
+            case "matches" -> compiledRegex != null && compiledRegex.matcher(joined).matches();
             default -> false;
         };
     }

@@ -26,7 +26,10 @@ import lombok.experimental.UtilityClass;
 final class ExternalScanner {
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final Pattern FQCN_PATTERN = Pattern.compile(
-            "\\b([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+\\.[A-Z][A-Za-z0-9_$]*)\\b"
+            "\\b([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+(?:\\.[A-Z][A-Za-z0-9_$]*)+)\\b"
+    );
+    private static final Pattern RESOURCE_CLASS_KEY_PATTERN = Pattern.compile(
+            "(?i)\\b(?:main|main-class|class|className|implementation|entrypoint|bootstrapper|loader)\\b\\s*[:=]\\s*[\"']?([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*(?:\\.[A-Z][A-Za-z0-9_$]*)+)[\"']?"
     );
     private static final Set<String> TEXT_RESOURCE_EXTS = Set.of(
             ".xml", ".yml", ".yaml", ".properties", ".json", ".conf", ".toml", ".txt", ".imports", ".factories", ".cfg", ".jsp", ".ftl", ".html"
@@ -58,10 +61,20 @@ final class ExternalScanner {
         }
         otherLangIdents.addAll(otherLangIdentBuf);
 
+        var normalizedLiterals = new TreeSet<String>();
+        for (var lit : stringLiteralFqNames) {
+            normalizedLiterals.add(normalizeFqName(lit));
+        }
+        for (var manifestClass : model.manifestClasses()) {
+            if (manifestClass.indexOf('$') >= 0) {
+                resourceFqNames.add(normalizeFqName(manifestClass));
+            }
+        }
+
         var bytecode = BytecodeRefScanner.scan(model);
         return new ExternalRefs(
                 resourceFqNames,
-                stringLiteralFqNames,
+                normalizedLiterals,
                 otherLangIdents,
                 serviceProviders,
                 bytecode.types(),
@@ -100,7 +113,7 @@ final class ExternalScanner {
         }
         Matcher m = FQCN_PATTERN.matcher(literal);
         while (m.find()) {
-            out.add(m.group(1));
+            out.add(normalizeFqName(m.group(1)));
         }
     }
 
@@ -139,23 +152,28 @@ final class ExternalScanner {
                 if (isGraphql) {
                     GraphqlSchemaScanner.scan(content, graphqlTypeFields);
                 } else if (isServiceFile) {
-                    serviceProviders.add(rel.substring("META-INF/services/".length()));
+                    serviceProviders.add(normalizeFqName(rel.substring("META-INF/services/".length())));
                     for (String line : content.split("\n")) {
                         int hash = line.indexOf('#');
                         String clean = (hash >= 0 ? line.substring(0, hash) : line).trim();
                         if (!clean.isEmpty()) {
-                            serviceProviders.add(clean);
-                            fqNames.add(clean);
+                            var normalized = normalizeFqName(clean);
+                            serviceProviders.add(normalized);
+                            fqNames.add(normalized);
                         }
                     }
                 } else {
                     Matcher m = FQCN_PATTERN.matcher(content);
                     while (m.find()) {
-                        String name = m.group(1);
+                        String name = normalizeFqName(m.group(1));
                         fqNames.add(name);
                         if (isSpringImports) {
                             serviceProviders.add(name);
                         }
+                    }
+                    Matcher km = RESOURCE_CLASS_KEY_PATTERN.matcher(content);
+                    while (km.find()) {
+                        fqNames.add(normalizeFqName(km.group(1)));
                     }
                 }
             } catch (IOException ignored) {
@@ -176,7 +194,7 @@ final class ExternalScanner {
                 String content = Files.readString(file, StandardCharsets.UTF_8);
                 Matcher fq = FQCN_PATTERN.matcher(content);
                 while (fq.find()) {
-                    fqNames.add(fq.group(1));
+                    fqNames.add(normalizeFqName(fq.group(1)));
                 }
                 extractIdentifiers(content, idents);
             } catch (IOException ignored) {
@@ -203,6 +221,10 @@ final class ExternalScanner {
                 i++;
             }
         }
+    }
+
+    private static String normalizeFqName(String raw) {
+        return raw.indexOf('$') >= 0 ? raw.replace('$', '.') : raw;
     }
 
     private static boolean hasExtension(String filename, Set<String> exts) {

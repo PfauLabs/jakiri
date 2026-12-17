@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
-import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
@@ -21,10 +20,7 @@ public final class FakeImplementationRule {
         Rules.Rule rule = Rules.require("fake-implementation");
         List<Finding.Item> findings = new ArrayList<>();
 
-        for (DeclEntry entry : program.declsByKey.values()) {
-            if (!program.isProductionDecl(entry)) {
-                continue;
-            }
+        for (var entry : program.prodDecls) {
             DeclFact d = entry.decl();
             if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isFakeImpl()) {
                 continue;

@@ -23,6 +23,9 @@ public final class LombokUtilityClassRule {
             var ctorEvidence = cs.constructors().isEmpty()
                     ? "`final` class with 0 `new` instantiations across the build"
                     : "hand-written private no-arg constructor preventing instantiation";
+            var fixText = cs.constructors().isEmpty()
+                    ? "annotate `" + d.name() + "` with `@lombok.experimental.UtilityClass`"
+                    : "annotate `" + d.name() + "` with `@lombok.experimental.UtilityClass` and remove the hand-written private constructor";
 
             findings.add(new Finding.Item(
                     rule,
@@ -34,7 +37,7 @@ public final class LombokUtilityClassRule {
                                     + " static method(s), 0 instance members, 0 subclasses",
                             ctorEvidence
                     ),
-                    "annotate `" + d.name() + "` with `@lombok.experimental.UtilityClass` and remove the hand-written private constructor",
+                    fixText,
                     "the class needs custom instantiation, reflection, or avoids experimental Lombok annotations — suppress with `"
                             + rule.suppression() + "`",
                     null

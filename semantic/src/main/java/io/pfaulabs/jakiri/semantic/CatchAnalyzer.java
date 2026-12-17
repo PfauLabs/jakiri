@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.semantic;
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
-import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.MessageMatchFact;
@@ -304,21 +303,21 @@ final class CatchAnalyzer {
                 causeVars.add(vt.getName().toString());
             }
             switch (st) {
-                case ThrowTree tt -> inspectThrow(tt);
+                case ThrowTree tt -> inspectThrow(tt, new TreePath(new TreePath(catchPath, block), tt));
                 case ReturnTree rt -> inspectReturn(rt);
                 case ExpressionStatementTree est -> inspectExpressionStatement(est);
                 default -> inspectNestedStatement(st);
             }
         }
 
-        private void inspectThrow(ThrowTree tt) {
+        private void inspectThrow(ThrowTree tt, TreePath throwPath) {
             rethrows = true;
             onlyLogs = false;
             var expr = tt.getExpression();
-            if (!(expr instanceof NewClassTree nc)) {
+            if (!(expr instanceof NewClassTree nc) || erasedThrowPos != null) {
                 return;
             }
-            var thrownPath = new TreePath(new TreePath(new TreePath(catchPath, block), tt), expr);
+            var thrownPath = new TreePath(throwPath, expr);
             var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
             if (!passesVar && !nc.getArguments().isEmpty() && !CatchAstMatchers.containsInitCause(block, varName)) {
                 var thrownTm = trees.getTypeMirror(thrownPath);
@@ -368,21 +367,56 @@ final class CatchAnalyzer {
 
         private void inspectNestedStatement(StatementTree st) {
             onlyLogs = false;
-            if (rethrows && restoresInterrupt && hasErrorHandlerCall) {
-                return;
-            }
-            new TreeScanner<Void, Void>() {
+            var blockPath = new TreePath(catchPath, block);
+            new TreePathScanner<Void, Void>() {
+                private int nestedScopeDepth;
+
                 @Override
-                public Void scan(Tree tree, Void p) {
-                    if (rethrows && restoresInterrupt && hasErrorHandlerCall) {
-                        return null;
+                public Void visitCatch(CatchTree node, Void p) {
+                    nestedScopeDepth++;
+                    try {
+                        return super.visitCatch(node, p);
+                    } finally {
+                        nestedScopeDepth--;
                     }
-                    return super.scan(tree, p);
+                }
+
+                @Override
+                public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
+                    nestedScopeDepth++;
+                    try {
+                        return super.visitLambdaExpression(node, p);
+                    } finally {
+                        nestedScopeDepth--;
+                    }
+                }
+
+                @Override
+                public Void visitClass(ClassTree node, Void p) {
+                    nestedScopeDepth++;
+                    try {
+                        return super.visitClass(node, p);
+                    } finally {
+                        nestedScopeDepth--;
+                    }
+                }
+
+                @Override
+                public Void visitVariable(VariableTree vt, Void p) {
+                    if (nestedScopeDepth == 0 && vt.getInitializer() != null
+                            && CatchAstMatchers.referencesIdent(vt.getInitializer(), varName)) {
+                        causeVars.add(vt.getName().toString());
+                    }
+                    return super.visitVariable(vt, p);
                 }
 
                 @Override
                 public Void visitThrow(ThrowTree node, Void p) {
-                    rethrows = true;
+                    if (nestedScopeDepth == 0) {
+                        inspectThrow(node, getCurrentPath());
+                    } else {
+                        rethrows = true;
+                    }
                     return super.visitThrow(node, p);
                 }
 
@@ -401,7 +435,7 @@ final class CatchAnalyzer {
                     }
                     return null;
                 }
-            }.scan(st, null);
+            }.scan(new TreePath(blockPath, st), null);
         }
 
         CatchFact toFact(CatchTree node, String fromDeclKey, CaughtTypes caught) {
