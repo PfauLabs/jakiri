@@ -531,6 +531,16 @@ final class JavacExtractorTest {
             var afterDelete = session.reextract(Map.of(), Set.of(toolsFile));
             var fullDelete = JavacExtractor.extractWithCache(model, Map.of(), Set.of(toolsFile), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(afterDelete).isEqualTo(fullDelete);
+
+            // Committing updatedOverlay advances the checkpoint so an identical repeat does 0 compiles,
+            // and a subsequent independent :tools deletion succeeds cleanly against the checkpoint.
+            var beforeCommit = session.diagnoseCompileCount();
+            assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of())).isEmpty();
+            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
+            assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of())).isEmpty();
+            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
+            assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of(toolsFile))).isEmpty();
+            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 2);
         }
 
         @Test
