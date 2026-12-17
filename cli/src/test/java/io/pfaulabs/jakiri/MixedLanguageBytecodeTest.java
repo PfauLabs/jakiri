@@ -212,7 +212,7 @@ final class MixedLanguageBytecodeTest {
         var kotlinOut = dir.resolve("app/build/classes/kotlin/main");
         Files.writeString(modelDir.resolve("app.json"), """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "jakiriVersion": "%s",
                   "projectPath": ":app",
                   "buildDir": "%s",

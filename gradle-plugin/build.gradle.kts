@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
@@ -37,10 +38,14 @@ val bundleEngine = tasks.register("bundleEngine") {
         val jars = libDir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }
             ?.sortedBy { it.name }
             ?: error("No engine jars found in $libDir")
-        jars.forEach { jar ->
+        val sha = MessageDigest.getInstance("SHA-256")
+        val lines = jars.map { jar ->
             jar.copyTo(target.resolve(jar.name), overwrite = true)
+            sha.reset()
+            val hash = sha.digest(jar.readBytes()).joinToString("") { "%02x".format(it) }
+            "${jar.name}=$hash"
         }
-        target.resolve("manifest.txt").writeText(jars.joinToString("\n") { it.name } + "\n")
+        target.resolve("manifest.txt").writeText(lines.joinToString("\n") + "\n")
     }
 }
 

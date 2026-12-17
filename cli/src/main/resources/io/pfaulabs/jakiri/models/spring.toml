@@ -1,0 +1,149 @@
+[library]
+name = "spring"
+
+[roots]
+entry_annotations = [
+    "org.springframework.stereotype.Component",
+    "org.springframework.stereotype.Service",
+    "org.springframework.stereotype.Repository",
+    "org.springframework.stereotype.Controller",
+    "org.springframework.web.bind.annotation.RestController",
+    "org.springframework.web.bind.annotation.ControllerAdvice",
+    "org.springframework.web.bind.annotation.RestControllerAdvice",
+    "org.springframework.context.annotation.Configuration",
+    "org.springframework.context.annotation.Bean",
+    "org.springframework.boot.autoconfigure.SpringBootApplication",
+    "org.springframework.boot.SpringBootConfiguration",
+    "org.springframework.boot.autoconfigure.AutoConfiguration",
+    "org.springframework.boot.autoconfigure.EnableAutoConfiguration",
+    "org.springframework.boot.context.properties.ConfigurationProperties",
+    "org.springframework.boot.test.context.TestConfiguration",
+    "org.springframework.context.event.EventListener",
+    "org.springframework.transaction.event.TransactionalEventListener",
+    "org.springframework.scheduling.annotation.Scheduled",
+    "org.springframework.scheduling.annotation.Schedules",
+    "org.springframework.scheduling.annotation.Async",
+    "org.springframework.messaging.handler.annotation.MessageMapping",
+    "org.springframework.messaging.handler.annotation.SubscribeMapping",
+    "org.springframework.messaging.handler.annotation.SendTo",
+    "org.springframework.messaging.handler.annotation.SendToUser",
+    "org.springframework.boot.actuate.endpoint.annotation.Endpoint",
+    "org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint",
+    "org.springframework.boot.actuate.endpoint.jmx.annotation.JmxEndpoint",
+    "org.springframework.boot.actuate.endpoint.annotation.ReadOperation",
+    "org.springframework.boot.actuate.endpoint.annotation.WriteOperation",
+    "org.springframework.boot.actuate.endpoint.annotation.DeleteOperation",
+    "org.springframework.jmx.export.annotation.ManagedResource",
+    "org.springframework.jmx.export.annotation.ManagedOperation",
+    "org.springframework.jmx.export.annotation.ManagedAttribute",
+    "org.springframework.shell.standard.ShellComponent",
+    "org.springframework.shell.standard.ShellMethod",
+    "org.springframework.shell.command.annotation.Command",
+    "org.springframework.integration.annotation.ServiceActivator",
+    "org.springframework.integration.annotation.Transformer",
+    "org.springframework.integration.annotation.Filter",
+    "org.springframework.integration.annotation.Splitter",
+    "org.springframework.integration.annotation.Aggregator",
+    "org.springframework.integration.annotation.Router",
+    "org.springframework.integration.annotation.InboundChannelAdapter",
+    "org.springframework.batch.core.annotation.BeforeStep",
+    "org.springframework.batch.core.annotation.AfterStep",
+    "org.springframework.batch.core.annotation.BeforeJob",
+    "org.springframework.batch.core.annotation.AfterJob",
+    "org.springframework.batch.core.annotation.BeforeChunk",
+    "org.springframework.batch.core.annotation.AfterChunk",
+    "org.springframework.batch.core.annotation.OnReadError",
+    "org.springframework.batch.core.annotation.OnProcessError",
+    "org.springframework.batch.core.annotation.OnWriteError",
+    "org.springframework.batch.core.annotation.OnSkipInRead",
+    "org.springframework.batch.core.annotation.OnSkipInProcess",
+    "org.springframework.batch.core.annotation.OnSkipInWrite",
+    "org.aspectj.lang.annotation.Aspect",
+    "org.aspectj.lang.annotation.Before",
+    "org.aspectj.lang.annotation.After",
+    "org.aspectj.lang.annotation.Around",
+    "org.aspectj.lang.annotation.AfterReturning",
+    "org.aspectj.lang.annotation.AfterThrowing",
+    "org.aspectj.lang.annotation.Pointcut",
+    "org.springframework.ai.tool.annotation.Tool",
+    "org.springaicommunity.mcp.annotation.McpTool",
+    "org.springaicommunity.mcp.annotation.McpResource",
+    "org.springaicommunity.mcp.annotation.McpPrompt",
+    "org.springaicommunity.mcp.annotation.McpComplete",
+]
+binding_annotations = [
+    "org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value",
+    "org.springframework.beans.factory.annotation.Lookup",
+    "org.springframework.beans.factory.annotation.Qualifier",
+    "org.springframework.context.annotation.Conditional",
+    "org.springframework.boot.autoconfigure.condition.*",
+]
+entry_supertypes = [
+    "org.springframework.boot.CommandLineRunner",
+    "org.springframework.boot.ApplicationRunner",
+    "org.springframework.context.ApplicationListener",
+    "org.springframework.context.ApplicationContextInitializer",
+    "org.springframework.boot.env.EnvironmentPostProcessor",
+    "org.springframework.beans.factory.config.BeanFactoryPostProcessor",
+    "org.springframework.beans.factory.config.BeanPostProcessor",
+    "org.springframework.context.annotation.ImportSelector",
+    "org.springframework.context.annotation.ImportBeanDefinitionRegistrar",
+    "org.springframework.boot.actuate.health.HealthIndicator",
+    "org.springframework.boot.actuate.health.ReactiveHealthIndicator",
+    "org.springframework.web.filter.OncePerRequestFilter",
+    "org.springframework.web.servlet.HandlerInterceptor",
+    "org.springframework.web.servlet.config.annotation.WebMvcConfigurer",
+    "org.springframework.web.reactive.config.WebFluxConfigurer",
+    "org.springframework.core.convert.converter.Converter",
+    "org.springframework.core.convert.converter.GenericConverter",
+    "org.springframework.format.Formatter",
+]
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.messaging.handler.annotation.Payload",
+]
+instantiated_supertypes = [
+    "org.springframework.core.convert.converter.Converter",
+    "org.springframework.core.convert.converter.GenericConverter",
+    "org.springframework.format.Formatter",
+]
+
+[config]
+annotations = [
+    "org.springframework.boot.context.properties.ConfigurationProperties",
+]
+field_annotations = [
+    "org.springframework.beans.factory.annotation.Value",
+]
+named_component_annotations = [
+    "org.springframework.stereotype.Component",
+]
+property_ref_annotations = [
+    "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty",
+    "org.springframework.beans.factory.annotation.Value",
+    "org.springframework.scheduling.annotation.Scheduled",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.springframework.stereotype.Component",
+    "org.springframework.stereotype.Service",
+    "org.springframework.stereotype.Repository",
+    "org.springframework.stereotype.Controller",
+    "org.springframework.web.bind.annotation.RestController",
+    "org.springframework.context.annotation.Configuration",
+    "org.springframework.boot.autoconfigure.SpringBootApplication",
+    "org.springframework.boot.context.properties.ConfigurationProperties",
+]
+field_di_annotations = [
+    "org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value",
+]
+
+[test]
+mock_annotations = [
+    "org.springframework.boot.test.mock.mockito.MockBean",
+    "org.springframework.test.context.bean.override.mockito.MockitoBean",
+]

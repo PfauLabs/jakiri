@@ -1,0 +1,33 @@
+[library]
+name = "mybatis"
+artifacts = ["org.mybatis:*"]
+jar_prefixes = ["mybatis-"]
+
+[roots]
+entry_annotations = [
+    "org.apache.ibatis.annotations.Mapper",
+]
+binding_annotations = [
+    "org.apache.ibatis.annotations.Select",
+    "org.apache.ibatis.annotations.Insert",
+    "org.apache.ibatis.annotations.Update",
+    "org.apache.ibatis.annotations.Delete",
+    "org.apache.ibatis.annotations.SelectProvider",
+    "org.apache.ibatis.annotations.InsertProvider",
+    "org.apache.ibatis.annotations.UpdateProvider",
+    "org.apache.ibatis.annotations.DeleteProvider",
+    "org.apache.ibatis.annotations.Results",
+    "org.apache.ibatis.annotations.Result",
+    "org.apache.ibatis.annotations.Param",
+]
+
+[reflection]
+reflective_serializer = true
+instantiated_supertypes = [
+    "org.apache.ibatis.type.TypeHandler",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.apache.ibatis.annotations.Mapper",
+]

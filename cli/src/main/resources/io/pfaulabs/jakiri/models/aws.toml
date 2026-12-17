@@ -1,0 +1,23 @@
+[library]
+name = "aws"
+
+[roots]
+entry_annotations = [
+    "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean",
+    "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbImmutable",
+]
+binding_annotations = [
+    "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.*",
+]
+entry_supertypes = [
+    "com.amazonaws.services.lambda.runtime.RequestHandler",
+    "com.amazonaws.services.lambda.runtime.RequestStreamHandler",
+]
+
+[boilerplate]
+entity_annotations = [
+    "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean",
+]
+resource_types = [
+    "software.amazon.awssdk.core.SdkClient",
+]

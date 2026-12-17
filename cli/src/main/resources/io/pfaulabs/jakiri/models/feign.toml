@@ -1,0 +1,20 @@
+[library]
+name = "feign"
+
+[roots]
+entry_annotations = [
+    "org.springframework.cloud.openfeign.FeignClient",
+]
+binding_annotations = [
+    "feign.RequestLine",
+    "feign.Headers",
+    "feign.Body",
+    "feign.Param",
+    "feign.QueryMap",
+]
+
+[reflection]
+payload_param_annotations = [
+    "feign.QueryMap",
+    "org.springframework.cloud.openfeign.SpringQueryMap",
+]

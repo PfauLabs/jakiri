@@ -33,19 +33,6 @@ final class AstExtractor {
             "clear", "remove", "removeAll", "retainAll", "compute", "merge", "replace",
             "lazySet", "setRelease", "setOpaque", "getAndSet", "append"
     );
-    private static final Set<String> MOCK_FIELD_ANNOTATIONS = Set.of(
-            "org.mockito.Mock",
-            "org.mockito.Spy",
-            "org.springframework.boot.test.mock.mockito.MockBean",
-            "org.springframework.test.context.bean.override.mockito.MockitoBean"
-    );
-    private static final Set<String> CONFIG_ANNOTATIONS = Set.of(
-            "org.springframework.boot.context.properties.ConfigurationProperties",
-            "io.micronaut.context.annotation.ConfigurationProperties",
-            "io.smallrye.config.ConfigMapping",
-            "io.quarkus.runtime.annotations.ConfigRoot",
-            "org.eclipse.microprofile.config.inject.ConfigProperties"
-    );
 
     private final Trees trees;
     private final SourcePositions positions;
@@ -55,13 +42,13 @@ final class AstExtractor {
     private final AsyncAndTimeAnalyzer asyncTimeAnalyzer;
     private final ClassBoilerplateAnalyzer boilerplateAnalyzer;
 
-    AstExtractor(Trees trees, Elements elements, Types types) {
+    AstExtractor(Trees trees, Elements elements, Types types, SemanticModels semanticModels) {
         this.trees = trees;
         this.positions = trees.getSourcePositions();
         this.symbols = new SymbolKeys(elements, types);
         this.catchAnalyzer = new CatchAnalyzer(trees, symbols);
         this.bodyAnalyzer = new MethodBodyAnalyzer(trees, symbols);
-        this.asyncTimeAnalyzer = new AsyncAndTimeAnalyzer(symbols);
+        this.asyncTimeAnalyzer = new AsyncAndTimeAnalyzer(symbols, semanticModels);
         this.boilerplateAnalyzer = new ClassBoilerplateAnalyzer(trees, types, symbols);
     }
 
@@ -79,7 +66,6 @@ final class AstExtractor {
         final List<ClassStructureFact> classStructures = new ArrayList<>();
         final Set<String> jpmsExportedPackages = new TreeSet<>();
         final Set<String> jpmsServiceProviders = new TreeSet<>();
-        final Set<String> configClassFqNames = new TreeSet<>();
         final Set<String> stringLiteralFqNames = new TreeSet<>();
         boolean hasModuleInfo;
     }
@@ -179,8 +165,6 @@ final class AstExtractor {
 
             var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
-            var isConfig = isConfigType(te, annos);
-            if (isConfig) out.configClassFqNames.add(fqName);
 
             var declPos = locator.treePos(node);
             var nPos = locator.namePos(node, te.getSimpleName().toString());
@@ -199,7 +183,7 @@ final class AstExtractor {
                     te.getModifiers().contains(Modifier.ABSTRACT) || kind == DeclKind.INTERFACE,
                     te.getModifiers().contains(Modifier.FINAL) || kind == DeclKind.RECORD || kind == DeclKind.ENUM,
                     false, synthetic, generated, false, annos, supers, List.of(),
-                    null, List.of(), null, true, isConfig, null
+                    null, List.of(), null, true, null
             ));
             if (kind == DeclKind.CLASS && !te.getModifiers().contains(Modifier.ABSTRACT) && !synthetic && !generated
                     && (te.getNestingKind() == NestingKind.TOP_LEVEL || te.getNestingKind() == NestingKind.MEMBER)) {
@@ -237,7 +221,7 @@ final class AstExtractor {
                         fqName + "." + rc.getSimpleName(), ownerKey, fqName, packageName, nPos, declPos,
                         Visibility.PRIVATE, false, false, true, false, false, generated, false,
                         List.of(), List.of(), List.of(), null, List.of(),
-                        symbols.toTypeFact(rc.asType(), null, locator), true, false, null
+                        symbols.toTypeFact(rc.asType(), null, locator), true, null
                 ));
             }
         }
@@ -285,7 +269,7 @@ final class AstExtractor {
                     ee.getModifiers().contains(Modifier.FINAL),
                     ee.getModifiers().contains(Modifier.NATIVE),
                     synthetic || isRecordAccessor, generated, isOverride, annos, List.of(), overridden,
-                    retType, params, null, true, false, bodyFact
+                    retType, params, null, true, bodyFact
             ));
 
             var methodAsync = isTestUnit ? null : asyncTimeAnalyzer.detectMethodAsyncContext(ee, overridden);
@@ -321,11 +305,16 @@ final class AstExtractor {
                 var annoFqNames = paramAnnos.isEmpty()
                         ? List.<String>of()
                         : paramAnnos.stream().map(AnnotationFact::fqName).toList();
+                var metaSet = new TreeSet<String>();
+                for (var pa : paramAnnos) {
+                    metaSet.addAll(pa.metaAnnotationFqNames());
+                }
                 params.add(new ParamFact(
                         pe.getSimpleName().toString(), i,
                         symbols.toTypeFact(pe.asType(), pt.getModifiers(), locator),
                         locator.treePos(pt),
-                        annoFqNames
+                        annoFqNames,
+                        metaSet.isEmpty() ? List.of() : List.copyOf(metaSet)
                 ));
             }
             return params;
@@ -343,18 +332,6 @@ final class AstExtractor {
                 var annos = symbols.extractAnnotations(node.getModifiers(), ve);
                 extractSuppressWarnings(node.getModifiers(), node);
 
-                if (SymbolKeys.hasAnyAnnotation(annos, MOCK_FIELD_ANNOTATIONS)) {
-                    var mocked = symbols.erasedTypeName(ve.asType());
-                    if (!mocked.isEmpty()) {
-                        out.calls.add(new CallFact(null, List.of(), mocked));
-                    }
-                }
-                // Matches Spring and Micronaut @Value via simple name
-                if (SymbolKeys.hasAnnotation(annos, "org.springframework.beans.factory.annotation.Value")
-                        || SymbolKeys.hasAnnotation(annos, "org.eclipse.microprofile.config.inject.ConfigProperty")) {
-                    out.configClassFqNames.add(ownerFq);
-                }
-
                 var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
                 var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
                 var initPure = node.getInitializer() == null || SourceLocator.isPureExpr(node.getInitializer());
@@ -368,7 +345,7 @@ final class AstExtractor {
                         ve.getModifiers().contains(Modifier.STATIC), false,
                         ve.getModifiers().contains(Modifier.FINAL), false,
                         synthetic, generated, false, annos, List.of(), List.of(), null, List.of(),
-                        symbols.toTypeFact(ve.asType(), node.getModifiers(), locator), initPure, false, null
+                        symbols.toTypeFact(ve.asType(), node.getModifiers(), locator), initPure, null
                 ));
 
                 declKeyStack.push(key);
@@ -685,13 +662,6 @@ final class AstExtractor {
                 if (reason == null) reason = DirectiveScanner.findAdjacentReason(lines, covers.line());
                 suppressAnnotations.add(new SuppressAnnotationFact(aPos, covers, vals, reason));
             }
-        }
-
-        private boolean isConfigType(TypeElement te, List<AnnotationFact> annos) {
-            if (SymbolKeys.hasAnyAnnotation(annos, CONFIG_ANNOTATIONS)) return true;
-            var name = te.getSimpleName().toString();
-            return (name.endsWith("Properties") || name.endsWith("Config") || name.endsWith("Settings"))
-                    && SymbolKeys.hasAnnotation(annos, "org.springframework.stereotype.Component");
         }
 
         private void recordPackageDep(String targetFqName, int line) {

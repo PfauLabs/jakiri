@@ -137,7 +137,7 @@ final class MainAndGradleModelLoaderTest {
                     .hasMessageContaining("stale Gradle model format version");
 
             Files.writeString(modelDir.resolve("root.json"), """
-                    {"formatVersion": 1, "jakiriVersion": "0.0.1-old", "projectPath": ":", "buildDir": "%s", "units": []}
+                    {"formatVersion": 2, "jakiriVersion": "0.0.1-old", "projectPath": ":", "buildDir": "%s", "units": []}
                     """.formatted(dir.resolve("build")));
             assertThatThrownBy(() -> GradleModelLoader.readModelDir(dir, modelDir, Set.of()))
                     .isInstanceOf(ToolError.class)

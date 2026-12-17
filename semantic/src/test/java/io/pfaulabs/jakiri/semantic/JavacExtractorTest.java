@@ -24,6 +24,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class JavacExtractorTest {
+    private static final SemanticModels SLEEP_MODELS = new SemanticModels(
+            Set.of("java.lang.Thread#sleep"),
+            Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of()
+    );
     private static UnitModel unit(
             String projectPath,
             Path javaDir,
@@ -81,7 +85,7 @@ final class JavacExtractorTest {
             var coreUnit = unit(":core", coreSrc, List.of(), List.of(), List.of());
             var model = new BuildModel(root, List.of(appUnit, coreUnit), Set.of(), List.of(), List.of());
 
-            var facts = JavacExtractor.extract(model, Map.of(), Set.of());
+            var facts = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY);
 
             assertThat(facts.units()).extracting(UnitFacts::unitId).containsExactly(":app/main", ":core/main");
             assertThat(root.resolve("build")).doesNotExist();
@@ -120,7 +124,7 @@ final class JavacExtractorTest {
 
             var model = singleUnitModel(root, src);
 
-            var facts = JavacExtractor.extract(model, Map.of(), Set.of());
+            var facts = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY);
             var uf = facts.units().get(0);
 
             assertThat(uf.hasModuleInfo()).isTrue();
@@ -165,7 +169,7 @@ final class JavacExtractorTest {
                     """);
 
             var model = singleUnitModel(root, src, List.of(res), List.of(kt));
-            var facts = JavacExtractor.extract(model, Map.of(), Set.of());
+            var facts = JavacExtractor.extract(model, Map.of(), Set.of(), SLEEP_MODELS);
             var uf = facts.units().get(0);
 
             assertThat(uf.catches()).anySatisfy(c -> {
@@ -197,7 +201,7 @@ final class JavacExtractorTest {
 
             var model = singleUnitModel(root, root.resolve("src/main/java"));
 
-            assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of()))
+            assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY))
                     .isInstanceOf(CompilationException.class)
                     .satisfies(ex -> assertThat(((CompilationException) ex).errors()).isNotEmpty());
 
@@ -205,7 +209,8 @@ final class JavacExtractorTest {
             var overlayFacts = JavacExtractor.extract(
                     model,
                     Map.of(file, "package demo; public class Broken { int x = 42; }\n"),
-                    Set.of()
+                    Set.of(),
+                    SemanticModels.EMPTY
             );
             assertThat(overlayFacts.units()).hasSize(1);
             assertThat(Files.readString(file)).contains("\"oops\"");
@@ -237,7 +242,7 @@ final class JavacExtractorTest {
                     """);
 
             var model = singleUnitModel(root, root.resolve("src/main/java"));
-            var uf = JavacExtractor.extract(model, Map.of(), Set.of()).units().get(0);
+            var uf = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY).units().get(0);
 
             assertThat(uf.declarations())
                     .anySatisfy(d -> {
@@ -390,8 +395,8 @@ final class JavacExtractorTest {
             var model = new BuildModel(root, List.of(appUnit, coreUnit), Set.of(), List.of(), List.of());
 
             var cache = UnitCache.at(cacheDir);
-            var cold = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
-            var warm = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
+            var cold = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            var warm = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
             assertThat(warm).isEqualTo(cold);
 
             // Count cache entries written before body edit (2 units = 2 .jku files)
@@ -402,8 +407,8 @@ final class JavacExtractorTest {
                     "return label;",
                     "String extra = \"new_local_literal\"; return x == 0 ? extra : label;"
             ));
-            var afterBodyEditCached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
-            var afterBodyEditUncached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
+            var afterBodyEditCached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            var afterBodyEditUncached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SLEEP_MODELS);
             assertThat(afterBodyEditCached).isEqualTo(afterBodyEditUncached);
 
             // Only :core produced a new cache entry (total 3 .jku files, not 4!)
@@ -414,7 +419,7 @@ final class JavacExtractorTest {
             for (var f : afterBodyCacheFiles) {
                 Files.write(f, new byte[]{0x01, 0x02, 0x03});
             }
-            var recovered = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache);
+            var recovered = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
             assertThat(recovered).isEqualTo(afterBodyEditUncached);
         }
 
@@ -485,8 +490,8 @@ final class JavacExtractorTest {
                     Set.of(), List.of(), List.of()
             );
 
-            var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null));
-            var fullInitial = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
+            var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
+            var fullInitial = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(session.initialFacts()).isEqualTo(fullInitial);
             assertThat(session.diagnose(Map.of(), Set.of())).isEmpty();
 
@@ -517,13 +522,13 @@ final class JavacExtractorTest {
             );
             assertThat(session.diagnose(updatedOverlay, Set.of())).isEmpty();
             var reextracted = session.reextract(updatedOverlay, Set.of());
-            var fullUpdated = JavacExtractor.extractWithCache(model, updatedOverlay, Set.of(), UnitCache.at(null));
+            var fullUpdated = JavacExtractor.extractWithCache(model, updatedOverlay, Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(reextracted).isEqualTo(fullUpdated);
             assertThat(reextracted.externalRefs().stringLiteralFqNames()).doesNotContain("com.example.CoreLit");
 
             // Deleting a file in independent :tools unit matches full extract
             var afterDelete = session.reextract(Map.of(), Set.of(toolsFile));
-            var fullDelete = JavacExtractor.extractWithCache(model, Map.of(), Set.of(toolsFile), UnitCache.at(null));
+            var fullDelete = JavacExtractor.extractWithCache(model, Map.of(), Set.of(toolsFile), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(afterDelete).isEqualTo(fullDelete);
         }
 
@@ -584,8 +589,8 @@ final class JavacExtractorTest {
             }
 
             var model = new BuildModel(root, units, Set.of(), List.of(), List.of());
-            var r1 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
-            var r2 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
+            var r1 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var r2 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(r1).isEqualTo(r2);
             assertThat(r1.units()).hasSize(6);
         }
@@ -665,7 +670,7 @@ final class JavacExtractorTest {
             );
             var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
 
-            var facts = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
+            var facts = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             var uf = facts.units().get(0);
 
             assertThat(uf.files())

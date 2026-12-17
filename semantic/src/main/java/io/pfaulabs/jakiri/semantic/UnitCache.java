@@ -38,7 +38,7 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 5;
+    static final int CACHE_FORMAT_VERSION = 7;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final Path cacheDir; // null when disabled
@@ -123,6 +123,7 @@ final class UnitCache {
             List<SourceInput> sources,
             boolean needBytecode,
             boolean fullApMode,
+            String semanticModelsFingerprint,
             Map<String, String> upstreamAbis,
             ConcurrentHashMap<Path, FileMeta> fileMetaCache
     ) {
@@ -131,7 +132,7 @@ final class UnitCache {
         }
         var md = sha256();
         var h = new HashWriter(md);
-        hashUnitMetadata(unit, needBytecode, fullApMode, h);
+        hashUnitMetadata(unit, needBytecode, fullApMode, semanticModelsFingerprint, h);
         hashSources(sources, h);
         if (!hashPathEntries(unit.classpath(), true, fileMetaCache, h)) {
             return null;
@@ -144,9 +145,16 @@ final class UnitCache {
         return HexFormat.of().formatHex(md.digest());
     }
 
-    private static void hashUnitMetadata(UnitModel unit, boolean needBytecode, boolean fullApMode, HashWriter h) {
+    private static void hashUnitMetadata(
+            UnitModel unit,
+            boolean needBytecode,
+            boolean fullApMode,
+            String semanticModelsFingerprint,
+            HashWriter h
+    ) {
         h.writeInt(CACHE_FORMAT_VERSION);
         h.writeString(Runtime.version().toString());
+        h.writeString(semanticModelsFingerprint == null ? "" : semanticModelsFingerprint);
         h.writeString(unit.unitId());
         h.writeString(unit.projectPath());
         h.writeString(unit.sourceSet());
@@ -161,6 +169,10 @@ final class UnitCache {
         h.writeInt(unit.compilerArgs().size());
         for (var arg : unit.compilerArgs()) {
             h.writeString(arg);
+        }
+        h.writeInt(unit.externalArtifacts().size());
+        for (var art : unit.externalArtifacts()) {
+            h.writeString(art);
         }
     }
 

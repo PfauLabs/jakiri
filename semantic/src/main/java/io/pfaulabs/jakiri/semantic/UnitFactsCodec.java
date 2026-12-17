@@ -121,8 +121,8 @@ final class UnitFactsCodec {
         w.writeStr(u.sourceSet());
         w.out.writeBoolean(u.isTest());
         w.out.writeBoolean(u.isLibrary());
-        w.out.writeBoolean(u.hasReflectiveSerializer());
-        w.out.writeBoolean(u.hasDaggerOrGuice());
+        writeList(w, u.externalArtifacts(), BodyWriter::writeStr);
+        writeList(w, u.classpathJarNames(), BodyWriter::writeStr);
         w.out.writeBoolean(u.hasLombok());
         w.out.writeInt(u.effectiveLanguageLevel());
         w.out.writeBoolean(u.hasModuleInfo());
@@ -136,7 +136,6 @@ final class UnitFactsCodec {
         writeList(w, u.blockingCalls(), UnitFactsCodec::writeBlockingCallFact);
         writeList(w, u.timeCalls(), UnitFactsCodec::writeTimeCallFact);
         writeList(w, u.packageDeps(), UnitFactsCodec::writePackageDepFact);
-        writeStringSet(w, u.configClassFqNames());
         writeList(w, u.throwSites(), UnitFactsCodec::writeThrowFact);
         writeList(w, u.messageMatches(), UnitFactsCodec::writeMessageMatchFact);
         writeList(w, u.classStructures(), UnitFactsCodec::writeClassStructureFact);
@@ -149,8 +148,8 @@ final class UnitFactsCodec {
                 r.readRequiredStr(),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.in.readBoolean(),
+                readList(r, BodyReader::readStr),
+                readList(r, BodyReader::readStr),
                 r.in.readBoolean(),
                 r.in.readInt(),
                 r.in.readBoolean(),
@@ -164,7 +163,6 @@ final class UnitFactsCodec {
                 readList(r, UnitFactsCodec::readBlockingCallFact),
                 readList(r, UnitFactsCodec::readTimeCallFact),
                 readList(r, UnitFactsCodec::readPackageDepFact),
-                readStringSet(r),
                 readList(r, UnitFactsCodec::readThrowFact),
                 readList(r, UnitFactsCodec::readMessageMatchFact),
                 readList(r, UnitFactsCodec::readClassStructureFact)
@@ -347,6 +345,7 @@ final class UnitFactsCodec {
             bw.writeStr(a.fqName());
             bw.writeStr(a.simpleName());
             writeList(bw, a.stringArgs(), BodyWriter::writeStr);
+            writeList(bw, a.metaAnnotationFqNames(), BodyWriter::writeStr);
         });
         writeList(w, d.supertypes(), BodyWriter::writeStr);
         writeList(w, d.overriddenKeys(), BodyWriter::writeStr);
@@ -357,10 +356,10 @@ final class UnitFactsCodec {
             writeTypeFact(bw, p.type());
             writePos(bw, p.pos());
             writeList(bw, p.annotationFqNames(), BodyWriter::writeStr);
+            writeList(bw, p.metaAnnotationFqNames(), BodyWriter::writeStr);
         });
         writeTypeFact(w, d.fieldType());
         w.out.writeBoolean(d.initializerPure());
-        w.out.writeBoolean(d.isConfigClass());
         writeBodyFact(w, d.body());
     }
 
@@ -383,15 +382,18 @@ final class UnitFactsCodec {
                 r.in.readBoolean(),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
-                readList(r, br -> new AnnotationFact(br.readStr(), br.readStr(), readList(br, BodyReader::readStr))),
+                readList(r, br -> new AnnotationFact(
+                        br.readStr(), br.readStr(),
+                        readList(br, BodyReader::readStr),
+                        readList(br, BodyReader::readStr))),
                 readList(r, BodyReader::readStr),
                 readList(r, BodyReader::readStr),
                 readTypeFact(r),
                 readList(r, br -> new ParamFact(
                         br.readStr(), br.in.readInt(), readTypeFact(br), readPos(br),
+                        readList(br, BodyReader::readStr),
                         readList(br, BodyReader::readStr))),
                 readTypeFact(r),
-                r.in.readBoolean(),
                 r.in.readBoolean(),
                 readBodyFact(r)
         );
@@ -570,7 +572,6 @@ final class UnitFactsCodec {
             bw.out.writeBoolean(f.isTransient());
             bw.out.writeBoolean(f.hasInitializer());
             writeStringSet(bw, f.lombokAnnotations());
-            writeStringSet(bw, f.otherAnnotations());
         });
         w.out.writeInt(cs.staticFieldCount());
         w.out.writeInt(cs.staticMethodCount());
@@ -643,7 +644,6 @@ final class UnitFactsCodec {
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
-                        readStringSet(br),
                         readStringSet(br)
                 )),
                 r.in.readInt(),

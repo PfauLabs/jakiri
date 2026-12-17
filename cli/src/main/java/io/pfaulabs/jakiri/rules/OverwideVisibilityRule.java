@@ -26,17 +26,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class OverwideVisibilityRule {
-    private static final Set<String> REFLECTIVE_FRAMEWORK_SUPERTYPES = Set.of(
-            "jakarta.validation.ConstraintValidator",
-            "javax.validation.ConstraintValidator",
-            "jakarta.persistence.AttributeConverter",
-            "javax.persistence.AttributeConverter",
-            "com.fasterxml.jackson.databind.JsonSerializer",
-            "com.fasterxml.jackson.databind.JsonDeserializer",
-            "com.fasterxml.jackson.databind.KeyDeserializer",
-            "org.hibernate.usertype.UserType"
-    );
-
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
     public static List<Finding.Item> check(Program program) {
@@ -165,7 +154,7 @@ public final class OverwideVisibilityRule {
             if (Program.isStandardObjectOrSerializationMethod(d)) return true;
             if (!d.annotations().isEmpty()) return true;
         }
-        if (d.kind() == DeclKind.FIELD && (entry.unit().hasReflectiveSerializer() || !d.annotations().isEmpty())) {
+        if (d.kind() == DeclKind.FIELD && (program.hasReflectiveSerializer(entry.unit()) || !d.annotations().isEmpty())) {
             return true;
         }
         if (Program.isTypeDecl(d.kind())
@@ -178,7 +167,7 @@ public final class OverwideVisibilityRule {
                 var ok = owner.decl().kind();
                 if (ok == DeclKind.INTERFACE || ok == DeclKind.ANNOTATION) return true;
                 if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
-                        || entry.unit().hasReflectiveSerializer()
+                        || program.hasReflectiveSerializer(entry.unit())
                         || !owner.decl().annotations().isEmpty()
                         || isReflectivelyInstantiatedClass(program, owner.decl()))) {
                     return true;
@@ -192,8 +181,9 @@ public final class OverwideVisibilityRule {
         if (typeDecl.kind() != DeclKind.CLASS || typeDecl.isAbstract()) {
             return false;
         }
+        var frameworkSupers = program.models.reflection().instantiatedSupertypes();
         for (var sup : program.supertypeClosure(typeDecl.fqName())) {
-            if (REFLECTIVE_FRAMEWORK_SUPERTYPES.contains(sup)) {
+            if (frameworkSupers.contains(sup)) {
                 return true;
             }
         }

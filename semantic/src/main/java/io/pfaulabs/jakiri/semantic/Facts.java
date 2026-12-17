@@ -73,8 +73,8 @@ public final class Facts {
             String sourceSet,
             boolean isTest,
             boolean isLibrary,
-            boolean hasReflectiveSerializer,
-            boolean hasDaggerOrGuice,
+            List<String> externalArtifacts,
+            List<String> classpathJarNames,
             boolean hasLombok,
             int effectiveLanguageLevel,
             boolean hasModuleInfo,
@@ -88,12 +88,13 @@ public final class Facts {
             List<BlockingCallFact> blockingCalls,
             List<TimeCallFact> timeCalls,
             List<PackageDepFact> packageDeps,
-            Set<String> configClassFqNames,
             List<ThrowFact> throwSites,
             List<MessageMatchFact> messageMatches,
             List<ClassStructureFact> classStructures
     ) {
         public UnitFacts {
+            externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
+            classpathJarNames = classpathJarNames == null ? List.of() : List.copyOf(classpathJarNames);
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
             jpmsServiceProviders = sortedSet(jpmsServiceProviders);
             files = List.copyOf(files);
@@ -104,7 +105,6 @@ public final class Facts {
             blockingCalls = List.copyOf(blockingCalls);
             timeCalls = List.copyOf(timeCalls);
             packageDeps = List.copyOf(packageDeps);
-            configClassFqNames = sortedSet(configClassFqNames);
             throwSites = List.copyOf(throwSites);
             messageMatches = List.copyOf(messageMatches);
             classStructures = List.copyOf(classStructures);
@@ -179,10 +179,12 @@ public final class Facts {
     public record AnnotationFact(
             String fqName,
             String simpleName,
-            List<String> stringArgs
+            List<String> stringArgs,
+            List<String> metaAnnotationFqNames
     ) {
         public AnnotationFact {
             stringArgs = List.copyOf(stringArgs);
+            metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
         }
     }
 
@@ -200,10 +202,12 @@ public final class Facts {
             int index,
             TypeFact type,
             Pos pos,
-            List<String> annotationFqNames
+            List<String> annotationFqNames,
+            List<String> metaAnnotationFqNames
     ) {
         public ParamFact {
             annotationFqNames = List.copyOf(annotationFqNames);
+            metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
         }
     }
 
@@ -261,7 +265,6 @@ public final class Facts {
             List<ParamFact> params,
             TypeFact fieldType,
             boolean initializerPure,
-            boolean isConfigClass,
             BodyFact body
     ) {
         public DeclFact {
@@ -348,7 +351,8 @@ public final class Facts {
         MUTINY,
         COMPLETABLE_FUTURE,
         NETTY,
-        VERTX
+        VERTX,
+        ASYNC
     }
 
     public record BlockingCallFact(
@@ -460,12 +464,10 @@ public final class Facts {
             boolean isVolatile,
             boolean isTransient,
             boolean hasInitializer,
-            Set<String> lombokAnnotations,
-            Set<String> otherAnnotations
+            Set<String> lombokAnnotations
     ) {
         public FieldStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
-            otherAnnotations = sortedSet(otherAnnotations);
         }
 
         public boolean hasLombok(String annotation) {

@@ -1,0 +1,38 @@
+[library]
+name = "picocli"
+
+[roots]
+entry_annotations = [
+    "picocli.CommandLine.Command",
+]
+binding_annotations = [
+    "picocli.CommandLine.Option",
+    "picocli.CommandLine.Parameters",
+    "picocli.CommandLine.ArgGroup",
+    "picocli.CommandLine.Spec",
+    "picocli.CommandLine.ParentCommand",
+    "picocli.CommandLine.Mixin",
+    "picocli.CommandLine.Unmatched",
+    "com.beust.jcommander.Parameter",
+    "com.beust.jcommander.ParametersDelegate",
+    "com.beust.jcommander.DynamicParameter",
+]
+
+[reflection]
+instantiated_supertypes = [
+    "picocli.CommandLine.ITypeConverter",
+]
+
+[config]
+annotations = [
+    "picocli.CommandLine.Command",
+]
+field_annotations = [
+    "picocli.CommandLine.Option",
+    "picocli.CommandLine.Parameters",
+]
+
+[boilerplate]
+bean_annotations = [
+    "picocli.CommandLine.Command",
+]

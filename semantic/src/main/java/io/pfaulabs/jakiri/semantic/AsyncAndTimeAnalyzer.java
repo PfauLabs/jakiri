@@ -6,51 +6,154 @@ import io.pfaulabs.jakiri.semantic.Facts.AsyncContext;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallFact;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallKind;
+import java.util.ArrayList;
+import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-import lombok.RequiredArgsConstructor;
 
 /**
  * Classifies async contexts, blocking calls (with Java 21+ Virtual Threads and reactive scheduler
- * awareness), and wall-clock / sleep calls for {@code blocking-in-async} and {@code time-in-test}.
+ * awareness), and wall-clock / sleep calls for {@code blocking-in-async} and {@code time-in-test},
+ * driven declaratively by {@link SemanticModels}.
  */
-@RequiredArgsConstructor
 final class AsyncAndTimeAnalyzer {
-    private static final Set<String> WALL_CLOCK_TYPES = Set.of(
-            "java.time.Instant",
-            "java.time.LocalDateTime",
-            "java.time.LocalDate",
-            "java.time.LocalTime",
-            "java.time.ZonedDateTime",
-            "java.time.OffsetDateTime",
-            "java.time.OffsetTime"
-    );
-
-    private static final Set<String> BLOCKING_STATIC_OWNERS = Set.of(
-            "java.nio.file.Files",
-            "java.sql.DriverManager"
-    );
-
-    private static final Set<String> BLOCKING_INSTANCE_OWNERS = Set.of(
-            "java.io.InputStream",
-            "java.io.OutputStream",
-            "java.io.Reader",
-            "java.io.Writer",
-            "java.io.RandomAccessFile",
-            "java.net.HttpURLConnection",
-            "java.net.URLConnection",
-            "java.net.Socket",
-            "java.net.ServerSocket",
-            "java.sql.Statement",
-            "java.sql.PreparedStatement",
-            "java.sql.CallableStatement",
-            "java.util.concurrent.BlockingQueue"
-    );
-
     private final SymbolKeys symbols;
+    private final CallMatcher blockingMatcher;
+    private final CallMatcher nonBlockingMatcher;
+    private final CallMatcher sleepMatcher;
+    private final Set<String> wallClockZeroArgTypes;
+    private final CallMatcher wallClockCallMatcher;
+    private final SemanticModels.FqMatcher reactiveTypeMatcher;
+    private final SemanticModels.FqMatcher asyncCallbackMatcher;
+    private final SemanticModels.FqMatcher asyncHandlerMatcher;
+    private final Set<String> blockingOffloadMethods;
+    private final Set<String> blockingSchedulerMethods;
+    private final List<SchedulerToken> blockingSchedulerTokens;
+
+    AsyncAndTimeAnalyzer(SymbolKeys symbols, SemanticModels models) {
+        this.symbols = symbols;
+        var m = models != null ? models : SemanticModels.EMPTY;
+        this.blockingMatcher = CallMatcher.compile(m.blockingCalls());
+        this.nonBlockingMatcher = CallMatcher.compile(m.nonBlockingCalls());
+        this.sleepMatcher = CallMatcher.compile(m.sleepCalls());
+        var zeroArgTypes = new HashSet<String>();
+        var clockCalls = new ArrayList<String>();
+        for (var entry : m.wallClocks()) {
+            if (entry.indexOf('#') >= 0) {
+                clockCalls.add(entry);
+            } else {
+                zeroArgTypes.add(entry);
+            }
+        }
+        this.wallClockZeroArgTypes = Set.copyOf(zeroArgTypes);
+        this.wallClockCallMatcher = CallMatcher.compile(clockCalls);
+        this.reactiveTypeMatcher = SemanticModels.FqMatcher.compile(m.reactiveTypes());
+        this.asyncCallbackMatcher = SemanticModels.FqMatcher.compile(m.asyncCallbackOwners());
+        this.asyncHandlerMatcher = SemanticModels.FqMatcher.compile(m.asyncHandlerSupertypes());
+        this.blockingOffloadMethods = m.blockingOffloadMethods();
+        this.blockingSchedulerMethods = m.blockingSchedulerMethods();
+        this.blockingSchedulerTokens = m.blockingSchedulerTokens().stream()
+                .map(SchedulerToken::parse)
+                .toList();
+    }
+
+    private record SchedulerToken(String receiverSimpleName, String memberOrToken) {
+        static SchedulerToken parse(String raw) {
+            var dot = raw.indexOf('.');
+            if (dot > 0 && dot < raw.length() - 1) {
+                return new SchedulerToken(raw.substring(0, dot), raw.substring(dot + 1));
+            }
+            return new SchedulerToken(null, raw);
+        }
+    }
+
+    private record MethodRule(Set<String> exactMethods, List<String> methodPrefixes, boolean allMethods) {
+        boolean matchesMethod(String methodName) {
+            if (allMethods || exactMethods.contains(methodName)) {
+                return true;
+            }
+            for (var prefix : methodPrefixes) {
+                if (methodName.startsWith(prefix)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private record SubtypeRule(String superOwner, MethodRule rule) {}
+
+    private record CallMatcher(
+            Map<String, MethodRule> byOwner,
+            List<SubtypeRule> subtypeRules
+    ) {
+        static CallMatcher compile(Iterable<String> specs) {
+            var exactByOwner = new HashMap<String, Set<String>>();
+            var prefixByOwner = new HashMap<String, List<String>>();
+            var allByOwner = new HashSet<String>();
+            var allOwners = new HashSet<String>();
+
+            for (var raw : specs) {
+                var hash = raw.indexOf('#');
+                if (hash <= 0 || hash >= raw.length() - 1) {
+                    continue;
+                }
+                var owner = raw.substring(0, hash);
+                var method = raw.substring(hash + 1);
+                allOwners.add(owner);
+                if (method.equals("*")) {
+                    allByOwner.add(owner);
+                } else if (method.endsWith("*")) {
+                    prefixByOwner.computeIfAbsent(owner, k -> new ArrayList<>())
+                            .add(method.substring(0, method.length() - 1));
+                } else {
+                    exactByOwner.computeIfAbsent(owner, k -> new HashSet<>()).add(method);
+                }
+            }
+
+            var byOwner = new HashMap<String, MethodRule>();
+            var subtypeRules = new ArrayList<SubtypeRule>();
+            for (var owner : allOwners) {
+                var rule = new MethodRule(
+                        Set.copyOf(exactByOwner.getOrDefault(owner, Set.of())),
+                        List.copyOf(prefixByOwner.getOrDefault(owner, List.of())),
+                        allByOwner.contains(owner)
+                );
+                byOwner.put(owner, rule);
+                // Prefix rules (e.g. java.io.InputStream#read*, java.sql.Statement#execute*) also match subtypes.
+                if (!rule.methodPrefixes().isEmpty()) {
+                    subtypeRules.add(new SubtypeRule(owner, rule));
+                }
+            }
+            return new CallMatcher(byOwner, List.copyOf(subtypeRules));
+        }
+
+        boolean matchesDirect(String ownerFq, String methodName) {
+            var rule = byOwner.get(ownerFq);
+            return rule != null && rule.matchesMethod(methodName);
+        }
+
+        boolean matchesWithSubtypes(String ownerFq, String methodName, ExecutableElement ee, SymbolKeys symbols) {
+            if (matchesDirect(ownerFq, methodName)) {
+                return true;
+            }
+            if (subtypeRules.isEmpty() || !(ee.getEnclosingElement() instanceof TypeElement te)) {
+                return false;
+            }
+            var tm = te.asType();
+            for (var sr : subtypeRules) {
+                if (sr.rule().matchesMethod(methodName) && symbols.isSubtypeOf(tm, sr.superOwner())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
 
     TimeCallFact detectTimeCall(
             String fromDeclKey,
@@ -62,15 +165,13 @@ final class AsyncAndTimeAnalyzer {
     ) {
         var argCount = node.getArguments().size();
         TimeCallKind kind = null;
-        if ((ownerFq.equals("java.lang.Thread") || ownerFq.equals("java.util.concurrent.TimeUnit"))
-                && methodName.equals("sleep")) {
-            if (isZeroDurationArg(node.getArguments())) return null;
+        if (sleepMatcher.matchesDirect(ownerFq, methodName)) {
+            if (methodName.equals("sleep") && isZeroDurationArg(node.getArguments())) {
+                return null;
+            }
             kind = TimeCallKind.SLEEP;
-        } else if (ownerFq.equals("java.util.concurrent.locks.LockSupport")
-                && (methodName.equals("parkNanos") || methodName.equals("parkUntil"))) {
-            kind = TimeCallKind.SLEEP;
-        } else if ((WALL_CLOCK_TYPES.contains(ownerFq) && methodName.equals("now") && argCount == 0)
-                || (ownerFq.equals("java.lang.System") && methodName.equals("currentTimeMillis"))) {
+        } else if ((wallClockZeroArgTypes.contains(ownerFq) && methodName.equals("now") && argCount == 0)
+                || wallClockCallMatcher.matchesDirect(ownerFq, methodName)) {
             kind = TimeCallKind.WALL_CLOCK;
         }
         if (kind == null) return null;
@@ -229,14 +330,11 @@ final class AsyncAndTimeAnalyzer {
                         return true;
                     }
                     if (m.startsWith("assert")) {
-                        // Keep recall for assertDoesNotThrow(() -> { Thread.sleep(50); ... })
                         continue;
                     }
                 }
-                // Any other lambda callback (executors, HTTP stubs, lock callbacks, Mockito answers)
                 return true;
             } else if (leaf instanceof ClassTree ct && ct.getSimpleName().length() == 0) {
-                // Anonymous Runnable / Callable / Thread / callback
                 return true;
             } else if (leaf instanceof MethodTree) {
                 break;
@@ -271,49 +369,33 @@ final class AsyncAndTimeAnalyzer {
     }
 
     boolean isBlockingCall(String ownerFq, String methodName, ExecutableElement ee) {
-        if (ownerFq.equals("java.lang.Thread") && methodName.equals("sleep")) return true;
-        if (ownerFq.equals("java.util.concurrent.TimeUnit") && methodName.equals("sleep")) return true;
-        if (BLOCKING_STATIC_OWNERS.contains(ownerFq)) {
-            return !methodName.equals("exists") && !methodName.equals("isDirectory");
+        if (nonBlockingMatcher.matchesDirect(ownerFq, methodName)) {
+            return false;
         }
-        if (ownerFq.equals("java.util.concurrent.Future") && methodName.equals("get")) return true;
-        if (ownerFq.equals("java.util.concurrent.CompletableFuture") && (methodName.equals("get") || methodName.equals("join"))) return true;
-        if (ownerFq.equals("java.util.concurrent.CountDownLatch") && methodName.equals("await")) return true;
-        if (ownerFq.equals("java.util.concurrent.Semaphore") && methodName.equals("acquire")) return true;
-        if (ownerFq.equals("java.net.http.HttpClient") && methodName.equals("send")) return true;
-        if (BLOCKING_INSTANCE_OWNERS.contains(ownerFq)) {
-            return methodName.startsWith("read") || methodName.startsWith("write")
-                    || methodName.startsWith("execute") || methodName.equals("connect")
-                    || methodName.equals("accept") || methodName.equals("getResponseCode")
-                    || methodName.equals("getInputStream") || methodName.equals("take")
-                    || methodName.equals("put");
-        }
-        if (ee.getEnclosingElement() instanceof TypeElement te) {
-            var tm = te.asType();
-            if ((methodName.startsWith("read") || methodName.startsWith("write") || methodName.startsWith("execute"))
-                    && (symbols.isSubtypeOf(tm, "java.io.InputStream")
-                    || symbols.isSubtypeOf(tm, "java.io.OutputStream")
-                    || symbols.isSubtypeOf(tm, "java.io.Reader")
-                    || symbols.isSubtypeOf(tm, "java.io.Writer")
-                    || symbols.isSubtypeOf(tm, "java.sql.Statement"))) {
-                return true;
-            }
-        }
-        return false;
+        return blockingMatcher.matchesWithSubtypes(ownerFq, methodName, ee, symbols);
     }
 
-    private static AsyncContext detectReactiveType(String fqName) {
-        if (fqName.equals("reactor.core.publisher.Mono") || fqName.equals("reactor.core.publisher.Flux")) {
-            return AsyncContext.REACTOR;
+    private AsyncContext detectReactiveType(String fqName) {
+        if (!reactiveTypeMatcher.matches(fqName)) {
+            return null;
         }
+        return classifyAsyncContext(fqName);
+    }
+
+    private static AsyncContext classifyAsyncContext(String fqName) {
+        if (fqName.startsWith("reactor.")) return AsyncContext.REACTOR;
         if (fqName.startsWith("io.reactivex.")) return AsyncContext.RXJAVA;
         if (fqName.startsWith("io.smallrye.mutiny.")) return AsyncContext.MUTINY;
-        return null;
+        if (fqName.startsWith("io.netty.")) return AsyncContext.NETTY;
+        if (fqName.startsWith("io.vertx.")) return AsyncContext.VERTX;
+        return AsyncContext.ASYNC;
     }
 
     AsyncContext detectMethodAsyncContext(ExecutableElement ee, List<String> overridden) {
         for (var ov : overridden) {
-            if (ov.startsWith("io.netty.channel.")) return AsyncContext.NETTY;
+            if (asyncHandlerMatcher.matches(ov)) {
+                return classifyAsyncContext(ov);
+            }
         }
         return detectReactiveType(symbols.erasedTypeName(ee.getReturnType()));
     }
@@ -328,44 +410,50 @@ final class AsyncAndTimeAnalyzer {
                 return AsyncContext.COMPLETABLE_FUTURE;
             }
         }
-        if (ownerFq.startsWith("io.vertx.core.")) return AsyncContext.VERTX;
+        if (asyncCallbackMatcher.matches(ownerFq)) {
+            return classifyAsyncContext(ownerFq);
+        }
         return null;
     }
 
     boolean isBlockingSchedulerSwitch(String methodName, MethodInvocationTree node) {
-        if (methodName.equals("executeBlocking")) {
+        if (blockingOffloadMethods.contains(methodName)) {
             return true;
         }
-        if (methodName.equals("subscribeOn") || methodName.equals("publishOn")
-                || methodName.equals("runSubscriptionOn")) {
+        if (blockingSchedulerMethods.contains(methodName)) {
             return argsSpecifyBlockingScheduler(node.getArguments());
         }
         return false;
     }
 
-    private static boolean argsSpecifyBlockingScheduler(List<? extends ExpressionTree> args) {
-        if (args.isEmpty()) {
+    private boolean argsSpecifyBlockingScheduler(List<? extends ExpressionTree> args) {
+        if (args.isEmpty() || blockingSchedulerTokens.isEmpty()) {
             return false;
         }
         return new TreePredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
-                var name = node.getName();
-                return name.length() >= 14 && name.toString().contains("boundedElastic") ? markFound() : null;
+                var name = node.getName().toString();
+                for (var tok : blockingSchedulerTokens) {
+                    if (tok.receiverSimpleName() == null && name.contains(tok.memberOrToken())) {
+                        return markFound();
+                    }
+                }
+                return null;
             }
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                var name = node.getIdentifier();
-                if (name.length() >= 14 && name.toString().contains("boundedElastic")) {
-                    return markFound();
-                }
-                if (name.contentEquals("io") && endsWithName(node.getExpression(), "Schedulers")) {
-                    return markFound();
-                }
-                if (name.contentEquals("getDefaultWorkerPool")
-                        && endsWithName(node.getExpression(), "Infrastructure")) {
-                    return markFound();
+                var name = node.getIdentifier().toString();
+                for (var tok : blockingSchedulerTokens) {
+                    if (tok.receiverSimpleName() == null) {
+                        if (name.contains(tok.memberOrToken())) {
+                            return markFound();
+                        }
+                    } else if (name.equals(tok.memberOrToken())
+                            && endsWithName(node.getExpression(), tok.receiverSimpleName())) {
+                        return markFound();
+                    }
                 }
                 return super.visitMemberSelect(node, p);
             }

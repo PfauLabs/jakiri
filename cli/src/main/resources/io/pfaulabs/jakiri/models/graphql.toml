@@ -1,0 +1,33 @@
+[library]
+name = "graphql"
+
+[roots]
+entry_annotations = [
+    "org.springframework.graphql.data.method.annotation.QueryMapping",
+    "org.springframework.graphql.data.method.annotation.MutationMapping",
+    "org.springframework.graphql.data.method.annotation.SubscriptionMapping",
+    "org.springframework.graphql.data.method.annotation.SchemaMapping",
+    "org.springframework.graphql.data.method.annotation.BatchMapping",
+    "org.springframework.graphql.data.method.annotation.GraphQlExceptionHandler",
+    "com.netflix.graphql.dgs.DgsComponent",
+    "com.netflix.graphql.dgs.DgsQuery",
+    "com.netflix.graphql.dgs.DgsMutation",
+    "com.netflix.graphql.dgs.DgsSubscription",
+    "com.netflix.graphql.dgs.DgsData",
+    "com.netflix.graphql.dgs.DgsDataLoader",
+    "com.netflix.graphql.dgs.DgsScalar",
+    "com.netflix.graphql.dgs.DgsDirective",
+    "com.netflix.graphql.dgs.DgsCodeRegistry",
+    "com.netflix.graphql.dgs.DgsEntityFetcher",
+]
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.graphql.data.method.annotation.Argument",
+    "org.springframework.graphql.data.method.annotation.Arguments",
+    "com.netflix.graphql.dgs.InputArgument",
+]
+instantiated_supertypes = [
+    "graphql.schema.DataFetcher",
+    "graphql.schema.Coercing",
+]

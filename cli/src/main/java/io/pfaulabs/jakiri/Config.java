@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.Configuration;
+import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
@@ -152,6 +153,8 @@ final class Config {
                 throw new ToolError(source + ": invalid glob `" + glob + "` in exclude_paths: " + e.getMessage(), e);
             }
         }
+        LibraryModels.MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
+        LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
     }
 
     private static void validateProfile(String profile, String source) {

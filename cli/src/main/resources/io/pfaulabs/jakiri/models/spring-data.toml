@@ -1,0 +1,55 @@
+[library]
+name = "spring-data"
+artifacts = ["org.springframework.data:*"]
+jar_prefixes = ["spring-data-"]
+
+[roots]
+entry_annotations = [
+    "org.springframework.data.mongodb.core.mapping.Document",
+    "org.springframework.data.neo4j.core.schema.Node",
+    "org.springframework.data.redis.core.RedisHash",
+    "org.springframework.data.relational.core.mapping.Table",
+    "org.springframework.data.elasticsearch.annotations.Document",
+    "org.springframework.data.cassandra.core.mapping.Table",
+]
+binding_annotations = [
+    "org.springframework.data.annotation.Id",
+    "org.springframework.data.annotation.Version",
+    "org.springframework.data.annotation.CreatedDate",
+    "org.springframework.data.annotation.LastModifiedDate",
+    "org.springframework.data.annotation.CreatedBy",
+    "org.springframework.data.annotation.LastModifiedBy",
+    "org.springframework.data.annotation.PersistenceCreator",
+    "org.springframework.data.annotation.PersistenceConstructor",
+    "org.springframework.data.mongodb.core.mapping.Field",
+    "org.springframework.data.mongodb.core.mapping.DBRef",
+    "org.springframework.data.mongodb.core.mapping.DocumentReference",
+    "org.springframework.data.mongodb.core.index.Indexed",
+    "org.springframework.data.elasticsearch.annotations.Field",
+    "org.springframework.data.relational.core.mapping.Column",
+    "org.springframework.data.relational.core.mapping.MappedCollection",
+    "org.springframework.data.cassandra.core.mapping.Column",
+    "org.springframework.data.cassandra.core.mapping.PrimaryKey",
+    "org.springframework.data.jpa.repository.Query",
+    "org.springframework.data.jpa.repository.Modifying",
+    "org.springframework.data.jpa.repository.EntityGraph",
+    "org.springframework.data.jdbc.repository.query.Query",
+    "org.springframework.data.jdbc.repository.query.Modifying",
+    "org.springframework.data.mongodb.repository.Query",
+]
+entry_supertypes = [
+    "org.springframework.data.repository.Repository",
+]
+
+[reflection]
+reflective_serializer = true
+
+[boilerplate]
+entity_annotations = [
+    "org.springframework.data.mongodb.core.mapping.Document",
+    "org.springframework.data.neo4j.core.schema.Node",
+    "org.springframework.data.redis.core.RedisHash",
+    "org.springframework.data.relational.core.mapping.Table",
+    "org.springframework.data.elasticsearch.annotations.Document",
+    "org.springframework.data.cassandra.core.mapping.Table",
+]

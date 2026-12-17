@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Declarative **Library Models** (32 built-in `models/*.toml` presets covering JDK, Spring/Web/Data/AI, Kora, Jakarta EE, Micronaut, Quarkus, Vaadin, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables) replacing scattered framework hardcodes across `:semantic` and `:cli`.
+- Positive allowlist root and member-binding classification (`[models.roots]` `entry_annotations`, `binding_annotations`, `entry_supertypes`) replacing the old unknown-annotation blacklist, with actionable `jakiri.toml` model hints in `unwired-code` and `write-only-state` diagnostics whenever an unrecognized custom annotation appears.
+- User-extensible library models via `jakiri.toml` (`disable_models`, `[models] files = [...]`, inline `[models.*]` tables) and Gradle `jakiri { modelsFiles; disableModels; metaAnnotations }` DSL, with hybrid activation (unit-wide `reflective_serializer` / `di_container` flags match resolved Gradle `ModuleComponentIdentifier` coordinates; exact FQCN rules work across fat/shaded JARs unless disabled).
+- Configurable transitive meta-annotation resolution (`meta_annotations = "all" | "project" | "off"`, default `"all"`) so custom composed annotations (e.g. `@AppService` meta-annotated with `@Service`, or `@CustomQueryMap` meta-annotated with `@SpringQueryMap`) automatically inherit matching library model semantics without invalidating the `javac` unit cache.
+
 ### Fixed
 
 - Exempt fields of types (including superclasses, subtypes, and nested DTO fields) passed to reflectively-read parameter annotations such as Feign `@QueryMap`, Spring Cloud `@SpringQueryMap`, `@RequestBody`, `@ModelAttribute`, `@BeanParam`, and Retrofit/Micronaut payload annotations from `write-only-state` (#19).

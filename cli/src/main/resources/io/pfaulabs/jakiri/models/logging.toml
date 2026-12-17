@@ -1,0 +1,15 @@
+[library]
+name = "logging"
+
+[boilerplate]
+resource_types = [
+    "org.slf4j.Logger",
+    "ch.qos.logback.classic.Logger",
+    "ch.qos.logback.classic.LoggerContext",
+    "org.apache.logging.log4j.Logger",
+    "org.apache.log4j.Logger",
+    "org.apache.commons.logging.Log",
+    "org.jboss.logging.Logger",
+    "com.google.common.flogger.FluentLogger",
+    "org.tinylog.TaggedLogger",
+]

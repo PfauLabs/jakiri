@@ -48,7 +48,7 @@ public final class UnusedContractMemberRule {
                 || !program.isLive(iface.key())
                 || program.isExternalApi(entry)
                 || program.mockedTypeFqNames.contains(iface.fqName())
-                || isSerializedInterface(entry)
+                || isSerializedInterface(program, entry)
                 || (!ext.scannedOtherBytecode() && ext.otherLangIdentifiers().contains(iface.name()))) {
             return;
         }
@@ -251,8 +251,8 @@ public final class UnusedContractMemberRule {
         }
     }
 
-    private static boolean isSerializedInterface(DeclEntry entry) {
-        if (!entry.unit().hasReflectiveSerializer()) return false;
+    private static boolean isSerializedInterface(Program program, DeclEntry entry) {
+        if (!program.hasReflectiveSerializer(entry.unit())) return false;
         for (var a : entry.decl().annotations()) {
             if (a.fqName().startsWith("com.fasterxml.jackson.") || a.fqName().startsWith("com.google.gson.")) {
                 return true;

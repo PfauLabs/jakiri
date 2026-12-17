@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -22,18 +21,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class InertConfigFieldRule {
-    private static final Set<String> PROPERTY_REF_ANNOTATIONS = Set.of(
-            "io.micronaut.context.annotation.Requires",
-            "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty",
-            "org.springframework.beans.factory.annotation.Value",
-            "io.micronaut.context.annotation.Value",
-            "io.micronaut.context.annotation.Property",
-            "org.eclipse.microprofile.config.inject.ConfigProperty",
-            "io.micronaut.scheduling.annotation.Scheduled",
-            "org.springframework.scheduling.annotation.Scheduled"
-    );
-
-
     public static List<Finding.Item> check(Program program) {
         var candidates = collectCandidateConfigFields(program);
         if (candidates.isEmpty()) {
@@ -72,12 +59,7 @@ public final class InertConfigFieldRule {
     }
 
     private static List<DeclEntry> collectCandidateConfigFields(Program program) {
-        var configClasses = new TreeSet<String>();
-        for (var u : program.facts.units()) {
-            if (!u.isTest() && !u.configClassFqNames().isEmpty()) {
-                configClasses.addAll(u.configClassFqNames());
-            }
-        }
+        var configClasses = program.configClassFqNames;
         if (configClasses.isEmpty()) {
             return List.of();
         }
@@ -97,7 +79,6 @@ public final class InertConfigFieldRule {
                 if ((d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT)
                         || d.isStatic()
                         || d.ownerFqName() == null
-                        || !entry.unit().configClassFqNames().contains(d.ownerFqName())
                         || !entry.equals(program.declsByKey.get(d.key()))
                         || !seenKeys.add(d.key())) {
                     continue;
@@ -153,10 +134,14 @@ public final class InertConfigFieldRule {
     }
 
     private static Set<String> collectReferencedPropertyKeys(Program program) {
+        var propRefAnnos = program.models.config().propertyRefAnnotations();
+        if (propRefAnnos.isEmpty()) {
+            return Set.of();
+        }
         var keys = new HashSet<String>();
         for (var entry : program.declsByKey.values()) {
             for (var a : entry.decl().annotations()) {
-                if (PROPERTY_REF_ANNOTATIONS.contains(a.fqName())) {
+                if (program.annotationMatchesAny(a, propRefAnnos)) {
                     var args = a.stringArgs();
                     for (var arg : args) {
                         keys.add(arg.toLowerCase(Locale.ROOT));

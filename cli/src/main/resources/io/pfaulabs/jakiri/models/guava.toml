@@ -1,0 +1,24 @@
+[library]
+name = "guava"
+
+[roots]
+entry_annotations = [
+    "com.google.common.eventbus.Subscribe",
+]
+
+[boilerplate]
+resource_types = [
+    "com.google.common.cache.Cache",
+    "com.google.common.cache.LoadingCache",
+]
+
+[async]
+blocking_calls = [
+    "com.google.common.util.concurrent.Uninterruptibles#sleepUninterruptibly",
+    "com.google.common.util.concurrent.Uninterruptibles#getUninterruptibly",
+]
+
+[time_in_test]
+sleep = [
+    "com.google.common.util.concurrent.Uninterruptibles#sleepUninterruptibly",
+]

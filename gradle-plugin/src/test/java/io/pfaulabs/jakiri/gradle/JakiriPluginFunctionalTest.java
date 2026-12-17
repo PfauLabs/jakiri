@@ -137,6 +137,68 @@ final class JakiriPluginFunctionalTest {
         assertThat(passed.getOutput()).contains("jakiri: no findings");
     }
 
+    @Test
+    void modelsFilesDisableModelsAndMetaAnnotationsWorkWithIsolatedProjects(@TempDir Path projectDir) throws IOException {
+        Files.writeString(projectDir.resolve("custom-models.toml"), """
+                [reflection]
+                payload_param_annotations = ["sample.InternalQuery"]
+                """);
+        Files.writeString(projectDir.resolve("settings.gradle.kts"), """
+                plugins {
+                    id("io.pfaulabs.jakiri")
+                }
+                rootProject.name = "models-sample"
+                include(":app")
+                jakiri {
+                    profile.set("slop")
+                    modelsFiles.add("custom-models.toml")
+                    disableModels.add("hibernate")
+                    metaAnnotations.set("project")
+                }
+                """);
+        var appDir = projectDir.resolve("app");
+        Files.createDirectories(appDir.resolve("src/main/java/sample"));
+        Files.writeString(appDir.resolve("build.gradle.kts"), """
+                plugins {
+                    java
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/main/java/sample/Main.java"), """
+                package sample;
+                import java.lang.annotation.*;
+
+                @Retention(RetentionPolicy.RUNTIME)
+                @Target({ElementType.PARAMETER, ElementType.ANNOTATION_TYPE})
+                @interface InternalQuery {}
+
+                @Retention(RetentionPolicy.RUNTIME)
+                @Target(ElementType.PARAMETER)
+                @InternalQuery
+                @interface WrappedQuery {}
+
+                class Filter {
+                    private String status;
+                    Filter(String status) { this.status = status; }
+                }
+
+                public class Main {
+                    public static void main(String[] args) {
+                        send(new Filter("OK"));
+                    }
+                    static void send(@WrappedQuery Filter f) {
+                        System.out.println(f.getClass().getName());
+                    }
+                }
+                """);
+
+        var result = runner(projectDir, CHECK_ARGS).build();
+        assertThat(result.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(result.getOutput()).contains("jakiri: no findings");
+    }
+
     private static GradleRunner runner(Path projectDir, String... args) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

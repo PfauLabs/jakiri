@@ -1,0 +1,43 @@
+[library]
+name = "dagger-guice"
+artifacts = [
+    "com.google.dagger:*",
+    "com.google.inject:guice",
+]
+jar_prefixes = [
+    "dagger-",
+    "guice-",
+]
+
+[roots]
+di_container = true
+entry_annotations = [
+    "dagger.Module",
+    "dagger.Component",
+    "dagger.Subcomponent",
+    "dagger.hilt.android.AndroidEntryPoint",
+    "dagger.hilt.android.HiltAndroidApp",
+    "dagger.hilt.android.lifecycle.HiltViewModel",
+    "dagger.hilt.InstallIn",
+    "dagger.hilt.EntryPoint",
+]
+binding_annotations = [
+    "dagger.Provides",
+    "dagger.Binds",
+    "dagger.BindsInstance",
+    "dagger.BindsOptionalOf",
+    "dagger.multibindings.*",
+    "dagger.hilt.android.testing.BindValue",
+    "com.google.inject.Provides",
+    "com.google.inject.Inject",
+]
+entry_supertypes = [
+    "com.google.inject.Module",
+    "com.google.inject.AbstractModule",
+]
+
+[boilerplate]
+bean_annotations = [
+    "dagger.Module",
+    "dagger.Component",
+]

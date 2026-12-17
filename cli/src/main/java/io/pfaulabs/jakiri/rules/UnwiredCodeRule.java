@@ -64,12 +64,23 @@ public final class UnwiredCodeRule {
                     d.pos(),
                     evidence,
                     "delete `" + d.name() + "` or wire it from a live caller",
-                    "called via reflection, DI container, or external consumer not visible in this Gradle build — suppress with `"
-                            + rule.suppression() + "`",
+                    legitIf(program, d, rule),
                     new Finding.DeleteDecl(d.key())
             ));
         }
 
         return findings;
+    }
+
+    private static String legitIf(Program program, DeclFact d, Rules.Rule rule) {
+        var customAnnos = program.customAnnotations(d);
+        if (!customAnnos.isEmpty()) {
+            var quoted = String.join(", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
+            var key = Program.isTypeDecl(d.kind()) ? "entry_annotations" : "binding_annotations";
+            return "invoked by a custom framework annotation (" + quoted + ") — add it to `[models.roots] "
+                    + key + "` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
+        }
+        return "called via reflection, DI container, or external consumer not visible in this Gradle build — suppress with `"
+                + rule.suppression() + "`";
     }
 }

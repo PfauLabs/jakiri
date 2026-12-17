@@ -17,6 +17,27 @@ application {
     applicationName = "jakiri"
 }
 
+val modelIndex = tasks.register("generateModelIndex") {
+    val modelsDir = layout.projectDirectory.dir("src/main/resources/io/pfaulabs/jakiri/models")
+    val outDir = layout.buildDirectory.dir("generated-resources/models")
+    inputs.dir(modelsDir)
+    outputs.dir(outDir)
+    doLast {
+        val names = modelsDir.asFile.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".toml") }
+            ?.map { it.name }
+            ?.sorted()
+            ?: emptyList()
+        val indexFile = outDir.get().file("io/pfaulabs/jakiri/models/index.txt").asFile
+        indexFile.parentFile.mkdirs()
+        indexFile.writeText(names.joinToString("\n") + if (names.isNotEmpty()) "\n" else "")
+    }
+}
+
+sourceSets.named("main") {
+    resources.srcDir(modelIndex)
+}
+
 tasks.processResources {
     val ver = project.version.toString()
     inputs.property("version", ver)

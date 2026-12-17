@@ -1,0 +1,63 @@
+[library]
+name = "messaging-cache"
+
+[roots]
+entry_annotations = [
+    "org.springframework.kafka.annotation.KafkaListener",
+    "org.springframework.kafka.annotation.KafkaHandler",
+    "org.springframework.amqp.rabbit.annotation.RabbitListener",
+    "org.springframework.amqp.rabbit.annotation.RabbitHandler",
+    "org.springframework.jms.annotation.JmsListener",
+    "io.awspring.cloud.sqs.annotation.SqsListener",
+    "org.springframework.pulsar.annotation.PulsarListener",
+    "io.temporal.workflow.WorkflowInterface",
+    "io.temporal.workflow.WorkflowMethod",
+    "io.temporal.workflow.SignalMethod",
+    "io.temporal.workflow.QueryMethod",
+    "io.temporal.workflow.UpdateMethod",
+    "io.temporal.activity.ActivityInterface",
+    "io.temporal.activity.ActivityMethod",
+    "org.axonframework.spring.stereotype.Aggregate",
+    "org.axonframework.commandhandling.CommandHandler",
+    "org.axonframework.eventsourcing.EventSourcingHandler",
+    "org.axonframework.eventhandling.EventHandler",
+    "org.axonframework.queryhandling.QueryHandler",
+    "org.axonframework.spring.stereotype.Saga",
+    "org.axonframework.modelling.saga.SagaEventHandler",
+    "org.axonframework.modelling.saga.StartSaga",
+    "org.axonframework.modelling.saga.EndSaga",
+    "org.axonframework.deadline.annotation.DeadlineHandler",
+    "org.apache.camel.Handler",
+    "org.apache.camel.Consume",
+    "org.apache.camel.Produce",
+    "org.greenrobot.eventbus.Subscribe",
+]
+entry_supertypes = [
+    "org.quartz.Job",
+    "org.apache.camel.builder.RouteBuilder",
+    "org.apache.camel.Processor",
+]
+
+[reflection]
+instantiated_supertypes = [
+    "org.apache.kafka.common.serialization.Serializer",
+    "org.apache.kafka.common.serialization.Deserializer",
+    "org.apache.kafka.clients.producer.ProducerInterceptor",
+    "org.apache.kafka.clients.consumer.ConsumerInterceptor",
+    "org.quartz.Job",
+]
+
+[boilerplate]
+resource_types = [
+    "org.apache.kafka.clients.producer.KafkaProducer",
+    "org.apache.kafka.clients.consumer.KafkaConsumer",
+    "redis.clients.jedis.Jedis",
+    "redis.clients.jedis.JedisPooled",
+]
+
+[async]
+blocking_calls = [
+    "org.apache.kafka.clients.consumer.Consumer#poll",
+    "org.apache.kafka.clients.producer.Producer#flush",
+    "io.lettuce.core.api.sync.RedisCommands#*",
+]

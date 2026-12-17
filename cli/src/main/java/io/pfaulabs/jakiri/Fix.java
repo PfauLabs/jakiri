@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.FixEdits.DraftResult;
@@ -75,9 +76,10 @@ final class Fix {
             requireCleanTree(projectRoot);
         }
 
-        var session = JavacExtractor.openSession(model);
+        var models = LibraryModels.resolve(projectRoot, config);
+        var session = JavacExtractor.openSession(model, models.semanticModels());
         var initial = Analyzer.analyzeFacts(
-                session.initialFacts(), config, selectedRules, baselineFingerprints
+                session.initialFacts(), models, config, selectedRules, baselineFingerprints
         );
 
         var fileCache = new TreeMap<String, SourceFile>();
@@ -103,7 +105,7 @@ final class Fix {
         // Re-analyze final state via incremental session (overrides + deletedFiles match disk after writing)
         var after = Analyzer.analyzeFacts(
                 session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
-                config, selectedRules, baselineFingerprints
+                models, config, selectedRules, baselineFingerprints
         );
         return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report());
     }

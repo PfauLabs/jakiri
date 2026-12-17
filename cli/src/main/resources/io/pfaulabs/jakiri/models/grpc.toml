@@ -1,0 +1,24 @@
+[library]
+name = "grpc"
+
+[roots]
+entry_annotations = [
+    "net.devh.boot.grpc.server.service.GrpcService",
+    "org.springframework.grpc.server.service.GrpcService",
+]
+entry_supertypes = [
+    "io.grpc.BindableService",
+    "io.grpc.ServerInterceptor",
+    "io.grpc.ClientInterceptor",
+]
+
+[boilerplate]
+resource_types = [
+    "io.grpc.ManagedChannel",
+]
+
+[async]
+blocking_calls = [
+    "io.grpc.stub.ClientCalls#blockingUnaryCall",
+    "io.grpc.stub.ClientCalls#blockingServerStreamingCall",
+]

@@ -1,0 +1,21 @@
+[library]
+name = "static-analysis"
+
+[roots]
+entry_annotations = [
+    "com.google.auto.service.AutoService",
+    "com.google.errorprone.BugPattern",
+]
+binding_annotations = [
+    "org.immutables.value.Value.Check",
+    "org.immutables.value.Value.Default",
+    "org.immutables.value.Value.Derived",
+    "org.immutables.value.Value.Lazy",
+    "com.google.auto.value.AutoValue.Builder",
+]
+
+[boilerplate]
+bean_annotations = [
+    "com.google.auto.value.AutoValue",
+    "org.immutables.value.Value.Immutable",
+]

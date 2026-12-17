@@ -137,12 +137,10 @@ final class ClassBoilerplateAnalyzer {
 
         var fieldName = ve.getSimpleName().toString();
         var fieldLombok = new TreeSet<String>();
-        var fieldOther = new TreeSet<String>();
         var nonNull = false;
         for (var a : annos) {
             if (NON_NULL_SIMPLE_NAMES.contains(a.simpleName())) nonNull = true;
             if (a.fqName().startsWith("lombok.")) fieldLombok.add(a.simpleName());
-            else fieldOther.add(a.fqName());
         }
         var isFinal = ve.getModifiers().contains(Modifier.FINAL);
         var hasInit = vt.getInitializer() != null;
@@ -153,7 +151,7 @@ final class ClassBoilerplateAnalyzer {
                 SymbolKeys.visibilityOf(ve.getModifiers()), isFinal,
                 ve.getModifiers().contains(Modifier.VOLATILE),
                 ve.getModifiers().contains(Modifier.TRANSIENT),
-                hasInit, fieldLombok, fieldOther
+                hasInit, fieldLombok
         ));
         scan.instanceFieldEls.put(fieldName, ve);
     }
