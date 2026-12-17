@@ -77,8 +77,9 @@ public final class SingleImplAbstractionRule {
         }
         var soleImplFq = impls.iterator().next();
         var implEntry = program.declsByKey.get(soleImplFq);
-        // Skip abstract/interface partial hierarchies or cross-module dependency-inversion ports
+        // Skip abstract/interface partial hierarchies, generated impls, or cross-module dependency-inversion ports
         if (implEntry != null && (implEntry.decl().isAbstract()
+                || implEntry.decl().isGenerated()
                 || implEntry.decl().kind() == DeclKind.INTERFACE
                 || !implEntry.unit().projectPath().equals(entry.unit().projectPath()))) {
             return null;

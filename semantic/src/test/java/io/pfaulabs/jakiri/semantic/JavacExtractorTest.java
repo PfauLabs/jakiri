@@ -624,5 +624,142 @@ final class JavacExtractorTest {
                 assertThat(recurseAll).containsExactly("RootClass", "a.A1", "a.b.B1", "a.b.c.C1", "a.bc.BC1");
             }
         }
+
+        @Test
+        void extractsAnnotationProcessorGeneratedCompilationUnitsAndTheirReferences(@TempDir Path root) throws IOException {
+            var apJar = buildMapperApJar(root.resolve("ap-build"));
+
+            var src = root.resolve("src/main/java");
+            Files.createDirectories(src.resolve("demo/mapper"));
+            Files.createDirectories(src.resolve("demo/dto"));
+            Files.writeString(src.resolve("demo/dto/RowDto.java"), """
+                    package demo.dto;
+                    public record RowDto(String userLogin, String realmId) {}
+                    """);
+            Files.writeString(src.resolve("demo/mapper/DemoMapper.java"), """
+                    package demo.mapper;
+                    import java.lang.annotation.Retention;
+                    import java.lang.annotation.RetentionPolicy;
+                    @Retention(RetentionPolicy.CLASS)
+                    public @interface DemoMapper {}
+                    """);
+            Files.writeString(src.resolve("demo/mapper/GrantRepairCandidateMapper.java"), """
+                    package demo.mapper;
+                    import demo.dto.RowDto;
+                    @DemoMapper
+                    public interface GrantRepairCandidateMapper {
+                        RowDto toRow(GrantRepairCandidateProjection projection);
+
+                        interface GrantRepairCandidateProjection {
+                            String getUserLogin();
+                            String getRealmId();
+                        }
+                    }
+                    """);
+
+            var unit = new UnitModel(
+                    ":/main", ":", "main", false, false,
+                    List.of(src), List.of(), List.of(), List.of(), List.of(),
+                    List.of(), List.of(apJar), List.of(),
+                    21, "21", "21", "UTF-8", List.of()
+            );
+            var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
+
+            var facts = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null));
+            var uf = facts.units().get(0);
+
+            assertThat(uf.files())
+                    .anySatisfy(f -> {
+                        assertThat(f.path()).isEqualTo("generated/demo/mapper/GrantRepairCandidateMapperImpl.java");
+                        assertThat(f.isGenerated()).isTrue();
+                    });
+            assertThat(uf.declarations())
+                    .anySatisfy(d -> {
+                        assertThat(d.key()).isEqualTo("demo.mapper.GrantRepairCandidateMapperImpl");
+                        assertThat(d.isGenerated()).isTrue();
+                    });
+            assertThat(uf.references())
+                    .anySatisfy(r -> {
+                        assertThat(r.kind()).isEqualTo(RefKind.CALL);
+                        assertThat(r.fromDeclKey()).startsWith("demo.mapper.GrantRepairCandidateMapperImpl#toRow(");
+                        assertThat(r.targetKey()).isEqualTo(
+                                "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getUserLogin()");
+                    })
+                    .anySatisfy(r -> {
+                        assertThat(r.kind()).isEqualTo(RefKind.CALL);
+                        assertThat(r.targetKey()).isEqualTo(
+                                "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getRealmId()");
+                    });
+            // Generated glue files must never contribute synthetic package dependencies
+            assertThat(uf.packageDeps())
+                    .noneMatch(pd -> pd.file().startsWith("generated/"));
+        }
+
+        private Path buildMapperApJar(Path workDir) throws IOException {
+            var apSrc = workDir.resolve("src");
+            var apClasses = workDir.resolve("classes");
+            Files.createDirectories(apSrc.resolve("testap"));
+            Files.createDirectories(apClasses);
+            var apJava = apSrc.resolve("testap/MiniMapperProcessor.java");
+            Files.writeString(apJava, """
+                    package testap;
+                    import java.io.IOException;
+                    import java.util.Set;
+                    import javax.annotation.processing.AbstractProcessor;
+                    import javax.annotation.processing.RoundEnvironment;
+                    import javax.annotation.processing.SupportedAnnotationTypes;
+                    import javax.annotation.processing.SupportedSourceVersion;
+                    import javax.lang.model.SourceVersion;
+                    import javax.lang.model.element.TypeElement;
+                    @SupportedAnnotationTypes("demo.mapper.DemoMapper")
+                    @SupportedSourceVersion(SourceVersion.RELEASE_21)
+                    public class MiniMapperProcessor extends AbstractProcessor {
+                        private boolean generated;
+                        @Override
+                        public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+                            if (generated || annotations.isEmpty()) return false;
+                            generated = true;
+                            try {
+                                var f = processingEnv.getFiler().createSourceFile(
+                                        "demo.mapper.GrantRepairCandidateMapperImpl");
+                                try (var w = f.openWriter()) {
+                                    w.write(\"""
+                                            package demo.mapper;
+                                            import demo.dto.RowDto;
+                                            public class GrantRepairCandidateMapperImpl implements GrantRepairCandidateMapper {
+                                                @Override
+                                                public RowDto toRow(GrantRepairCandidateProjection p) {
+                                                    return new RowDto(p.getUserLogin(), p.getRealmId());
+                                                }
+                                            }
+                                            \""");
+                                }
+                            } catch (IOException e) {
+                                throw new RuntimeException(e);
+                            }
+                            return true;
+                        }
+                    }
+                    """);
+            var compiler = ToolProvider.getSystemJavaCompiler();
+            try (var fm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
+                var ok = compiler.getTask(
+                        null, fm, null, List.of("-d", apClasses.toString(), "--release", "21"),
+                        null, fm.getJavaFileObjects(apJava)
+                ).call();
+                assertThat(ok).isTrue();
+            }
+            var jar = workDir.resolve("mini-mapper-ap.jar");
+            try (var zos = new ZipOutputStream(Files.newOutputStream(jar))) {
+                zos.putNextEntry(new ZipEntry("META-INF/services/javax.annotation.processing.Processor"));
+                zos.write("testap.MiniMapperProcessor\n".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+                var cls = apClasses.resolve("testap/MiniMapperProcessor.class");
+                zos.putNextEntry(new ZipEntry("testap/MiniMapperProcessor.class"));
+                zos.write(Files.readAllBytes(cls));
+                zos.closeEntry();
+            }
+            return jar;
+        }
     }
 }

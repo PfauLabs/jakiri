@@ -1,6 +1,9 @@
 package io.pfaulabs.jakiri.semantic;
 
+import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.util.JavacTask;
+import com.sun.source.util.TaskEvent;
+import com.sun.source.util.TaskListener;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
@@ -555,6 +558,21 @@ final class JavacBatchRunner {
                     java.io.Writer.nullWriter(), fm, diagnostics, opts.options(), null, compilationUnits
             );
 
+            var analyzedCus = new TreeMap<String, CompilationUnitTree>();
+            if (req.extractFacts()) {
+                task.addTaskListener(new TaskListener() {
+                    @Override
+                    public void finished(TaskEvent e) {
+                        if (e.getKind() == TaskEvent.Kind.ANALYZE && e.getCompilationUnit() != null) {
+                            var cu = e.getCompilationUnit();
+                            if (cu.getSourceFile() != null) {
+                                analyzedCus.put(cu.getSourceFile().toUri().toString(), cu);
+                            }
+                        }
+                    }
+                });
+            }
+
             var parsed = task.parse();
             task.analyze();
 
@@ -567,7 +585,7 @@ final class JavacBatchRunner {
 
             // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
             var extracted = req.extractFacts()
-                    ? extractUnitFacts(unit, unitSources, task, parsed)
+                    ? extractUnitFacts(unit, unitSources, task, parsed, analyzedCus)
                     : new ExtractedUnit(null, Set.of());
 
             Map<String, byte[]> bytecode = Map.of();
@@ -614,11 +632,22 @@ final class JavacBatchRunner {
             UnitModel unit,
             UnitSources unitSources,
             JavacTask task,
-            Iterable<? extends com.sun.source.tree.CompilationUnitTree> parsed
+            Iterable<? extends CompilationUnitTree> parsed,
+            Map<String, CompilationUnitTree> analyzedCus
     ) {
         var byUri = new TreeMap<String, SourceEntry>();
         for (var se : unitSources.all()) {
             byUri.put(se.fileObject().toUri().toString(), se);
+        }
+
+        // Start with final-round attributed CUs (which include annotation-processor generated files
+        // such as MapStruct *MapperImpl), then retain any parsed CUs that emitted no ANALYZE event
+        // (e.g., empty files or package-info.java).
+        var allCus = new TreeMap<String, CompilationUnitTree>(analyzedCus);
+        for (var cu : parsed) {
+            if (cu.getSourceFile() != null) {
+                allCus.putIfAbsent(cu.getSourceFile().toUri().toString(), cu);
+            }
         }
 
         var extractor = new AstExtractor(Trees.instance(task), task.getElements(), task.getTypes());
@@ -627,13 +656,16 @@ final class JavacBatchRunner {
             JavacOptions.parseDeferredModuleInfo(unitSources.moduleInfos(), collector);
         }
 
-        for (var cu : parsed) {
-            var se = byUri.get(cu.getSourceFile().toUri().toString());
+        for (var entry : allCus.entrySet()) {
+            var cu = entry.getValue();
+            var se = byUri.get(entry.getKey());
             if (se != null) {
                 extractor.extractFile(cu, se.relPath(), se.content(), unit.isTest(), se.generated(), collector);
             } else {
                 var genContent = readCharContentSafe(cu.getSourceFile());
-                extractor.extractFile(cu, "generated/" + cu.getSourceFile().getName(), genContent, unit.isTest(), true, collector);
+                extractor.extractFile(
+                        cu, generatedRelPath(cu.getSourceFile()), genContent, unit.isTest(), true, collector
+                );
             }
         }
 
@@ -760,10 +792,30 @@ final class JavacBatchRunner {
         return new TopoResult(result, hasCycle);
     }
 
+    private static String generatedRelPath(JavaFileObject jfo) {
+        var name = jfo.getName().replace('\\', '/');
+        var marker = "/jakiri-mem/generated/";
+        var idx = name.indexOf(marker);
+        if (idx >= 0) {
+            return "generated/" + name.substring(idx + marker.length());
+        }
+        while (name.startsWith("/")) {
+            name = name.substring(1);
+        }
+        return name.startsWith("generated/") ? name : "generated/" + name;
+    }
+
     private static String readCharContentSafe(JavaFileObject jfo) {
         try {
             CharSequence cs = jfo.getCharContent(true);
-            return cs == null ? "" : cs.toString();
+            if (cs == null) {
+                return "";
+            }
+            var content = cs.toString();
+            if (content.indexOf('\r') >= 0 && content.contains("\r\n")) {
+                content = content.replace("\r\n", "\n");
+            }
+            return content;
         } catch (IOException ignored) {
             return "";
         }

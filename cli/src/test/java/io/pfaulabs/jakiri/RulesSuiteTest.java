@@ -1236,4 +1236,207 @@ final class RulesSuiteTest {
         assertThat(analyzeSingleProject(dir.resolve("spring-uw"), springFiles, Map.of(), false, "unwired-code").findings())
                 .noneMatch(f -> f.key().contains("setModel"));
     }
+
+    @Test
+    void annotationProcessorGeneratedMapperAndSpringDataProjectionsStayLive(@TempDir Path dir) throws IOException {
+        // 1. Annotation processor generating *MapperImpl (MapStruct pattern) keeps projection getters live
+        //    even without any reflective serializer on the classpath, and does not trigger single-impl-abstraction.
+        var apRoot = dir.resolve("ap-mapper");
+        var apJar = buildMiniMapperApJar(apRoot.resolve("ap-build"));
+        var apSrc = apRoot.resolve("src/main/java");
+        Files.createDirectories(apSrc.resolve("demo/mapper"));
+        Files.writeString(apSrc.resolve("demo/mapper/RowDto.java"),
+                "package demo.mapper; public record RowDto(String userLogin, String realmId) {}");
+        Files.writeString(apSrc.resolve("demo/mapper/Mapper.java"), """
+                package demo.mapper;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.CLASS)
+                public @interface Mapper {}
+                """);
+        Files.writeString(apSrc.resolve("demo/mapper/GrantRepairCandidateMapper.java"), """
+                package demo.mapper;
+                @Mapper
+                public interface GrantRepairCandidateMapper {
+                    RowDto toRow(GrantRepairCandidateProjection projection);
+
+                    interface GrantRepairCandidateProjection {
+                        String getUserLogin();
+                        String getRealmId();
+                    }
+                }
+                """);
+        Files.writeString(apSrc.resolve("demo/mapper/PlainContract.java"), """
+                package demo.mapper;
+                public interface PlainContract {
+                    String value();
+                }
+                """);
+        Files.writeString(apSrc.resolve("demo/mapper/App.java"), """
+                package demo.mapper;
+                public class App {
+                    public static void main(String[] args) {
+                        GrantRepairCandidateMapper m = null;
+                        PlainContract c = null;
+                        System.out.println(m + ":" + c);
+                    }
+                    static void trulyDeadHelper() {}
+                }
+                """);
+        var apUnit = new BuildModel.UnitModel(
+                ":/main", ":", "main", false, false,
+                List.of(apSrc), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(apJar), List.of(),
+                21, "21", "21", "UTF-8", List.of()
+        );
+        var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
+        var apReport = Analyzer.analyze(
+                apModel, Configuration.EMPTY,
+                Set.of("unwired-code", "single-impl-abstraction", "unused-contract-member"),
+                null, Map.of(), Set.of()
+        ).report();
+        assertThat(apReport.findings())
+                .noneMatch(f -> f.key().contains("GrantRepairCandidateProjection"))
+                .noneMatch(f -> f.rule().name().equals("single-impl-abstraction") && f.key().contains("PlainContract"))
+                .anyMatch(f -> f.rule().name().equals("unwired-code") && f.key().contains("trulyDeadHelper"));
+
+        // Dry-run fix must touch only trulyDeadHelper, never projection getters
+        var fixSummary = Fix.run(apRoot, apModel, Configuration.EMPTY, Set.of("unwired-code"), null, true, true);
+        assertThat(fixSummary.fixedFindings()).isEqualTo(1);
+        assertThat(fixSummary.touchedFiles()).isEqualTo(1);
+
+        // 2. Spring Data / reflective zero-implementation interface projections stay live across modules
+        //    even without MapStruct or any static getter call.
+        var projRoot = dir.resolve("spring-proj");
+        var modelSrc = projRoot.resolve("model/src/main/java");
+        var appSrc = projRoot.resolve("app/src/main/java");
+        Files.createDirectories(modelSrc.resolve("demo/proj"));
+        Files.createDirectories(appSrc.resolve("demo/app"));
+        Files.writeString(modelSrc.resolve("demo/proj/BaseProjection.java"), """
+                package demo.proj;
+                public interface BaseProjection {
+                    String getId();
+                }
+                """);
+        Files.writeString(modelSrc.resolve("demo/proj/UserProjection.java"), """
+                package demo.proj;
+                public interface UserProjection extends BaseProjection {
+                    String getUserLogin();
+                }
+                """);
+        Files.writeString(modelSrc.resolve("demo/proj/DeadProjection.java"), """
+                package demo.proj;
+                public interface DeadProjection {
+                    String getUnused();
+                }
+                """);
+        Files.writeString(appSrc.resolve("demo/app/UserApp.java"), """
+                package demo.app;
+                import demo.proj.UserProjection;
+                import java.util.List;
+                public class UserApp {
+                    static List<UserProjection> findAll() { return List.of(); }
+                    public static void main(String[] args) {
+                        System.out.println(findAll().size());
+                    }
+                }
+                """);
+        var fakeSpringDataJar = projRoot.resolve("spring-data-jpa-3.3.0.jar");
+        try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(fakeSpringDataJar))) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        var modelUnit = new BuildModel.UnitModel(
+                ":model/main", ":model", "main", false, false,
+                List.of(modelSrc), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var appUnit = new BuildModel.UnitModel(
+                ":app/main", ":app", "main", false, false,
+                List.of(appSrc), List.of(), List.of(), List.of(), List.of(),
+                List.of(fakeSpringDataJar), List.of(), List.of(":model/main"), 21, "21", "21", "UTF-8", List.of()
+        );
+        var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
+        var projReport = Analyzer.analyze(
+                projModel, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()
+        ).report();
+        assertThat(projReport.findings())
+                .extracting(Finding.Item::key)
+                .containsExactly("demo.proj.DeadProjection");
+    }
+
+    private static Path buildMiniMapperApJar(Path workDir) throws IOException {
+        var apSrc = workDir.resolve("src");
+        var apClasses = workDir.resolve("classes");
+        Files.createDirectories(apSrc.resolve("testap"));
+        Files.createDirectories(apClasses);
+        var apJava = apSrc.resolve("testap/MiniMapperAp.java");
+        Files.writeString(apJava, """
+                package testap;
+                import java.io.IOException;
+                import java.util.Set;
+                import javax.annotation.processing.AbstractProcessor;
+                import javax.annotation.processing.RoundEnvironment;
+                import javax.annotation.processing.SupportedAnnotationTypes;
+                import javax.annotation.processing.SupportedSourceVersion;
+                import javax.lang.model.SourceVersion;
+                import javax.lang.model.element.TypeElement;
+                @SupportedAnnotationTypes("demo.mapper.Mapper")
+                @SupportedSourceVersion(SourceVersion.RELEASE_21)
+                public class MiniMapperAp extends AbstractProcessor {
+                    private boolean done;
+                    @Override
+                    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+                        if (done || annotations.isEmpty()) return false;
+                        done = true;
+                        try {
+                            try (var w = processingEnv.getFiler()
+                                    .createSourceFile("demo.mapper.GrantRepairCandidateMapperImpl").openWriter()) {
+                                w.write(\"""
+                                        package demo.mapper;
+                                        public class GrantRepairCandidateMapperImpl implements GrantRepairCandidateMapper {
+                                            @Override
+                                            public RowDto toRow(GrantRepairCandidateProjection p) {
+                                                return new RowDto(p.getUserLogin(), p.getRealmId());
+                                            }
+                                        }
+                                        \""");
+                            }
+                            try (var w = processingEnv.getFiler()
+                                    .createSourceFile("demo.mapper.PlainContractImpl").openWriter()) {
+                                w.write(\"""
+                                        package demo.mapper;
+                                        public class PlainContractImpl implements PlainContract {
+                                            @Override
+                                            public String value() { return "gen"; }
+                                        }
+                                        \""");
+                            }
+                        } catch (IOException e) {
+                            throw new RuntimeException(e);
+                        }
+                        return true;
+                    }
+                }
+                """);
+        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        try (var fm = compiler.getStandardFileManager(null, java.util.Locale.ROOT, java.nio.charset.StandardCharsets.UTF_8)) {
+            var ok = compiler.getTask(
+                    null, fm, null, List.of("-d", apClasses.toString(), "--release", "21"),
+                    null, fm.getJavaFileObjects(apJava)
+            ).call();
+            assertThat(ok).isTrue();
+        }
+        var jar = workDir.resolve("mini-mapper-ap.jar");
+        try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/services/javax.annotation.processing.Processor"));
+            zos.write("testap.MiniMapperAp\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new java.util.zip.ZipEntry("testap/MiniMapperAp.class"));
+            zos.write(Files.readAllBytes(apClasses.resolve("testap/MiniMapperAp.class")));
+            zos.closeEntry();
+        }
+        return jar;
+    }
 }
