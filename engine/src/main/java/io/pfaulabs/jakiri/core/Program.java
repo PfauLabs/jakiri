@@ -413,6 +413,10 @@ public final class Program {
                     var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
                     implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                 }
+                if (r.kind() == RefKind.OVERRIDE) {
+                    var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
+                    overridesBySuperKey.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
+                }
                 if ((r.kind() == RefKind.NEW
                         || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
                         && r.targetOwnerFqName() != null && !r.targetOwnerFqName().isEmpty()) {
@@ -456,6 +460,9 @@ public final class Program {
     private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
         var allGraphqlFields = collectAllGraphqlFields();
         Map<String, Set<String>> beanTargetsByName = null;
+        Map<String, List<DeclEntry>> declsByAnnotation = null;
+        var queriedMemberAnnos = new HashSet<String>();
+        var queriedTypeAnnos = new HashSet<String>();
         Deque<String> queue = new ArrayDeque<>(rootKeys);
         liveKeys.addAll(rootKeys);
 
@@ -470,14 +477,12 @@ public final class Program {
             // If a member is live, its enclosing owner type is live
             enqueueIfPresent(d.ownerKey(), queue);
             if (isTypeDecl(d.kind())) {
-                enqueueLiveTypeMembers(cur, entry, allGraphqlFields, queue);
+                enqueueLiveTypeMembers(cur, entry, allGraphqlFields, queriedMemberAnnos, queue);
             }
 
             // Bidirectional override propagation
             for (var ovKey : overridesBySuperKey.getOrDefault(cur, Set.of())) {
-                if (liveKeys.add(ovKey)) {
-                    queue.add(ovKey);
-                }
+                enqueueIfPresent(ovKey, queue);
             }
             for (var supKey : d.overriddenKeys()) {
                 enqueueIfPresent(supKey, queue);
@@ -487,12 +492,71 @@ public final class Program {
             for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
                 enqueueIfPresent(r.targetKey(), queue);
                 enqueueIfPresent(r.targetOwnerFqName(), queue);
+                var isTypeQuery = r.kind() == RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY;
+                if ((isTypeQuery || r.kind() == RefKind.REFLECTIVE_ANNOTATION_QUERY)
+                        && isProjectAnnotation(r.targetKey())
+                        && (isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(r.targetKey())) {
+                    if (declsByAnnotation == null) declsByAnnotation = buildDeclsByAnnotation();
+                    activateReflectiveDecls(r.targetKey(), isTypeQuery, declsByAnnotation, queue);
+                }
             }
 
             // Follow reflective member & expression references declared in annotation attributes
             if (!d.annotations().isEmpty()) {
                 AnnotationRefResolver.enqueueMemberRefs(this, d, queue);
                 beanTargetsByName = AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
+            }
+        }
+    }
+
+    private boolean isProjectAnnotation(String key) {
+        var entry = key != null ? declsByKey.get(key) : null;
+        return entry != null && entry.decl().kind() == DeclKind.ANNOTATION;
+    }
+
+    private Map<String, List<DeclEntry>> buildDeclsByAnnotation() {
+        var byAnn = new HashMap<String, List<DeclEntry>>();
+        var mode = models.metaAnnotationMode();
+        for (var entry : declsByKey.values()) {
+            var annos = entry.decl().annotations();
+            if (annos.isEmpty()) continue;
+            var seen = new HashSet<String>();
+            for (var a : annos) {
+                if (a.fqName() != null && !a.fqName().isEmpty() && seen.add(a.fqName())) {
+                    byAnn.computeIfAbsent(a.fqName(), k -> new ArrayList<>()).add(entry);
+                }
+                var metas = switch (mode) {
+                    case OFF -> List.<String>of();
+                    case ALL -> a.metaAnnotationFqNames();
+                    case PROJECT -> projectMetaClosure(a.fqName());
+                };
+                for (var meta : metas) {
+                    if (!meta.isEmpty() && seen.add(meta)) {
+                        byAnn.computeIfAbsent(meta, k -> new ArrayList<>()).add(entry);
+                    }
+                }
+            }
+        }
+        return byAnn;
+    }
+
+    private void activateReflectiveDecls(
+            String annFq, boolean forTypes, Map<String, List<DeclEntry>> byAnn, Deque<String> queue) {
+        for (var entry : byAnn.getOrDefault(annFq, List.of())) {
+            var d = entry.decl();
+            if (forTypes) {
+                if (!isTypeDecl(d.kind())) continue;
+                rootKeys.add(d.key());
+                enqueueIfPresent(d.key(), queue);
+                for (var m : declsByOwner.getOrDefault(d.key(), List.of())) {
+                    if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
+                        rootKeys.add(m.decl().key());
+                        enqueueIfPresent(m.decl().key(), queue);
+                    }
+                }
+            } else if (!isTypeDecl(d.kind()) && d.ownerKey() != null && liveKeys.contains(d.ownerKey())) {
+                rootKeys.add(d.key());
+                enqueueIfPresent(d.key(), queue);
             }
         }
     }
@@ -536,6 +600,7 @@ public final class Program {
             String typeKey,
             DeclEntry entry,
             Set<String> allGraphqlFields,
+            Set<String> queriedMemberAnnos,
             Deque<String> queue
     ) {
         var d = entry.decl();
@@ -560,9 +625,16 @@ public final class Program {
         var directGraphqlFields = facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
         for (var member : members) {
             var md = member.decl();
-            if ((shouldKeepTypeMemberLive(
-                    d, md, isConfigHolder, hasFrameworkAnnotatedField,
-                    hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
+            var reflectivelyActivated = !isTypeDecl(md.kind())
+                    && !queriedMemberAnnos.isEmpty()
+                    && hasMatchingAnnotation(md, queriedMemberAnnos);
+            if (reflectivelyActivated) {
+                rootKeys.add(md.key());
+            }
+            if ((reflectivelyActivated
+                    || shouldKeepTypeMemberLive(
+                            d, md, isConfigHolder, hasFrameworkAnnotatedField,
+                            hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
                     || hasFrameworkBindingAnnotation(md)
                     || (!allGraphqlFields.isEmpty() && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
                     && liveKeys.add(md.key())) {

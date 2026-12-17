@@ -309,7 +309,10 @@ public final class Facts {
         ANNOTATION,
         SUPER,
         ANONYMOUS_IMPL,
-        CLASS_LITERAL
+        CLASS_LITERAL,
+        OVERRIDE,
+        REFLECTIVE_ANNOTATION_QUERY,
+        REFLECTIVE_TYPE_ANNOTATION_QUERY
     }
 
     public record RefFact(
