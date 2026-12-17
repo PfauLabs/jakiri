@@ -10,6 +10,7 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.ThrowFact;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import javax.lang.model.element.ElementKind;
@@ -319,7 +320,7 @@ final class CatchAnalyzer {
                     recordLocalVariable(vt);
                 }
                 case ThrowTree tt -> inspectThrow(tt, new TreePath(new TreePath(catchPath, block), tt));
-                case ReturnTree rt -> inspectReturn(rt);
+                case ReturnTree rt -> inspectReturn(rt, new TreePath(new TreePath(catchPath, block), rt));
                 case ExpressionStatementTree est -> inspectExpressionStatement(
                         est, new TreePath(new TreePath(catchPath, block), est)
                 );
@@ -373,12 +374,48 @@ final class CatchAnalyzer {
             }
         }
 
-        private void inspectReturn(ReturnTree rt) {
+        private void inspectReturn(ReturnTree rt, TreePath rtPath) {
             onlyLogs = false;
-            if (CatchAstMatchers.isFallbackReturn(rt.getExpression())) {
+            var expr = rt.getExpression();
+            var exprPath = expr == null ? null : new TreePath(rtPath, expr);
+            if (isFallbackReturn(expr, exprPath)) {
                 returnsFallback = true;
-                fallbackText = rt.getExpression() == null ? "void" : rt.getExpression().toString();
+                fallbackText = expr == null ? "void" : expr.toString();
             }
+        }
+
+        private boolean isFallbackReturn(ExpressionTree expr, TreePath exprPath) {
+            if (expr == null) {
+                return true;
+            }
+            while (expr instanceof ParenthesizedTree pt) {
+                expr = pt.getExpression();
+                if (exprPath != null) {
+                    exprPath = new TreePath(exprPath, expr);
+                }
+            }
+            if (CatchAstMatchers.isFallbackReturn(expr)) {
+                return true;
+            }
+            if (expr instanceof MethodInvocationTree mi
+                    && mi.getArguments().size() == 1
+                    && isCompletedFutureOrStageCall(mi, exprPath)) {
+                var arg = mi.getArguments().get(0);
+                var argPath = exprPath == null ? null : new TreePath(exprPath, arg);
+                return isFallbackReturn(arg, argPath);
+            }
+            return false;
+        }
+
+        private boolean isCompletedFutureOrStageCall(MethodInvocationTree mi, TreePath miPath) {
+            if (miPath != null
+                    && trees.getElement(miPath) instanceof ExecutableElement ee
+                    && ee.getEnclosingElement() instanceof TypeElement owner) {
+                var method = ee.getSimpleName().toString();
+                return owner.getQualifiedName().contentEquals("java.util.concurrent.CompletableFuture")
+                        && (method.equals("completedFuture") || method.equals("completedStage"));
+            }
+            return CatchAstMatchers.isCompletedFutureOrStageCallAst(mi);
         }
 
         private void inspectExpressionStatement(ExpressionStatementTree est, TreePath estPath) {
@@ -418,21 +455,55 @@ final class CatchAnalyzer {
             if (CatchAstMatchers.isAlwaysPureMethodName(methodName)) {
                 return false;
             }
+            TypeElement owner = null;
             if (trees.getElement(miPath) instanceof ExecutableElement ee
-                    && ee.getEnclosingElement() instanceof TypeElement owner) {
+                    && ee.getEnclosingElement() instanceof TypeElement te) {
+                owner = te;
                 if (CatchAstMatchers.isPureJdkMethod(owner.getQualifiedName().toString(), methodName)) {
                     return false;
                 }
             } else if (CatchAstMatchers.isPureStaticFactoryCall(mi)) {
                 return false;
             }
-            if (methodSelect instanceof IdentifierTree) {
-                return true;
-            }
-            if (!(methodSelect instanceof MemberSelectTree ms)) {
+            if (methodSelect instanceof MemberSelectTree ms
+                    && !hasObservableReceiver(ms.getExpression(), new TreePath(new TreePath(miPath, ms), ms.getExpression()))) {
                 return false;
             }
-            return hasObservableReceiver(ms.getExpression(), new TreePath(new TreePath(miPath, ms), ms.getExpression()));
+            if (!unnamedVar && CatchAstMatchers.argsReferenceAny(mi.getArguments(), causeVars)) {
+                return true;
+            }
+            if (CatchAstMatchers.isNonReportingMutationMethod(methodName)) {
+                return false;
+            }
+            if (owner != null && isNonReportingJdkOwner(owner)) {
+                return false;
+            }
+            if (CatchAstMatchers.isErrorReportingMethodName(methodName)) {
+                return true;
+            }
+            if (owner != null && CatchAstMatchers.isErrorReportingCollaborator(owner.getSimpleName().toString())) {
+                return true;
+            }
+            if (methodSelect instanceof MemberSelectTree ms) {
+                var recvName = CatchAstMatchers.immediateReceiverName(ms.getExpression());
+                if (recvName != null && CatchAstMatchers.isErrorReportingCollaborator(recvName)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean isNonReportingJdkOwner(TypeElement owner) {
+            var fq = owner.getQualifiedName().toString();
+            if (fq.startsWith("java.io.")
+                    || fq.startsWith("java.nio.")
+                    || fq.startsWith("java.util.concurrent.locks.")
+                    || fq.startsWith("java.util.concurrent.atomic.")) {
+                return true;
+            }
+            var type = owner.asType();
+            return symbols.isSubtypeOf(type, "java.util.Collection")
+                    || symbols.isSubtypeOf(type, "java.util.Map");
         }
 
         private boolean hasObservableReceiver(ExpressionTree cur, TreePath curPath) {
@@ -600,7 +671,7 @@ final class CatchAnalyzer {
                     && caughtTypes.stream().allMatch(CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS::contains));
             var inCleanupOrBoundary = onlyLogs
                     && (printsToConsole || !logsExceptionObject)
-                    && CatchAstMatchers.isCleanupOrBoundaryContext(catchPath);
+                    && isCleanupOrBoundaryContext(catchPath);
 
             return new CatchFact(
                     fromDeclKey, locator.treePos(node), caughtTypes, varName,
@@ -616,6 +687,98 @@ final class CatchAnalyzer {
             return (blockSlice.contains("//") || blockSlice.contains("/*"))
                     && !MethodBodyAnalyzer.containsTodoMarker(blockSlice);
         }
+    }
+
+    private boolean isCleanupOrBoundaryContext(TreePath catchPath) {
+        var parent = catchPath.getParentPath();
+        if (parent != null && parent.getLeaf() instanceof TryTree tt && tt.getBlock() != null) {
+            if (CatchAstMatchers.containsCleanupCall(tt.getBlock())) {
+                return true;
+            }
+        }
+        var prev = catchPath.getLeaf();
+        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
+            var leaf = p.getLeaf();
+            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
+                return true;
+            }
+            if (leaf instanceof LambdaExpressionTree) {
+                return isBoundaryLambda(p);
+            }
+            if (leaf instanceof MethodTree mt) {
+                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
+                if (CatchAstMatchers.isCleanupOrLifecycleMethodName(n)
+                        || isBoundaryOverride(p, mt, n)
+                        || CatchAstMatchers.hasBoundaryMethodAnnotation(mt)) {
+                    return true;
+                }
+                break;
+            }
+            prev = leaf;
+        }
+        return false;
+    }
+
+    private boolean isBoundaryOverride(TreePath methodPath, MethodTree mt, String lowerName) {
+        if (!mt.getParameters().isEmpty() || (!lowerName.equals("run") && !lowerName.equals("call"))) {
+            return false;
+        }
+        if (!(trees.getElement(methodPath) instanceof ExecutableElement ee)) {
+            return false;
+        }
+        var overridden = symbols.collectOverriddenKeys(ee);
+        return overridden.contains("java.lang.Runnable#run()")
+                || overridden.contains("java.lang.Thread#run()")
+                || overridden.contains("java.util.concurrent.Callable#call()");
+    }
+
+    private boolean isBoundaryLambda(TreePath lambdaPath) {
+        var lambdaType = trees.getTypeMirror(lambdaPath);
+        if (!symbols.isSubtypeOf(lambdaType, "java.lang.Runnable")
+                && !symbols.isSubtypeOf(lambdaType, "java.util.concurrent.Callable")) {
+            return false;
+        }
+        var parentPath = lambdaPath.getParentPath();
+        while (parentPath != null
+                && (parentPath.getLeaf() instanceof ParenthesizedTree
+                || parentPath.getLeaf() instanceof TypeCastTree)) {
+            parentPath = parentPath.getParentPath();
+        }
+        if (parentPath == null) {
+            return false;
+        }
+        var parent = parentPath.getLeaf();
+        if (parent instanceof NewClassTree) {
+            return symbols.isSubtypeOf(trees.getTypeMirror(parentPath), "java.lang.Thread");
+        }
+        if (parent instanceof MethodInvocationTree
+                && trees.getElement(parentPath) instanceof ExecutableElement ee
+                && ee.getEnclosingElement() instanceof TypeElement owner) {
+            if (symbols.isSubtypeOf(owner.asType(), "java.util.concurrent.Executor")) {
+                return true;
+            }
+            var ownerFq = owner.getQualifiedName().toString();
+            var method = ee.getSimpleName().toString();
+            if (ownerFq.equals("java.lang.Thread")
+                    || ownerFq.equals("java.lang.Thread.Builder")
+                    || ownerFq.startsWith("java.lang.Thread.Builder.")
+                    || (ownerFq.equals("java.util.concurrent.CompletableFuture") && method.equals("runAsync"))) {
+                return true;
+            }
+            var ownerLower = owner.getSimpleName().toString().toLowerCase(Locale.ROOT);
+            var methodLower = method.toLowerCase(Locale.ROOT);
+            return (ownerLower.contains("executor")
+                    || ownerLower.contains("scheduler")
+                    || ownerLower.contains("threadpool")
+                    || ownerLower.contains("threadfactory"))
+                    && (methodLower.startsWith("execute")
+                    || methodLower.startsWith("submit")
+                    || methodLower.startsWith("schedule")
+                    || methodLower.startsWith("runtask")
+                    || methodLower.startsWith("runasync")
+                    || methodLower.startsWith("start"));
+        }
+        return false;
     }
 
     private boolean argsPassExceptionOrCause(
