@@ -465,7 +465,7 @@ final class SilentExceptionIssuesTest {
         );
         var unit = new UnitFacts(
                 ":/main", ":", "main", false, false,
-                List.of(), List.of(), false, 22, false, Set.of(), Set.of(),
+                List.of(), List.of(), List.of(), false, 22, false, Set.of(), Set.of(),
                 List.of(new FileFact(file, "demo", 20, false, false, List.of(), List.of())),
                 List.of(), List.of(), List.of(),
                 List.of(ignoredEmpty, droppedInterrupt),

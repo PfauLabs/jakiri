@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Skip resolving `compileClasspath`/`testCompileClasspath` for empty source sets in `jakiri-model.init.gradle` and skip excluded modules cleanly via `-PjakiriExcluded` while preserving `usedByExcluded` (#39).
+- Automatically treat project-declared `@Retention(RUNTIME)` annotations queried reflectively in live code (`isAnnotationPresent`, `getAnnotation`, `getDeclaredAnnotation`, `getAnnotationsByType`, `getDeclaredAnnotationsByType`) as reflective dispatch markers in `unwired-code` (#38).
+- Fix `overwide-visibility` to record anonymous/local subclass overrides across both `main` and `test` source sets so `jakiri fix` never narrows test-overridden methods to `private` (#36), skip overridden interface `default`/base methods in `pass-through` (#28), and keep cross-module anonymous implementations exempt in `single-impl-abstraction` (#37).
+- Fix `silent-exception` to treat Java 22+ unnamed catch variables (`_`) as ignored and render `_` cleanly (#32), never flag `catch (InterruptedException)` blocks that restore `Thread.currentThread().interrupt()` (#31), and recognize observable error-reporting calls on fields/parameters/collaborators before returning (#29).
+- Fix `semantic-clone` to ignore processor-generated null checks (e.g. Lombok `@NonNull`) outside method body bounds (#27), preserve generic type arguments during canonicalization (#34), skip sibling overrides of the same inherited method and grandchild overrides restoring grandparent behavior (#33), skip version-shim modules with conflicting external artifact versions, and only suggest calling reachable/visible clone partners (#35).
 - Stop classifying `Map.compute` and `Map.merge` as write-only collection mutations in `write-only-state`, since their remapping lambdas observe the previous stored value.
 - Stop flagging encapsulated queries/delegates over `private` fields in `pass-through` when external callers cannot access the private field directly (#25).
 - Scan single-segment class names on resource entrypoint keys (such as `main: demo.DemoPlugin` in `plugin.yml`/`paper-plugin.yml`) and stop suggesting telemetry annotations like Micrometer `@Timed` as `binding_annotations` in `unwired-code` diagnostics (#24, #26).
