@@ -22,14 +22,15 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
+import lombok.experimental.UtilityClass;
 
 /**
  * Runs javac across every unit of a {@link BuildModel} in topological order using an in-memory
  * file manager, extracting deterministic {@link ProgramFacts} without writing into the analyzed
  * project.
  */
+@UtilityClass
 public final class JavacExtractor {
-    private JavacExtractor() {}
 
     public static ProgramFacts extract(
             BuildModel model,

@@ -29,7 +29,7 @@ public final class SarifRenderer {
                     .put("helpUri", r.docsUrl())
                     .put("help", Json.obj().put("text",
                             r.summary() + ". Suppress with `" + r.suppression() + "`. Docs: " + r.docsUrl()).build())
-                    .put("defaultConfiguration", Json.obj().put("level", r.severity().id()).build())
+                    .put("defaultConfiguration", Json.obj().put("level", r.severity().sarifLevel()).build())
                     .put("properties", Json.obj().putStrings("tags", List.of(r.category(), r.profile().id())).build())
                     .build());
         }
@@ -57,7 +57,7 @@ public final class SarifRenderer {
             resultsArr.add(Json.obj()
                     .put("ruleId", f.rule().name())
                     .put("ruleIndex", ruleIndex.getOrDefault(f.rule().name(), 0))
-                    .put("level", f.rule().severity().id())
+                    .put("level", f.rule().severity().sarifLevel())
                     .put("message", Json.obj().put("text", msgText.toString()).build())
                     .put("locations", Json.arr().add(Json.obj().put("physicalLocation", phys).build()).build())
                     .put("partialFingerprints", Json.obj().put("jakiri/v1", f.fingerprint()).build())

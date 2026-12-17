@@ -3,11 +3,12 @@ package io.pfaulabs.jakiri;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
+import lombok.experimental.UtilityClass;
 
+@UtilityClass
 final class Version {
     static final String CURRENT = load();
 
-    private Version() {}
 
     private static String load() {
         try (InputStream in = Version.class.getResourceAsStream("/io/pfaulabs/jakiri/jakiri.properties")) {

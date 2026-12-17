@@ -10,12 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 /**
  * Closed-world root resolution for Java builds: published APIs (respecting JPMS {@code module-info.java}),
  * {@code main}, ServiceLoader SPI, Spring/Jakarta/Quarkus/Micronaut/JPA/Jackson/Android annotations,
  * Dagger/Guice awareness, reflection/resource references, and tests.
  */
+@UtilityClass
 final class UnwiredRoots {
     private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
@@ -85,7 +87,6 @@ final class UnwiredRoots {
             "UnusedDeclaration"
     );
 
-    private UnwiredRoots() {}
 
     static Set<String> computeRoots(Program program) {
         Set<String> roots = new LinkedHashSet<>();

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New `class-could-be-record` rule (`slop`, `warning`) flagging immutable data-carrier classes on Java 16+ with 0 subclasses across the build that can be replaced with a Java `record`.
+- New `lombok` rule profile with 7 rules auto-gated on Lombok being present on a unit's annotation processor path: `lombok-utility-class`, `lombok-logger`, `lombok-data-class`, `lombok-constructor` (`warning`), and `lombok-accessor`, `lombok-standard-methods`, `lombok-builder` (`info`).
+- New `INFO` severity (`info[...]` in cyan text, `"info"` in JSON, `"note"` in SARIF 2.1.0) that reports findings without failing the exit code when no `warning` or `error` findings are present.
+- Generic `ignoreProfiles` configuration (`ignoreProfiles.add("lombok")` in `settings.gradle(.kts)`, `ignore_profiles = ["lombok"]` in `jakiri.toml`, and `--ignore-profile` on CLI/Gradle tasks).
+
 ## [0.2.2] - 2026-12-16
 
 ### Fixed

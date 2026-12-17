@@ -5,12 +5,15 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 /**
  * Minimal, strict, dependency-free RFC 8259 JSON parser and deterministic serializer.
  */
+@UtilityClass
 public final class Json {
-    private Json() {}
 
     public sealed interface Value permits Obj, Arr, Str, Num, Bool, Null {}
 
@@ -253,13 +256,10 @@ public final class Json {
         sb.append('"');
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Parser {
         private final String s;
         private int pos;
-
-        Parser(String s) {
-            this.s = s;
-        }
 
         boolean eof() {
             return pos >= s.length();

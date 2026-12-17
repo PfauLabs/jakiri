@@ -14,11 +14,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports fields on configuration classes/records ({@code @ConfigurationProperties}, {@code @Value},
  * {@code @ConfigMapping}, etc.) that are populated/bound but never read anywhere in the build.
  */
+@UtilityClass
 public final class InertConfigFieldRule {
     private static final Set<String> PROPERTY_REF_ANNOTATIONS = Set.of(
             "io.micronaut.context.annotation.Requires",
@@ -31,7 +33,6 @@ public final class InertConfigFieldRule {
             "org.springframework.scheduling.annotation.Scheduled"
     );
 
-    private InertConfigFieldRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Set<String> configClasses = new TreeSet<>();

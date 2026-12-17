@@ -8,14 +8,15 @@ import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports synchronous blocking I/O or sleep calls inside non-blocking async pipelines
  * (Reactor, RxJava, Mutiny, Netty, Vert.x, default-pool CompletableFuture), staying silent
  * on blocking schedulers ({@code Schedulers.boundedElastic}/{@code io}) and Java 21+ Virtual Threads.
  */
+@UtilityClass
 public final class BlockingInAsyncRule {
-    private BlockingInAsyncRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("blocking-in-async");

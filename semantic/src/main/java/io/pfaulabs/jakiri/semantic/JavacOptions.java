@@ -32,11 +32,13 @@ import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
+import lombok.experimental.UtilityClass;
 
 /**
  * Compiler option assembly, annotation-processor filtering, source collection/overlay helpers,
  * file-manager pooling, JPMS helpers, and stdout redirection shared by {@link JavacBatchRunner}.
  */
+@UtilityClass
 final class JavacOptions {
     private static final int MAX_REPORTED_ERRORS = 30;
     private static final int HOST_JAVA_FEATURE = Runtime.version().feature();
@@ -62,7 +64,6 @@ final class JavacOptions {
     private static int stdoutRedirectDepth = 0;
     private static PrintStream savedStdout = null;
 
-    private JavacOptions() {}
 
     record SourceEntry(
             Path path,
@@ -131,7 +132,9 @@ final class JavacOptions {
 
     record ClasspathTraits(
             boolean hasReflectiveSerializer,
-            boolean hasDaggerOrGuice
+            boolean hasDaggerOrGuice,
+            boolean hasLombok,
+            int effectiveLanguageLevel
     ) {}
 
     static List<SourceEntry> applyOverlayToBaseline(
@@ -620,7 +623,7 @@ final class JavacOptions {
         }
     }
 
-    static ClasspathTraits detectTraits(UnitModel unit) {
+    static ClasspathTraits detectTraits(UnitModel unit, RunCaches runCaches) {
         boolean reflective = false;
         boolean daggerOrGuice = false;
         List<Path> all = new ArrayList<>(unit.classpath());
@@ -636,16 +639,59 @@ final class JavacOptions {
                 daggerOrGuice = true;
             }
         }
-        return new ClasspathTraits(reflective, daggerOrGuice);
+        boolean hasLombok = detectLombok(unit.annotationProcessorPath(), runCaches);
+        int langLevel = resolveLanguageLevel(unit);
+        return new ClasspathTraits(reflective, daggerOrGuice, hasLombok, langLevel);
     }
 
-    static UnitFacts emptyUnitFacts(UnitModel unit) {
-        ClasspathTraits t = detectTraits(unit);
+    private static boolean detectLombok(List<Path> apPath, RunCaches runCaches) {
+        for (Path p : apPath) {
+            String name = p.getFileName() == null ? "" : p.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (isLombokJarName(name)) {
+                return true;
+            }
+            FileMeta meta = runCaches.stat(p);
+            if (meta.exists() && !meta.isDirectory()) {
+                for (String proc : runCaches.readApServices(p)) {
+                    if (proc.startsWith("lombok.")) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLombokJarName(String lowerName) {
+        if (lowerName.equals("lombok.jar")) {
+            return true;
+        }
+        return lowerName.startsWith("lombok-")
+                && lowerName.endsWith(".jar")
+                && lowerName.length() > "lombok-.jar".length()
+                && Character.isDigit(lowerName.charAt("lombok-".length()));
+    }
+
+    private static int resolveLanguageLevel(UnitModel unit) {
+        if (unit.release() != null) {
+            return unit.release();
+        }
+        if (unit.sourceCompatibility() != null && !unit.sourceCompatibility().isBlank()) {
+            var parsed = parseJavaVersion(unit.sourceCompatibility());
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return HOST_JAVA_FEATURE;
+    }
+
+    static UnitFacts emptyUnitFacts(UnitModel unit, RunCaches runCaches) {
+        ClasspathTraits t = detectTraits(unit, runCaches);
         return new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(),
+                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(), t.hasLombok(), t.effectiveLanguageLevel(),
                 false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), Set.of(), List.of(), List.of()
+                List.of(), List.of(), List.of(), List.of(), Set.of(), List.of(), List.of(), List.of()
         );
     }
 

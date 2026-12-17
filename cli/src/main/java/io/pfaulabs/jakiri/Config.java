@@ -13,15 +13,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import lombok.experimental.UtilityClass;
 
 /**
  * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
  * {@code jakiri { }} DSL.
  */
+@UtilityClass
 final class Config {
     private static final String FILE_NAME = "jakiri.toml";
 
-    private Config() {}
 
     static Configuration resolve(Path projectRoot, Configuration dslConfig) {
         var tomlPath = projectRoot.resolve(FILE_NAME);
@@ -69,16 +70,19 @@ final class Config {
     static Set<String> selectRules(
             Configuration config,
             String cliProfile,
+            List<String> cliIgnoreProfiles,
             List<String> cliOnly,
             List<String> cliIgnore
     ) {
         if (cliProfile != null) validateProfile(cliProfile, "--profile");
+        for (var p : cliIgnoreProfiles) validateIgnoreProfile(p, "--ignore-profile");
         for (var r : cliOnly) Rules.require(r);
         for (var r : cliIgnore) Rules.require(r);
 
         var selected = new TreeSet<String>();
         if (!cliOnly.isEmpty()) {
             selected.addAll(cliOnly);
+            removeProfiles(cliIgnoreProfiles, selected);
             selected.removeAll(cliIgnore);
             return selected;
         }
@@ -91,6 +95,8 @@ final class Config {
         } else {
             addProfileRules("all", selected);
         }
+
+        removeProfiles(!cliIgnoreProfiles.isEmpty() ? cliIgnoreProfiles : config.ignoreProfiles(), selected);
 
         if (cliProfile == null && config.only().isEmpty()) {
             for (var e : config.ruleEnabled().entrySet()) {
@@ -121,11 +127,21 @@ final class Config {
         }
     }
 
+    private static void removeProfiles(List<String> profiles, Set<String> out) {
+        for (var profile : profiles) {
+            var p = Rules.Profile.parse(profile);
+            for (var r : Rules.ALL) {
+                if (r.profile() == p) out.remove(r.name());
+            }
+        }
+    }
+
     private static void validate(Configuration cfg, String source) {
         if (cfg.profile() != null) validateProfile(cfg.profile(), source);
         if (cfg.profile() != null && !cfg.only().isEmpty()) {
             throw new ToolError(source + ": cannot set both `profile` and `only`");
         }
+        for (var p : cfg.ignoreProfiles()) validateIgnoreProfile(p, source);
         for (var r : cfg.only()) Rules.require(r);
         for (var r : cfg.ignore()) Rules.require(r);
         for (var r : cfg.ruleEnabled().keySet()) Rules.require(r);
@@ -141,7 +157,14 @@ final class Config {
     private static void validateProfile(String profile, String source) {
         if (!"all".equals(profile) && Rules.Profile.parse(profile) == null) {
             throw new ToolError(source + ": unknown profile `" + profile
-                    + "`; expected slop, architecture, experimental, or all");
+                    + "`; expected slop, architecture, lombok, experimental, or all");
+        }
+    }
+
+    private static void validateIgnoreProfile(String profile, String source) {
+        if (Rules.Profile.parse(profile) == null) {
+            throw new ToolError(source + ": unknown ignored profile `" + profile
+                    + "`; expected slop, architecture, lombok, or experimental");
         }
     }
 }

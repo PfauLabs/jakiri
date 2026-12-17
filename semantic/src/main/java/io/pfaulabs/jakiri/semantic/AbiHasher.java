@@ -7,6 +7,9 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 /**
  * Zero-dependency JVM {@code .class} compile-ABI hasher.
@@ -21,6 +24,7 @@ import java.util.TreeMap;
  * <p>If any classfile uses an unknown future format or fails parsing, safely falls back to hashing
  * its raw bytes so analysis never fails.
  */
+@UtilityClass
 final class AbiHasher {
     private static final int CLASSFILE_MAGIC = 0xCAFEBABE;
     private static final int ACC_PRIVATE = 0x0002;
@@ -37,7 +41,6 @@ final class AbiHasher {
             "BootstrapMethods"
     );
 
-    private AbiHasher() {}
 
     static String hash(Map<String, byte[]> bytecode) {
         MessageDigest md = UnitCache.sha256();
@@ -378,6 +381,7 @@ final class AbiHasher {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class ConstantPool {
         private static final int TAG_UTF8 = 1;
         private static final int TAG_INTEGER = 3;
@@ -401,13 +405,6 @@ final class AbiHasher {
         private final byte[][] utf8Bytes;
         private final int[] val1;
         private final int[] val2;
-
-        private ConstantPool(byte[] tags, byte[][] utf8Bytes, int[] val1, int[] val2) {
-            this.tags = tags;
-            this.utf8Bytes = utf8Bytes;
-            this.val1 = val1;
-            this.val2 = val2;
-        }
 
         static ConstantPool parse(ByteReader r) throws AbiParseException {
             int count = r.u2();
@@ -507,13 +504,10 @@ final class AbiHasher {
         }
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class ByteReader {
         final byte[] data;
         int pos;
-
-        ByteReader(byte[] data) {
-            this.data = data;
-        }
 
         int u1() throws AbiParseException {
             if (pos + 1 > data.length) {

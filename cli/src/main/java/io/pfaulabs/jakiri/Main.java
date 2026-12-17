@@ -48,6 +48,7 @@ public final class Main {
             String format = "text";
             String color = "auto";
             String profile = null;
+            List<String> ignoreProfiles = new ArrayList<>();
             List<String> only = new ArrayList<>();
             List<String> ignore = new ArrayList<>();
             List<String> exclude = new ArrayList<>();
@@ -99,6 +100,7 @@ public final class Main {
                     case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
                     case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
                     case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
+                    case "--ignore-profile" -> addCsv(ignoreProfiles, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore-profile"));
                     case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
                     case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
                     case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
@@ -127,7 +129,7 @@ public final class Main {
             }
 
             var request = new Request(
-                    targetPath, prebuiltModelDir, format, profile,
+                    targetPath, prebuiltModelDir, format, profile, ignoreProfiles,
                     only, ignore, exclude, baseline, writeBaseline, null,
                     new Fixing(isFix, dryRun, allowDirty)
             );
@@ -154,7 +156,9 @@ public final class Main {
             Path buildRoot = GradleModelLoader.findBuildRoot(startPath);
             Configuration config = Config.resolve(buildRoot, request.dslConfig());
             Set<String> selectedRules = Config.selectRules(
-                    config, request.profile(), request.only(), request.ignore()
+                    config, request.profile(),
+                    request.ignoreProfiles() != null ? request.ignoreProfiles() : List.of(),
+                    request.only(), request.ignore()
             );
             Set<String> excludedProjects = Config.effectiveExcludes(config, request.exclude());
 
@@ -172,7 +176,7 @@ public final class Main {
                         buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
                 );
                 String out = Fix.render(summary);
-                int code = summary.left().findings().isEmpty() ? EXIT_CLEAN : EXIT_FINDINGS;
+                int code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
                 return new Outcome(code, out, "");
             }
 
@@ -193,7 +197,7 @@ public final class Main {
                 case "sarif" -> SarifRenderer.render(res.report());
                 default -> throw new ToolError("unknown format `" + request.format() + "`; expected text, json, or sarif");
             };
-            int exit = res.report().findings().isEmpty() ? EXIT_CLEAN : EXIT_FINDINGS;
+            int exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
             return new Outcome(exit, rendered, "");
         } catch (CompilationException ce) {
             StringBuilder err = new StringBuilder();
@@ -258,8 +262,9 @@ public final class Main {
         sb.append("Options:\n");
         sb.append("  --format <text|json|sarif>          Output format (default: text)\n");
         sb.append("  --color <auto|always|never>         ANSI color output (default: auto)\n");
-        sb.append("  --profile <slop|architecture|experimental|all>\n");
+        sb.append("  --profile <slop|architecture|lombok|experimental|all>\n");
         sb.append("                                      Rule profile (default: all)\n");
+        sb.append("  --ignore-profile <profile,...>      Skip all rules in the listed profile(s)\n");
         sb.append("  --only <rule,...>                   Run only the listed rules\n");
         sb.append("  --ignore <rule,...>                 Skip the listed rules\n");
         sb.append("  --exclude <module,...>              Exclude Gradle modules (e.g. :legacy)\n");
@@ -275,7 +280,7 @@ public final class Main {
         }
         sb.append("\nConfig: jakiri.toml at Gradle build root (or `jakiri { }` in settings.gradle(.kts))\n");
         sb.append("Suppress: // jakiri-ignore[<rule>]: <reason>  |  // jakiri-ignore-file[<rule>]: <reason>\n");
-        sb.append("Exit codes: 0 clean, 1 findings reported, 2 error\n");
+        sb.append("Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error\n");
         return sb.toString();
     }
 }

@@ -36,12 +36,12 @@ final class ConfigAndBaselineTest {
         assertThat(isExcluded.test("app/generated/Foo.java")).isTrue();
         assertThat(isExcluded.test("app/src/Foo.java")).isFalse();
 
-        var selected = Config.selectRules(cfg, null, List.of(), List.of());
+        var selected = Config.selectRules(cfg, null, List.of(), List.of(), List.of());
         assertThat(selected)
                 .contains("package-cycle", "wide-directory", "unwired-code")
                 .doesNotContain("long-file");
 
-        var cliOnly = Config.selectRules(cfg, null, List.of("long-file"), List.of());
+        var cliOnly = Config.selectRules(cfg, null, List.of(), List.of("long-file"), List.of());
         assertThat(cliOnly).containsExactly("long-file");
     }
 
@@ -53,7 +53,7 @@ final class ConfigAndBaselineTest {
                 .hasMessageContaining("unknown config key");
 
         Files.writeString(dir.resolve("jakiri.toml"), "profile = \"all\"\n");
-        var dsl = new Configuration("slop", List.of(), List.of(), List.of(), List.of(), Map.of());
+        var dsl = new Configuration("slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of());
         assertThatThrownBy(() -> Config.resolve(dir, dsl))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("keep one");

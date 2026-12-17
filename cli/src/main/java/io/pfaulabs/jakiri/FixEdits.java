@@ -13,11 +13,13 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 /**
  * Source text edit primitives for {@code jakiri fix}, preserving CRLF line endings and UTF-8 BOM,
  * cleaning blank lines around whole-line deletions, and detecting files emptied of all code.
  */
+@UtilityClass
 final class FixEdits {
     private static final Pattern MULTI_BLANK_LINES = Pattern.compile("\n{3,}");
     private static final Pattern BLANK_AFTER_OPEN_BRACE = Pattern.compile("\\{\n\n+");
@@ -25,7 +27,6 @@ final class FixEdits {
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n]*");
 
-    private FixEdits() {}
 
     record Span(String relPath, int start, int end, String replacement) {
         boolean isDelete() {

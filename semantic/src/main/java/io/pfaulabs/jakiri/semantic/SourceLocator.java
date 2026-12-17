@@ -99,6 +99,36 @@ final class SourceLocator {
     }
 
     int findIdentifierInHeader(int start, int limit, String name) {
+        return findIdentifierInRange(start, limit, name, true, false);
+    }
+
+    boolean hasMethodOrCtorHeader(long start, long end, String name) {
+        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        var s = (int) Math.min(start, sourceText.length());
+        var e = (int) Math.min(end, sourceText.length());
+        return findIdentifierInRange(s, e, name, true, true) >= 0;
+    }
+
+    boolean hasFieldDeclaration(long start, long end, String name) {
+        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        var s = (int) Math.min(start, sourceText.length());
+        var e = (int) Math.min(end, sourceText.length());
+        return findIdentifierInRange(s, e, name, false, false) >= 0;
+    }
+
+    boolean hasClassHeader(long start, long end, String name) {
+        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        var s = (int) Math.min(start, sourceText.length());
+        var e = (int) Math.min(end, sourceText.length());
+        var classIdx = findIdentifierInRange(s, e, "class", true, false);
+        if (classIdx < 0) return false;
+        var afterClass = skipSpacesAndComments(classIdx + "class".length(), e);
+        if (!sourceText.startsWith(name, afterClass)) return false;
+        var afterName = afterClass + name.length();
+        return afterName >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(afterName));
+    }
+
+    private int findIdentifierInRange(int start, int limit, String name, boolean stopAtBodyOrSemi, boolean requireOpenParen) {
         if (name.isEmpty()) return -1;
         var firstChar = name.charAt(0);
         var n = Math.min(limit, sourceText.length());
@@ -106,6 +136,7 @@ final class SourceLocator {
         var inLineComment = false;
         var inBlockComment = false;
         var inString = false;
+        var inChar = false;
         while (i < n) {
             var c = sourceText.charAt(i);
             var next = i + 1 < n ? sourceText.charAt(i + 1) : '\0';
@@ -131,6 +162,14 @@ final class SourceLocator {
                 }
                 continue;
             }
+            if (inChar) {
+                if (c == '\\') i += 2;
+                else {
+                    if (c == '\'') inChar = false;
+                    i++;
+                }
+                continue;
+            }
             if (c == '/' && next == '/') {
                 inLineComment = true;
                 i += 2;
@@ -146,24 +185,54 @@ final class SourceLocator {
                 i++;
                 continue;
             }
+            if (c == '\'') {
+                inChar = true;
+                i++;
+                continue;
+            }
             if (c == '@') {
                 i = skipAnnotationHeader(i, n);
                 continue;
             }
-            if (c == '{' || c == ';') {
+            if (stopAtBodyOrSemi && (c == '{' || c == ';')) {
                 break;
             }
             if (c == firstChar && sourceText.startsWith(name, i)) {
-                var leftOk = i == 0 || !Character.isJavaIdentifierPart(sourceText.charAt(i - 1));
+                var leftOk = i == 0 || (!Character.isJavaIdentifierPart(sourceText.charAt(i - 1)) && sourceText.charAt(i - 1) != '.');
                 var after = i + name.length();
                 var rightOk = after >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(after));
                 if (leftOk && rightOk) {
-                    return i;
+                    if (!requireOpenParen) {
+                        return i;
+                    }
+                    var nextNonWs = skipSpacesAndComments(after, n);
+                    if (nextNonWs < n && sourceText.charAt(nextNonWs) == '(') {
+                        return i;
+                    }
                 }
             }
             i++;
         }
         return -1;
+    }
+
+    private int skipSpacesAndComments(int i, int n) {
+        while (i < n) {
+            var c = sourceText.charAt(i);
+            if (Character.isWhitespace(c)) {
+                i++;
+            } else if (c == '/' && i + 1 < n && sourceText.charAt(i + 1) == '/') {
+                i += 2;
+                while (i < n && sourceText.charAt(i) != '\n') i++;
+            } else if (c == '/' && i + 1 < n && sourceText.charAt(i + 1) == '*') {
+                i += 2;
+                while (i + 1 < n && !(sourceText.charAt(i) == '*' && sourceText.charAt(i + 1) == '/')) i++;
+                i = Math.min(n, i + 2);
+            } else {
+                break;
+            }
+        }
+        return i;
     }
 
     private int skipAnnotationHeader(int i, int n) {

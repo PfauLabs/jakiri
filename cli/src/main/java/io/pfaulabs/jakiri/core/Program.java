@@ -33,6 +33,8 @@ public final class Program {
     public final Map<String, List<CallFact>> callsByTarget;
     public final Map<String, Set<String>> implementorsBySuperFq;
     public final Map<String, Set<String>> overridesBySuperKey;
+    public final Map<String, ClassStructureFact> classStructuresByKey;
+    public final Set<String> instantiatedTypeFqNames;
     public final Set<String> mockedTypeFqNames;
     public final Set<String> allProdPackages;
     private final Set<String> liveKeys = new HashSet<>();
@@ -50,6 +52,8 @@ public final class Program {
             Map<String, List<CallFact>> callsByTarget,
             Map<String, Set<String>> implementorsBySuperFq,
             Map<String, Set<String>> overridesBySuperKey,
+            Map<String, ClassStructureFact> classStructuresByKey,
+            Set<String> instantiatedTypeFqNames,
             Set<String> mockedTypeFqNames,
             Set<String> allProdPackages
     ) {
@@ -62,6 +66,8 @@ public final class Program {
         this.callsByTarget = callsByTarget;
         this.implementorsBySuperFq = implementorsBySuperFq;
         this.overridesBySuperKey = overridesBySuperKey;
+        this.classStructuresByKey = classStructuresByKey;
+        this.instantiatedTypeFqNames = instantiatedTypeFqNames;
         this.mockedTypeFqNames = mockedTypeFqNames;
         this.allProdPackages = allProdPackages;
     }
@@ -81,6 +87,8 @@ public final class Program {
         Map<String, List<CallFact>> callsByTarget = new HashMap<>();
         Map<String, Set<String>> implementorsBySuperFq = new HashMap<>();
         Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
+        Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
+        Set<String> instantiatedTypeFqNames = new HashSet<>();
         Set<String> mockedTypeFqNames = new HashSet<>();
         Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
 
@@ -114,6 +122,11 @@ public final class Program {
                         var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
                         implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                     }
+                    if ((r.kind() == RefKind.NEW
+                            || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
+                            && r.targetOwnerFqName() != null && !r.targetOwnerFqName().isEmpty()) {
+                        instantiatedTypeFqNames.add(r.targetOwnerFqName());
+                    }
                 }
                 if (r.fromDeclKey() != null) {
                     refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(r);
@@ -126,6 +139,9 @@ public final class Program {
                 if (c.mockedTypeFqName() != null && !c.mockedTypeFqName().isEmpty()) {
                     mockedTypeFqNames.add(c.mockedTypeFqName());
                 }
+            }
+            for (ClassStructureFact cs : u.classStructures()) {
+                classStructuresByKey.putIfAbsent(cs.classKey(), cs);
             }
         }
 
@@ -168,6 +184,8 @@ public final class Program {
                 callsByTarget,
                 implementorsBySuperFq,
                 overridesBySuperKey,
+                classStructuresByKey,
+                instantiatedTypeFqNames,
                 mockedTypeFqNames,
                 prodPackages
         );

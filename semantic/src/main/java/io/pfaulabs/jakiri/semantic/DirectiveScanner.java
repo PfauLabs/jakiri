@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.experimental.UtilityClass;
 
 /**
  * Scans raw Java source text for:
@@ -18,13 +19,13 @@ import java.util.regex.Pattern;
  *   <li>generated-file header markers.</li>
  * </ul>
  */
+@UtilityClass
 final class DirectiveScanner {
     private static final Pattern RULE_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern DIRECTIVE_PREFIX = Pattern.compile(
             "^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^\\]]*)\\])?(.*)$"
     );
 
-    private DirectiveScanner() {}
 
     record LineTable(int[] lineStarts, int textLength) {
         private static LineTable of(String[] lines, int textLength) {

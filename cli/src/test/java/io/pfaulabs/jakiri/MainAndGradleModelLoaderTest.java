@@ -85,7 +85,7 @@ final class MainAndGradleModelLoaderTest {
                     """);
 
             var modelDir = dir.resolve("model");
-            writeModelJson(modelDir, "root.json", ":", dir, srcDir.getParent().getParent(), "[]");
+            TestModels.writeModelJson(modelDir, "root.json", ":", dir, srcDir.getParent().getParent(), "[]");
 
             // Check reports exit 1 with JSON output
             var check = Main.execute(
@@ -147,9 +147,9 @@ final class MainAndGradleModelLoaderTest {
         @Test
         void excludedModuleMarksTransitiveDependenciesAsUsedByExcluded(@TempDir Path dir) throws IOException {
             var modelDir = dir.resolve("model");
-            writeModelJson(modelDir, "core.json", ":core", dir.resolve("core"), dir.resolve("core/src"), "[]");
-            writeModelJson(modelDir, "mid.json", ":mid", dir.resolve("mid"), dir.resolve("mid/src"), "[\":core/main\"]");
-            writeModelJson(modelDir, "legacy.json", ":legacy", dir.resolve("legacy"), dir.resolve("legacy/src"), "[\":mid/main\"]");
+            TestModels.writeModelJson(modelDir, "core.json", ":core", dir.resolve("core"), dir.resolve("core/src"), "[]");
+            TestModels.writeModelJson(modelDir, "mid.json", ":mid", dir.resolve("mid"), dir.resolve("mid/src"), "[\":core/main\"]");
+            TestModels.writeModelJson(modelDir, "legacy.json", ":legacy", dir.resolve("legacy"), dir.resolve("legacy/src"), "[\":mid/main\"]");
 
             var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of(":legacy"));
 
@@ -174,8 +174,8 @@ final class MainAndGradleModelLoaderTest {
             var cpJson = "[\"" + extJar.toString().replace("\\", "\\\\") + "\"]";
 
             var producedDir = dir.resolve("produced");
-            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
-                    "[]", false, cpJson);
+            TestModels.writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
+                    "[]", false, cpJson, "[]");
 
             var fp1 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
             assertThat(fp1).isNotNull();
@@ -224,9 +224,9 @@ final class MainAndGradleModelLoaderTest {
             Files.writeString(projDir.resolve("build.gradle.kts"), "plugins { java }\n");
 
             var producedDir = dir.resolve("produced");
-            writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"), "[]");
-            writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
-                    projDir.resolve("codegen/src/main/java"), "[]", true, "[]");
+            TestModels.writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"), "[]");
+            TestModels.writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
+                    projDir.resolve("codegen/src/main/java"), "[]", true, "[]", "[]");
 
             var fp = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
             assertThat(fp).isNotNull();
@@ -236,68 +236,5 @@ final class MainAndGradleModelLoaderTest {
 
             assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
         }
-    }
-
-    private static void writeModelJson(
-            Path modelDir,
-            String fileName,
-            String projectPath,
-            Path projectDir,
-            Path javaDir,
-            String depsJson
-    ) throws IOException {
-        writeModelJson(modelDir, fileName, projectPath, projectDir, javaDir, depsJson, false, "[]");
-    }
-
-    private static void writeModelJson(
-            Path modelDir,
-            String fileName,
-            String projectPath,
-            Path projectDir,
-            Path javaDir,
-            String depsJson,
-            boolean hasSourceGenTaskDeps,
-            String classpathJson
-    ) throws IOException {
-        Files.createDirectories(modelDir);
-        Files.writeString(modelDir.resolve(fileName), """
-                {
-                  "formatVersion": 1,
-                  "jakiriVersion": "%s",
-                  "projectPath": "%s",
-                  "buildDir": "%s",
-                  "isLibrary": false,
-                  "hasSourceGenTaskDeps": %s,
-                  "mainClasses": [],
-                  "manifestClasses": [],
-                  "artifacts": {},
-                  "units": [
-                    {
-                      "sourceSet": "main",
-                      "javaDirs": ["%s"],
-                      "generatedDirs": [],
-                      "otherSourceDirs": [],
-                      "resourceDirs": [],
-                      "classpath": %s,
-                      "directClasspath": [],
-                      "annotationProcessorPath": [],
-                      "dependencies": %s,
-                      "projectVariants": [],
-                      "release": 21,
-                      "sourceCompatibility": "21",
-                      "targetCompatibility": "21",
-                      "encoding": "UTF-8",
-                      "compilerArgs": []
-                    }
-                  ]
-                }
-                """.formatted(
-                Version.CURRENT, projectPath,
-                projectDir.resolve("build").toString().replace("\\", "\\\\"),
-                hasSourceGenTaskDeps,
-                javaDir.toString().replace("\\", "\\\\"),
-                classpathJson,
-                depsJson
-        ));
     }
 }

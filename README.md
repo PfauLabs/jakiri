@@ -35,8 +35,8 @@ plugins {
 Then run it from Gradle (it also wires into `./gradlew check`):
 
 ```bash
-./gradlew jakiriCheck                      # lint the entire build (all 19 rules)
-./gradlew jakiriCheck --rule-profile=slop  # only the 4 highest-precision rules
+./gradlew jakiriCheck                      # lint the entire build (all 27 rules)
+./gradlew jakiriCheck --rule-profile=slop  # only the 5 highest-precision rules
 ./gradlew jakiriFix --preview              # preview mechanical fixes
 ./gradlew jakiriFix                        # apply fixes, verified with javac
 ```
@@ -58,7 +58,7 @@ jakiri check . --format sarif > jakiri.sarif
 jakiri fix . --dry-run
 ```
 
-Supports `--profile`, `--only`, `--ignore`, `--exclude`, `--format` (`text`, `json`, `sarif`), `--baseline`, `--write-baseline`, `--dry-run`, `--allow-dirty`, and `--color`. Exit codes: `0` clean, `1` findings, `2` compiler or config error. Uses `JAKIRI_JAVA_HOME` / `JAVA_HOME` and strips `JAKIRI_*` before spawning Gradle.
+Supports `--profile`, `--ignore-profile`, `--only`, `--ignore`, `--exclude`, `--format` (`text`, `json`, `sarif`), `--baseline`, `--write-baseline`, `--dry-run`, `--allow-dirty`, and `--color`. Exit codes: `0` clean (or info-only), `1` warning/error findings, `2` compiler or config error. Uses `JAKIRI_JAVA_HOME` / `JAVA_HOME` and strips `JAKIRI_*` before spawning Gradle.
 
 </details>
 
@@ -102,7 +102,7 @@ Without the plugin, add one line to your `AGENTS.md` or `CLAUDE.md`:
 
 ## What it checks
 
-All **19 rules** run by default. Rules enter the **`slop`** profile only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories.
+All **27 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules enter the **`slop`** profile only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories.
 
 | Rule (`slop`) | Precision | Autofix | Catches |
 |---|---:|:---:|---|
@@ -110,12 +110,14 @@ All **19 rules** run by default. Rules enter the **`slop`** profile only after p
 | [`unwired-code`](docs/rules/unwired-code.md) | 97% | Yes | Declarations and clusters unreachable from any entry point or public API |
 | [`time-in-test`](docs/rules/time-in-test.md) | 96% | — | `Thread.sleep` (outside polling loops) and assertions against wall-clock `now()` |
 | [`semantic-clone`](docs/rules/semantic-clone.md) | 95% | — | Methods with identical normalized AST and symbol resolution after renaming locals |
+| [`class-could-be-record`](docs/rules/class-could-be-record.md) | — | — | Immutable data-carrier classes (Java 16+) with 0 subclasses across the build |
 
-Plus **4 `architecture`** and **11 `experimental`** rules (see every rule page under [`docs/rules/`](docs/rules/)):
+Plus **4 `architecture`**, **7 `lombok`**, and **11 `experimental`** rules (see every rule page under [`docs/rules/`](docs/rules/)):
 
 | Group | Rules |
 |---|---|
 | **Architecture** | [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)* · [`package-cycle`](docs/rules/package-cycle.md) · [`long-file`](docs/rules/long-file.md) · [`wide-directory`](docs/rules/wide-directory.md) |
+| **Lombok** | [`lombok-utility-class`](docs/rules/lombok-utility-class.md) · [`lombok-logger`](docs/rules/lombok-logger.md) · [`lombok-data-class`](docs/rules/lombok-data-class.md) · [`lombok-constructor`](docs/rules/lombok-constructor.md) · [`lombok-accessor`](docs/rules/lombok-accessor.md) *(info)* · [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md) *(info)* · [`lombok-builder`](docs/rules/lombok-builder.md) *(info)* |
 | **Hollow layers** | [`pass-through`](docs/rules/pass-through.md) · [`pass-through-layer`](docs/rules/pass-through-layer.md) · [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md) · [`fake-implementation`](docs/rules/fake-implementation.md) |
 | **Overwide contracts** | [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)* · [`unused-contract-member`](docs/rules/unused-contract-member.md) · [`inert-config-field`](docs/rules/inert-config-field.md) |
 | **Error & async** | [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md) · [`silent-exception`](docs/rules/silent-exception.md) · [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md) · [`blocking-in-async`](docs/rules/blocking-in-async.md) |
@@ -174,7 +176,8 @@ Every option is optional. Configure in `settings.gradle.kts` when you want to na
 
 ```kotlin
 jakiri {
-    profile.set("slop")                              // slop, architecture, experimental, or all (default)
+    profile.set("slop")                              // slop, architecture, lombok, experimental, or all (default)
+    ignoreProfiles.add("lombok")                     // skip an entire profile (e.g. lombok or experimental)
     ignore.set(listOf("long-file", "wide-directory"))
     exclude.set(listOf(":benchmarks", ":samples"))
     excludePaths.set(listOf("**/generated/**"))
@@ -191,6 +194,7 @@ jakiri {
 // settings.gradle
 jakiri {
     profile = 'slop'
+    ignoreProfiles = ['lombok']
     ignore = ['long-file', 'wide-directory']
     exclude = [':benchmarks', ':samples']
     excludePaths = ['**/generated/**']
@@ -200,6 +204,7 @@ jakiri {
 ```toml
 # jakiri.toml (used by the standalone CLI, or when jakiri {} is empty)
 profile = "slop"
+ignore_profiles = ["lombok"]
 ignore = ["long-file", "wide-directory"]
 exclude = [":benchmarks", ":samples"]
 exclude_paths = ["**/generated/**"]

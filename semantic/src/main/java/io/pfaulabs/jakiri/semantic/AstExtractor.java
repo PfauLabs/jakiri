@@ -20,6 +20,8 @@ import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Walks attributed javac {@link CompilationUnitTree}s using only public {@code jdk.compiler} APIs
@@ -52,6 +54,7 @@ final class AstExtractor {
     private final CatchAnalyzer catchAnalyzer;
     private final MethodBodyAnalyzer bodyAnalyzer;
     private final AsyncAndTimeAnalyzer asyncTimeAnalyzer;
+    private final ClassBoilerplateAnalyzer boilerplateAnalyzer;
 
     AstExtractor(Trees trees, Elements elements, Types types) {
         this.trees = trees;
@@ -60,6 +63,7 @@ final class AstExtractor {
         this.catchAnalyzer = new CatchAnalyzer(trees, symbols);
         this.bodyAnalyzer = new MethodBodyAnalyzer(trees, symbols);
         this.asyncTimeAnalyzer = new AsyncAndTimeAnalyzer(symbols);
+        this.boilerplateAnalyzer = new ClassBoilerplateAnalyzer(trees, types, symbols);
     }
 
     static final class Collector {
@@ -73,6 +77,7 @@ final class AstExtractor {
         final List<PackageDepFact> packageDeps = new ArrayList<>();
         final List<ThrowFact> throwSites = new ArrayList<>();
         final List<MessageMatchFact> messageMatches = new ArrayList<>();
+        final List<ClassStructureFact> classStructures = new ArrayList<>();
         final Set<String> jpmsExportedPackages = new TreeSet<>();
         final Set<String> jpmsServiceProviders = new TreeSet<>();
         final Set<String> configClassFqNames = new TreeSet<>();
@@ -132,6 +137,7 @@ final class AstExtractor {
                 || p.contains("/src/integrationTest/") || p.startsWith("src/integrationTest/");
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private final class FileWalker extends TreePathScanner<Void, Void> {
         private final String relPath;
         private final String[] lines;
@@ -149,26 +155,6 @@ final class AstExtractor {
         private final Map<MethodTree, Boolean> methodHasAllOf = new HashMap<>();
         private int blockingSchedulerDepth;
         private int virtualThreadDepth;
-
-        FileWalker(
-                String relPath,
-                String[] lines,
-                SourceLocator locator,
-                String packageName,
-                boolean isTestUnit,
-                boolean fileIsGenerated,
-                List<SuppressAnnotationFact> suppressAnnotations,
-                Collector out
-        ) {
-            this.relPath = relPath;
-            this.lines = lines;
-            this.locator = locator;
-            this.packageName = packageName;
-            this.isTestUnit = isTestUnit;
-            this.fileIsGenerated = fileIsGenerated;
-            this.suppressAnnotations = suppressAnnotations;
-            this.out = out;
-        }
 
         private String currentDeclKey() {
             return declKeyStack.peek();
@@ -223,6 +209,16 @@ final class AstExtractor {
                     false, synthetic, generated, false, annos, supers, List.of(),
                     null, List.of(), null, true, isConfig, null
             ));
+
+            if (kind == DeclKind.CLASS
+                    && !te.getModifiers().contains(Modifier.ABSTRACT)
+                    && !synthetic
+                    && !generated
+                    && (te.getNestingKind() == NestingKind.TOP_LEVEL || te.getNestingKind() == NestingKind.MEMBER)) {
+                out.classStructures.add(
+                        boilerplateAnalyzer.analyzeClass(node, getCurrentPath(), te, key, annos, locator)
+                );
+            }
 
             if (kind == DeclKind.RECORD) {
                 for (var rc : te.getRecordComponents()) {

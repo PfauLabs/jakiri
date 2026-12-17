@@ -84,9 +84,22 @@ tasks.named<Tar>("distTar") {
     archiveExtension.set("tar.gz")
 }
 
+class LombokJarArgProvider(
+    @get:Input
+    val jarPath: Provider<String>,
+) : CommandLineArgumentProvider {
+    override fun asArguments(): Iterable<String> = listOf("-Djakiri.lombokJar=${jarPath.get()}")
+}
+
 tasks.test {
     maxHeapSize = "2g"
     systemProperty("jakiri.repoRoot", isolated.rootProject.projectDirectory.asFile.absolutePath)
+    val lombokJar = configurations.named("annotationProcessor").flatMap { cfg ->
+        cfg.elements.map { elems ->
+            elems.map { it.asFile }.first { it.name.startsWith("lombok-") && it.name.endsWith(".jar") }.absolutePath
+        }
+    }
+    jvmArgumentProviders.add(LombokJarArgProvider(lombokJar))
 }
 
 val installation = configurations.consumable("installation") {

@@ -13,12 +13,14 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.experimental.UtilityClass;
 
 /**
  * Scans non-Java inputs (resources, META-INF/services, Spring autoconfig, XML/YAML/properties,
  * and sibling Kotlin/Groovy/Scala sources) so reflective and cross-language references keep
  * Java declarations live.
  */
+@UtilityClass
 final class ExternalScanner {
     private static final long MAX_FILE_BYTES = 1024 * 1024;
     private static final Pattern FQCN_PATTERN = Pattern.compile(
@@ -29,7 +31,6 @@ final class ExternalScanner {
     );
     private static final Set<String> OTHER_LANG_EXTS = Set.of(".kt", ".kts", ".groovy", ".scala");
 
-    private ExternalScanner() {}
 
     static ExternalRefs scan(BuildModel model, Set<String> stringLiteralFqNames) {
         Set<String> resourceFqNames = new TreeSet<>();

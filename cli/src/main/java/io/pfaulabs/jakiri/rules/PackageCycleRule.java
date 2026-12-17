@@ -17,12 +17,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports strongly connected dependency cycles among production packages using iterative Tarjan SCC.
  */
+@UtilityClass
 public final class PackageCycleRule {
-    private PackageCycleRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("package-cycle");
@@ -98,15 +101,11 @@ public final class PackageCycleRule {
         return findings;
     }
 
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class TarjanFrame {
         final String node;
         final List<String> neighbors;
         int edgeIdx;
-
-        TarjanFrame(String node, List<String> neighbors) {
-            this.node = node;
-            this.neighbors = neighbors;
-        }
     }
 
     private static List<List<String>> tarjanScc(Map<String, Set<String>> graph) {

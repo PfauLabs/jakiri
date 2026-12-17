@@ -8,12 +8,14 @@ import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports catch blocks that throw a new exception without chaining the caught cause
  * ({@code throw new ServiceException(e.getMessage())}), or pointlessly re-wrap an already-unchecked
  * exception in {@code new RuntimeException(e)}.
  */
+@UtilityClass
 public final class ExceptionCauseErasureRule {
     private static final Set<String> INFRA_OR_BROAD_EXCEPTIONS = Set.of(
             "java.lang.Throwable",
@@ -31,7 +33,6 @@ public final class ExceptionCauseErasureRule {
             "java.lang.ClassNotFoundException"
     );
 
-    private ExceptionCauseErasureRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("exception-cause-erasure");

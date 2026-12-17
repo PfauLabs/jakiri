@@ -83,6 +83,60 @@ final class JakiriPluginFunctionalTest {
         assertThat(stillFailing.getOutput()).contains("error[unwired-code]", "newlyAddedDead");
     }
 
+    @Test
+    void ignoreProfilesWorksInSettingsDslAndTaskOption(@TempDir Path projectDir) throws IOException {
+        Files.writeString(projectDir.resolve("settings.gradle.kts"), """
+                plugins {
+                    id("io.pfaulabs.jakiri")
+                }
+                rootProject.name = "ignore-profiles-sample"
+                include(":app")
+                jakiri {
+                    ignoreProfiles.add("lombok")
+                    ignoreProfiles.add("architecture")
+                    ignoreProfiles.add("experimental")
+                }
+                """);
+        var appDir = projectDir.resolve("app");
+        Files.createDirectories(appDir.resolve("src/main/java/sample"));
+        Files.writeString(appDir.resolve("build.gradle.kts"), """
+                plugins {
+                    java
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/main/java/sample/Main.java"), """
+                package sample;
+                public class Main {
+                    public static void main(String[] args) {
+                        var p = new Point(1, 2);
+                        System.out.println(p.getX() + p.getY());
+                    }
+                    public static class Point {
+                        private final int x;
+                        private final int y;
+                        public Point(int x, int y) { this.x = x; this.y = y; }
+                        public int getX() { return x; }
+                        public int getY() { return y; }
+                    }
+                }
+                """);
+
+        // With slop enabled (only lombok/architecture/experimental ignored), class-could-be-record fires
+        var failed = runner(projectDir, CHECK_ARGS).buildAndFail();
+        assertThat(failed.getOutput()).contains("warning[class-could-be-record]", "sample.Main.Point");
+
+        // Overriding with --ignore-profile=slop,lombok,architecture,experimental passes cleanly
+        var passed = runner(projectDir,
+                "jakiriCheck", "--ignore-profile=slop,lombok,architecture,experimental",
+                "--offline", "--configuration-cache", "-Dorg.gradle.isolated-projects=true", "--stacktrace"
+        ).build();
+        assertThat(passed.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(passed.getOutput()).contains("jakiri: no findings");
+    }
+
     private static GradleRunner runner(Path projectDir, String... args) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

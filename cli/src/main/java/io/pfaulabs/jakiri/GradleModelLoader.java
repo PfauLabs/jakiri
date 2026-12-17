@@ -30,12 +30,14 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import lombok.experimental.UtilityClass;
 
 /**
  * Resolves a Gradle build root and loads its {@link BuildModel}, either by invoking Gradle with
  * the bundled {@code jakiri-model.init.gradle} in {@code $TMPDIR} (CLI mode, with external model
  * caching) or by reading pre-generated model JSON files from {@code modelDir} (Gradle plugin mode).
  */
+@UtilityClass
 final class GradleModelLoader {
     private static final int MODEL_FORMAT_VERSION = 1;
     private static final String INIT_SCRIPT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
@@ -50,7 +52,6 @@ final class GradleModelLoader {
 
     private record ModelLoadResult(BuildModel model, boolean cacheable) {}
 
-    private GradleModelLoader() {}
 
     static Path findBuildRoot(Path start) {
         Path abs = start.toAbsolutePath().normalize();

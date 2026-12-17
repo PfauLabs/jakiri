@@ -11,13 +11,14 @@ import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.experimental.UtilityClass;
 
 /**
  * Reports declarations and dead clusters unreachable from any entry point, test, framework root,
  * reflection/resource reference, or published API.
  */
+@UtilityClass
 public final class UnwiredCodeRule {
-    private UnwiredCodeRule() {}
 
     public static List<Finding.Item> check(Program program) {
         Rules.Rule rule = Rules.require("unwired-code");
