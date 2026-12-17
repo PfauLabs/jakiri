@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Collections;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -32,69 +33,36 @@ public record SemanticModels(
             Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of()
     );
 
-    /**
-     * Built-in JDK defaults used by standalone {@code :semantic} invocations when no higher-level
-     * model table is supplied.
-     */
-    static final SemanticModels JDK_DEFAULTS = new SemanticModels(
-            Set.of(
-                    "java.lang.Thread#sleep",
-                    "java.util.concurrent.TimeUnit#sleep",
-                    "java.nio.file.Files#*",
-                    "java.sql.DriverManager#*",
-                    "java.util.concurrent.Future#get",
-                    "java.util.concurrent.CompletableFuture#get",
-                    "java.util.concurrent.CompletableFuture#join",
-                    "java.util.concurrent.CountDownLatch#await",
-                    "java.util.concurrent.Semaphore#acquire",
-                    "java.net.http.HttpClient#send",
-                    "java.io.InputStream#read*",
-                    "java.io.OutputStream#write*",
-                    "java.io.Reader#read*",
-                    "java.io.Writer#write*",
-                    "java.io.RandomAccessFile#read*",
-                    "java.io.RandomAccessFile#write*",
-                    "java.net.HttpURLConnection#connect",
-                    "java.net.HttpURLConnection#getResponseCode",
-                    "java.net.HttpURLConnection#getInputStream",
-                    "java.net.URLConnection#connect",
-                    "java.net.URLConnection#getInputStream",
-                    "java.net.Socket#connect",
-                    "java.net.Socket#getInputStream",
-                    "java.net.ServerSocket#accept",
-                    "java.sql.Statement#execute*",
-                    "java.sql.PreparedStatement#execute*",
-                    "java.sql.CallableStatement#execute*",
-                    "java.util.concurrent.BlockingQueue#take",
-                    "java.util.concurrent.BlockingQueue#put"
-            ),
-            Set.of(
-                    "java.nio.file.Files#exists",
-                    "java.nio.file.Files#isDirectory"
-            ),
-            Set.of(),
-            Set.of(),
-            Set.of(),
-            Set.of(),
-            Set.of(),
-            Set.of(),
-            Set.of(
-                    "java.time.Instant",
-                    "java.time.LocalDateTime",
-                    "java.time.LocalDate",
-                    "java.time.LocalTime",
-                    "java.time.ZonedDateTime",
-                    "java.time.OffsetDateTime",
-                    "java.time.OffsetTime",
-                    "java.lang.System#currentTimeMillis"
-            ),
-            Set.of(
-                    "java.lang.Thread#sleep",
-                    "java.util.concurrent.TimeUnit#sleep",
-                    "java.util.concurrent.locks.LockSupport#parkNanos",
-                    "java.util.concurrent.locks.LockSupport#parkUntil"
-            )
-    );
+    /** Matches exact FQCNs and trailing {@code *} wildcard prefixes deterministically. */
+    public record FqMatcher(Set<String> exact, List<String> prefixes) {
+        public static FqMatcher compile(Set<String> specs) {
+            var exact = new TreeSet<String>();
+            var prefixes = new TreeSet<String>();
+            for (var s : specs) {
+                if (s.endsWith("*")) {
+                    prefixes.add(s.substring(0, s.length() - 1));
+                } else {
+                    exact.add(s);
+                }
+            }
+            return new FqMatcher(Set.copyOf(exact), List.copyOf(prefixes));
+        }
+
+        public boolean matches(String fq) {
+            if (fq == null || fq.isEmpty()) {
+                return false;
+            }
+            if (exact.contains(fq)) {
+                return true;
+            }
+            for (var p : prefixes) {
+                if (fq.startsWith(p)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
 
     public SemanticModels {
         blockingCalls = sortedSet(blockingCalls);

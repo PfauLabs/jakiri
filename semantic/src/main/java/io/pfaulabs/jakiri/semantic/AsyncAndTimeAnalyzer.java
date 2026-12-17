@@ -28,9 +28,9 @@ final class AsyncAndTimeAnalyzer {
     private final CallMatcher sleepMatcher;
     private final Set<String> wallClockZeroArgTypes;
     private final CallMatcher wallClockCallMatcher;
-    private final TypeMatcher reactiveTypeMatcher;
-    private final TypeMatcher asyncCallbackMatcher;
-    private final TypeMatcher asyncHandlerMatcher;
+    private final SemanticModels.FqMatcher reactiveTypeMatcher;
+    private final SemanticModels.FqMatcher asyncCallbackMatcher;
+    private final SemanticModels.FqMatcher asyncHandlerMatcher;
     private final Set<String> blockingOffloadMethods;
     private final Set<String> blockingSchedulerMethods;
     private final List<SchedulerToken> blockingSchedulerTokens;
@@ -52,9 +52,9 @@ final class AsyncAndTimeAnalyzer {
         }
         this.wallClockZeroArgTypes = Set.copyOf(zeroArgTypes);
         this.wallClockCallMatcher = CallMatcher.compile(clockCalls);
-        this.reactiveTypeMatcher = TypeMatcher.compile(m.reactiveTypes());
-        this.asyncCallbackMatcher = TypeMatcher.compile(m.asyncCallbackOwners());
-        this.asyncHandlerMatcher = TypeMatcher.compile(m.asyncHandlerSupertypes());
+        this.reactiveTypeMatcher = SemanticModels.FqMatcher.compile(m.reactiveTypes());
+        this.asyncCallbackMatcher = SemanticModels.FqMatcher.compile(m.asyncCallbackOwners());
+        this.asyncHandlerMatcher = SemanticModels.FqMatcher.compile(m.asyncHandlerSupertypes());
         this.blockingOffloadMethods = m.blockingOffloadMethods();
         this.blockingSchedulerMethods = m.blockingSchedulerMethods();
         this.blockingSchedulerTokens = m.blockingSchedulerTokens().stream()
@@ -69,38 +69,6 @@ final class AsyncAndTimeAnalyzer {
                 return new SchedulerToken(raw.substring(0, dot), raw.substring(dot + 1));
             }
             return new SchedulerToken(null, raw);
-        }
-    }
-
-    private record TypeMatcher(Set<String> exact, List<String> prefixes) {
-        static TypeMatcher compile(Set<String> specs) {
-            var exact = new HashSet<String>();
-            var prefixes = new ArrayList<String>();
-            for (var s : specs) {
-                if (s.endsWith(".*")) {
-                    prefixes.add(s.substring(0, s.length() - 1));
-                } else if (s.endsWith("*")) {
-                    prefixes.add(s.substring(0, s.length() - 1));
-                } else {
-                    exact.add(s);
-                }
-            }
-            return new TypeMatcher(Set.copyOf(exact), List.copyOf(prefixes));
-        }
-
-        boolean matches(String fqName) {
-            if (fqName == null || fqName.isEmpty()) {
-                return false;
-            }
-            if (exact.contains(fqName)) {
-                return true;
-            }
-            for (var p : prefixes) {
-                if (fqName.startsWith(p)) {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 

@@ -1,10 +1,10 @@
 [library]
 name = "micronaut"
-artifacts = ["io.micronaut:*"]
 
 [reflection]
 payload_param_annotations = [
     "io.micronaut.http.annotation.Body",
+    "io.micronaut.http.annotation.Part",
 ]
 
 [config]

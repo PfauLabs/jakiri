@@ -21,18 +21,24 @@ final class LibraryModelsTest {
 
     @Test
     void allBuiltinPresetsParseAndLoadDeterministically() {
-        var names = LibraryModels.builtinPackNames();
-        assertThat(names).contains(
-                "jdk", "static-analysis", "spring", "spring-web", "spring-data",
-                "feign", "jakarta-ee", "hibernate", "jackson", "gson-moshi",
-                "dagger-guice", "micronaut", "quarkus", "retrofit", "aws",
-                "junit-mockito", "reactive", "gradle-android", "logging"
+        var models = LibraryModels.resolve(null, Configuration.EMPTY);
+        assertThat(models.activePackNames()).containsExactlyInAnyOrder(
+                "aws", "dagger-guice", "database", "feign", "gradle-android",
+                "graphql", "grpc", "gson-moshi", "guava", "hibernate",
+                "http-clients", "jackson", "jakarta-ee", "jdk", "joda-time",
+                "junit-mockito", "kora", "logging", "mapstruct", "messaging-cache",
+                "micronaut", "mybatis", "observability", "picocli", "quarkus",
+                "reactive", "retrofit", "spring", "spring-data", "spring-web",
+                "static-analysis"
         );
-        var models = LibraryModels.builtinDefaults();
-        assertThat(models.activePackNames()).isEqualTo(names);
-        assertThat(models.reflection().payloadParamAnnotations()).contains("feign.QueryMap");
-        assertThat(models.reflection().instantiatedSupertypes()).contains("jakarta.validation.ConstraintValidator");
-        assertThat(models.semanticModels().blockingCalls()).contains("java.lang.Thread#sleep");
+        assertThat(models.reflection().payloadParamAnnotations())
+                .contains("feign.QueryMap", "io.koraframework.json.common.annotation.Json");
+        assertThat(models.reflection().instantiatedSupertypes())
+                .contains("jakarta.validation.ConstraintValidator", "org.apache.kafka.common.serialization.Serializer");
+        assertThat(models.boilerplate().resourceTypes().matches("ch.qos.logback.classic.Logger")).isTrue();
+        assertThat(models.boilerplate().beanAnnotations()).contains("io.koraframework.common.annotation.Component");
+        assertThat(models.semanticModels().blockingCalls())
+                .contains("java.lang.Thread#sleep", "okhttp3.Call#execute", "reactor.core.publisher.Mono#block*");
         assertThat(models.semanticModels().reactiveTypes()).contains("reactor.core.publisher.Mono");
     }
 
@@ -56,7 +62,7 @@ final class LibraryModelsTest {
 
     @Test
     void hybridActivationScopesUnitFlagsToMatchingArtifactsOrJars() {
-        var models = LibraryModels.builtinDefaults();
+        var models = LibraryModels.resolve(null, Configuration.EMPTY);
 
         var plainUnit = emptyUnit(List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"));
         assertThat(models.hasReflectiveSerializer(plainUnit)).isFalse();

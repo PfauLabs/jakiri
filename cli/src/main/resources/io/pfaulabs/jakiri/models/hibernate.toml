@@ -10,4 +10,5 @@ jar_prefixes = ["hibernate-core"]
 reflective_serializer = true
 instantiated_supertypes = [
     "org.hibernate.usertype.UserType",
+    "org.hibernate.usertype.CompositeUserType",
 ]

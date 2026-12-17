@@ -182,10 +182,6 @@ public final class Facts {
             List<String> stringArgs,
             List<String> metaAnnotationFqNames
     ) {
-        public AnnotationFact(String fqName, String simpleName, List<String> stringArgs) {
-            this(fqName, simpleName, stringArgs, List.of());
-        }
-
         public AnnotationFact {
             stringArgs = List.copyOf(stringArgs);
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
@@ -209,10 +205,6 @@ public final class Facts {
             List<String> annotationFqNames,
             List<String> metaAnnotationFqNames
     ) {
-        public ParamFact(String name, int index, TypeFact type, Pos pos, List<String> annotationFqNames) {
-            this(name, index, type, pos, annotationFqNames, List.of());
-        }
-
         public ParamFact {
             annotationFqNames = List.copyOf(annotationFqNames);
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
@@ -472,12 +464,10 @@ public final class Facts {
             boolean isVolatile,
             boolean isTransient,
             boolean hasInitializer,
-            Set<String> lombokAnnotations,
-            Set<String> otherAnnotations
+            Set<String> lombokAnnotations
     ) {
         public FieldStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
-            otherAnnotations = sortedSet(otherAnnotations);
         }
 
         public boolean hasLombok(String annotation) {

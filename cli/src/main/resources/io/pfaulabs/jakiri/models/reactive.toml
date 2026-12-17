@@ -1,15 +1,11 @@
 [library]
 name = "reactive"
-artifacts = [
-    "io.projectreactor:reactor-core",
-    "io.reactivex.rxjava3:rxjava",
-    "io.reactivex.rxjava2:rxjava",
-    "io.smallrye.reactive:mutiny",
-    "io.netty:*",
-    "io.vertx:*",
-]
 
 [async]
+blocking_calls = [
+    "reactor.core.publisher.Mono#block*",
+    "reactor.core.publisher.Flux#block*",
+]
 reactive_types = [
     "reactor.core.publisher.Mono",
     "reactor.core.publisher.Flux",

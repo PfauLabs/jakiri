@@ -35,27 +35,10 @@ public final class JavacExtractor {
     public static ProgramFacts extract(
             BuildModel model,
             Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles
-    ) {
-        return extract(model, fileOverrides, deletedFiles, SemanticModels.JDK_DEFAULTS);
-    }
-
-    public static ProgramFacts extract(
-            BuildModel model,
-            Map<Path, String> fileOverrides,
             Set<Path> deletedFiles,
             SemanticModels semanticModels
     ) {
         return extractWithCache(model, fileOverrides, deletedFiles, UnitCache.defaultInstance(), semanticModels);
-    }
-
-    static ProgramFacts extractWithCache(
-            BuildModel model,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles,
-            UnitCache cache
-    ) {
-        return extractWithCache(model, fileOverrides, deletedFiles, cache, SemanticModels.JDK_DEFAULTS);
     }
 
     static ProgramFacts extractWithCache(
@@ -107,16 +90,8 @@ public final class JavacExtractor {
      * subsequent {@link Session#diagnose} and {@link Session#reextract} calls only recompile the
      * affected unit subgraph.
      */
-    public static Session openSession(BuildModel model) {
-        return openSession(model, SemanticModels.JDK_DEFAULTS);
-    }
-
     public static Session openSession(BuildModel model, SemanticModels semanticModels) {
         return openSessionWithCache(model, UnitCache.defaultInstance(), semanticModels);
-    }
-
-    static Session openSessionWithCache(BuildModel model, UnitCache cache) {
-        return openSessionWithCache(model, cache, SemanticModels.JDK_DEFAULTS);
     }
 
     static Session openSessionWithCache(BuildModel model, UnitCache cache, SemanticModels semanticModels) {

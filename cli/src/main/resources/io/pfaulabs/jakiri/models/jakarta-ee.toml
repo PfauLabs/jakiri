@@ -27,6 +27,16 @@ instantiated_supertypes = [
     "javax.validation.ConstraintValidator",
     "jakarta.persistence.AttributeConverter",
     "javax.persistence.AttributeConverter",
+    "jakarta.ws.rs.ext.MessageBodyReader",
+    "jakarta.ws.rs.ext.MessageBodyWriter",
+    "jakarta.ws.rs.ext.ExceptionMapper",
+    "jakarta.ws.rs.container.ContainerRequestFilter",
+    "jakarta.ws.rs.container.ContainerResponseFilter",
+    "javax.ws.rs.ext.MessageBodyReader",
+    "javax.ws.rs.ext.MessageBodyWriter",
+    "javax.ws.rs.ext.ExceptionMapper",
+    "javax.ws.rs.container.ContainerRequestFilter",
+    "javax.ws.rs.container.ContainerResponseFilter",
 ]
 
 [config]

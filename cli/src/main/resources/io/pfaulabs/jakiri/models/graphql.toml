@@ -1,0 +1,13 @@
+[library]
+name = "graphql"
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.graphql.data.method.annotation.Argument",
+    "org.springframework.graphql.data.method.annotation.Arguments",
+    "com.netflix.graphql.dgs.InputArgument",
+]
+instantiated_supertypes = [
+    "graphql.schema.DataFetcher",
+    "graphql.schema.Coercing",
+]

@@ -41,15 +41,6 @@ public final class Analyzer {
 
     public static AnalysisResult analyzeFacts(
             ProgramFacts facts,
-            Configuration config,
-            Set<String> selectedRules,
-            Set<String> baselineFingerprints
-    ) {
-        return analyzeFacts(facts, LibraryModels.resolve(null, config), config, selectedRules, baselineFingerprints);
-    }
-
-    public static AnalysisResult analyzeFacts(
-            ProgramFacts facts,
             LibraryModels models,
             Configuration config,
             Set<String> selectedRules,

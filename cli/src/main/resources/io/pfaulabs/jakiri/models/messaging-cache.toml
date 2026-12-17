@@ -1,0 +1,35 @@
+[library]
+name = "messaging-cache"
+
+[roots]
+entry_annotations = [
+    "org.springframework.kafka.annotation.KafkaListener",
+    "org.springframework.amqp.rabbit.annotation.RabbitListener",
+]
+entry_supertypes = [
+    "org.quartz.Job",
+]
+
+[reflection]
+instantiated_supertypes = [
+    "org.apache.kafka.common.serialization.Serializer",
+    "org.apache.kafka.common.serialization.Deserializer",
+    "org.apache.kafka.clients.producer.ProducerInterceptor",
+    "org.apache.kafka.clients.consumer.ConsumerInterceptor",
+    "org.quartz.Job",
+]
+
+[boilerplate]
+resource_types = [
+    "org.apache.kafka.clients.producer.KafkaProducer",
+    "org.apache.kafka.clients.consumer.KafkaConsumer",
+    "redis.clients.jedis.Jedis",
+    "redis.clients.jedis.JedisPooled",
+]
+
+[async]
+blocking_calls = [
+    "org.apache.kafka.clients.consumer.Consumer#poll",
+    "org.apache.kafka.clients.producer.Producer#flush",
+    "io.lettuce.core.api.sync.RedisCommands#*",
+]

@@ -572,7 +572,6 @@ final class UnitFactsCodec {
             bw.out.writeBoolean(f.isTransient());
             bw.out.writeBoolean(f.hasInitializer());
             writeStringSet(bw, f.lombokAnnotations());
-            writeStringSet(bw, f.otherAnnotations());
         });
         w.out.writeInt(cs.staticFieldCount());
         w.out.writeInt(cs.staticMethodCount());
@@ -645,7 +644,6 @@ final class UnitFactsCodec {
                         br.in.readBoolean(),
                         br.in.readBoolean(),
                         br.in.readBoolean(),
-                        readStringSet(br),
                         readStringSet(br)
                 )),
                 r.in.readInt(),

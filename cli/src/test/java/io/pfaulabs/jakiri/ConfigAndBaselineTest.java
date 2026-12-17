@@ -53,7 +53,10 @@ final class ConfigAndBaselineTest {
                 .hasMessageContaining("unknown config key");
 
         Files.writeString(dir.resolve("jakiri.toml"), "profile = \"all\"\n");
-        var dsl = new Configuration("slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of());
+        var dsl = new Configuration(
+                "slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(),
+                List.of(), List.of(), null, Map.of(), Map.of()
+        );
         assertThatThrownBy(() -> Config.resolve(dir, dsl))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("keep one");

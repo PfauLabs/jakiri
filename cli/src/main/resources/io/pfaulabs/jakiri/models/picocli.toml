@@ -1,0 +1,21 @@
+[library]
+name = "picocli"
+
+[reflection]
+instantiated_supertypes = [
+    "picocli.CommandLine.ITypeConverter",
+]
+
+[config]
+annotations = [
+    "picocli.CommandLine.Command",
+]
+field_annotations = [
+    "picocli.CommandLine.Option",
+    "picocli.CommandLine.Parameters",
+]
+
+[boilerplate]
+bean_annotations = [
+    "picocli.CommandLine.Command",
+]

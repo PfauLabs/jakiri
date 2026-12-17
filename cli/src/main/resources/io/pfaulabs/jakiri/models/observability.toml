@@ -1,0 +1,16 @@
+[library]
+name = "observability"
+
+[boilerplate]
+resource_types = [
+    "io.micrometer.core.instrument.MeterRegistry",
+    "io.micrometer.core.instrument.Meter",
+    "io.micrometer.core.instrument.Counter",
+    "io.micrometer.core.instrument.Timer",
+    "io.micrometer.core.instrument.DistributionSummary",
+    "io.micrometer.core.instrument.Gauge",
+    "io.micrometer.observation.ObservationRegistry",
+    "io.opentelemetry.api.OpenTelemetry",
+    "io.opentelemetry.api.trace.Tracer",
+    "io.opentelemetry.api.metrics.Meter",
+]

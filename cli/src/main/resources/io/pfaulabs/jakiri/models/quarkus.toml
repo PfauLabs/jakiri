@@ -1,8 +1,9 @@
 [library]
 name = "quarkus"
-artifacts = [
-    "io.quarkus:*",
-    "io.smallrye.config:*",
+
+[roots]
+entry_annotations = [
+    "io.quarkus.scheduler.Scheduled",
 ]
 
 [config]
@@ -14,4 +15,5 @@ annotations = [
 [boilerplate]
 bean_annotations = [
     "io.quarkus.runtime.annotations.ConfigRoot",
+    "io.quarkus.arc.Unremovable",
 ]

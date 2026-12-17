@@ -11,4 +11,7 @@ entity_annotations = [
     "org.springframework.data.mongodb.core.mapping.Document",
     "org.springframework.data.neo4j.core.schema.Node",
     "org.springframework.data.redis.core.RedisHash",
+    "org.springframework.data.relational.core.mapping.Table",
+    "org.springframework.data.elasticsearch.annotations.Document",
+    "org.springframework.data.cassandra.core.mapping.Table",
 ]

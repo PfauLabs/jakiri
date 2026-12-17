@@ -1,0 +1,20 @@
+[library]
+name = "grpc"
+
+[roots]
+entry_supertypes = [
+    "io.grpc.BindableService",
+    "io.grpc.ServerInterceptor",
+    "io.grpc.ClientInterceptor",
+]
+
+[boilerplate]
+resource_types = [
+    "io.grpc.ManagedChannel",
+]
+
+[async]
+blocking_calls = [
+    "io.grpc.stub.ClientCalls#blockingUnaryCall",
+    "io.grpc.stub.ClientCalls#blockingServerStreamingCall",
+]

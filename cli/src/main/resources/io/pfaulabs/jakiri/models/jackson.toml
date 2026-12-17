@@ -20,4 +20,9 @@ instantiated_supertypes = [
     "com.fasterxml.jackson.databind.JsonSerializer",
     "com.fasterxml.jackson.databind.JsonDeserializer",
     "com.fasterxml.jackson.databind.KeyDeserializer",
+    "com.fasterxml.jackson.databind.Module",
+    "tools.jackson.databind.ValueSerializer",
+    "tools.jackson.databind.ValueDeserializer",
+    "tools.jackson.databind.KeyDeserializer",
+    "tools.jackson.databind.JacksonModule",
 ]

@@ -1,0 +1,76 @@
+[library]
+name = "kora"
+
+[roots]
+entry_annotations = [
+    "io.koraframework.http.common.annotation.HttpRoute",
+    "io.koraframework.kafka.common.annotation.KafkaListener",
+    "io.koraframework.scheduling.jdk.annotation.ScheduleJdkAtFixedRate",
+    "io.koraframework.scheduling.jdk.annotation.ScheduleJdkOnce",
+    "io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithCron",
+    "io.koraframework.scheduling.jdk.annotation.ScheduleJdkWithFixedDelay",
+    "io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithCron",
+    "io.koraframework.scheduling.quartz.annotation.ScheduleQuartzWithTrigger",
+    "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbOnce",
+    "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithCron",
+    "io.koraframework.scheduling.db.scheduler.annotation.ScheduleDbWithFixedDelay",
+    "io.koraframework.camunda.zeebe.worker.annotation.JobWorker",
+    "ru.tinkoff.kora.http.common.annotation.HttpRoute",
+    "ru.tinkoff.kora.kafka.common.annotation.KafkaListener",
+    "ru.tinkoff.kora.scheduling.jdk.annotation.ScheduleAtFixedRate",
+    "ru.tinkoff.kora.scheduling.jdk.annotation.ScheduleOnce",
+    "ru.tinkoff.kora.scheduling.jdk.annotation.ScheduleWithFixedDelay",
+    "ru.tinkoff.kora.scheduling.quartz.ScheduleWithCron",
+    "ru.tinkoff.kora.scheduling.quartz.ScheduleWithTrigger",
+]
+
+[reflection]
+payload_param_annotations = [
+    "io.koraframework.json.common.annotation.Json",
+    "io.koraframework.camunda.zeebe.worker.annotation.JobVariable",
+    "io.koraframework.camunda.zeebe.worker.annotation.JobVariables",
+    "ru.tinkoff.kora.json.common.annotation.Json",
+]
+
+[config]
+annotations = [
+    "io.koraframework.config.common.annotation.ConfigSource",
+    "io.koraframework.config.common.annotation.ApplicationConfig",
+    "io.koraframework.config.common.annotation.EnvironmentConfig",
+    "io.koraframework.config.common.annotation.SystemPropertiesConfig",
+    "io.koraframework.config.common.annotation.ConfigValueExtractor",
+    "ru.tinkoff.kora.config.common.annotation.ConfigSource",
+    "ru.tinkoff.kora.config.common.annotation.ConfigValueExtractor",
+]
+
+[boilerplate]
+entity_annotations = [
+    "io.koraframework.database.common.annotation.Table",
+    "io.koraframework.database.jdbc.annotation.EntityJdbc",
+    "io.koraframework.database.cassandra.annotation.EntityCassandra",
+    "io.koraframework.database.cassandra.annotation.UDT",
+    "ru.tinkoff.kora.database.common.annotation.Table",
+    "ru.tinkoff.kora.database.jdbc.EntityJdbc",
+    "ru.tinkoff.kora.database.cassandra.annotation.EntityCassandra",
+]
+bean_annotations = [
+    "io.koraframework.common.annotation.Component",
+    "io.koraframework.common.annotation.DefaultComponent",
+    "io.koraframework.common.annotation.Module",
+    "io.koraframework.common.annotation.FactoryModule",
+    "io.koraframework.common.annotation.KoraApp",
+    "io.koraframework.common.annotation.KoraSubmodule",
+    "io.koraframework.common.annotation.Root",
+    "io.koraframework.http.server.common.annotation.HttpController",
+    "io.koraframework.http.client.common.annotation.HttpClient",
+    "io.koraframework.database.common.annotation.Repository",
+    "io.koraframework.test.extension.junit5.TestComponent",
+    "ru.tinkoff.kora.common.Component",
+    "ru.tinkoff.kora.common.DefaultComponent",
+    "ru.tinkoff.kora.common.Module",
+    "ru.tinkoff.kora.common.KoraApp",
+    "ru.tinkoff.kora.common.Root",
+    "ru.tinkoff.kora.http.server.common.annotation.HttpController",
+    "ru.tinkoff.kora.http.client.common.annotation.HttpClient",
+    "ru.tinkoff.kora.database.common.annotation.Repository",
+]

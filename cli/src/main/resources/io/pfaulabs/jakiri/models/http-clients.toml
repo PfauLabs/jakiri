@@ -1,0 +1,16 @@
+[library]
+name = "http-clients"
+
+[boilerplate]
+resource_types = [
+    "okhttp3.OkHttpClient",
+    "org.apache.http.client.HttpClient",
+    "org.apache.hc.client5.http.classic.HttpClient",
+]
+
+[async]
+blocking_calls = [
+    "okhttp3.Call#execute",
+    "org.apache.http.client.HttpClient#execute*",
+    "org.apache.hc.client5.http.classic.HttpClient#execute*",
+]

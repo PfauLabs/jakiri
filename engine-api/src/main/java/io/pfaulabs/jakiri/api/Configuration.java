@@ -25,21 +25,6 @@ public record Configuration(
             List.of(), List.of(), null, Map.of(), Map.of()
     );
 
-    public Configuration(
-            String profile,
-            List<String> ignoreProfiles,
-            List<String> only,
-            List<String> ignore,
-            List<String> exclude,
-            List<String> excludePaths,
-            Map<String, Boolean> ruleEnabled
-    ) {
-        this(
-                profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled,
-                List.of(), List.of(), null, Map.of(), Map.of()
-        );
-    }
-
     public Configuration {
         ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);
         only = only == null ? List.of() : List.copyOf(only);

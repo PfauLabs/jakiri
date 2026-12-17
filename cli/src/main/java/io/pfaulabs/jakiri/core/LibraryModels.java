@@ -3,12 +3,14 @@ package io.pfaulabs.jakiri.core;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.SemanticModels;
+import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,10 +41,6 @@ public final class LibraryModels {
     private static final String MODELS_RESOURCE_PREFIX = "/io/pfaulabs/jakiri/models/";
     private static final String INDEX_RESOURCE = MODELS_RESOURCE_PREFIX + "index.txt";
 
-    private static final Set<String> KNOWN_SECTIONS = Set.of(
-            "roots", "reflection", "config", "boilerplate", "async", "time_in_test", "test"
-    );
-
     private static final Map<String, Set<String>> KNOWN_LIST_KEYS = Map.of(
             "roots", Set.of(
                     "inert_annotations", "entry_annotations", "non_root_annotations",
@@ -71,7 +69,6 @@ public final class LibraryModels {
     );
 
     private static volatile Map<String, ParsedPack> cachedBuiltinPacks;
-    private static volatile LibraryModels cachedDefaults;
 
     public enum MetaAnnotationMode {
         ALL,
@@ -89,37 +86,6 @@ public final class LibraryModels {
                 default -> throw new ToolError(
                         source + ": unknown meta_annotations mode `" + raw + "`; expected all, project, or off");
             };
-        }
-    }
-
-    /** Matches exact FQCNs and {@code prefix.*} / {@code prefix*} wildcards deterministically. */
-    public record FqMatcher(Set<String> exact, List<String> prefixes) {
-        private static FqMatcher compile(Set<String> specs) {
-            var exact = new TreeSet<String>();
-            var prefixes = new TreeSet<String>();
-            for (var s : specs) {
-                if (s.endsWith("*")) {
-                    prefixes.add(s.substring(0, s.length() - 1));
-                } else {
-                    exact.add(s);
-                }
-            }
-            return new FqMatcher(Set.copyOf(exact), List.copyOf(prefixes));
-        }
-
-        public boolean matches(String fq) {
-            if (fq == null || fq.isEmpty()) {
-                return false;
-            }
-            if (exact.contains(fq)) {
-                return true;
-            }
-            for (var p : prefixes) {
-                if (fq.startsWith(p)) {
-                    return true;
-                }
-            }
-            return false;
         }
     }
 
@@ -146,7 +112,6 @@ public final class LibraryModels {
         }
 
         private boolean matchesArtifact(String gav) {
-            // Format from Gradle: "group:artifact:version"
             var firstColon = gav.indexOf(':');
             if (firstColon <= 0) {
                 return false;
@@ -205,7 +170,6 @@ public final class LibraryModels {
             String name,
             Set<String> artifacts,
             Set<String> jarPrefixes,
-            boolean hasLibraryHeader,
             Map<String, Map<String, Set<String>>> lists,
             Map<String, Boolean> flags
     ) {
@@ -282,37 +246,28 @@ public final class LibraryModels {
         return false;
     }
 
-    public static String normalizePackName(String raw) {
-        return raw.trim().toLowerCase(Locale.ROOT).replace('_', '-');
-    }
-
-    public static Set<String> builtinPackNames() {
-        return Collections.unmodifiableSet(new TreeSet<>(loadBuiltinPacks().keySet()));
-    }
-
-    public static LibraryModels builtinDefaults() {
-        var cached = cachedDefaults;
-        if (cached != null) {
-            return cached;
+    public static Set<String> resolveDisabledPacks(List<String> disableModels, String source) {
+        if (disableModels == null || disableModels.isEmpty()) {
+            return Set.of();
         }
-        var built = resolve(null, Configuration.EMPTY);
-        cachedDefaults = built;
-        return built;
+        var builtins = loadBuiltinPacks();
+        var disabled = new TreeSet<String>();
+        for (var raw : disableModels) {
+            var norm = normalizePackName(raw);
+            if (!builtins.containsKey(norm)) {
+                throw new ToolError(source + ": unknown model pack `" + raw
+                        + "` in disable_models; known packs: " + String.join(", ", builtins.keySet()));
+            }
+            disabled.add(norm);
+        }
+        return disabled;
     }
 
     public static LibraryModels resolve(Path projectRoot, Configuration config) {
         var cfg = config != null ? config : Configuration.EMPTY;
         var mode = MetaAnnotationMode.parse(cfg.metaAnnotations(), "configuration");
-        var disabled = new TreeSet<String>();
         var builtins = loadBuiltinPacks();
-        for (var raw : cfg.disableModels()) {
-            var norm = normalizePackName(raw);
-            if (!builtins.containsKey(norm)) {
-                throw new ToolError("unknown model pack `" + raw + "` in disable_models; known packs: "
-                        + String.join(", ", builtins.keySet()));
-            }
-            disabled.add(norm);
-        }
+        var disabled = resolveDisabledPacks(cfg.disableModels(), "configuration");
 
         var acc = new Accumulator();
         var activePacks = new TreeSet<String>();
@@ -328,53 +283,20 @@ public final class LibraryModels {
         for (var spec : cfg.modelFiles()) {
             for (var file : resolveModelFiles(projectRoot, spec)) {
                 if (loadedFiles.add(file)) {
-                    var pack = parseModelFile(readUtf8(file), file.toString());
-                    acc.mergePack(pack);
+                    acc.mergePack(parseModelFile(readUtf8(file), file.toString()));
                 }
             }
         }
 
         if (!cfg.inlineModels().isEmpty() || !cfg.inlineModelFlags().isEmpty()) {
-            validateInline(cfg.inlineModels(), cfg.inlineModelFlags(), "jakiri.toml");
-            acc.mergeInline(cfg.inlineModels(), cfg.inlineModelFlags());
+            acc.merge(cfg.inlineModels(), cfg.inlineModelFlags(), new ArtifactRule(Set.of(), Set.of(), true));
         }
 
         return acc.build(mode, activePacks);
     }
 
-    public static void validateInline(
-            Map<String, Map<String, List<String>>> inlineModels,
-            Map<String, Boolean> inlineFlags,
-            String source
-    ) {
-        for (var secEntry : inlineModels.entrySet()) {
-            var section = secEntry.getKey();
-            var allowed = KNOWN_LIST_KEYS.get(section);
-            if (allowed == null) {
-                throw new ToolError(source + ": unknown model section `[models." + section + "]`");
-            }
-            for (var key : secEntry.getValue().keySet()) {
-                if (!allowed.contains(key)) {
-                    throw new ToolError(source + ": unknown key `" + key + "` in `[models." + section + "]`");
-                }
-            }
-        }
-        for (var flagKey : inlineFlags.keySet()) {
-            var dot = flagKey.indexOf('.');
-            if (dot <= 0 || dot >= flagKey.length() - 1) {
-                throw new ToolError(source + ": invalid model flag `" + flagKey + "`");
-            }
-            var section = flagKey.substring(0, dot);
-            var key = flagKey.substring(dot + 1);
-            var allowed = KNOWN_BOOL_KEYS.get(section);
-            if (allowed == null || !allowed.contains(key)) {
-                throw new ToolError(source + ": unknown boolean key `" + key + "` in `[models." + section + "]`");
-            }
-        }
-    }
-
     public static boolean isKnownModelSection(String section) {
-        return KNOWN_SECTIONS.contains(section);
+        return KNOWN_LIST_KEYS.containsKey(section);
     }
 
     public static boolean isKnownBoolKey(String section, String key) {
@@ -385,6 +307,10 @@ public final class LibraryModels {
     public static boolean isKnownListKey(String section, String key) {
         var allowed = KNOWN_LIST_KEYS.get(section);
         return allowed != null && allowed.contains(key);
+    }
+
+    private static String normalizePackName(String raw) {
+        return raw.trim().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     private static Map<String, ParsedPack> loadBuiltinPacks() {
@@ -399,17 +325,15 @@ public final class LibraryModels {
             if (fileName.isEmpty()) {
                 continue;
             }
-            var resourcePath = MODELS_RESOURCE_PREFIX + fileName;
-            var toml = readResource(resourcePath);
+            var toml = readResource(MODELS_RESOURCE_PREFIX + fileName);
             var pack = parseModelFile(toml, "built-in model `" + fileName + "`");
-            if (!pack.hasLibraryHeader() || pack.name() == null || pack.name().isEmpty()) {
+            if (pack.name() == null || pack.name().isEmpty()) {
                 throw new ToolError("built-in model `" + fileName + "` must declare `[library]` with `name`");
             }
             if (!pack.hasAnyRules()) {
                 throw new ToolError("built-in model `" + fileName + "` has no rules");
             }
-            var norm = normalizePackName(pack.name());
-            packs.put(norm, pack);
+            packs.put(normalizePackName(pack.name()), pack);
         }
         if (packs.isEmpty()) {
             throw new ToolError("no built-in library models found in " + INDEX_RESOURCE);
@@ -475,7 +399,6 @@ public final class LibraryModels {
 
     private static ParsedPack parseModelFile(String text, String source) {
         String name = null;
-        var hasLibraryHeader = false;
         var artifacts = new TreeSet<String>();
         var jarPrefixes = new TreeSet<String>();
         var lists = new TreeMap<String, Map<String, Set<String>>>();
@@ -489,7 +412,6 @@ public final class LibraryModels {
                         + ": unexpected top-level key `" + key + "` in model file (expected a `[section]` header)");
             }
             if ("library".equals(table)) {
-                hasLibraryHeader = true;
                 switch (key) {
                     case "name" -> name = TomlReader.parseString(entry.rawValue(), source, entry.line());
                     case "artifacts" -> artifacts.addAll(TomlReader.parseStringList(entry.rawValue(), source, entry.line()));
@@ -503,7 +425,7 @@ public final class LibraryModels {
                 }
                 continue;
             }
-            if (!KNOWN_SECTIONS.contains(table)) {
+            if (!isKnownModelSection(table)) {
                 throw new ToolError(source + ":" + entry.line() + ": unknown model section `[" + table + "]`");
             }
             if (isKnownBoolKey(table, key)) {
@@ -518,7 +440,7 @@ public final class LibraryModels {
                         + ": unknown key `" + key + "` in `[" + table + "]`");
             }
         }
-        return new ParsedPack(name, artifacts, jarPrefixes, hasLibraryHeader, lists, flags);
+        return new ParsedPack(name, artifacts, jarPrefixes, lists, flags);
     }
 
     private static final class Accumulator {
@@ -527,42 +449,38 @@ public final class LibraryModels {
         private final List<ArtifactRule> diContainerRules = new ArrayList<>();
 
         void mergePack(ParsedPack pack) {
-            for (var sec : pack.lists().entrySet()) {
-                var dstSec = lists.computeIfAbsent(sec.getKey(), k -> new TreeMap<>());
-                for (var e : sec.getValue().entrySet()) {
-                    dstSec.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
-                }
+            var hasFlag = Boolean.TRUE.equals(pack.flags().get("reflection.reflective_serializer"))
+                    || Boolean.TRUE.equals(pack.flags().get("roots.di_container"));
+            ArtifactRule rule = null;
+            if (hasFlag) {
+                var scoped = !pack.artifacts().isEmpty() || !pack.jarPrefixes().isEmpty();
+                rule = new ArtifactRule(
+                        Collections.unmodifiableSet(new TreeSet<>(pack.artifacts())),
+                        Collections.unmodifiableSet(new TreeSet<>(pack.jarPrefixes())),
+                        !scoped
+                );
             }
-            var scoped = !pack.artifacts().isEmpty() || !pack.jarPrefixes().isEmpty();
-            var rule = new ArtifactRule(
-                    Collections.unmodifiableSet(new TreeSet<>(pack.artifacts())),
-                    Collections.unmodifiableSet(new TreeSet<>(pack.jarPrefixes())),
-                    !scoped
-            );
-            if (Boolean.TRUE.equals(pack.flags().get("reflection.reflective_serializer"))) {
-                reflectiveSerializerRules.add(rule);
-            }
-            if (Boolean.TRUE.equals(pack.flags().get("roots.di_container"))) {
-                diContainerRules.add(rule);
-            }
+            merge(pack.lists(), pack.flags(), rule);
         }
 
-        void mergeInline(
-                Map<String, Map<String, List<String>>> inlineModels,
-                Map<String, Boolean> inlineFlags
+        void merge(
+                Map<String, ? extends Map<String, ? extends Collection<String>>> srcLists,
+                Map<String, Boolean> srcFlags,
+                ArtifactRule flagRule
         ) {
-            for (var sec : inlineModels.entrySet()) {
+            for (var sec : srcLists.entrySet()) {
                 var dstSec = lists.computeIfAbsent(sec.getKey(), k -> new TreeMap<>());
                 for (var e : sec.getValue().entrySet()) {
                     dstSec.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
                 }
             }
-            var always = new ArtifactRule(Set.of(), Set.of(), true);
-            if (Boolean.TRUE.equals(inlineFlags.get("reflection.reflective_serializer"))) {
-                reflectiveSerializerRules.add(always);
-            }
-            if (Boolean.TRUE.equals(inlineFlags.get("roots.di_container"))) {
-                diContainerRules.add(always);
+            if (flagRule != null) {
+                if (Boolean.TRUE.equals(srcFlags.get("reflection.reflective_serializer"))) {
+                    reflectiveSerializerRules.add(flagRule);
+                }
+                if (Boolean.TRUE.equals(srcFlags.get("roots.di_container"))) {
+                    diContainerRules.add(flagRule);
+                }
             }
         }
 
@@ -572,7 +490,7 @@ public final class LibraryModels {
                 return Set.of();
             }
             var vals = sec.get(key);
-            return vals == null ? Set.of() : Collections.unmodifiableSet(new TreeSet<>(vals));
+            return vals == null ? Set.of() : vals;
         }
 
         LibraryModels build(MetaAnnotationMode mode, Set<String> activePacks) {

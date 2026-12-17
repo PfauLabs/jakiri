@@ -65,7 +65,7 @@ final class BoilerplateRulesSupport {
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
                 || cs.hasAnyLombok(RECORD_DISQUALIFYING_LOMBOK)
-                || isFrameworkBeanOrEntity(program, d, cs)
+                || isFrameworkBeanOrEntity(program, d)
                 || hasResourceOrConcurrencyField(program, cs)) {
             return false;
         }
@@ -79,7 +79,7 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (cs.isInnerNonStatic() || !cs.extendsObject() || !d.supertypes().isEmpty()
                 || cs.hasLombok("UtilityClass") || hasMainMethod(program, d)
-                || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(program, d, cs)
+                || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(program, d)
                 || cs.staticFieldCount() + cs.staticMethodCount() == 0
                 || !cs.instanceFields().isEmpty() || cs.instanceMethodCount() > 0
                 || hasSubclasses(program, d)) {
@@ -149,7 +149,7 @@ final class BoilerplateRulesSupport {
         if (!entry.unit().hasLombok() || cs.isInnerNonStatic() || cs.isSealed()
                 || cs.hasAnyLombok(DATA_OR_VALUE) || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
-                || isFrameworkBeanOrEntity(program, d, cs) || hasResourceOrConcurrencyField(program, cs)) {
+                || isFrameworkBeanOrEntity(program, d) || hasResourceOrConcurrencyField(program, cs)) {
             return DataClassKind.NONE;
         }
         var getters = validAccessorsByField(cs, true);
@@ -242,7 +242,7 @@ final class BoilerplateRulesSupport {
         return !program.isExternalApi(entry) || !usesBeanGetter;
     }
 
-    private static boolean isFrameworkBeanOrEntity(Program program, DeclFact d, ClassStructureFact cs) {
+    private static boolean isFrameworkBeanOrEntity(Program program, DeclFact d) {
         var bp = program.models.boilerplate();
         if (program.isConfigClass(d) || isJpaEntity(program, d)) return true;
         if (program.hasMatchingAnnotation(d, bp.beanAnnotations())) return true;
@@ -254,8 +254,7 @@ final class BoilerplateRulesSupport {
                 return true;
             }
         }
-        return cs.instanceFields().stream()
-                .anyMatch(f -> f.otherAnnotations().stream().anyMatch(fieldDi::contains));
+        return false;
     }
 
     private static boolean hasResourceOrConcurrencyField(Program program, ClassStructureFact cs) {

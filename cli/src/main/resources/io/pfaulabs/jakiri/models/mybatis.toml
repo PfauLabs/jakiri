@@ -1,0 +1,15 @@
+[library]
+name = "mybatis"
+artifacts = ["org.mybatis:*"]
+jar_prefixes = ["mybatis-"]
+
+[reflection]
+reflective_serializer = true
+instantiated_supertypes = [
+    "org.apache.ibatis.type.TypeHandler",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.apache.ibatis.annotations.Mapper",
+]

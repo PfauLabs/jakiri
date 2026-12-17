@@ -1,9 +1,22 @@
 [library]
 name = "spring-web"
-artifacts = ["org.springframework:spring-web"]
 
 [reflection]
 payload_param_annotations = [
     "org.springframework.web.bind.annotation.RequestBody",
     "org.springframework.web.bind.annotation.ModelAttribute",
+    "org.springframework.web.bind.annotation.RequestPart",
+]
+
+[boilerplate]
+resource_types = [
+    "org.springframework.web.client.RestTemplate",
+    "org.springframework.web.client.RestClient",
+    "org.springframework.web.reactive.function.client.WebClient",
+]
+
+[async]
+blocking_calls = [
+    "org.springframework.web.client.RestTemplate#*",
+    "org.springframework.web.client.RestClient.ResponseSpec#*",
 ]

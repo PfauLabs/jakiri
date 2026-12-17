@@ -154,15 +154,7 @@ final class Config {
             }
         }
         LibraryModels.MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
-        var builtins = LibraryModels.builtinPackNames();
-        for (var raw : cfg.disableModels()) {
-            var norm = LibraryModels.normalizePackName(raw);
-            if (!builtins.contains(norm)) {
-                throw new ToolError(source + ": unknown model pack `" + raw
-                        + "` in disable_models; known packs: " + String.join(", ", builtins));
-            }
-        }
-        LibraryModels.validateInline(cfg.inlineModels(), cfg.inlineModelFlags(), source);
+        LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
     }
 
     private static void validateProfile(String profile, String source) {

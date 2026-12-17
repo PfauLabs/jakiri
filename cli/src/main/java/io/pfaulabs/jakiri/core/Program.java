@@ -81,7 +81,7 @@ public final class Program {
     }
 
     public static Program build(ProgramFacts facts, LibraryModels models) {
-        var resolvedModels = models != null ? models : LibraryModels.builtinDefaults();
+        var resolvedModels = java.util.Objects.requireNonNull(models, "models");
         var fileEstimate = 0;
         var declEstimate = 0;
         for (var u : facts.units()) {
@@ -185,28 +185,7 @@ public final class Program {
     }
 
     public boolean annotationMatchesAny(AnnotationFact a, Set<String> targets) {
-        if (targets.contains(a.fqName())) {
-            return true;
-        }
-        return switch (models.metaAnnotationMode()) {
-            case OFF -> false;
-            case ALL -> {
-                for (var meta : a.metaAnnotationFqNames()) {
-                    if (targets.contains(meta)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-            case PROJECT -> {
-                for (var fq : projectMetaClosure(a.fqName())) {
-                    if (targets.contains(fq)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-        };
+        return targets.contains(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), targets);
     }
 
     public boolean hasMatchingParamAnnotation(ParamFact p, Set<String> targets) {
@@ -218,10 +197,14 @@ public final class Program {
                 return true;
             }
         }
+        return matchesMeta(p.annotationFqNames(), p.metaAnnotationFqNames(), targets);
+    }
+
+    private boolean matchesMeta(List<String> directFqs, List<String> metaFqs, Set<String> targets) {
         return switch (models.metaAnnotationMode()) {
             case OFF -> false;
             case ALL -> {
-                for (var meta : p.metaAnnotationFqNames()) {
+                for (var meta : metaFqs) {
                     if (targets.contains(meta)) {
                         yield true;
                     }
@@ -229,7 +212,7 @@ public final class Program {
                 yield false;
             }
             case PROJECT -> {
-                for (var fq : p.annotationFqNames()) {
+                for (var fq : directFqs) {
                     for (var resolved : projectMetaClosure(fq)) {
                         if (targets.contains(resolved)) {
                             yield true;

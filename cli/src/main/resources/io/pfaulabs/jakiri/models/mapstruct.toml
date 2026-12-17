@@ -1,0 +1,14 @@
+[library]
+name = "mapstruct"
+
+[roots]
+entry_annotations = [
+    "org.mapstruct.BeforeMapping",
+    "org.mapstruct.AfterMapping",
+    "org.mapstruct.ObjectFactory",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.mapstruct.Mapper",
+]

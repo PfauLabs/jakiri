@@ -1,15 +1,28 @@
 [library]
 name = "spring"
-artifacts = [
-    "org.springframework:spring-context",
-    "org.springframework.boot:spring-boot",
-]
 
 [roots]
+entry_annotations = [
+    "org.springframework.context.event.EventListener",
+    "org.springframework.transaction.event.TransactionalEventListener",
+    "org.springframework.scheduling.annotation.Scheduled",
+]
 entry_supertypes = [
     "org.springframework.boot.CommandLineRunner",
     "org.springframework.boot.ApplicationRunner",
     "org.springframework.context.ApplicationListener",
+    "org.springframework.context.ApplicationContextInitializer",
+    "org.springframework.boot.env.EnvironmentPostProcessor",
+]
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.messaging.handler.annotation.Payload",
+]
+instantiated_supertypes = [
+    "org.springframework.core.convert.converter.Converter",
+    "org.springframework.core.convert.converter.GenericConverter",
+    "org.springframework.format.Formatter",
 ]
 
 [config]

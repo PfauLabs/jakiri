@@ -11,3 +11,9 @@ jar_prefixes = [
 
 [reflection]
 reflective_serializer = true
+instantiated_supertypes = [
+    "com.google.gson.TypeAdapter",
+    "com.google.gson.JsonSerializer",
+    "com.google.gson.JsonDeserializer",
+    "com.squareup.moshi.JsonAdapter",
+]

@@ -1,13 +1,26 @@
 [library]
 name = "junit-mockito"
-artifacts = [
-    "org.junit.jupiter:*",
-    "org.mockito:*",
-]
 
 [roots]
+entry_annotations = [
+    "org.openjdk.jmh.annotations.Benchmark",
+    "org.openjdk.jmh.annotations.Setup",
+    "org.openjdk.jmh.annotations.TearDown",
+]
 entry_supertypes = [
     "org.junit.jupiter.api.extension.*",
+    "org.junit.rules.TestRule",
+    "org.junit.runner.Runner",
+    "org.testng.ITestListener",
+    "org.testng.IAnnotationTransformer",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.openjdk.jmh.annotations.State",
+]
+resource_types = [
+    "org.testcontainers.containers.GenericContainer",
 ]
 
 [test]

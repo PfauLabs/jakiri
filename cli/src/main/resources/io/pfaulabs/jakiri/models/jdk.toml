@@ -66,6 +66,7 @@ resource_types = [
     "java.util.Random",
     "java.security.SecureRandom",
     "java.util.logging.Logger",
+    "java.lang.System.Logger",
     "java.util.concurrent.locks.*",
     "java.util.concurrent.atomic.*",
     "java.nio.channels.*",
