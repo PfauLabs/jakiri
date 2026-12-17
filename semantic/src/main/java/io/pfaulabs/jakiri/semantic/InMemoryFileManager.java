@@ -10,6 +10,7 @@ import java.io.Writer;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap; // determinism: lookup only
@@ -106,6 +107,85 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             out.put(e.getKey(), e.getValue().bytes());
         }
         return out;
+    }
+
+    private boolean isUpstreamClass(String binaryName) {
+        for (var idx : upstream) {
+            if (idx.rawClasses().containsKey(binaryName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    String resolveExternalClassOrigin(
+            String binaryName,
+            String moduleName,
+            boolean hasModuleInfo,
+            Path jpmsScratch
+    ) {
+        if (binaryName == null || binaryName.isEmpty() || isUpstreamClass(binaryName)) {
+            return null;
+        }
+        try {
+            JavaFileObject jfo = null;
+            if (hasModuleInfo && moduleName != null && !moduleName.isEmpty()) {
+                if (fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
+                    var modLoc = fileManager.getLocationForModule(StandardLocation.MODULE_PATH, moduleName);
+                    if (modLoc != null) {
+                        jfo = fileManager.getJavaFileForInput(modLoc, binaryName, JavaFileObject.Kind.CLASS);
+                    }
+                }
+            }
+            if (jfo == null && fileManager.hasLocation(StandardLocation.CLASS_PATH)) {
+                jfo = fileManager.getJavaFileForInput(StandardLocation.CLASS_PATH, binaryName, JavaFileObject.Kind.CLASS);
+            }
+            return jfo == null ? null : extractClassContainerOrigin(jfo.toUri(), binaryName, jpmsScratch);
+            // jakiri-ignore[silent-exception]: best-effort classpath origin lookup; fall back to unknown origin
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String extractClassContainerOrigin(URI uri, String binaryName, Path jpmsScratch) {
+        if (uri == null) {
+            return null;
+        }
+        var scheme = uri.getScheme();
+        if ("jar".equals(scheme)) {
+            var ssp = uri.getRawSchemeSpecificPart();
+            var bang = ssp != null ? ssp.indexOf("!/") : -1;
+            if (bang <= 0) {
+                return null;
+            }
+            var jarUri = URI.create(ssp.substring(0, bang));
+            if (!"file".equals(jarUri.getScheme())) {
+                return null;
+            }
+            var jarPath = Path.of(jarUri).toAbsolutePath().normalize();
+            if (jpmsScratch != null && jarPath.startsWith(jpmsScratch)) {
+                return null;
+            }
+            return "jar:" + jarPath.toString().replace('\\', '/');
+        }
+        if ("file".equals(scheme)) {
+            var classFile = Path.of(uri).toAbsolutePath().normalize();
+            if (jpmsScratch != null && classFile.startsWith(jpmsScratch)) {
+                return null;
+            }
+            var root = classFile.getParent();
+            for (var i = 0; i < binaryName.length() && root != null; i++) {
+                if (binaryName.charAt(i) == '.') {
+                    root = root.getParent();
+                }
+            }
+            var container = root != null ? root : classFile.getParent();
+            if (container == null) {
+                return null;
+            }
+            return "dir:" + container.toString().replace('\\', '/');
+        }
+        return null;
     }
 
     @Override

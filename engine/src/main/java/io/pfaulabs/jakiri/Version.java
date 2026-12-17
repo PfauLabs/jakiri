@@ -6,8 +6,8 @@ import java.util.Properties;
 import lombok.experimental.UtilityClass;
 
 @UtilityClass
-public final class Version {
-    public static final String CURRENT = load();
+final class Version {
+    static final String CURRENT = load();
 
     private static String load() {
         try (InputStream in = Version.class.getResourceAsStream("/io/pfaulabs/jakiri/jakiri.properties")) {

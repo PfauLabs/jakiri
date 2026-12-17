@@ -491,4 +491,525 @@ final class SilentExceptionIssuesTest {
                             .doesNotContain("java.lang.InterruptedException )");
                 });
     }
+
+    @Test
+    void issue46NonReportingStateMutationBeforeReturnIsFlaggedWhileReportingCollaboratorsStaySilent(@TempDir Path dir)
+            throws IOException {
+        var code = """
+                package demo;
+                import java.util.ArrayList;
+                import java.util.HashMap;
+                import java.util.List;
+                import java.util.Map;
+
+                interface Reporter {
+                    void report(String message);
+                    void reportError(String message);
+                    void clear();
+                }
+
+                interface Sender {
+                    void sendMessage(String message);
+                }
+
+                interface CustomSink {
+                    void handle(Throwable t);
+                    void handleMessage(String message);
+                }
+
+                final class State {
+                    void reset() {}
+                    void markStale() {}
+                }
+
+                final class Conn {
+                    void close() {}
+                }
+
+                public class Parser {
+                    private final Reporter reporter;
+                    private final Sender sender;
+                    private final CustomSink sink;
+                    private final Map<String, Integer> cache = new HashMap<>();
+                    private final List<String> items = new ArrayList<>();
+                    private final State state = new State();
+                    private final Conn conn = new Conn();
+
+                    Parser(Reporter reporter, Sender sender, CustomSink sink) {
+                        this.reporter = reporter;
+                        this.sender = sender;
+                        this.sink = sink;
+                    }
+
+                    // --- Clean cases (error-reporting / messaging / exception-propagating calls) ---
+
+                    void okReportsToUser(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.reporter.report("not a number: " + text);
+                            return;
+                        }
+                    }
+
+                    void okReportsWithExceptionMessage(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.reporter.reportError("failed: " + e.getMessage());
+                            return;
+                        }
+                    }
+
+                    void okSendMessage(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.sender.sendMessage("invalid: " + text);
+                            return;
+                        }
+                    }
+
+                    void okPassesExceptionToCustomSink(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.sink.handle(e);
+                            return;
+                        }
+                    }
+
+                    void okPassesDerivedExceptionMessageToHelper(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            var msg = e.getMessage();
+                            this.sink.handleMessage(msg);
+                            return;
+                        }
+                    }
+
+                    // --- Flagged cases (cleanup / state-mutation calls that drop the failure) ---
+
+                    void badClearsCacheMap(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.cache.clear();
+                            return;
+                        }
+                    }
+
+                    void badResetsState(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.state.reset();
+                            return;
+                        }
+                    }
+
+                    void badClosesConnection(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.conn.close();
+                            return;
+                        }
+                    }
+
+                    void badRemovesFromList(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.items.remove(text);
+                            return;
+                        }
+                    }
+
+                    void badClearsEvenOnReporter(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.reporter.clear();
+                            return;
+                        }
+                    }
+
+                    void badUnrelatedHelperMutation(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            this.state.markStale();
+                            return;
+                        }
+                    }
+
+                    void badPlainReturn(String text) {
+                        try {
+                            cache.put(text, Integer.parseInt(text));
+                        } catch (Exception e) {
+                            return;
+                        }
+                    }
+
+                    String badLocalContainerWithExceptionMessage(String text) {
+                        try {
+                            return String.valueOf(Integer.parseInt(text));
+                        } catch (Exception e) {
+                            var list = new ArrayList<String>();
+                            list.add(e.getMessage());
+                            return null;
+                        }
+                    }
+                }
+                """;
+
+        var report = analyzeSingleProject(
+                dir, Map.of("demo/Parser.java", code), Map.of(), false, "silent-exception"
+        );
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok"))
+                .hasSize(8)
+                .anySatisfy(k -> assertThat(k).contains("badClearsCacheMap"))
+                .anySatisfy(k -> assertThat(k).contains("badResetsState"))
+                .anySatisfy(k -> assertThat(k).contains("badClosesConnection"))
+                .anySatisfy(k -> assertThat(k).contains("badRemovesFromList"))
+                .anySatisfy(k -> assertThat(k).contains("badClearsEvenOnReporter"))
+                .anySatisfy(k -> assertThat(k).contains("badUnrelatedHelperMutation"))
+                .anySatisfy(k -> assertThat(k).contains("badPlainReturn"))
+                .anySatisfy(k -> assertThat(k).contains("badLocalContainerWithExceptionMessage"));
+    }
+
+    @Test
+    void issue52MessageOnlyLogReportedInNonBoundaryLambdasAndNonOverrideRunMethods(@TempDir Path dir)
+            throws IOException {
+        var code = """
+                package demo;
+                import java.util.concurrent.CompletableFuture;
+                import java.util.concurrent.ExecutorService;
+                import java.util.function.Consumer;
+                import java.util.logging.Logger;
+
+                public final class App {
+                    private final Logger logger = Logger.getLogger("demo");
+
+                    @FunctionalInterface
+                    private interface Step {
+                        void handle() throws Exception;
+                    }
+
+                    // --- Flagged cases ---
+
+                    void badDirect(String input) {
+                        try {
+                            parse(input);
+                        } catch (Exception exception) {
+                            this.logger.warning("direct failed: " + exception.getMessage());
+                        }
+                    }
+
+                    void badConsumerLambda(String input) {
+                        later(input, value -> {
+                            try {
+                                parse(value);
+                            } catch (Exception exception) {
+                                this.logger.warning("lambda failed: " + exception.getMessage());
+                            }
+                        });
+                    }
+
+                    void badResponseCallbackLambda(String input) {
+                        CompletableFuture.completedFuture(input).thenAccept(resp -> {
+                            try {
+                                parse(resp);
+                            } catch (Exception exception) {
+                                this.logger.warning("resp failed: " + exception.getMessage());
+                            }
+                        });
+                    }
+
+                    private void run(Step step) {
+                        try {
+                            step.handle();
+                        } catch (Exception exception) {
+                            this.logger.warning("run failed: " + exception.getMessage());
+                        }
+                    }
+
+                    private void run() {
+                        try {
+                            parse("");
+                        } catch (Exception exception) {
+                            this.logger.warning("zero-arg run failed: " + exception.getMessage());
+                        }
+                    }
+
+                    private void badAttempt(Step step) {
+                        try {
+                            step.handle();
+                        } catch (Exception exception) {
+                            this.logger.warning("attempt failed: " + exception.getMessage());
+                        }
+                    }
+
+                    public static void main(String[] args) {
+                        var app = new App();
+                        later(args[0], value -> {
+                            try {
+                                parse(value);
+                            } catch (Exception exception) {
+                                app.logger.warning("main callback failed: " + exception.getMessage());
+                            }
+                        });
+                    }
+
+                    // --- Clean cases (true boundary entry points) ---
+
+                    final class OkRunnableWorker implements Runnable {
+                        @Override
+                        public void run() {
+                            try {
+                                parse("x");
+                            } catch (Exception exception) {
+                                logger.warning("worker failed: " + exception.getMessage());
+                            }
+                        }
+                    }
+
+                    final class OkThreadWorker extends Thread {
+                        @Override
+                        public void run() {
+                            try {
+                                parse("x");
+                            } catch (Exception exception) {
+                                logger.warning("thread failed: " + exception.getMessage());
+                            }
+                        }
+                    }
+
+                    void okExecutorLambda(ExecutorService executor, String input) {
+                        executor.execute(() -> {
+                            try {
+                                parse(input);
+                            } catch (Exception exception) {
+                                this.logger.warning("executor failed: " + exception.getMessage());
+                            }
+                        });
+                    }
+
+                    void okThreadLambda(String input) {
+                        new Thread(() -> {
+                            try {
+                                parse(input);
+                            } catch (Exception exception) {
+                                this.logger.warning("thread lambda failed: " + exception.getMessage());
+                            }
+                        }).start();
+                    }
+
+                    void okRunAsyncLambda(String input) {
+                        CompletableFuture.runAsync(() -> {
+                            try {
+                                parse(input);
+                            } catch (Exception exception) {
+                                this.logger.warning("async failed: " + exception.getMessage());
+                            }
+                        });
+                    }
+
+                    private static void later(String input, Consumer<String> callback) {
+                        callback.accept(input);
+                    }
+
+                    private static void parse(String input) throws Exception {
+                        if (input.isBlank()) {
+                            throw new Exception("blank");
+                        }
+                    }
+                }
+                """;
+
+        var report = analyzeSingleProject(
+                dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception"
+        );
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok").doesNotContain("Ok"))
+                .hasSize(7)
+                .anySatisfy(k -> assertThat(k).contains("badDirect"))
+                .anySatisfy(k -> assertThat(k).contains("badConsumerLambda"))
+                .anySatisfy(k -> assertThat(k).contains("badResponseCallbackLambda"))
+                .anySatisfy(k -> assertThat(k).contains("#run(demo.App.Step)"))
+                .anySatisfy(k -> assertThat(k).contains("#run()"))
+                .anySatisfy(k -> assertThat(k).contains("badAttempt"))
+                .anySatisfy(k -> assertThat(k).contains("#main("));
+    }
+
+    @Test
+    void issue53CompletableFutureCompletedFutureAndStageFallbacksAreReported(@TempDir Path dir)
+            throws IOException {
+        var code = """
+                package demo;
+                import static java.util.concurrent.CompletableFuture.completedFuture;
+
+                import java.util.List;
+                import java.util.Optional;
+                import java.util.concurrent.CompletableFuture;
+                import java.util.concurrent.CompletionStage;
+                import java.util.logging.Level;
+                import java.util.logging.Logger;
+
+                interface Remote {
+                    boolean lookup(String key);
+                }
+
+                interface Reporter {
+                    void report(String message);
+                }
+
+                public class Client {
+                    private final Remote remote;
+                    private final Reporter reporter;
+                    private final Logger logger = Logger.getLogger("demo");
+
+                    Client(Remote remote, Reporter reporter) {
+                        this.remote = remote;
+                        this.reporter = reporter;
+                    }
+
+                    // --- Flagged cases ---
+
+                    CompletableFuture<Boolean> badPrintThenCompletedFalse(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            e.printStackTrace();
+                            return CompletableFuture.completedFuture(false);
+                        }
+                    }
+
+                    CompletableFuture<Boolean> badSilentCompletedFalse(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture(false);
+                        }
+                    }
+
+                    CompletableFuture<String> badSilentCompletedNull(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(String.valueOf(this.remote.lookup(key)));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture(null);
+                        }
+                    }
+
+                    CompletableFuture<List<String>> badSilentCompletedEmptyList(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(List.of(String.valueOf(this.remote.lookup(key))));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture(List.of());
+                        }
+                    }
+
+                    CompletableFuture<Optional<String>> badSilentCompletedOptionalEmpty(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(Optional.of(String.valueOf(this.remote.lookup(key))));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture(Optional.empty());
+                        }
+                    }
+
+                    CompletionStage<Boolean> badSilentCompletedStageFalse(String key) {
+                        try {
+                            return CompletableFuture.completedStage(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedStage(false);
+                        }
+                    }
+
+                    CompletionStage<String> badPrintThenCompletedStageNull(String key) {
+                        try {
+                            return CompletableFuture.completedStage(String.valueOf(this.remote.lookup(key)));
+                        } catch (RuntimeException e) {
+                            e.printStackTrace();
+                            return CompletableFuture.completedStage(null);
+                        }
+                    }
+
+                    CompletableFuture<Integer> badStaticImportCompletedFutureZero(String key) {
+                        try {
+                            return completedFuture(this.remote.lookup(key) ? 1 : 0);
+                        } catch (RuntimeException e) {
+                            return completedFuture(0);
+                        }
+                    }
+
+                    // --- Clean cases ---
+
+                    CompletableFuture<Boolean> okLoggedCompletedFalse(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            logger.log(Level.WARNING, "lookup failed", e);
+                            return CompletableFuture.completedFuture(false);
+                        }
+                    }
+
+                    CompletableFuture<Boolean> okReportedCompletedFalse(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            reporter.report("lookup failed: " + key);
+                            return CompletableFuture.completedFuture(false);
+                        }
+                    }
+
+                    CompletableFuture<Boolean> okFailedFuture(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.failedFuture(e);
+                        }
+                    }
+
+                    CompletableFuture<Boolean> okCompletedNonFallbackTrue(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(this.remote.lookup(key));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture(true);
+                        }
+                    }
+
+                    CompletableFuture<String> okCompletedNonFallbackString(String key) {
+                        try {
+                            return CompletableFuture.completedFuture(String.valueOf(this.remote.lookup(key)));
+                        } catch (RuntimeException e) {
+                            return CompletableFuture.completedFuture("fallback-status");
+                        }
+                    }
+                }
+                """;
+
+        var report = analyzeSingleProject(
+                dir, Map.of("demo/Client.java", code), Map.of(), false, "silent-exception"
+        );
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok"))
+                .hasSize(8)
+                .anySatisfy(k -> assertThat(k).contains("badPrintThenCompletedFalse"))
+                .anySatisfy(k -> assertThat(k).contains("badSilentCompletedFalse"))
+                .anySatisfy(k -> assertThat(k).contains("badSilentCompletedNull"))
+                .anySatisfy(k -> assertThat(k).contains("badSilentCompletedEmptyList"))
+                .anySatisfy(k -> assertThat(k).contains("badSilentCompletedOptionalEmpty"))
+                .anySatisfy(k -> assertThat(k).contains("badSilentCompletedStageFalse"))
+                .anySatisfy(k -> assertThat(k).contains("badPrintThenCompletedStageNull"))
+                .anySatisfy(k -> assertThat(k).contains("badStaticImportCompletedFutureZero"));
+    }
 }

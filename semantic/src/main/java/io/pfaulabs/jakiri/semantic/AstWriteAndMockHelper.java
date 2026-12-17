@@ -6,8 +6,11 @@ import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import lombok.experimental.UtilityClass;
 
@@ -18,10 +21,31 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class AstWriteAndMockHelper {
-    static boolean isMutableContainerType(TypeMirror tm, SymbolKeys symbols) {
+    private static final Set<String> COLLECTION_MUTATORS = Set.of(
+            "put", "putAll", "putIfAbsent", "add", "addAll", "set", "offer", "push",
+            "clear", "remove", "removeAll", "retainAll", "replace",
+            "lazySet", "setRelease", "setOpaque", "getAndSet", "append"
+    );
+
+    private static final Set<String> CACHE_MUTATORS = Set.of(
+            "put", "putAll", "invalidate", "invalidateAll", "cleanUp"
+    );
+
+    static boolean isContainerMutatorName(String methodName) {
+        return COLLECTION_MUTATORS.contains(methodName) || CACHE_MUTATORS.contains(methodName);
+    }
+
+    static boolean isContainerMutation(TypeMirror tm, String methodName, SymbolKeys symbols) {
         if (tm == null) {
             return false;
         }
+        if (COLLECTION_MUTATORS.contains(methodName) && isMutableContainerType(tm, symbols)) {
+            return true;
+        }
+        return CACHE_MUTATORS.contains(methodName) && isMutableCacheType(tm, symbols);
+    }
+
+    private static boolean isMutableContainerType(TypeMirror tm, SymbolKeys symbols) {
         var fq = symbols.erasedTypeName(tm);
         if (fq.equals("java.lang.StringBuilder")
                 || fq.equals("java.lang.StringBuffer")
@@ -30,6 +54,12 @@ final class AstWriteAndMockHelper {
         }
         return symbols.isSubtypeOf(tm, "java.util.Collection")
                 || symbols.isSubtypeOf(tm, "java.util.Map");
+    }
+
+    private static boolean isMutableCacheType(TypeMirror tm, SymbolKeys symbols) {
+        return symbols.isSubtypeOf(tm, "com.google.common.cache.Cache")
+                || symbols.isSubtypeOf(tm, "com.github.benmanes.caffeine.cache.Cache")
+                || symbols.isSubtypeOf(tm, "com.github.benmanes.caffeine.cache.AsyncCache");
     }
 
     static String detectMockedType(
@@ -67,6 +97,31 @@ final class AstWriteAndMockHelper {
                 }
             }.scan(new TreePath(callPath, args.get(1)), null);
             return found.isEmpty() ? null : found.get(0);
+        }
+        return null;
+    }
+
+    static String resolveRuntimeAnnotationArgFq(TreePath callPath, ExpressionTree arg, Trees trees) {
+        if (!(trees.getTypeMirror(new TreePath(callPath, arg)) instanceof DeclaredType dt)
+                || !(dt.asElement() instanceof TypeElement clsTe)
+                || !clsTe.getQualifiedName().contentEquals("java.lang.Class")
+                || dt.getTypeArguments().size() != 1
+                || !(dt.getTypeArguments().get(0) instanceof DeclaredType adt)
+                || !(adt.asElement() instanceof TypeElement annTe)
+                || annTe.getKind() != ElementKind.ANNOTATION_TYPE) {
+            return null;
+        }
+        var fq = annTe.getQualifiedName().toString();
+        if (fq.isEmpty()) {
+            return null;
+        }
+        for (var m : annTe.getAnnotationMirrors()) {
+            if (m.getAnnotationType().asElement() instanceof TypeElement mte
+                    && mte.getQualifiedName().contentEquals("java.lang.annotation.Retention")
+                    && m.getElementValues().values().stream().anyMatch(
+                            v -> v.getValue() instanceof VariableElement ve && ve.getSimpleName().contentEquals("RUNTIME"))) {
+                return fq;
+            }
         }
         return null;
     }

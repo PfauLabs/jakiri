@@ -10,10 +10,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -48,6 +51,7 @@ final class CloneFingerprinter {
 
     private final Trees trees;
     private final SymbolKeys symbols;
+    private final Function<TypeElement, String> externalOriginResolver;
     private final MessageDigest sha256 = createSha256();
 
     CloneFact fingerprint(MethodTree node, TreePath methodPath, ExecutableElement ee) {
@@ -74,12 +78,38 @@ final class CloneFingerprinter {
         if (tokenizer.nodeCount < MIN_AST_NODES || tokenizer.statementCount < MIN_STATEMENTS) {
             return null;
         }
-        return new CloneFact(sha256Hex(tokenizer.tokens.toString()), tokenizer.nodeCount, tokenizer.statementCount);
+        return new CloneFact(
+                sha256Hex(tokenizer.tokens.toString()),
+                tokenizer.nodeCount,
+                tokenizer.statementCount,
+                resolveExternalOrigins(tokenizer.referencedTypes)
+        );
+    }
+
+    private Map<String, String> resolveExternalOrigins(Set<TypeElement> referencedTypes) {
+        if (referencedTypes.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> origins = null;
+        for (var te : referencedTypes) {
+            var origin = externalOriginResolver.apply(te);
+            if (origin != null) {
+                var fq = te.getQualifiedName().toString();
+                if (!fq.isEmpty()) {
+                    if (origins == null) {
+                        origins = new TreeMap<>();
+                    }
+                    origins.put(fq, origin);
+                }
+            }
+        }
+        return origins == null ? Map.of() : origins;
     }
 
     private final class BodyTokenizer extends TreeScanner<Void, Void> {
         private final Map<Element, Integer> locals = new HashMap<>();
         private final Map<Element, String> typeVars = new HashMap<>();
+        private final Set<TypeElement> referencedTypes = new HashSet<>();
         private final StringBuilder tokens = new StringBuilder(256);
         private final CompilationUnitTree cu;
         private final SourcePositions positions;
@@ -134,6 +164,11 @@ final class CloneFingerprinter {
                 tokens.append("=$").append(id).append(',');
             }
             tokens.append('\n');
+            for (var thrown : ee.getThrownTypes()) {
+                if (thrown instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+                    referencedTypes.add(te);
+                }
+            }
         }
 
         @Override
@@ -228,6 +263,7 @@ final class CloneFingerprinter {
         private void appendResolvedElement(TreePath path, String prefix) {
             var el = trees.getElement(path);
             if (el != null) {
+                recordElementOwnerType(el);
                 tokens.append(prefix).append(encodeElement(el));
             }
         }
@@ -236,6 +272,7 @@ final class CloneFingerprinter {
             var el = trees.getElement(path);
             tokens.append("=MREF:").append(mr.getMode().name());
             if (el != null) {
+                recordElementOwnerType(el);
                 tokens.append(':').append(encodeElement(el));
             }
         }
@@ -298,6 +335,9 @@ final class CloneFingerprinter {
         }
 
         private void appendDeclaredType(DeclaredType dt, int depth) {
+            if (dt.asElement() instanceof TypeElement te) {
+                referencedTypes.add(te);
+            }
             if (dt.getEnclosingType() instanceof DeclaredType enc && !enc.getTypeArguments().isEmpty()) {
                 appendCanonicalType(enc, depth + 1);
                 tokens.append('.').append(dt.asElement().getSimpleName());
@@ -329,6 +369,7 @@ final class CloneFingerprinter {
             if (el instanceof TypeParameterElement tpe && !isCapturedWildcard(tpe)) {
                 var enclosing = tpe.getEnclosingElement();
                 if (enclosing instanceof TypeElement te) {
+                    referencedTypes.add(te);
                     tokens.append(te.getQualifiedName()).append('#').append(tpe.getSimpleName());
                 } else {
                     tokens.append("TV:").append(tpe.getSimpleName());
@@ -364,7 +405,16 @@ final class CloneFingerprinter {
             if (normalizedTv != null) {
                 return "TP:" + normalizedTv;
             }
+            recordElementOwnerType(el);
             return encodeElement(el);
+        }
+
+        private void recordElementOwnerType(Element el) {
+            if (el instanceof TypeElement te) {
+                referencedTypes.add(te);
+            } else if (el.getEnclosingElement() instanceof TypeElement te) {
+                referencedTypes.add(te);
+            }
         }
     }
 

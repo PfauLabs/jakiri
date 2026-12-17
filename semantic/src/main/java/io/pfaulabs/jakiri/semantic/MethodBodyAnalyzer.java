@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -66,10 +67,10 @@ final class MethodBodyAnalyzer {
     private final SymbolKeys symbols;
     private final CloneFingerprinter cloneFingerprinter;
 
-    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols) {
+    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols, Function<TypeElement, String> externalOriginResolver) {
         this.trees = trees;
         this.symbols = symbols;
-        this.cloneFingerprinter = new CloneFingerprinter(trees, symbols);
+        this.cloneFingerprinter = new CloneFingerprinter(trees, symbols, externalOriginResolver);
     }
 
     BodyFact analyzeBody(
@@ -374,22 +375,8 @@ final class MethodBodyAnalyzer {
         return false;
     }
 
-    static boolean isTrivialStubReturn(ExpressionTree expr) {
-        if (expr == null) return false;
-        if (expr instanceof LiteralTree) return true;
-        if (expr instanceof MethodInvocationTree mi
-                && mi.getArguments().isEmpty()
-                && mi.getTypeArguments().isEmpty()
-                && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getExpression() instanceof IdentifierTree id) {
-            var owner = id.getName().toString();
-            var m = ms.getIdentifier().toString();
-            return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
-                    || (m.equals("empty") && owner.equals("Optional"))
-                    || (owner.equals("Collections")
-                    && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
-        }
-        return false;
+    private static boolean isTrivialStubReturn(ExpressionTree expr) {
+        return expr instanceof LiteralTree || CatchAstMatchers.isEmptyCollectionOrOptionalFactory(expr);
     }
 
     static boolean containsTodoMarker(String text) {

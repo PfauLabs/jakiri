@@ -42,6 +42,19 @@ final class CatchAstMatchers {
             "stop", "cancel", "release", "delete", "evict", "invalidate", "flush"
     );
 
+    private static final Set<String> NON_REPORTING_MUTATION_METHODS = Set.of(
+            "close", "closequietly", "cleanup", "shutdown", "shutdownnow", "destroy", "disconnect",
+            "stop", "cancel", "release", "dispose", "unlock", "lock",
+            "delete", "deleteifexists", "deletequietly", "deletedirectory", "flush",
+            "clear", "reset", "evict", "evictall", "invalidate", "invalidateall",
+            "remove", "removeall", "removeif", "retainall",
+            "drain", "purge", "rewind", "flip", "compact", "trim", "trimtosize",
+            "put", "putall", "putifabsent", "add", "addall", "set",
+            "get", "getordefault", "contains", "containskey", "containsvalue", "size", "isempty",
+            "offer", "poll", "peek", "pop", "push", "replace", "replaceall", "merge",
+            "compute", "computeifabsent", "computeifpresent"
+    );
+
     private static final Set<String> FLUENT_LOG_METHODS = Set.of(
             "atinfo", "atwarn", "aterror", "atdebug", "attrace"
     );
@@ -194,49 +207,37 @@ final class CatchAstMatchers {
         return false;
     }
 
-    static boolean isCleanupOrBoundaryContext(TreePath catchPath) {
-        var parent = catchPath.getParentPath();
-        if (parent != null && parent.getLeaf() instanceof TryTree tt && tt.getBlock() != null) {
-            if (containsCleanupCall(tt.getBlock())) {
-                return true;
-            }
+    static boolean isCleanupOrLifecycleMethodName(String lowerName) {
+        return lowerName.equals("stop")
+                || lowerName.equals("main")
+                || lowerName.equals("onapplicationevent")
+                || lowerName.equals("onshutdown")
+                || lowerName.startsWith("close")
+                || lowerName.startsWith("cleanup")
+                || lowerName.startsWith("shutdown")
+                || lowerName.startsWith("destroy")
+                || lowerName.startsWith("delete")
+                || lowerName.startsWith("release")
+                || lowerName.startsWith("flush")
+                || lowerName.startsWith("evict")
+                || lowerName.startsWith("invalidate");
+    }
+
+    static boolean hasBoundaryMethodAnnotation(MethodTree mt) {
+        if (mt.getModifiers() == null) {
+            return false;
         }
-        var prev = catchPath.getLeaf();
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            var leaf = p.getLeaf();
-            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
+        for (var a : mt.getModifiers().getAnnotations()) {
+            var an = SymbolKeys.simpleTreeName(a.getAnnotationType());
+            if (an.equals("PreDestroy") || an.equals("Scheduled") || an.equals("EventListener")
+                    || an.equals("AsyncEventListener") || an.equals("StartupEvent")) {
                 return true;
             }
-            if (leaf instanceof LambdaExpressionTree) {
-                return true;
-            }
-            if (leaf instanceof MethodTree mt) {
-                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (n.equals("stop")
-                        || n.equals("run") || n.equals("main") || n.equals("onapplicationevent")
-                        || n.equals("onshutdown") || n.startsWith("close") || n.startsWith("cleanup")
-                        || n.startsWith("shutdown") || n.startsWith("destroy")
-                        || n.startsWith("delete") || n.startsWith("release")
-                        || n.startsWith("flush") || n.startsWith("evict") || n.startsWith("invalidate")) {
-                    return true;
-                }
-                if (mt.getModifiers() != null) {
-                    for (var a : mt.getModifiers().getAnnotations()) {
-                        var an = SymbolKeys.simpleTreeName(a.getAnnotationType());
-                        if (an.equals("PreDestroy") || an.equals("Scheduled") || an.equals("EventListener")
-                                || an.equals("AsyncEventListener") || an.equals("StartupEvent")) {
-                            return true;
-                        }
-                    }
-                }
-                break;
-            }
-            prev = leaf;
         }
         return false;
     }
 
-    private static boolean containsCleanupCall(BlockTree block) {
+    static boolean containsCleanupCall(BlockTree block) {
         return new TreePredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
@@ -311,8 +312,15 @@ final class CatchAstMatchers {
     }
 
     static boolean argsUseExceptionText(List<? extends ExpressionTree> args, String varName) {
+        return argsReferenceAny(args, Set.of(varName));
+    }
+
+    static boolean argsReferenceAny(List<? extends ExpressionTree> args, Set<String> names) {
+        if (names.isEmpty()) {
+            return false;
+        }
         for (var arg : args) {
-            if (referencesIdent(arg, varName)) {
+            if (referencesAnyIdent(arg, names)) {
                 return true;
             }
         }
@@ -320,13 +328,44 @@ final class CatchAstMatchers {
     }
 
     static boolean isFallbackReturn(ExpressionTree expr) {
-        if (expr == null || expr.getKind() == Tree.Kind.NULL_LITERAL) return true;
+        if (expr == null || expr.getKind() == Tree.Kind.NULL_LITERAL) {
+            return true;
+        }
         if (expr instanceof LiteralTree lt) {
             var v = lt.getValue();
             return Boolean.FALSE.equals(v) || Integer.valueOf(0).equals(v)
                     || Long.valueOf(0L).equals(v) || "".equals(v);
         }
-        return MethodBodyAnalyzer.isTrivialStubReturn(expr);
+        return isEmptyCollectionOrOptionalFactory(expr);
+    }
+
+    static boolean isCompletedFutureOrStageCallAst(MethodInvocationTree mi) {
+        if (!(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        var method = ms.getIdentifier().toString();
+        if (!method.equals("completedFuture") && !method.equals("completedStage")) {
+            return false;
+        }
+        return "CompletableFuture".equals(immediateReceiverName(ms.getExpression()));
+    }
+
+    static boolean isEmptyCollectionOrOptionalFactory(ExpressionTree expr) {
+        if (!(expr instanceof MethodInvocationTree mi)
+                || !mi.getArguments().isEmpty()
+                || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        var owner = immediateReceiverName(ms.getExpression());
+        if (owner == null) {
+            return false;
+        }
+        var m = ms.getIdentifier().toString();
+        return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
+                || (m.equals("empty") && (owner.equals("Optional") || owner.equals("OptionalInt")
+                || owner.equals("OptionalLong") || owner.equals("OptionalDouble")))
+                || (owner.equals("Collections")
+                && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
     }
 
     static boolean restoresInterruptInEnclosingMethod(TreePath catchPath, BlockTree catchBlock) {
@@ -557,6 +596,98 @@ final class CatchAstMatchers {
             case NewClassTree nc -> isPureLocalNewClass(nc);
             case MethodInvocationTree mi -> isPureStaticFactoryCall(mi);
             default -> false;
+        };
+    }
+
+    static boolean isNonReportingMutationMethod(String methodName) {
+        return NON_REPORTING_MUTATION_METHODS.contains(methodName.toLowerCase(Locale.ROOT));
+    }
+
+    static boolean isErrorReportingMethodName(String methodName) {
+        var m = methodName.toLowerCase(Locale.ROOT);
+        if (m.equals("notify") || m.equals("notifyall")) {
+            return false;
+        }
+        return m.startsWith("report")
+                || m.startsWith("send")
+                || m.startsWith("reply")
+                || m.startsWith("respond")
+                || m.startsWith("notify")
+                || m.startsWith("alert")
+                || m.startsWith("warn")
+                || m.startsWith("reject")
+                || m.startsWith("abort")
+                || m.startsWith("deny")
+                || m.startsWith("nack")
+                || m.startsWith("broadcast")
+                || m.startsWith("tell")
+                || m.startsWith("emit")
+                || m.startsWith("publish")
+                || m.startsWith("record")
+                || m.startsWith("log")
+                || m.startsWith("observe")
+                || m.startsWith("audit")
+                || m.startsWith("track")
+                || m.startsWith("capture")
+                || m.contains("error")
+                || m.contains("fail")
+                || m.contains("exception")
+                || m.contains("notfound")
+                || m.contains("badrequest")
+                || m.contains("unauthorized")
+                || m.contains("forbidden")
+                || m.contains("unavailable")
+                || m.contains("timeout")
+                || m.contains("invalid")
+                || m.contains("missing")
+                || m.contains("warning")
+                || m.contains("problem")
+                || m.contains("violation")
+                || m.contains("diagnostic")
+                || m.contains("message")
+                || m.contains("feedback");
+    }
+
+    static boolean isErrorReportingCollaborator(String name) {
+        var n = name.toLowerCase(Locale.ROOT);
+        return n.contains("report")
+                || n.contains("error")
+                || n.contains("fail")
+                || n.contains("exception")
+                || n.contains("alert")
+                || n.contains("notif")
+                || n.contains("reply")
+                || n.contains("replies")
+                || n.contains("respond")
+                || n.contains("response")
+                || n.contains("sender")
+                || n.contains("audience")
+                || n.contains("messenger")
+                || n.contains("callback")
+                || n.contains("observer")
+                || n.contains("listener")
+                || n.contains("metric")
+                || n.contains("telemetry")
+                || n.contains("monitor")
+                || n.contains("audit")
+                || n.contains("tracer")
+                || n.contains("diagnostic")
+                || n.contains("problem")
+                || n.contains("violation")
+                || n.contains("feedback")
+                || n.contains("http")
+                || n.contains("servlet")
+                || n.contains("exchange");
+    }
+
+    static String immediateReceiverName(ExpressionTree expr) {
+        while (expr instanceof ParenthesizedTree pt) {
+            expr = pt.getExpression();
+        }
+        return switch (expr) {
+            case IdentifierTree id -> id.getName().toString();
+            case MemberSelectTree ms -> ms.getIdentifier().toString();
+            default -> null;
         };
     }
 

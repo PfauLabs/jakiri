@@ -278,6 +278,161 @@ final class JakiriPluginFunctionalTest {
         assertThat(run2.getOutput()).contains("Reusing configuration cache");
     }
 
+    @Test
+    void taskProducedCompileClasspathFilesBuiltBeforeJakiriCheckWithConfigurationCacheAndIsolatedProjects(
+            @TempDir Path projectDir
+    ) throws IOException {
+        Files.writeString(projectDir.resolve("settings.gradle.kts"), """
+                plugins {
+                    id("io.pfaulabs.jakiri")
+                }
+                rootProject.name = "issue49-plugin"
+                include(":lib", ":app")
+                """);
+
+        var libDir = projectDir.resolve("lib");
+        Files.createDirectories(libDir.resolve("src/main/java/demo/lib"));
+        Files.writeString(libDir.resolve("build.gradle.kts"), """
+                plugins {
+                    `java-library`
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                tasks.named<JavaCompile>("compileJava") {
+                    doFirst {
+                        throw GradleException(":lib:compileJava must not run during jakiriModel")
+                    }
+                }
+                """);
+        Files.writeString(libDir.resolve("src/main/java/demo/lib/Format.java"), """
+                package demo.lib;
+                public final class Format {
+                    private Format() {}
+                    public static String wrap(String s) {
+                        return "[" + s + "]";
+                    }
+                }
+                """);
+
+        var appDir = projectDir.resolve("app");
+        Files.createDirectories(appDir.resolve("src/main/java/demo/app"));
+        Files.createDirectories(appDir.resolve("src/test/java/demo/app"));
+        Files.createDirectories(appDir.resolve("src/vendor/java/demo/vendor"));
+        Files.createDirectories(appDir.resolve("src/mapped/java/demo/mapped"));
+        Files.createDirectories(appDir.resolve("src/testVendor/java/demo/testvendor"));
+        Files.writeString(appDir.resolve("build.gradle.kts"), """
+                plugins {
+                    application
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                val vendor = sourceSets.create("vendor")
+                val vendorJar = tasks.register<Jar>("vendorJar") {
+                    archiveFileName.set("vendor.jar")
+                    destinationDirectory.set(layout.projectDirectory.dir(".gradle/vendor-cache"))
+                    from(vendor.output)
+                }
+                val mapped = sourceSets.create("mapped")
+                val mappedJarFile = layout.projectDirectory.file(".gradle/mapped-cache/mapped.jar")
+                val setupMapped = tasks.register<Jar>("setupMapped") {
+                    archiveFileName.set("mapped.jar")
+                    destinationDirectory.set(layout.projectDirectory.dir(".gradle/mapped-cache"))
+                    from(mapped.output)
+                }
+                val testVendor = sourceSets.create("testVendor")
+                val testVendorJar = tasks.register<Jar>("testVendorJar") {
+                    archiveFileName.set("test-vendor.jar")
+                    destinationDirectory.set(layout.projectDirectory.dir(".gradle/test-vendor-cache"))
+                    from(testVendor.output)
+                }
+                dependencies {
+                    implementation(project(":lib"))
+                    compileOnly(files(vendorJar))
+                    runtimeOnly(files(vendorJar))
+                    compileOnly(files(mappedJarFile).builtBy(setupMapped))
+                    testCompileOnly(files(testVendorJar))
+                }
+                application {
+                    mainClass.set("demo.app.Main")
+                }
+                tasks.named<JavaCompile>("compileJava") {
+                    doFirst {
+                        throw GradleException(":app:compileJava must not run during jakiriModel")
+                    }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/vendor/java/demo/vendor/Greeter.java"), """
+                package demo.vendor;
+                public final class Greeter {
+                    public String greet(String name) {
+                        return "hello " + name;
+                    }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/mapped/java/demo/mapped/Suffix.java"), """
+                package demo.mapped;
+                public final class Suffix {
+                    public String append(String text) {
+                        return text + "!";
+                    }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/testVendor/java/demo/testvendor/TestHelper.java"), """
+                package demo.testvendor;
+                public final class TestHelper {
+                    private TestHelper() {}
+                    public static String tag(String name) {
+                        return "test:" + name;
+                    }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/main/java/demo/app/Main.java"), """
+                package demo.app;
+
+                import demo.lib.Format;
+                import demo.mapped.Suffix;
+                import demo.vendor.Greeter;
+
+                public final class Main {
+                    private Main() {}
+
+                    public static void main(String[] args) {
+                        var greeting = new Greeter().greet(args.length > 0 ? args[0] : "world");
+                        System.out.println(Format.wrap(new Suffix().append(greeting)));
+                    }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/test/java/demo/app/MainTest.java"), """
+                package demo.app;
+
+                import demo.testvendor.TestHelper;
+
+                public final class MainTest {
+                    public void smoke() {
+                        System.out.println(TestHelper.tag(Main.class.getSimpleName()));
+                    }
+                }
+                """);
+
+        var run1 = runner(projectDir, CHECK_ARGS).build();
+        assertThat(run1.task(":app:vendorJar")).isNotNull();
+        assertThat(run1.task(":app:vendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(run1.task(":app:setupMapped")).isNotNull();
+        assertThat(run1.task(":app:setupMapped").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(run1.task(":app:testVendorJar")).isNotNull();
+        assertThat(run1.task(":app:testVendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(run1.task(":lib:compileJava")).isNull();
+        assertThat(run1.task(":app:compileJava")).isNull();
+        assertThat(run1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(run1.getOutput()).contains("jakiri: no findings");
+
+        var run2 = runner(projectDir, CHECK_ARGS).build();
+        assertThat(run2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+        assertThat(run2.getOutput()).contains("Reusing configuration cache");
+    }
+
     private static GradleRunner runner(Path projectDir, String... args) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

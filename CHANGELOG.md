@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.2` and scan only `JAVA_SIBLING_EXTENSIONS` (`.kt`, `.kts`, `.groovy`, `.scala`) inside `otherSourceDirs`, so Java modules applying the Kotlin Gradle plugin with its default `src/main/java` source-dir overlap no longer treat Java files as cross-language references to themselves (#43).
+- Wire lazy `externalFiles(...).buildDependencies` for resolved compile/test/AP classpaths in `jakiri-model.init.gradle` so task-produced classpath jars (`files(...).builtBy(...)`, e.g. `paperweightUserdevSetup`) are built before `javac` runs without triggering intra-build `compileJava` or breaking Gradle Isolated Projects (#49).
+- Decide `semantic-clone` conflicting external dependency checks per clone pair from the actual external JAR/class origins referenced by each clone's header and body instead of skipping the entire module pair (#44).
+- Fix `overwide-visibility` to propagate cross-package exposure only through genuinely cross-package-exposed `public`/`protected` members (never package-private or narrowable members) (#45), check `public abstract class` and `public enum` with constant bodies while keeping abstract methods and cross-package-subclassed types exempt (#50), and stop letting nullability, compiler, static-analysis, or non-framework Lombok annotations silence visibility checks (#51).
+- Ignore processor-synthesized `@SuppressWarnings` annotations (such as Lombok `@UtilityClass`'s generated constructor `@SuppressWarnings("all")`) so `@UtilityClass` members are no longer falsely rooted across `unwired-code`, `overwide-contract`, and `overwide-visibility` (#47).
+- Restore `write-only-state` detection for Guava `Cache`/`LoadingCache` and Caffeine `Cache`/`LoadingCache`/`AsyncCache` fields mutated via `put`/`putAll`/`invalidate` without reads (#48).
+- Tighten `silent-exception` collaborator checks so state-cleanup calls like `this.cache.clear()` do not count as reporting the error (#46), restrict `run()`/lambda message-only-log boundary exemptions to actual `Runnable.run`/`Thread.run`/`Callable.call` overrides and executor/thread task lambdas (#52), and recognize `CompletableFuture.completedFuture(<fallback>)` / `completedStage(<fallback>)` as fallback returns (#53).
+
 ## [0.5.0] - 2026-12-17
 
 ### Added

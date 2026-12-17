@@ -17,12 +17,12 @@ import lombok.experimental.UtilityClass;
  * Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
  */
 @UtilityClass
-public final class EngineRunner {
-    public static final int EXIT_CLEAN = 0;
-    public static final int EXIT_FINDINGS = 1;
-    public static final int EXIT_ERROR = 2;
+final class EngineRunner {
+    static final int EXIT_CLEAN = 0;
+    static final int EXIT_FINDINGS = 1;
+    static final int EXIT_ERROR = 2;
 
-    public static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
+    static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
         try {
             var fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
             validateRequest(request, fixing);

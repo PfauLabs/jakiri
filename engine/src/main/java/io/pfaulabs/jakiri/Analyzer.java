@@ -23,10 +23,10 @@ import lombok.experimental.UtilityClass;
  * suppressions, and baseline filtering into a deterministic {@link Finding.Report}.
  */
 @UtilityClass
-public final class Analyzer {
-    public record AnalysisResult(Program program, Finding.Report report) {}
+final class Analyzer {
+    record AnalysisResult(Program program, Finding.Report report) {}
 
-    public static AnalysisResult analyze(
+    static AnalysisResult analyze(
             BuildModel model,
             Configuration config,
             Set<String> selectedRules,
@@ -39,7 +39,7 @@ public final class Analyzer {
         return analyzeFacts(facts, models, config, selectedRules, baselineFingerprints);
     }
 
-    public static AnalysisResult analyzeFacts(
+    static AnalysisResult analyzeFacts(
             ProgramFacts facts,
             LibraryModels models,
             Configuration config,

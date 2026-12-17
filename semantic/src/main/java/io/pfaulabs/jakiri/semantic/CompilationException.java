@@ -14,7 +14,7 @@ public final class CompilationException extends RuntimeException {
     private static final long serialVersionUID = 1L;
     private final transient List<String> errors;
 
-    public CompilationException(String message, List<String> errors) {
+    CompilationException(String message, List<String> errors) {
         super(message);
         this.errors = List.copyOf(errors);
     }

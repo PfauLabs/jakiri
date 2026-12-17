@@ -9,10 +9,10 @@ import lombok.experimental.UtilityClass;
  * Renders the shared OneMoreLint JSON schema ({@code schema_version = 1}).
  */
 @UtilityClass
-public final class JsonRenderer {
-    public static final int SCHEMA_VERSION = 1;
+final class JsonRenderer {
+    private static final int SCHEMA_VERSION = 1;
 
-    public static String render(Finding.Report report) {
+    static String render(Finding.Report report) {
         var findingsArr = Json.arr();
         for (var f : report.findings()) {
             findingsArr.add(Json.obj()
