@@ -32,7 +32,6 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
 import org.gradle.work.DisableCachingByDefault;
-import org.gradle.workers.WorkQueue;
 import org.gradle.workers.WorkerExecutor;
 
 /**
@@ -126,42 +125,20 @@ public abstract class JakiriTask extends DefaultTask {
     }
 
     protected Outcome runEngine(String format, String writeBaseline, Fixing fixing) {
-        File home = new File(getJakiriHomePath().get());
-        File cpJar = new File(home, "lib/jakiri-classpath.jar");
+        var home = new File(getJakiriHomePath().get());
+        var cpJar = new File(home, "lib/jakiri-classpath.jar");
         if (!cpJar.isFile()) {
             throw new GradleException("jakiri distribution not found at " + home
                     + " (missing lib/jakiri-classpath.jar)");
         }
 
-        File outcomeFile;
+        var outcomeFile = createTempOutcomeFile();
         try {
-            outcomeFile = Files.createTempFile("jakiri-outcome-", ".bin").toFile();
-        } catch (IOException e) {
-            throw new GradleException("cannot allocate temporary file for jakiri outcome", e);
-        }
-
-        try {
-            Request req = new Request(
-                    getProjectRootPath().get(),
-                    getModelDirPath().get(),
-                    format,
-                    ruleProfile,
-                    splitCsv(ignoreProfile),
-                    splitCsv(only),
-                    splitCsv(ignore),
-                    splitCsv(exclude),
-                    baseline,
-                    writeBaseline,
-                    getDslConfiguration().getOrNull(),
-                    fixing
-            );
-
-            WorkQueue queue = getWorkerExecutor().processIsolation(spec -> {
-                spec.forkOptions(fork -> {
-                    fork.jvmArgs("-Xss16m", "-XX:+UseParallelGC");
-                    fork.setMaxHeapSize("2g");
-                });
-            });
+            var req = buildRequest(format, writeBaseline, fixing);
+            var queue = getWorkerExecutor().processIsolation(spec -> spec.forkOptions(fork -> {
+                fork.jvmArgs("-Xss16m", "-XX:+UseParallelGC");
+                fork.setMaxHeapSize("2g");
+            }));
             queue.submit(JakiriWork.class, p -> {
                 p.getClasspathJar().set(cpJar.getAbsolutePath());
                 p.getRequest().set(req);
@@ -169,7 +146,7 @@ public abstract class JakiriTask extends DefaultTask {
             });
             queue.await();
 
-            try (ObjectInputStream ois = new ObjectInputStream(new FileInputStream(outcomeFile))) {
+            try (var ois = new ObjectInputStream(new FileInputStream(outcomeFile))) {
                 return (Outcome) ois.readObject();
             }
         } catch (Exception e) {
@@ -179,13 +156,64 @@ public abstract class JakiriTask extends DefaultTask {
         }
     }
 
+    private Request buildRequest(String format, String writeBaseline, Fixing fixing) {
+        return new Request(
+                getProjectRootPath().get(),
+                getModelDirPath().get(),
+                format,
+                ruleProfile,
+                splitCsv(ignoreProfile),
+                splitCsv(only),
+                splitCsv(ignore),
+                splitCsv(exclude),
+                baseline,
+                writeBaseline,
+                getDslConfiguration().getOrNull(),
+                fixing
+        );
+    }
+
+    private static File createTempOutcomeFile() {
+        try {
+            return Files.createTempFile("jakiri-outcome-", ".bin").toFile();
+        } catch (IOException e) {
+            throw new GradleException("cannot allocate temporary file for jakiri outcome", e);
+        }
+    }
+
+    protected static void printStreams(Outcome out, String outputFile) {
+        if (outputFile != null && !outputFile.isBlank() && !out.stdout().isEmpty()) {
+            writeTextFile(Path.of(outputFile), out.stdout(), "report");
+        } else if (!out.stdout().isEmpty()) {
+            System.out.print(out.stdout());
+        }
+        if (!out.stderr().isEmpty()) {
+            System.err.print(out.stderr());
+        }
+    }
+
+    protected static void writeTextFile(Path path, String content, String label) {
+        try {
+            if (path.getParent() != null) {
+                Files.createDirectories(path.getParent());
+            }
+            Files.writeString(path, content, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new GradleException("cannot write jakiri " + label + " to " + path, e);
+        }
+    }
+
     private static List<String> splitCsv(List<String> raw) {
-        List<String> out = new ArrayList<>();
-        if (raw == null) return out;
-        for (String item : raw) {
-            for (String part : item.split(",")) {
-                String t = part.trim();
-                if (!t.isEmpty()) out.add(t);
+        var out = new ArrayList<String>();
+        if (raw == null) {
+            return out;
+        }
+        for (var item : raw) {
+            for (var part : item.split(",")) {
+                var trimmed = part.trim();
+                if (!trimmed.isEmpty()) {
+                    out.add(trimmed);
+                }
             }
         }
         return out;
@@ -247,22 +275,9 @@ public abstract class JakiriTask extends DefaultTask {
 
         @TaskAction
         public void check() {
-            Path stampPath = getStampFile().get().getAsFile().toPath();
-            Outcome out = runEngine(format, writeBaseline, new Fixing(false, false, false));
-            if (output != null && !output.isBlank() && !out.stdout().isEmpty()) {
-                try {
-                    Path p = Path.of(output);
-                    if (p.getParent() != null) Files.createDirectories(p.getParent());
-                    Files.writeString(p, out.stdout(), StandardCharsets.UTF_8);
-                } catch (IOException e) {
-                    throw new GradleException("cannot write jakiri report to " + output, e);
-                }
-            } else if (!out.stdout().isEmpty()) {
-                System.out.print(out.stdout());
-            }
-            if (!out.stderr().isEmpty()) {
-                System.err.print(out.stderr());
-            }
+            var stampPath = getStampFile().get().getAsFile().toPath();
+            var out = runEngine(format, writeBaseline, new Fixing(false, false, false));
+            printStreams(out, output);
             if (out.exitCode() != 0) {
                 try {
                     Files.deleteIfExists(stampPath);
@@ -270,14 +285,7 @@ public abstract class JakiriTask extends DefaultTask {
                 }
                 throw new GradleException("jakiri check failed with exit code " + out.exitCode());
             }
-            try {
-                if (stampPath.getParent() != null) {
-                    Files.createDirectories(stampPath.getParent());
-                }
-                Files.writeString(stampPath, "ok\n", StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                throw new GradleException("cannot write jakiri check stamp to " + stampPath, e);
-            }
+            writeTextFile(stampPath, "ok\n", "check stamp");
         }
     }
 
@@ -308,13 +316,8 @@ public abstract class JakiriTask extends DefaultTask {
 
         @TaskAction
         public void fix() {
-            Outcome out = runEngine("text", null, new Fixing(true, preview, allowDirty));
-            if (!out.stdout().isEmpty()) {
-                System.out.print(out.stdout());
-            }
-            if (!out.stderr().isEmpty()) {
-                System.err.print(out.stderr());
-            }
+            var out = runEngine("text", null, new Fixing(true, preview, allowDirty));
+            printStreams(out, null);
             if (out.exitCode() > 1) {
                 throw new GradleException("jakiri fix failed with exit code " + out.exitCode());
             }

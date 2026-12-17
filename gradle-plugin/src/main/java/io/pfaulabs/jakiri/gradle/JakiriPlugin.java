@@ -98,6 +98,8 @@ public final class JakiriPlugin implements Plugin<Settings> {
         return "0.1.0";
     }
 
+    // Kept as a class (not a private record): Gradle's JavaRecordCodec uses public getConstructor()
+    // when deserializing Configuration Cache / Isolated Projects state.
     private static final class AddTasks implements IsolatedAction<Project>, Serializable {
         private static final long serialVersionUID = 1L;
         private final String buildRoot;
@@ -123,51 +125,54 @@ public final class JakiriPlugin implements Plugin<Settings> {
         @Override
         public void execute(Project project) {
             if (project.getPath().equals(":")) {
-                var modelDirFile = new File(modelDir);
-                project.getTasks().register("jakiriCleanModel", Delete.class, t -> {
-                    t.setGroup("verification");
-                    t.setDescription("Deletes cached jakiri Gradle model JSON files.");
-                    t.delete(modelDirFile);
-                });
-                project.getTasks().register("jakiriCheck", JakiriTask.Check.class, t -> {
-                    t.setGroup("verification");
-                    t.setDescription("Runs jakiri whole-program Java analysis across the build.");
-                    configureCommon(t);
-                    t.getModelDirectory().fileValue(modelDirFile);
-                    String rootPath = buildRoot;
-                    t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
-                        tree.include("**/*.java", "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml");
-                        tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**");
-                    }));
-                    t.getBaselineFile().fileProvider(project.getProviders().provider(() -> {
-                        String b = t.getBaseline();
-                        if (b == null || b.isBlank()) {
-                            return null;
-                        }
-                        File f = new File(b);
-                        return f.isAbsolute() ? f : new File(rootPath, b);
-                    }));
-                    t.getStampFile().set(project.getLayout().getBuildDirectory().file("jakiri/check-stamp.txt"));
-                    t.getOutputs().upToDateWhen(task -> {
-                        JakiriTask.Check check = (JakiriTask.Check) task;
-                        return check.getWriteBaseline() == null
-                                && (check.getOutput() == null || check.getOutput().isBlank());
-                    });
-                });
-                project.getTasks().register("jakiriFix", JakiriTask.Fix.class, t -> {
-                    t.setGroup("verification");
-                    t.setDescription("Applies mechanical jakiri fixes across the build.");
-                    configureCommon(t);
-                    t.getOutputs().upToDateWhen(task -> false);
-                });
+                registerRootTasks(project);
             }
-
             project.getTasks().configureEach(task -> {
                 if (task.getName().equals("jakiriModel")) {
                     task.dependsOn(":jakiriCleanModel");
                 } else if (task.getName().equals("check")) {
                     task.dependsOn(":jakiriCheck");
                 }
+            });
+        }
+
+        private void registerRootTasks(Project project) {
+            var modelDirFile = new File(modelDir);
+            project.getTasks().register("jakiriCleanModel", Delete.class, t -> {
+                t.setGroup("verification");
+                t.setDescription("Deletes cached jakiri Gradle model JSON files.");
+                t.delete(modelDirFile);
+            });
+            project.getTasks().register("jakiriCheck", JakiriTask.Check.class, t -> {
+                t.setGroup("verification");
+                t.setDescription("Runs jakiri whole-program Java analysis across the build.");
+                configureCommon(t);
+                t.getModelDirectory().fileValue(modelDirFile);
+                var rootPath = buildRoot;
+                t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
+                    tree.include("**/*.java", "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml");
+                    tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**");
+                }));
+                t.getBaselineFile().fileProvider(project.getProviders().provider(() -> {
+                    var b = t.getBaseline();
+                    if (b == null || b.isBlank()) {
+                        return null;
+                    }
+                    var f = new File(b);
+                    return f.isAbsolute() ? f : new File(rootPath, b);
+                }));
+                t.getStampFile().set(project.getLayout().getBuildDirectory().file("jakiri/check-stamp.txt"));
+                t.getOutputs().upToDateWhen(task -> {
+                    var check = (JakiriTask.Check) task;
+                    return check.getWriteBaseline() == null
+                            && (check.getOutput() == null || check.getOutput().isBlank());
+                });
+            });
+            project.getTasks().register("jakiriFix", JakiriTask.Fix.class, t -> {
+                t.setGroup("verification");
+                t.setDescription("Applies mechanical jakiri fixes across the build.");
+                configureCommon(t);
+                t.getOutputs().upToDateWhen(task -> false);
             });
         }
 
