@@ -21,11 +21,10 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class FixEdits {
-    private static final Pattern MULTI_BLANK_LINES = Pattern.compile("\n{3,}");
-    private static final Pattern BLANK_AFTER_OPEN_BRACE = Pattern.compile("\\{\n\n+");
-    private static final Pattern BLANK_BEFORE_CLOSE_BRACE = Pattern.compile("\n\n+([ \t]*\\})");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*[\\s\\S]*?\\*/");
     private static final Pattern LINE_COMMENT = Pattern.compile("//[^\n]*");
+
+    private record DeletionSeam(int offset, boolean directlyAfterOpenBrace, boolean directlyBeforeCloseBrace) {}
 
 
     record Span(String relPath, int start, int end, String replacement) {
@@ -281,17 +280,27 @@ final class FixEdits {
             originals.put(sf.absPath(), sf);
 
             List<Span> merged = mergeSpans(e.getValue());
-            StringBuilder sb = new StringBuilder(sf.lfText().length());
+            String orig = sf.lfText();
+            StringBuilder sb = new StringBuilder(orig.length());
+            List<DeletionSeam> seams = new ArrayList<>();
             int cursor = 0;
             for (Span s : merged) {
-                int st = Math.clamp(s.start(), cursor, sf.lfText().length());
-                int en = Math.clamp(s.end(), st, sf.lfText().length());
-                sb.append(sf.lfText(), cursor, st);
+                int st = Math.clamp(s.start(), cursor, orig.length());
+                int en = Math.clamp(s.end(), st, orig.length());
+                sb.append(orig, cursor, st);
+                if (s.isDelete() && en > st && isWholeLineDeletion(orig, st, en)) {
+                    seams.add(new DeletionSeam(
+                            sb.length(),
+                            lineBeforeEndsWithOpenBrace(orig, st),
+                            lineAtStartsWithCloseBrace(orig, en)
+                    ));
+                }
                 sb.append(s.replacement());
                 cursor = en;
             }
-            sb.append(sf.lfText(), cursor, sf.lfText().length());
-            String edited = tidyBlankLines(sb.toString());
+            sb.append(orig, cursor, orig.length());
+            tidyDeletionSeams(sb, seams);
+            String edited = sb.toString();
 
             if (sf.hasCode() && !hasCodeDeclarations(edited)) {
                 deleted.add(sf.absPath());
@@ -323,10 +332,98 @@ final class FixEdits {
         return out;
     }
 
-    private static String tidyBlankLines(String text) {
-        String collapsed = MULTI_BLANK_LINES.matcher(text).replaceAll("\n\n");
-        String afterOpen = BLANK_AFTER_OPEN_BRACE.matcher(collapsed).replaceAll("{\n");
-        return BLANK_BEFORE_CLOSE_BRACE.matcher(afterOpen).replaceAll("\n$1");
+    private static boolean isWholeLineDeletion(String text, int start, int end) {
+        return (start == 0 || text.charAt(start - 1) == '\n')
+                && (end == text.length() || text.charAt(end - 1) == '\n');
+    }
+
+    private static boolean lineBeforeEndsWithOpenBrace(CharSequence text, int pos) {
+        if (pos <= 0 || text.charAt(pos - 1) != '\n') {
+            return false;
+        }
+        int i = pos - 2;
+        while (i >= 0 && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+            i--;
+        }
+        return i >= 0 && text.charAt(i) == '{';
+    }
+
+    private static boolean lineAtStartsWithCloseBrace(CharSequence text, int pos) {
+        int i = pos;
+        int len = text.length();
+        while (i < len && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+            i++;
+        }
+        return i < len && text.charAt(i) == '}';
+    }
+
+    private static void tidyDeletionSeams(StringBuilder sb, List<DeletionSeam> seams) {
+        for (int idx = seams.size() - 1; idx >= 0; idx--) {
+            var seam = seams.get(idx);
+            int pos = Math.min(seam.offset(), sb.length());
+            int blankStart = findBlankRunStart(sb, pos);
+            int blankEnd = findBlankRunEnd(sb, pos);
+            if (blankStart >= blankEnd) {
+                continue;
+            }
+            if ((seam.directlyAfterOpenBrace() && lineBeforeEndsWithOpenBrace(sb, blankStart))
+                    || (seam.directlyBeforeCloseBrace() && lineAtStartsWithCloseBrace(sb, blankEnd))) {
+                sb.delete(blankStart, blankEnd);
+            } else if (countNewlines(sb, blankStart, blankEnd) > 1) {
+                sb.replace(blankStart, blankEnd, "\n");
+            }
+        }
+    }
+
+    private static int findBlankRunStart(CharSequence text, int pos) {
+        int cur = pos;
+        while (cur > 0 && text.charAt(cur - 1) == '\n') {
+            int ls = cur - 1;
+            while (ls > 0 && text.charAt(ls - 1) != '\n') {
+                ls--;
+            }
+            if (!isHorizontalWhitespace(text, ls, cur - 1)) {
+                break;
+            }
+            cur = ls;
+        }
+        return cur;
+    }
+
+    private static int findBlankRunEnd(CharSequence text, int pos) {
+        int cur = pos;
+        int len = text.length();
+        while (cur < len) {
+            int nl = cur;
+            while (nl < len && text.charAt(nl) != '\n') {
+                nl++;
+            }
+            if (nl >= len || !isHorizontalWhitespace(text, cur, nl)) {
+                break;
+            }
+            cur = nl + 1;
+        }
+        return cur;
+    }
+
+    private static boolean isHorizontalWhitespace(CharSequence text, int start, int end) {
+        for (int i = start; i < end; i++) {
+            char c = text.charAt(i);
+            if (c != ' ' && c != '\t') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static int countNewlines(CharSequence text, int start, int end) {
+        int count = 0;
+        for (int i = start; i < end; i++) {
+            if (text.charAt(i) == '\n') {
+                count++;
+            }
+        }
+        return count;
     }
 
     static boolean hasCodeDeclarations(String lfText) {

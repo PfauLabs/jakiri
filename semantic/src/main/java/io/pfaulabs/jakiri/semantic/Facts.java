@@ -590,7 +590,8 @@ public final class Facts {
             Set<String> bytecodeMethods,
             Set<String> bytecodeFields,
             Map<String, Set<String>> bytecodeImplementorsBySuperFq,
-            boolean scannedOtherBytecode
+            boolean scannedOtherBytecode,
+            Map<String, Set<String>> graphqlTypeFields
     ) {
         public ExternalRefs {
             resourceFqNames = sortedSet(resourceFqNames);
@@ -602,6 +603,7 @@ public final class Facts {
             bytecodeMethods = sortedSet(bytecodeMethods);
             bytecodeFields = sortedSet(bytecodeFields);
             bytecodeImplementorsBySuperFq = sortedSetMap(bytecodeImplementorsBySuperFq);
+            graphqlTypeFields = sortedSetMap(graphqlTypeFields);
         }
     }
 }
