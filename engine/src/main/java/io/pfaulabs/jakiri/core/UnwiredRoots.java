@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
@@ -98,47 +99,30 @@ final class UnwiredRoots {
                 || program.isExternalApi(entry)
                 || d.isGenerated()) {
             roots.add(d.key());
-            if (!u.isTest() && Program.isTypeDecl(d.kind())
-                    && (namedRootClasses.contains(d.fqName())
-                            || hasFrameworkRootAnnotation(program, u, d)
-                            || implementsFrameworkEntrySupertype(program, d))) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
+            if (!u.isTest() && Program.isTypeDecl(d.kind())) {
+                rootFrameworkType(program, u, d, namedRootClasses, roots);
             }
             return;
         }
 
-        // 4. Named by mainClass, AndroidManifest, META-INF/services, resources, string literals, JPMS provides
-        if (Program.isTypeDecl(d.kind()) && namedRootClasses.contains(d.fqName())) {
-            rootTypeAndPublicMembers(program, d.key(), roots);
-            return;
-        }
-
-        // 5. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
+        // 4. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
         if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
                 || ext.bytecodeMethods().contains(d.key())
                 || ext.bytecodeFields().contains(d.key())
                 || (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name()))) {
             roots.add(d.key());
-            if (Program.isTypeDecl(d.kind())
-                    && (hasFrameworkRootAnnotation(program, u, d)
-                            || implementsFrameworkEntrySupertype(program, d))) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
+            if (Program.isTypeDecl(d.kind())) {
+                rootFrameworkType(program, u, d, namedRootClasses, roots);
             }
             return;
         }
 
-        // 6. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, Kora, JUnit, JPA, JAX-RS, etc.)
+        // 5-7: named root classes, framework entry/instantiated annotations, and entry supertypes
+        if (Program.isTypeDecl(d.kind()) && rootFrameworkType(program, u, d, namedRootClasses, roots)) {
+            return;
+        }
         if (hasFrameworkRootAnnotation(program, u, d)) {
             roots.add(d.key());
-            if (Program.isTypeDecl(d.kind())) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
-            }
-            return;
-        }
-
-        // 7. Classes implementing ServiceLoader/Gradle Plugin/Servlet/Spring interfaces from external libs
-        if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(program, d)) {
-            rootTypeAndPublicMembers(program, d.key(), roots);
             return;
         }
 
@@ -147,6 +131,22 @@ final class UnwiredRoots {
                 || isCacheLinePaddingField(d, paddingOwnerKeys)) {
             roots.add(d.key());
         }
+    }
+
+    private static boolean rootFrameworkType(
+            Program program, UnitFacts u, DeclFact d, Set<String> namedRootClasses, Set<String> roots
+    ) {
+        if (namedRootClasses.contains(d.fqName())
+                || hasFrameworkRootAnnotation(program, u, d)
+                || implementsFrameworkEntrySupertype(program, d)) {
+            rootTypeAndPublicMembers(program, d.key(), roots);
+            return true;
+        }
+        if (hasFrameworkInstantiatedAnnotation(program, u, d)) {
+            rootTypeAndConstructors(program, d.key(), roots);
+            return true;
+        }
+        return false;
     }
 
     static boolean isPublishedApi(Program program, DeclEntry entry) {
@@ -205,9 +205,25 @@ final class UnwiredRoots {
         }
     }
 
+    private static void rootTypeAndConstructors(Program program, String typeKey, Set<String> roots) {
+        roots.add(typeKey);
+        for (DeclEntry m : program.declsByOwner.getOrDefault(typeKey, List.of())) {
+            if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
+                roots.add(m.decl().key());
+            }
+        }
+    }
+
     private static boolean hasFrameworkRootAnnotation(Program program, UnitFacts u, DeclFact d) {
-        var entries = program.models.roots().entryAnnotations();
-        if (entries.isEmpty() || d.annotations().isEmpty()) {
+        return matchesFrameworkAnnotation(program, u, d, program.models.roots().entryAnnotations());
+    }
+
+    private static boolean hasFrameworkInstantiatedAnnotation(Program program, UnitFacts u, DeclFact d) {
+        return matchesFrameworkAnnotation(program, u, d, program.models.roots().instantiatedAnnotations());
+    }
+
+    private static boolean matchesFrameworkAnnotation(Program program, UnitFacts u, DeclFact d, FqMatcher matcher) {
+        if (matcher.isEmpty() || d.annotations().isEmpty()) {
             return false;
         }
         var daggerOrGuice = program.hasDaggerOrGuice(u);
@@ -215,7 +231,7 @@ final class UnwiredRoots {
             if (daggerOrGuice && program.annotationMatchesAny(a, DI_SCOPE_ANNOTATIONS)) {
                 continue;
             }
-            if (program.annotationMatchesAny(a, entries)) {
+            if (program.annotationMatchesAny(a, matcher)) {
                 return true;
             }
         }

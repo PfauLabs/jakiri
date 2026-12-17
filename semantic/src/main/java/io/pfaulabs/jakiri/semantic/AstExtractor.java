@@ -33,7 +33,7 @@ import lombok.RequiredArgsConstructor;
 final class AstExtractor {
     private static final Set<String> COLLECTION_MUTATORS = Set.of(
             "put", "putAll", "putIfAbsent", "add", "addAll", "set", "offer", "push",
-            "clear", "remove", "removeAll", "retainAll", "compute", "merge", "replace",
+            "clear", "remove", "removeAll", "retainAll", "replace",
             "lazySet", "setRelease", "setOpaque", "getAndSet", "append"
     );
     private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of(

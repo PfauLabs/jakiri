@@ -168,10 +168,32 @@ public final class OverwideVisibilityRule {
             if (owner != null) {
                 var ok = owner.decl().kind();
                 if (ok == DeclKind.INTERFACE || ok == DeclKind.ANNOTATION) return true;
+                if (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner.decl())) {
+                    return true;
+                }
                 if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
                         || program.hasReflectiveSerializer(entry.unit())
                         || !owner.decl().annotations().isEmpty()
                         || isReflectivelyInstantiatedClass(program, owner.decl()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasProxyTypeAnnotation(Program program, DeclFact owner) {
+        var proxyAnnos = program.models.reflection().proxyTypeAnnotations();
+        if (proxyAnnos.isEmpty()) {
+            return false;
+        }
+        if (program.hasMatchingAnnotation(owner, proxyAnnos)) {
+            return true;
+        }
+        for (var sup : program.supertypeClosure(owner.fqName())) {
+            if (!sup.equals(owner.fqName())) {
+                var supEntry = program.declsByKey.get(sup);
+                if (supEntry != null && program.hasMatchingAnnotation(supEntry.decl(), proxyAnnos)) {
                     return true;
                 }
             }

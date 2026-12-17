@@ -25,7 +25,7 @@ Narrow the declaration to `private` or package-private (remove `public`).
 ## When it stays silent
 
 - Published library APIs (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) unless in an unexported JPMS package.
-- Entry points (`main`, SPI providers, `AndroidManifest`, framework-annotated declarations, cross-language Kotlin/Groovy/Scala references).
+- Entry points (`main`, SPI providers, `AndroidManifest`, framework-annotated declarations, cross-language Kotlin/Groovy/Scala references) and `public` methods on types annotated with class-level proxy annotations (`[models.reflection] proxy_type_annotations`, such as `@Transactional`, `@Validated`, `@CacheConfig`, `@Secured`).
 - `@Override`, `abstract`, `native`, interface members, record components, enum constants, and `Object`/serialization contract methods.
 - Types exposed in the signatures (return, parameter, field, or supertype) of cross-package declarations.
 - Unused declarations (covered by `unwired-code`).

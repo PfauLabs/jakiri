@@ -27,6 +27,11 @@ entry_supertypes = [
     "org.springframework.web.servlet.HandlerInterceptor",
     "org.springframework.web.servlet.config.annotation.WebMvcConfigurer",
     "org.springframework.web.reactive.config.WebFluxConfigurer",
+    "org.springframework.web.server.WebFilter",
+    "org.springframework.web.server.WebExceptionHandler",
+    "org.springframework.web.socket.WebSocketHandler",
+    "org.springframework.web.socket.config.annotation.WebSocketConfigurer",
+    "org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer",
 ]
 
 [reflection]
@@ -47,4 +52,5 @@ resource_types = [
 blocking_calls = [
     "org.springframework.web.client.RestTemplate#*",
     "org.springframework.web.client.RestClient.ResponseSpec#*",
+    "org.springframework.web.client.RestClient.RequestHeadersSpec#exchange",
 ]

@@ -21,20 +21,8 @@ jar_prefixes = [
 
 [roots]
 entry_annotations = [
-    "jakarta.inject.Singleton",
-    "javax.inject.Singleton",
     "jakarta.inject.Named",
     "javax.inject.Named",
-    "jakarta.enterprise.context.ApplicationScoped",
-    "javax.enterprise.context.ApplicationScoped",
-    "jakarta.enterprise.context.RequestScoped",
-    "javax.enterprise.context.RequestScoped",
-    "jakarta.enterprise.context.SessionScoped",
-    "javax.enterprise.context.SessionScoped",
-    "jakarta.enterprise.context.ConversationScoped",
-    "javax.enterprise.context.ConversationScoped",
-    "jakarta.enterprise.context.Dependent",
-    "javax.enterprise.context.Dependent",
     "jakarta.enterprise.inject.Produces",
     "javax.enterprise.inject.Produces",
     "jakarta.enterprise.inject.Disposes",
@@ -126,6 +114,20 @@ entry_annotations = [
     "org.eclipse.microprofile.graphql.Query",
     "org.eclipse.microprofile.graphql.Mutation",
     "org.eclipse.microprofile.graphql.Source",
+]
+instantiated_annotations = [
+    "jakarta.inject.Singleton",
+    "javax.inject.Singleton",
+    "jakarta.enterprise.context.ApplicationScoped",
+    "javax.enterprise.context.ApplicationScoped",
+    "jakarta.enterprise.context.RequestScoped",
+    "javax.enterprise.context.RequestScoped",
+    "jakarta.enterprise.context.SessionScoped",
+    "javax.enterprise.context.SessionScoped",
+    "jakarta.enterprise.context.ConversationScoped",
+    "javax.enterprise.context.ConversationScoped",
+    "jakarta.enterprise.context.Dependent",
+    "javax.enterprise.context.Dependent",
 ]
 binding_annotations = [
     "jakarta.annotation.PostConstruct",
@@ -285,6 +287,12 @@ serializer_type_annotations = [
     "jakarta.xml.bind.annotation.XmlAccessorType",
     "javax.xml.bind.annotation.XmlAccessorType",
 ]
+proxy_type_annotations = [
+    "jakarta.transaction.Transactional",
+    "javax.transaction.Transactional",
+    "jakarta.annotation.security.RolesAllowed",
+    "javax.annotation.security.RolesAllowed",
+]
 
 [config]
 annotations = [
@@ -330,4 +338,30 @@ field_di_annotations = [
     "javax.persistence.PersistenceContext",
     "jakarta.persistence.PersistenceContext",
     "org.eclipse.microprofile.config.inject.ConfigProperty",
+]
+
+[async]
+blocking_calls = [
+    "jakarta.persistence.EntityManager#find",
+    "jakarta.persistence.EntityManager#persist",
+    "jakarta.persistence.EntityManager#merge",
+    "jakarta.persistence.EntityManager#remove",
+    "jakarta.persistence.EntityManager#refresh",
+    "jakarta.persistence.EntityManager#flush",
+    "jakarta.persistence.EntityManager#lock",
+    "javax.persistence.EntityManager#find",
+    "javax.persistence.EntityManager#persist",
+    "javax.persistence.EntityManager#merge",
+    "javax.persistence.EntityManager#remove",
+    "javax.persistence.EntityManager#refresh",
+    "javax.persistence.EntityManager#flush",
+    "javax.persistence.EntityManager#lock",
+    "jakarta.persistence.Query#getResultList",
+    "jakarta.persistence.Query#getSingleResult",
+    "jakarta.persistence.Query#getResultStream",
+    "jakarta.persistence.Query#executeUpdate",
+    "javax.persistence.Query#getResultList",
+    "javax.persistence.Query#getSingleResult",
+    "javax.persistence.Query#getResultStream",
+    "javax.persistence.Query#executeUpdate",
 ]
