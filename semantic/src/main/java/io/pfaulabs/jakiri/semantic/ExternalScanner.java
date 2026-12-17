@@ -8,7 +8,9 @@ import java.nio.file.Path;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,6 +31,7 @@ final class ExternalScanner {
     private static final Set<String> TEXT_RESOURCE_EXTS = Set.of(
             ".xml", ".yml", ".yaml", ".properties", ".json", ".conf", ".toml", ".txt", ".imports", ".factories", ".cfg", ".jsp", ".ftl", ".html"
     );
+    private static final Set<String> GRAPHQL_EXTS = Set.of(".graphql", ".graphqls", ".gql");
     private static final Set<String> OTHER_LANG_EXTS = Set.of(".kt", ".kts", ".groovy", ".scala");
 
 
@@ -37,13 +40,14 @@ final class ExternalScanner {
         Set<String> otherLangIdents = new TreeSet<>();
         Set<String> otherLangIdentBuf = new HashSet<>();
         Set<String> serviceProviders = new TreeSet<>();
+        Map<String, Set<String>> graphqlTypeFields = new TreeMap<>();
         Set<Path> visitedResDirs = new HashSet<>();
         Set<Path> visitedOtherDirs = new HashSet<>();
 
         for (BuildModel.UnitModel unit : model.units()) {
             for (Path resDir : unit.resourceDirs()) {
                 if (visitedResDirs.add(resDir.toAbsolutePath().normalize())) {
-                    scanResourceDir(resDir, resourceFqNames, serviceProviders);
+                    scanResourceDir(resDir, resourceFqNames, serviceProviders, graphqlTypeFields);
                 }
             }
             for (Path otherDir : unit.otherSourceDirs()) {
@@ -65,7 +69,8 @@ final class ExternalScanner {
                 bytecode.methods(),
                 bytecode.fields(),
                 bytecode.implementorsBySuperFq(),
-                bytecode.scannedOtherBytecode()
+                bytecode.scannedOtherBytecode(),
+                graphqlTypeFields
         );
     }
 
@@ -110,13 +115,20 @@ final class ExternalScanner {
         }
     }
 
-    private static void scanResourceDir(Path dir, Set<String> fqNames, Set<String> serviceProviders) {
+    private static void scanResourceDir(
+            Path dir,
+            Set<String> fqNames,
+            Set<String> serviceProviders,
+            Map<String, Set<String>> graphqlTypeFields
+    ) {
         for (Path file : listRegularFiles(dir)) {
+            String fileName = file.getFileName().toString();
             String rel = dir.relativize(file).toString().replace('\\', '/');
             boolean isServiceFile = rel.startsWith("META-INF/services/");
             boolean isSpringImports = rel.equals("META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports")
                     || rel.equals("META-INF/spring.factories");
-            if (!isServiceFile && !isSpringImports && !hasExtension(file.getFileName().toString(), TEXT_RESOURCE_EXTS)) {
+            boolean isGraphql = hasExtension(fileName, GRAPHQL_EXTS);
+            if (!isServiceFile && !isSpringImports && !isGraphql && !hasExtension(fileName, TEXT_RESOURCE_EXTS)) {
                 continue;
             }
             try {
@@ -124,7 +136,9 @@ final class ExternalScanner {
                     continue;
                 }
                 String content = Files.readString(file, StandardCharsets.UTF_8);
-                if (isServiceFile) {
+                if (isGraphql) {
+                    GraphqlSchemaScanner.scan(content, graphqlTypeFields);
+                } else if (isServiceFile) {
                     serviceProviders.add(rel.substring("META-INF/services/".length()));
                     for (String line : content.split("\n")) {
                         int hash = line.indexOf('#');

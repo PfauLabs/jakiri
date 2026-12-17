@@ -175,6 +175,69 @@ final class FixTest {
                 .contains("private static int scale(int x)");
     }
 
+    @Test
+    void preservesUnrelatedBlankLinesWhenFixingFindings(@TempDir Path dir) throws IOException {
+        var src = dir.resolve("src/main/java/demo");
+        Files.createDirectories(src);
+        var mapperFile = src.resolve("CandidateMapper.java");
+        Files.writeString(mapperFile, """
+                package demo;
+
+                public class CandidateMapper {
+
+                    public static String live() {
+                        return "ok";
+                    }
+
+                    static class Nested {
+                        static void deadOne() {}
+                        static void deadTwo() {}
+                        static String keep() { return "k"; }
+                    }
+                }
+                """);
+        var narrowedFile = src.resolve("NarrowMe.java");
+        Files.writeString(narrowedFile, """
+                package demo;
+
+                public class NarrowMe {
+
+                    public static String ping() {
+                        return "pong";
+                    }
+
+                }
+                """);
+        Files.writeString(src.resolve("App.java"), """
+                package demo;
+
+                public class App {
+                    public static void main(String[] args) {
+                        System.out.println(CandidateMapper.live() + CandidateMapper.Nested.keep() + NarrowMe.ping());
+                    }
+                }
+                """);
+
+        var model = singleUnitModel(dir);
+        var summary = Fix.run(
+                dir, model, Configuration.EMPTY, Set.of("unwired-code", "overwide-visibility"), null, false, true
+        );
+        assertThat(summary.broken()).isEmpty();
+
+        // Intentional blank line after `CandidateMapper {` must stay untouched when only Nested's methods are deleted.
+        var mapperAfter = Files.readString(mapperFile);
+        assertThat(mapperAfter)
+                .contains("class CandidateMapper {\n\n    static String live()")
+                .doesNotContain("deadOne", "deadTwo")
+                .contains("static class Nested {\n        static String keep()");
+
+        // Non-deletion visibility narrowing must never strip blank lines after `{` or before `}`.
+        var narrowedAfter = Files.readString(narrowedFile);
+        assertThat(narrowedAfter)
+                .contains("class NarrowMe {\n\n    static String ping()")
+                .contains("    }\n\n}");
+    }
+
     private static void runGit(Path dir, String... args) throws Exception {
         var cmd = new java.util.ArrayList<String>();
         cmd.add("git");

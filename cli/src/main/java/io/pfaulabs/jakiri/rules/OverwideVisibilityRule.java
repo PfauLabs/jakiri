@@ -8,6 +8,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -25,6 +26,17 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class OverwideVisibilityRule {
+    private static final Set<String> REFLECTIVE_FRAMEWORK_SUPERTYPES = Set.of(
+            "jakarta.validation.ConstraintValidator",
+            "javax.validation.ConstraintValidator",
+            "jakarta.persistence.AttributeConverter",
+            "javax.persistence.AttributeConverter",
+            "com.fasterxml.jackson.databind.JsonSerializer",
+            "com.fasterxml.jackson.databind.JsonDeserializer",
+            "com.fasterxml.jackson.databind.KeyDeserializer",
+            "org.hibernate.usertype.UserType"
+    );
+
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
     public static List<Finding.Item> check(Program program) {
@@ -156,7 +168,8 @@ public final class OverwideVisibilityRule {
         if (d.kind() == DeclKind.FIELD && (entry.unit().hasReflectiveSerializer() || !d.annotations().isEmpty())) {
             return true;
         }
-        if (Program.isTypeDecl(d.kind()) && !d.annotations().isEmpty()) {
+        if (Program.isTypeDecl(d.kind())
+                && (!d.annotations().isEmpty() || isReflectivelyInstantiatedClass(program, d))) {
             return true;
         }
         if (d.ownerKey() != null) {
@@ -165,9 +178,41 @@ public final class OverwideVisibilityRule {
                 var ok = owner.decl().kind();
                 if (ok == DeclKind.INTERFACE || ok == DeclKind.ANNOTATION) return true;
                 if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
-                        || entry.unit().hasReflectiveSerializer() || !owner.decl().annotations().isEmpty())) {
+                        || entry.unit().hasReflectiveSerializer()
+                        || !owner.decl().annotations().isEmpty()
+                        || isReflectivelyInstantiatedClass(program, owner.decl()))) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isReflectivelyInstantiatedClass(Program program, DeclFact typeDecl) {
+        if (typeDecl.kind() != DeclKind.CLASS || typeDecl.isAbstract()) {
+            return false;
+        }
+        for (var sup : program.supertypeClosure(typeDecl.fqName())) {
+            if (REFLECTIVE_FRAMEWORK_SUPERTYPES.contains(sup)) {
+                return true;
+            }
+        }
+        return !program.instantiatedTypeFqNames.contains(typeDecl.fqName())
+                && hasExternalClassLiteralRef(program, typeDecl);
+    }
+
+    private static boolean hasExternalClassLiteralRef(Program program, DeclFact typeDecl) {
+        var key = typeDecl.key();
+        var memberPrefix = key + "#";
+        var nestedPrefix = key + ".";
+        for (var r : program.refsByTarget.getOrDefault(key, List.of())) {
+            if (r.kind() != RefKind.CLASS_LITERAL) {
+                continue;
+            }
+            var from = r.fromDeclKey();
+            if (from == null
+                    || (!from.equals(key) && !from.startsWith(memberPrefix) && !from.startsWith(nestedPrefix))) {
+                return true;
             }
         }
         return false;

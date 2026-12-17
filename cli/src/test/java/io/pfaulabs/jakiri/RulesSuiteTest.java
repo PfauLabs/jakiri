@@ -1366,6 +1366,171 @@ final class RulesSuiteTest {
                 .containsExactly("demo.proj.DeadProjection");
     }
 
+    @Test
+    void overwideVisibilitySkipsConstraintValidatorsAndClassLiteralReflectiveTypes(@TempDir Path dir)
+            throws IOException {
+        var files = new java.util.LinkedHashMap<String, String>();
+        files.put("jakarta/validation/Constraint.java", """
+                package jakarta.validation;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface Constraint { Class<?>[] validatedBy(); }
+                """);
+        files.put("jakarta/validation/ConstraintValidator.java", """
+                package jakarta.validation;
+                public interface ConstraintValidator<A, T> { boolean isValid(T value); }
+                """);
+        files.put("demo/validation/NotBlankIfNotNull.java", """
+                package demo.validation;
+                import jakarta.validation.Constraint;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.RUNTIME)
+                @Constraint(validatedBy = NotBlankIfNotNullValidator.class)
+                public @interface NotBlankIfNotNull {}
+                """);
+        files.put("demo/validation/NotBlankIfNotNullValidator.java", """
+                package demo.validation;
+                import jakarta.validation.ConstraintValidator;
+                public class NotBlankIfNotNullValidator implements ConstraintValidator<NotBlankIfNotNull, String> {
+                    public NotBlankIfNotNullValidator() {}
+                    @Override
+                    public boolean isValid(String value) { return value == null || !value.isBlank(); }
+                }
+                """);
+        files.put("demo/validation/CustomHook.java", """
+                package demo.validation;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface CustomHook { Class<?> handler(); }
+                """);
+        files.put("demo/validation/ReflectiveHandler.java", """
+                package demo.validation;
+                public class ReflectiveHandler {
+                    public ReflectiveHandler() {}
+                }
+                """);
+        files.put("demo/validation/RegularHelper.java", """
+                package demo.validation;
+                public class RegularHelper {
+                    public String work() { return "ok"; }
+                }
+                """);
+        files.put("demo/validation/Driver.java", """
+                package demo.validation;
+                @CustomHook(handler = ReflectiveHandler.class)
+                public class Driver {
+                    public static void main(String[] args) {
+                        System.out.println(new RegularHelper().work() + new NotBlankIfNotNullValidator().isValid("a"));
+                    }
+                }
+                """);
+        files.put("demo/dto/Req.java", """
+                package demo.dto;
+                import demo.validation.NotBlankIfNotNull;
+                public record Req(@NotBlankIfNotNull String name) {}
+                """);
+
+        var report = analyzeSingleProject(dir.resolve("validator"), files, Map.of(), false, "overwide-visibility");
+        assertThat(report.findings())
+                .noneMatch(f -> f.key().contains("NotBlankIfNotNullValidator"))
+                .noneMatch(f -> f.key().contains("ReflectiveHandler"))
+                .anyMatch(f -> f.key().equals("demo.validation.RegularHelper"));
+    }
+
+    @Test
+    void graphqlSchemaFieldsKeepMatchingGettersLiveWhileReportingTrulyDeadGetters(@TempDir Path dir)
+            throws IOException {
+        var root = dir.resolve("graphql-app");
+        var src = root.resolve("src/main/java");
+        var res = root.resolve("src/main/resources/schema");
+        Files.createDirectories(src.resolve("demo/graphql"));
+        Files.createDirectories(res);
+
+        Files.writeString(res.resolve("lb.graphql"), """
+                # GraphQL schema with comments, descriptions, directives, and extend type
+                type Query {
+                    listener(id: ID!): Listener
+                }
+
+                "Load balancer listener"
+                type Listener {
+                    name: String!
+                    \"\"\"Default backend pool with args\"\"\"
+                    defaultPool(filter: PoolFilter = { active: true }): Pool @deprecated(reason: "keep")
+                    enabled: Boolean!
+                }
+
+                extend type Listener {
+                    inheritedTag: String
+                }
+
+                type Pool {
+                    name: String
+                }
+
+                input PoolFilter {
+                    active: Boolean
+                }
+                """);
+
+        Files.writeString(src.resolve("demo/graphql/BaseListener.java"), """
+                package demo.graphql;
+                public abstract class BaseListener {
+                    private final String tag;
+                    protected BaseListener(String tag) { this.tag = tag; }
+                    public String getInheritedTag() { return tag; }
+                }
+                """);
+        Files.writeString(src.resolve("demo/graphql/Listener.java"), """
+                package demo.graphql;
+                public class Listener extends BaseListener {
+                    private final String name;
+                    private final Pool pool;
+                    private final boolean enabled;
+
+                    public Listener(String name, Pool pool, boolean enabled, String tag) {
+                        super(tag);
+                        this.name = name;
+                        this.pool = pool;
+                        this.enabled = enabled;
+                    }
+
+                    public String getName() { return name; }
+                    public Pool getDefaultPool() { return pool; }
+                    public boolean isEnabled() { return enabled; }
+                    public String getTrulyDeadGetter() { return "dead"; }
+
+                    public record Pool(String name) {}
+                }
+                """);
+        Files.writeString(src.resolve("demo/graphql/App.java"), """
+                package demo.graphql;
+                public class App {
+                    public static void main(String[] args) {
+                        var l = new Listener("l1", new Listener.Pool("p1"), true, "t1");
+                        System.out.println(l.getName());
+                    }
+                }
+                """);
+
+        var unit = new BuildModel.UnitModel(
+                ":/main", ":", "main", false, false,
+                List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
+        var report = Analyzer.analyze(
+                model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, Map.of(), Set.of()
+        ).report();
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .containsExactly("demo.graphql.Listener#getTrulyDeadGetter()");
+    }
+
     private static Path buildMiniMapperApJar(Path workDir) throws IOException {
         var apSrc = workDir.resolve("src");
         var apClasses = workDir.resolve("classes");
