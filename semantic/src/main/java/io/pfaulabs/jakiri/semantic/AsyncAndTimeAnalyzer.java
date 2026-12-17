@@ -2,6 +2,8 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
+import io.pfaulabs.deslop.jvm.model.FqMatcher;
+import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.jakiri.semantic.Facts.AsyncContext;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallFact;
@@ -34,9 +36,9 @@ final class AsyncAndTimeAnalyzer {
     private final CallMatcher sleepMatcher;
     private final Set<String> wallClockZeroArgTypes;
     private final CallMatcher wallClockCallMatcher;
-    private final SemanticModels.FqMatcher reactiveTypeMatcher;
-    private final SemanticModels.FqMatcher asyncCallbackMatcher;
-    private final SemanticModels.FqMatcher asyncHandlerMatcher;
+    private final FqMatcher reactiveTypeMatcher;
+    private final FqMatcher asyncCallbackMatcher;
+    private final FqMatcher asyncHandlerMatcher;
     private final Set<String> blockingOffloadMethods;
     private final Set<String> blockingSchedulerMethods;
     private final List<SchedulerToken> blockingSchedulerTokens;
@@ -58,9 +60,9 @@ final class AsyncAndTimeAnalyzer {
         }
         this.wallClockZeroArgTypes = Set.copyOf(zeroArgTypes);
         this.wallClockCallMatcher = CallMatcher.compile(clockCalls);
-        this.reactiveTypeMatcher = SemanticModels.FqMatcher.compile(m.reactiveTypes());
-        this.asyncCallbackMatcher = SemanticModels.FqMatcher.compile(m.asyncCallbackOwners());
-        this.asyncHandlerMatcher = SemanticModels.FqMatcher.compile(m.asyncHandlerSupertypes());
+        this.reactiveTypeMatcher = FqMatcher.compile(m.reactiveTypes());
+        this.asyncCallbackMatcher = FqMatcher.compile(m.asyncCallbackOwners());
+        this.asyncHandlerMatcher = FqMatcher.compile(m.asyncHandlerSupertypes());
         this.blockingOffloadMethods = m.blockingOffloadMethods();
         this.blockingSchedulerMethods = m.blockingSchedulerMethods();
         this.blockingSchedulerTokens = m.blockingSchedulerTokens().stream()

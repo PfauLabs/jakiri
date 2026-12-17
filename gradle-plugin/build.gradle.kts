@@ -22,11 +22,11 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-// Bundle the tiny zero-dependency engine JARs (:engine, :semantic, :engine-api) as opaque
-// resources inside the plugin JAR so Gradle builds work completely offline without downloading
-// from GitHub Releases, while keeping engine classes isolated behind ApiOnlyClassLoader inside
-// the worker process. Also extracts only jakiri-model.init.gradle and stamped jakiri.properties
-// from the engine JAR without pulling models/*.toml into the plugin classpath.
+// Bundle the tiny engine JARs (:engine, :semantic, :engine-api, and internal zero-dep
+// io.pfaulabs:deslop-jvm-core) as opaque resources inside the plugin JAR so Gradle builds work
+// completely offline without downloading from GitHub Releases, while keeping engine classes
+// isolated behind ApiOnlyClassLoader inside the worker process. Also extracts only
+// jakiri-model.init.gradle and stamped jakiri.properties from the engine JAR.
 val bundleEngine = tasks.register("bundleEngine") {
     val runtimeFiles = engineRuntime.elements
     val outDir = layout.buildDirectory.dir("bundled-engine")

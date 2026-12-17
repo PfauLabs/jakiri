@@ -3,11 +3,9 @@ package io.pfaulabs.jakiri;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
-import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,13 +19,14 @@ final class LibraryModelsTest {
 
     @Test
     void allBuiltinPresetsParseAndLoadDeterministically() {
-        var models = LibraryModels.resolve(null, Configuration.EMPTY);
+        var models = Config.resolveModels(null, Configuration.EMPTY);
         assertThat(models.activePackNames()).containsExactlyInAnyOrder(
-                "aws", "bukkit-paper", "dagger-guice", "database", "feign", "gradle-android",
-                "graphql", "grpc", "gson-moshi", "guava", "hibernate",
+                "aws", "bukkit-paper", "clikt", "dagger-guice", "database", "feign", "firebase",
+                "gradle-android", "graphql", "grpc", "gson-moshi", "guava", "hibernate",
                 "http-clients", "jackson", "jakarta-ee", "jdk", "joda-time",
-                "junit-mockito", "kora", "logging", "mapstruct", "messaging-cache",
-                "micronaut", "mybatis", "observability", "picocli", "quarkus",
+                "junit-mockito", "koin", "kora", "kotest-mockk", "kotlin-coroutines",
+                "kotlin-serialization", "kotlin-stdlib", "ktor", "logging", "mapstruct",
+                "messaging-cache", "micronaut", "mybatis", "observability", "picocli", "quarkus",
                 "reactive", "resilience4j", "retrofit", "spring", "spring-data", "spring-web",
                 "static-analysis", "vaadin"
         );
@@ -47,7 +46,7 @@ final class LibraryModelsTest {
         var cfg = TomlParser.parse("""
                 disable_models = ["feign", "hibernate"]
                 """, "jakiri.toml");
-        var models = LibraryModels.resolve(null, cfg);
+        var models = Config.resolveModels(null, cfg);
         assertThat(models.activePackNames()).doesNotContain("feign", "hibernate");
         assertThat(models.reflection().payloadParamAnnotations()).doesNotContain("feign.QueryMap");
         assertThat(models.reflection().instantiatedSupertypes()).doesNotContain("org.hibernate.usertype.UserType");
@@ -55,34 +54,31 @@ final class LibraryModelsTest {
         var badCfg = TomlParser.parse("""
                 disable_models = ["no-such-pack"]
                 """, "jakiri.toml");
-        assertThatThrownBy(() -> LibraryModels.resolve(null, badCfg))
+        assertThatThrownBy(() -> Config.resolveModels(null, badCfg))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("unknown model pack");
     }
 
     @Test
     void hybridActivationScopesUnitFlagsToMatchingArtifactsOrJars() {
-        var models = LibraryModels.resolve(null, Configuration.EMPTY);
+        var models = Config.resolveModels(null, Configuration.EMPTY);
 
-        var plainUnit = emptyUnit(List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"));
-        assertThat(models.hasReflectiveSerializer(plainUnit)).isFalse();
-        assertThat(models.hasDaggerOrGuice(plainUnit)).isFalse();
+        assertThat(models.hasReflectiveSerializer(
+                List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"))).isFalse();
+        assertThat(models.hasDiContainer(
+                List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"))).isFalse();
 
-        var jacksonArtifactUnit = emptyUnit(
-                List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), List.of()
-        );
-        assertThat(models.hasReflectiveSerializer(jacksonArtifactUnit)).isTrue();
+        assertThat(models.hasReflectiveSerializer(
+                List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), List.of())).isTrue();
 
-        var springDataGroupWildcard = emptyUnit(
-                List.of("org.springframework.data:spring-data-jpa:3.3.0"), List.of()
-        );
-        assertThat(models.hasReflectiveSerializer(springDataGroupWildcard)).isTrue();
+        assertThat(models.hasReflectiveSerializer(
+                List.of("org.springframework.data:spring-data-jpa:3.3.0"), List.of())).isTrue();
 
-        var localJarFallback = emptyUnit(List.of(), List.of("jackson-databind-2.17.1.jar"));
-        assertThat(models.hasReflectiveSerializer(localJarFallback)).isTrue();
+        assertThat(models.hasReflectiveSerializer(
+                List.of(), List.of("jackson-databind-2.17.1.jar"))).isTrue();
 
-        var daggerUnit = emptyUnit(List.of("com.google.dagger:dagger:2.51"), List.of());
-        assertThat(models.hasDaggerOrGuice(daggerUnit)).isTrue();
+        assertThat(models.hasDiContainer(
+                List.of("com.google.dagger:dagger:2.51"), List.of())).isTrue();
     }
 
     @Test
@@ -179,7 +175,7 @@ final class LibraryModelsTest {
                 payload_param_annotations = ["demo.InlinePayload"]
                 """);
         var resolved = Config.resolve(tempDir, null);
-        var models = LibraryModels.resolve(tempDir, resolved);
+        var models = Config.resolveModels(tempDir, resolved);
         assertThat(models.reflection().payloadParamAnnotations()).contains("demo.InlinePayload");
 
         assertThatThrownBy(() -> TomlParser.parse("""
@@ -552,17 +548,8 @@ final class LibraryModelsTest {
                 [models]
                 files = ["does-not-exist.toml"]
                 """, "jakiri.toml");
-        assertThatThrownBy(() -> LibraryModels.resolve(tempDir, cfg))
+        assertThatThrownBy(() -> Config.resolveModels(tempDir, cfg))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("cannot read model file");
-    }
-
-    private static UnitFacts emptyUnit(List<String> externalArtifacts, List<String> classpathJarNames) {
-        return new UnitFacts(
-                ":/main", ":", "main", false, false,
-                externalArtifacts, classpathJarNames, false, 21,
-                false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
-        );
     }
 }

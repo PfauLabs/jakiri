@@ -1,6 +1,10 @@
 package io.pfaulabs.jakiri.semantic;
 
+import io.pfaulabs.deslop.jvm.bytecode.BytecodeRefScanner;
+import io.pfaulabs.deslop.jvm.model.SemanticModels;
+import io.pfaulabs.deslop.jvm.scan.ExternalResourceScanner;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
+import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
@@ -423,7 +427,7 @@ public final class JavacExtractor {
                 allNotes.addAll(unitNotes);
             }
         }
-        var externalRefs = ExternalScanner.scan(model, allStringLiteralFqNames);
+        var externalRefs = scanExternalRefs(model, allStringLiteralFqNames);
         unitFacts.sort(Comparator.comparing(UnitFacts::unitId));
         return new ProgramFacts(
                 unitFacts,
@@ -432,6 +436,42 @@ public final class JavacExtractor {
                 model.manifestClasses(),
                 externalRefs,
                 allNotes
+        );
+    }
+
+    private static ExternalRefs scanExternalRefs(BuildModel model, Set<String> stringLiteralFqNames) {
+        var resourceDirs = new ArrayList<Path>();
+        var otherSourceDirs = new ArrayList<Path>();
+        var otherClassesDirs = new ArrayList<Path>();
+        for (var unit : model.units()) {
+            resourceDirs.addAll(unit.resourceDirs());
+            otherSourceDirs.addAll(unit.otherSourceDirs());
+            otherClassesDirs.addAll(unit.otherClassesDirs());
+        }
+        var scanned = ExternalResourceScanner.scan(resourceDirs, otherSourceDirs);
+        var resourceFqNames = new TreeSet<>(scanned.resourceFqNames());
+        for (var manifestClass : model.manifestClasses()) {
+            if (manifestClass.indexOf('$') >= 0) {
+                resourceFqNames.add(manifestClass.replace('$', '.'));
+            }
+        }
+        var normalizedLiterals = new TreeSet<String>();
+        for (var lit : stringLiteralFqNames) {
+            normalizedLiterals.add(lit.indexOf('$') >= 0 ? lit.replace('$', '.') : lit);
+        }
+        var bytecode = BytecodeRefScanner.scanDirs(otherClassesDirs);
+        return new ExternalRefs(
+                resourceFqNames,
+                normalizedLiterals,
+                scanned.otherLangIdentifiers(),
+                scanned.serviceProviders(),
+                bytecode.types(),
+                bytecode.crossPackageTypes(),
+                bytecode.methods(),
+                bytecode.fields(),
+                bytecode.implementorsBySuperFq(),
+                bytecode.scannedOtherBytecode(),
+                scanned.graphqlTypeFields()
         );
     }
 

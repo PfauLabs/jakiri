@@ -1,7 +1,10 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.deslop.jvm.model.LibraryModels;
+import io.pfaulabs.deslop.jvm.model.MetaAnnotationMode;
+import io.pfaulabs.deslop.jvm.model.ModelException;
+import io.pfaulabs.deslop.jvm.toml.TomlParseException;
 import io.pfaulabs.jakiri.api.Configuration;
-import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
@@ -159,8 +162,29 @@ final class Config {
                 throw new ToolError(source + ": invalid glob `" + glob + "` in exclude_paths: " + e.getMessage(), e);
             }
         }
-        LibraryModels.MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
-        LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
+        try {
+            MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
+            LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
+        } catch (ModelException e) {
+            throw new ToolError(e.getMessage(), e);
+        }
+    }
+
+    static LibraryModels resolveModels(Path projectRoot, Configuration config) {
+        var cfg = config != null ? config : Configuration.EMPTY;
+        try {
+            var mode = MetaAnnotationMode.parse(cfg.metaAnnotations(), "configuration");
+            return LibraryModels.load(
+                    projectRoot,
+                    new TreeSet<>(cfg.disableModels()),
+                    cfg.modelFiles(),
+                    cfg.inlineModels(),
+                    cfg.inlineModelFlags(),
+                    mode
+            );
+        } catch (ModelException | TomlParseException e) {
+            throw new ToolError(e.getMessage(), e);
+        }
     }
 
     private static void validateProfile(String profile, String source) {
