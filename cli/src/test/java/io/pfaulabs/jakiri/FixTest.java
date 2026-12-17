@@ -238,6 +238,23 @@ final class FixTest {
                 .contains("    }\n\n}");
     }
 
+    @Test
+    void resolvesGitExecutableFromEnvAndCaseInsensitiveWindowsPath(@TempDir Path dir) throws IOException {
+        var gitBinDir = dir.resolve("Git Cmd");
+        Files.createDirectories(gitBinDir);
+        var fakeGitExe = gitBinDir.resolve("git.exe");
+        Files.writeString(fakeGitExe, "");
+
+        assertThat(Fix.resolveGitExecutable(
+                java.util.Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
+                .isEqualTo("/custom/git");
+        assertThat(Fix.resolveGitExecutable(
+                java.util.Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
+                .isEqualTo(fakeGitExe.toString());
+        assertThat(Fix.resolveGitExecutable(java.util.Map.of(), "Mac OS X"))
+                .isEqualTo("git");
+    }
+
     private static void runGit(Path dir, String... args) throws Exception {
         var cmd = new java.util.ArrayList<String>();
         cmd.add("git");

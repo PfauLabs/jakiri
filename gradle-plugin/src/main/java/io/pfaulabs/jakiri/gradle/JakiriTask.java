@@ -13,6 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -124,6 +128,12 @@ public abstract class JakiriTask extends DefaultTask {
         return baseline;
     }
 
+    private static final Set<String> WORKER_ENV_KEYS = Set.of(
+            "PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC",
+            "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME",
+            "TMP", "TEMP", "TMPDIR"
+    );
+
     protected Outcome runEngine(String format, String writeBaseline, Fixing fixing) {
         var home = new File(getJakiriHomePath().get());
         var cpJar = new File(home, "lib/jakiri-classpath.jar");
@@ -135,9 +145,11 @@ public abstract class JakiriTask extends DefaultTask {
         var outcomeFile = createTempOutcomeFile();
         try {
             var req = buildRequest(format, writeBaseline, fixing);
+            var workerEnv = forwardedWorkerEnvironment();
             var queue = getWorkerExecutor().processIsolation(spec -> spec.forkOptions(fork -> {
                 fork.jvmArgs("-Xss16m", "-XX:+UseParallelGC");
                 fork.setMaxHeapSize("2g");
+                fork.environment(workerEnv);
             }));
             queue.submit(JakiriWork.class, p -> {
                 p.getClasspathJar().set(cpJar.getAbsolutePath());
@@ -171,6 +183,21 @@ public abstract class JakiriTask extends DefaultTask {
                 getDslConfiguration().getOrNull(),
                 fixing
         );
+    }
+
+    private static Map<String, String> forwardedWorkerEnvironment() {
+        var out = new TreeMap<String, String>();
+        for (var e : System.getenv().entrySet()) {
+            var key = e.getKey();
+            if (key == null || e.getValue() == null) {
+                continue;
+            }
+            var upper = key.toUpperCase(Locale.ROOT);
+            if (WORKER_ENV_KEYS.contains(upper) || upper.startsWith("JAKIRI_")) {
+                out.put(key, e.getValue());
+            }
+        }
+        return out;
     }
 
     private static File createTempOutcomeFile() {

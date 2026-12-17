@@ -1531,6 +1531,170 @@ final class RulesSuiteTest {
                 .containsExactly("demo.graphql.Listener#getTrulyDeadGetter()");
     }
 
+    @Test
+    void graphqlSchemaMatchesGettersEvenWhenSchemaTypeNameDiffersFromJavaClassName(@TempDir Path dir)
+            throws IOException {
+        var root = dir.resolve("graphql-renamed");
+        var src = root.resolve("src/main/java");
+        var res = root.resolve("src/main/resources/schema");
+        Files.createDirectories(src.resolve("demo/salt"));
+        Files.createDirectories(res);
+
+        Files.writeString(res.resolve("lb.graphql"), """
+                type Query {
+                    loadBalancer: LoadBalancerInstallation
+                }
+
+                type LoadBalancerInstallation {
+                    listeners: [LbListener]
+                }
+
+                type LbListener {
+                    name: String
+                    defaultPool: LbPool
+                }
+
+                type LbPool {
+                    name: String
+                    healthMonitor: String
+                }
+                """);
+
+        Files.writeString(src.resolve("demo/salt/LoadBalancerInstallation.java"), """
+                package demo.salt;
+                import java.util.List;
+                public class LoadBalancerInstallation {
+                    private final List<Listener> listeners;
+                    public LoadBalancerInstallation(List<Listener> listeners) { this.listeners = listeners; }
+                    public List<Listener> getListeners() { return listeners; }
+
+                    public static class Listener {
+                        private final String name;
+                        private final Pool pool;
+                        public Listener(String name, Pool pool) { this.name = name; this.pool = pool; }
+                        public String getName() { return name; }
+                        public Pool getDefaultPool() { return pool; }
+                        public String getNeverInSchema() { return "unused"; }
+                    }
+
+                    public static class Pool {
+                        private final String name;
+                        private final String monitor;
+                        public Pool(String name, String monitor) { this.name = name; this.monitor = monitor; }
+                        public String getName() { return name; }
+                        public String getHealthMonitor() { return monitor; }
+                    }
+                }
+                """);
+        Files.writeString(src.resolve("demo/salt/App.java"), """
+                package demo.salt;
+                import java.util.List;
+                public class App {
+                    public static void main(String[] args) {
+                        var lb = new LoadBalancerInstallation(List.of(
+                                new LoadBalancerInstallation.Listener("l1", new LoadBalancerInstallation.Pool("p1", "http"))));
+                        System.out.println(lb.getListeners().get(0).getName());
+                    }
+                }
+                """);
+
+        var unit = new BuildModel.UnitModel(
+                ":/main", ":", "main", false, false,
+                List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
+                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
+        var report = Analyzer.analyze(
+                model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, Map.of(), Set.of()
+        ).report();
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .containsExactly("demo.salt.LoadBalancerInstallation.Listener#getNeverInSchema()");
+    }
+
+    @Test
+    void writeOnlyStateExemptsFeignQueryMapAndReflectivePayloadParameters(@TempDir Path dir) throws IOException {
+        var files = new java.util.LinkedHashMap<String, String>();
+        files.put("feign/QueryMap.java", """
+                package feign;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface QueryMap {}
+                """);
+        files.put("org/springframework/cloud/openfeign/SpringQueryMap.java", """
+                package org.springframework.cloud.openfeign;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Retention(RetentionPolicy.RUNTIME)
+                public @interface SpringQueryMap {}
+                """);
+        files.put("demo/BaseQuery.java", """
+                package demo;
+                public class BaseQuery {
+                    private final String tenantId;
+                    protected BaseQuery(String tenantId) { this.tenantId = tenantId; }
+                }
+                """);
+        files.put("demo/ScopeFilter.java", """
+                package demo;
+                public final class ScopeFilter {
+                    private final String env;
+                    public ScopeFilter(String env) { this.env = env; }
+                }
+                """);
+        files.put("demo/GrantsQuery.java", """
+                package demo;
+                public final class GrantsQuery extends BaseQuery {
+                    private final String projectId;
+                    private final String billingAccountId;
+                    private final ScopeFilter scope;
+                    public GrantsQuery(String tenantId, String projectId, String billingAccountId, ScopeFilter scope) {
+                        super(tenantId);
+                        this.projectId = projectId;
+                        this.billingAccountId = billingAccountId;
+                        this.scope = scope;
+                    }
+                }
+                """);
+        files.put("demo/SpringFilter.java", """
+                package demo;
+                public final class SpringFilter {
+                    private final int limit;
+                    public SpringFilter(int limit) { this.limit = limit; }
+                }
+                """);
+        files.put("demo/GrantsApi.java", """
+                package demo;
+                import feign.QueryMap;
+                import org.springframework.cloud.openfeign.SpringQueryMap;
+                public interface GrantsApi {
+                    String getUserGrants(@QueryMap GrantsQuery query);
+                    String list(@SpringQueryMap SpringFilter filter);
+                }
+                """);
+        files.put("demo/App.java", """
+                package demo;
+                public class App {
+                    private int trulyWriteOnly;
+                    public static void main(String[] args) {
+                        var app = new App();
+                        app.trulyWriteOnly = 42;
+                        GrantsApi api = null;
+                        var q = new GrantsQuery("t1", "p1", null, new ScopeFilter("prod"));
+                        var f = new SpringFilter(10);
+                        System.out.println(api + ":" + q + ":" + f);
+                    }
+                }
+                """);
+
+        var report = analyzeSingleProject(dir.resolve("feign-qm"), files, Map.of(), false, "write-only-state");
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .containsExactly("demo.App#trulyWriteOnly");
+    }
+
     private static Path buildMiniMapperApJar(Path workDir) throws IOException {
         var apSrc = workDir.resolve("src");
         var apClasses = workDir.resolve("classes");

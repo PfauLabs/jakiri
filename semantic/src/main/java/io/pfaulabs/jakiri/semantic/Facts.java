@@ -199,8 +199,13 @@ public final class Facts {
             String name,
             int index,
             TypeFact type,
-            Pos pos
-    ) {}
+            Pos pos,
+            List<String> annotationFqNames
+    ) {
+        public ParamFact {
+            annotationFqNames = List.copyOf(annotationFqNames);
+        }
+    }
 
     public enum ReturnNullability {
         ALWAYS_NON_NULL,
