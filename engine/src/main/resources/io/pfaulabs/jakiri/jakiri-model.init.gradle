@@ -5,7 +5,8 @@
 // analyzes (Java source sets, their sources, classpath, annotation processors and compiler
 // options) as JSON into the directory given by jakiri.modelDir. It changes no other task,
 // compiles no Java itself (so -Werror never interferes), and only depends on tasks that
-// generate Java sources (or compile non-Java sibling languages in the same source set).
+// generate Java sources, compile non-Java sibling languages in the same source set, or
+// produce external/file dependencies on resolved compile classpaths.
 import groovy.json.JsonOutput
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
@@ -78,11 +79,15 @@ def manifestNames = { File manifest, String namespace ->
     names
 }
 
-def classpathSpec = { Project project, configuration, sourceSet, compileTask, String ownSourceSet ->
-    def external = configuration.incoming.artifactView { view ->
-        view.lenient(false)
+def externalFiles = { configuration, boolean lenient ->
+    configuration.incoming.artifactView { view ->
+        view.lenient(lenient)
         view.componentFilter { id -> !isBuildProject(id) }
     }.files
+}
+
+def classpathSpec = { Project project, configuration, sourceSet, compileTask, String ownSourceSet ->
+    def external = externalFiles(configuration, false)
     [
         projectPath   : project.path,
         ownSourceSet  : ownSourceSet,
@@ -141,41 +146,6 @@ def resolveClasspath = { Map spec, Closure<String> canon ->
     [classpath, direct, dependencies.sort(false), projectVariants, externalArtifacts.toList()]
 }
 
-def findSourceGenTaskDeps = { Project project ->
-    if (!project.pluginManager.hasPlugin('java')) {
-        return []
-    }
-    def deps = []
-    project.extensions.getByName('sourceSets').each { ss ->
-        deps << ss.java.buildDependencies
-        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
-        if (compileTask instanceof JavaCompile) {
-            deps << compileTask.source.buildDependencies
-        }
-        def suffix = ss.name == 'main' || ss.name.isEmpty()
-            ? ''
-            : Character.toUpperCase(ss.name.charAt(0)).toString() + ss.name.substring(1)
-        ['Kotlin', 'Groovy', 'Scala'].each { lang ->
-            def langTask = project.tasks.findByName("compile${suffix}${lang}")
-            if (langTask != null) {
-                deps << langTask
-            }
-        }
-    }
-    deps
-}
-
-def isSafeCompilerArg = { String arg ->
-    arg == '--enable-preview' ||
-        arg == '-parameters' ||
-        arg.startsWith('-A') ||
-        arg.startsWith('--add-exports') ||
-        arg.startsWith('--add-opens') ||
-        arg.startsWith('--add-reads') ||
-        arg.startsWith('--add-modules') ||
-        arg.startsWith('--patch-module')
-}
-
 def newCanon = {
     def cache = new HashMap<File, String>()
     return { File f -> cache.computeIfAbsent(f) { it.canonicalPath } }
@@ -223,6 +193,92 @@ def hasSourceFiles = { Collection<String> dirs ->
     false
 }
 
+def collectSourceSetDirs = { ss, String buildDirPath, Closure<String> canon ->
+    def javaDirs = new TreeSet()
+    def generatedDirs = new TreeSet()
+    ss.java.srcDirs.each { File d ->
+        def p = canon(d)
+        if (p.startsWith(buildDirPath + File.separator) || p == buildDirPath) {
+            generatedDirs << p
+        } else {
+            javaDirs << p
+        }
+    }
+    def otherSourceDirs = new TreeSet()
+    ['kotlin', 'groovy', 'scala'].each { lang ->
+        try {
+            def ext = ss.extensions.findByName(lang)
+            if (ext != null && ext.hasProperty('srcDirs')) {
+                ext.srcDirs.each { File d -> otherSourceDirs << canon(d) }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+    def allSourceDirs = []
+    allSourceDirs.addAll(javaDirs)
+    allSourceDirs.addAll(generatedDirs)
+    allSourceDirs.addAll(otherSourceDirs)
+    def hasGeneratedDir = !generatedDirs.isEmpty() || otherSourceDirs.any { String p ->
+        p.startsWith(buildDirPath + File.separator) || p == buildDirPath
+    }
+    [
+        javaDirs       : javaDirs,
+        generatedDirs  : generatedDirs,
+        otherSourceDirs: otherSourceDirs,
+        needsResolution: hasSourceFiles(allSourceDirs) || hasGeneratedDir,
+    ]
+}
+
+def findSourceGenTaskDeps = { Project project ->
+    if (!project.pluginManager.hasPlugin('java')) {
+        return []
+    }
+    def canon = newCanon()
+    def buildDirPath = canon(project.layout.buildDirectory.get().asFile)
+    def deps = []
+    project.extensions.getByName('sourceSets').each { ss ->
+        deps << ss.java.buildDependencies
+        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+        if (compileTask instanceof JavaCompile) {
+            deps << compileTask.source.buildDependencies
+        }
+        def dirs = collectSourceSetDirs(ss, buildDirPath, canon)
+        if (dirs.needsResolution) {
+            def suffix = ss.name == 'main' || ss.name.isEmpty()
+                ? ''
+                : Character.toUpperCase(ss.name.charAt(0)).toString() + ss.name.substring(1)
+            ['Kotlin', 'Groovy', 'Scala'].each { lang ->
+                def langTask = project.tasks.findByName("compile${suffix}${lang}")
+                if (langTask != null) {
+                    deps << langTask
+                }
+            }
+            // Build local/external file dependencies (e.g. files(...).builtBy(...)) on resolved
+            // compile classpaths without triggering compileJava on intra-build project dependencies.
+            def compileCfg = project.configurations.findByName(ss.compileClasspathConfigurationName)
+            if (compileCfg != null && compileCfg.canBeResolved) {
+                deps << externalFiles(compileCfg, false).buildDependencies
+            }
+            def apCfg = project.configurations.findByName(ss.annotationProcessorConfigurationName)
+            if (apCfg != null && apCfg.canBeResolved) {
+                deps << externalFiles(apCfg, true).buildDependencies
+            }
+        }
+    }
+    deps
+}
+
+def isSafeCompilerArg = { String arg ->
+    arg == '--enable-preview' ||
+        arg == '-parameters' ||
+        arg.startsWith('-A') ||
+        arg.startsWith('--add-exports') ||
+        arg.startsWith('--add-opens') ||
+        arg.startsWith('--add-reads') ||
+        arg.startsWith('--add-modules') ||
+        arg.startsWith('--patch-module')
+}
+
 def declaredProjectDependencies = { Project project ->
     def deps = new TreeSet<String>()
     try {
@@ -265,7 +321,7 @@ def modelSpec = { Project project, boolean excluded ->
         return spec
     }
 
-    model.hasSourceGenTaskDeps = !findSourceGenTaskDeps(project).isEmpty()
+    model.hasSourceGenTaskDeps = project.pluginManager.hasPlugin('java') && !project.extensions.getByName('sourceSets').isEmpty()
 
     def mainClasses = new TreeSet()
     try {
@@ -313,32 +369,13 @@ def modelSpec = { Project project, boolean excluded ->
     def sourceSets = project.extensions.getByName('sourceSets')
     sourceSets.each { ss ->
         def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
-        def javaDirs = new TreeSet()
-        def generatedDirs = new TreeSet()
-        ss.java.srcDirs.each { File d ->
-            def p = canon(d)
-            if (p.startsWith(buildDirPath + File.separator) || p == buildDirPath) {
-                generatedDirs << p
-            } else {
-                javaDirs << p
-            }
-        }
-        def otherSourceDirs = new TreeSet()
-        ['kotlin', 'groovy', 'scala'].each { lang ->
-            try {
-                def ext = ss.extensions.findByName(lang)
-                if (ext != null && ext.hasProperty('srcDirs')) {
-                    ext.srcDirs.each { File d -> otherSourceDirs << canon(d) }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
+        def dirs = collectSourceSetDirs(ss, buildDirPath, canon)
 
         def unit = new TreeMap()
         unit.sourceSet = ss.name
-        unit.javaDirs = javaDirs.toList()
-        unit.generatedDirs = generatedDirs.toList()
-        unit.otherSourceDirs = otherSourceDirs.toList()
+        unit.javaDirs = dirs.javaDirs.toList()
+        unit.generatedDirs = dirs.generatedDirs.toList()
+        unit.otherSourceDirs = dirs.otherSourceDirs.toList()
         unit.resourceDirs = ss.resources.srcDirs.collect { canon(it) }.sort(false)
 
         if (compileTask instanceof JavaCompile) {
@@ -368,14 +405,7 @@ def modelSpec = { Project project, boolean excluded ->
             unit.compilerArgs = []
         }
 
-        def allSourceDirs = []
-        allSourceDirs.addAll(javaDirs)
-        allSourceDirs.addAll(generatedDirs)
-        allSourceDirs.addAll(otherSourceDirs)
-        def hasGeneratedDir = !generatedDirs.isEmpty() || otherSourceDirs.any { String p ->
-            p.startsWith(buildDirPath + File.separator) || p == buildDirPath
-        }
-        def needsResolution = hasSourceFiles(allSourceDirs) || hasGeneratedDir
+        def needsResolution = dirs.needsResolution
 
         def apFiles = null
         if (needsResolution) {

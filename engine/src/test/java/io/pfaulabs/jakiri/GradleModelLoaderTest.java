@@ -258,6 +258,137 @@ final class GradleModelLoaderTest {
         assertThat(check.exitCode()).as("stderr: %s", check.stderr()).isZero();
     }
 
+    @Test
+    void buildsTaskProducedCompileClasspathFilesBeforeModelExtraction(@TempDir Path dir) throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "issue49"
+                """);
+        Files.writeString(dir.resolve("build.gradle.kts"), """
+                plugins {
+                    application
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                val vendor = sourceSets.create("vendor")
+                val vendorJar = tasks.register<Jar>("vendorJar") {
+                    archiveFileName.set("vendor.jar")
+                    destinationDirectory.set(layout.projectDirectory.dir(".gradle/vendor-cache"))
+                    from(vendor.output)
+                }
+                dependencies {
+                    compileOnly(files(vendorJar))
+                    runtimeOnly(files(vendorJar))
+                }
+                application {
+                    mainClass.set("demo.app.Main")
+                }
+                """);
+        var mainFile = dir.resolve("src/main/java/demo/app/Main.java");
+        Files.createDirectories(mainFile.getParent());
+        Files.writeString(mainFile, """
+                package demo.app;
+
+                import demo.vendor.Greeter;
+
+                public final class Main {
+                    private Main() {}
+
+                    public static void main(String[] args) {
+                        System.out.println(new Greeter().greet(args.length > 0 ? args[0] : "world"));
+                    }
+                }
+                """);
+        var greeterFile = dir.resolve("src/vendor/java/demo/vendor/Greeter.java");
+        Files.createDirectories(greeterFile.getParent());
+        Files.writeString(greeterFile, """
+                package demo.vendor;
+
+                public final class Greeter {
+                    public String greet(String name) {
+                        return "hello " + name;
+                    }
+                }
+                """);
+
+        var vendorJarPath = dir.resolve(".gradle/vendor-cache/vendor.jar");
+        assertThat(vendorJarPath).doesNotExist();
+
+        var check = EngineRunner.execute(checkRequest(dir, List.of(), List.of()), false, false);
+        assertThat(vendorJarPath).isRegularFile();
+        assertThat(check.exitCode()).as("stdout: %s\nstderr: %s", check.stdout(), check.stderr()).isZero();
+        assertThat(check.stdout()).contains("jakiri: no findings");
+    }
+
+    @Test
+    void kotlinDefaultLayoutKeepsOtherSourceDirsExcludesJavaClassesAndSkipsEmptyTest(@TempDir Path dir)
+            throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "issue43-kotlin-layout"
+                """);
+        // Simulate Kotlin Gradle plugin's default sourceSet layout offline: kotlin.srcDirs includes
+        // src/main/java + src/main/kotlin (and src/test/java + src/test/kotlin), while classesDirs
+        // includes build/classes/kotlin/main alongside build/classes/java/main.
+        Files.writeString(dir.resolve("build.gradle.kts"), """
+                plugins {
+                    application
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                application {
+                    mainClass.set("demo.Main")
+                }
+                sourceSets.named("main") {
+                    val kt = objects.sourceDirectorySet("kotlin", "Kotlin source")
+                    kt.srcDirs("src/main/java", "src/main/kotlin")
+                    extensions.add("kotlin", kt)
+                    (output.classesDirs as ConfigurableFileCollection).from(
+                        layout.buildDirectory.dir("classes/kotlin/main")
+                    )
+                }
+                sourceSets.named("test") {
+                    val kt = objects.sourceDirectorySet("kotlin", "Kotlin test source")
+                    kt.srcDirs("src/test/java", "src/test/kotlin")
+                    extensions.add("kotlin", kt)
+                }
+                dependencies {
+                    testImplementation("com.fasterxml.jackson.core:jackson-core")
+                }
+                """);
+        var mainFile = dir.resolve("src/main/java/demo/Main.java");
+        Files.createDirectories(mainFile.getParent());
+        Files.writeString(mainFile, """
+                package demo;
+                public final class Main {
+                    private Main() {}
+                    public static void main(String[] args) {}
+                }
+                """);
+
+        var model = GradleModelLoader.loadFromGradle(dir, Set.of());
+        var mainUnit = model.units().stream()
+                .filter(u -> u.unitId().equals(":/main"))
+                .findFirst()
+                .orElseThrow();
+        var canonicalMainJava = dir.resolve("src/main/java").toRealPath();
+        var canonicalMainKotlin = dir.toRealPath().resolve("src/main/kotlin");
+        assertThat(mainUnit.javaDirs()).containsExactly(canonicalMainJava);
+        assertThat(mainUnit.otherSourceDirs()).containsExactlyInAnyOrder(canonicalMainJava, canonicalMainKotlin);
+        assertThat(mainUnit.generatedDirs()).isEmpty();
+        assertThat(mainUnit.otherClassesDirs())
+                .anySatisfy(p -> assertThat(p.toString().replace('\\', '/')).endsWith("/classes/kotlin/main"))
+                .noneSatisfy(p -> assertThat(p.toString().replace('\\', '/')).contains("/classes/java/"));
+
+        var testUnit = model.units().stream()
+                .filter(u -> u.unitId().equals(":/test"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(testUnit.classpath()).isEmpty();
+    }
+
     private static void writeJavaSubproject(
             Path root,
             String name,
@@ -285,13 +416,17 @@ final class GradleModelLoaderTest {
     }
 
     private static Request checkRequest(Path projectRoot, List<String> exclude) {
+        return checkRequest(projectRoot, List.of("unwired-code"), exclude);
+    }
+
+    private static Request checkRequest(Path projectRoot, List<String> only, List<String> exclude) {
         return new Request(
                 projectRoot.toString(),
                 null,
                 "text",
                 null,
                 List.of(),
-                List.of("unwired-code"),
+                only,
                 List.of(),
                 exclude,
                 null,
