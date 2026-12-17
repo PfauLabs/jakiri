@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Refactored `:semantic`, `:cli`, and `:jakiri-gradle-plugin` internals into smaller single-responsibility helpers, replaced mutable 1-element array hacks with `TreePredicateScanner` and dedicated scanner/state types, and adopted idiomatic `var`/Lombok across internal classes with zero behavior or performance change.
+
 ## [0.3.0] - 2026-12-17
 
 ### Added
