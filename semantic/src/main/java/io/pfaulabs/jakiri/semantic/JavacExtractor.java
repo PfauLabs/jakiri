@@ -162,6 +162,12 @@ public final class JavacExtractor {
         private final BuildGraph graph;
         private final Map<String, List<SourceEntry>> baseSources;
         private final Map<String, UnitIndex> baseIndices;
+        private final Map<String, UnitIndex> checkpointIndices;
+        private Map<Path, String> checkpointOverrides = Map.of();
+        private Set<Path> checkpointDeleted = Set.of();
+        @Getter
+        @Accessors(fluent = true)
+        private int diagnoseCompileCount;
         private final Map<String, UnitFacts> baseUnitFacts;
         private final Map<String, Set<String>> baseStringLiterals;
         private final Map<String, List<String>> baseNotes;
@@ -193,6 +199,7 @@ public final class JavacExtractor {
             this.graph = graph;
             this.baseSources = baseSources;
             this.baseIndices = baseIndices;
+            this.checkpointIndices = new TreeMap<>(baseIndices);
             this.baseUnitFacts = baseUnitFacts;
             this.baseStringLiterals = baseStringLiterals;
             this.baseNotes = baseNotes;
@@ -223,16 +230,58 @@ public final class JavacExtractor {
             this.normalizedSourceDirs = dirMap;
         }
 
-        public List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
+        List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
+            return diagnoseInternal(fileOverrides, deletedFiles, false);
+        }
+
+        /**
+         * Verifies the candidate overlay against the current committed checkpoint; when compilation
+         * succeeds, advances the checkpoint's in-memory bytecode indices so subsequent calls only
+         * recompile units changed relative to this checkpoint.
+         */
+        public List<String> diagnoseAndCommit(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
+            return diagnoseInternal(fileOverrides, deletedFiles, true);
+        }
+
+        private List<String> diagnoseInternal(
+                Map<Path, String> fileOverrides,
+                Set<Path> deletedFiles,
+                boolean commitOnSuccess
+        ) {
             var normOverrides = normalizeOverrides(fileOverrides);
             var normDeleted = normalizeDeleted(deletedFiles);
-            var affected = computeAffectedUnits(normOverrides, normDeleted);
-            if (affected.isEmpty()) {
+            var changedPaths = diffOverlayPaths(normOverrides, normDeleted, checkpointOverrides, checkpointDeleted);
+            if (changedPaths.isEmpty()) {
                 return List.of();
             }
+            var directlyAffected = findDirectlyAffectedUnits(changedPaths);
+            if (directlyAffected.isEmpty()) {
+                if (commitOnSuccess) {
+                    checkpointOverrides = normOverrides;
+                    checkpointDeleted = normDeleted;
+                }
+                return List.of();
+            }
+            var affected = propagateReverseDeps(directlyAffected);
+            diagnoseCompileCount++;
             try {
-                JavacBatchRunner.executeSubgraph(
-                        affectedRequest(buildAffectedSubgraph(affected), normOverrides, normDeleted, false));
+                var batch = JavacBatchRunner.executeSubgraph(
+                        affectedRequest(
+                                buildAffectedSubgraph(affected),
+                                checkpointIndices,
+                                normOverrides,
+                                normDeleted,
+                                false,
+                                commitOnSuccess
+                        ));
+                if (commitOnSuccess) {
+                    for (var id : affected) {
+                        checkpointIndices.remove(id);
+                    }
+                    checkpointIndices.putAll(batch.indices());
+                    checkpointOverrides = normOverrides;
+                    checkpointDeleted = normDeleted;
+                }
                 return List.of();
             } catch (CompilationException ce) {
                 return ce.errors();
@@ -252,7 +301,7 @@ public final class JavacExtractor {
                 return initialFacts;
             }
             var batch = JavacBatchRunner.executeSubgraph(
-                    affectedRequest(buildAffectedSubgraph(affected), normOverrides, normDeleted, true));
+                    affectedRequest(buildAffectedSubgraph(affected), baseIndices, normOverrides, normDeleted, true, false));
 
             var mergedFacts = new TreeMap<>(baseUnitFacts);
             var mergedLiterals = new TreeMap<>(baseStringLiterals);
@@ -271,9 +320,11 @@ public final class JavacExtractor {
 
         private SubgraphRequest affectedRequest(
                 AffectedSubgraph sub,
+                Map<String, UnitIndex> baselineIndices,
                 Map<Path, String> normOverrides,
                 Set<Path> normDeleted,
-                boolean extractFacts
+                boolean extractFacts,
+                boolean retainNonLeafIndices
         ) {
             return new SubgraphRequest(
                     compiler,
@@ -284,12 +335,12 @@ public final class JavacExtractor {
                     sub.reverseDeps(),
                     graph.transDeps(),
                     graph.hasCycle(),
-                    baseIndices,
+                    baselineIndices,
                     baseSources,
                     normOverrides,
                     normDeleted,
                     extractFacts,
-                    false,
+                    retainNonLeafIndices,
                     false,
                     null,
                     runCaches,
@@ -303,19 +354,48 @@ public final class JavacExtractor {
             if (normOverrides.isEmpty() && normDeleted.isEmpty()) {
                 return Set.of();
             }
-            var directlyAffected = findDirectlyAffectedUnits(normOverrides, normDeleted);
+            var changedPaths = new TreeSet<Path>();
+            changedPaths.addAll(normOverrides.keySet());
+            changedPaths.addAll(normDeleted);
+            var directlyAffected = findDirectlyAffectedUnits(changedPaths);
             if (directlyAffected.isEmpty()) {
                 return Set.of();
             }
             return propagateReverseDeps(directlyAffected);
         }
 
-        private Set<String> findDirectlyAffectedUnits(Map<Path, String> normOverrides, Set<Path> normDeleted) {
-            var directlyAffected = new TreeSet<String>();
-            var changedPaths = new TreeSet<Path>();
-            changedPaths.addAll(normOverrides.keySet());
-            changedPaths.addAll(normDeleted);
+        private static Set<Path> diffOverlayPaths(
+                Map<Path, String> nextOverrides,
+                Set<Path> nextDeleted,
+                Map<Path, String> prevOverrides,
+                Set<Path> prevDeleted
+        ) {
+            var changed = new TreeSet<Path>();
+            for (var e : nextOverrides.entrySet()) {
+                if (!e.getValue().equals(prevOverrides.get(e.getKey()))) {
+                    changed.add(e.getKey());
+                }
+            }
+            for (var p : prevOverrides.keySet()) {
+                if (!nextOverrides.containsKey(p)) {
+                    changed.add(p);
+                }
+            }
+            for (var p : nextDeleted) {
+                if (!prevDeleted.contains(p)) {
+                    changed.add(p);
+                }
+            }
+            for (var p : prevDeleted) {
+                if (!nextDeleted.contains(p)) {
+                    changed.add(p);
+                }
+            }
+            return changed;
+        }
 
+        private Set<String> findDirectlyAffectedUnits(Set<Path> changedPaths) {
+            var directlyAffected = new TreeSet<String>();
             for (var p : changedPaths) {
                 var known = pathToUnitIds.get(p);
                 if (known != null) {

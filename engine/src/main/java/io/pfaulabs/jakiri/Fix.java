@@ -22,11 +22,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -45,6 +48,22 @@ final class Fix {
     );
 
 
+    private static final int MAX_PEEL_ROUNDS = 6;
+    private static final Pattern ERROR_LOC_PATTERN = Pattern.compile("^([^:]+):\\d+:\\d+:\\s*(.*)$", Pattern.DOTALL);
+    private static final Pattern IDENT_PATTERN = Pattern.compile("\\b([A-Za-z_$][A-Za-z0-9_$]{1,})\\b");
+    private static final Pattern STRICT_SYMBOL_PATTERN = Pattern.compile(
+            "(?:symbol:\\s*(?:class|interface|enum|record|method|variable|constructor)\\s+([A-Za-z_$][A-Za-z0-9_$]*))"
+                    + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+is not public in\\b)"
+                    + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)(?:\\([^)]*\\))?\\s+has (?:private|protected) access in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
+    );
+    private static final Set<String> ERROR_NOISE_TOKENS = Set.of(
+            "error", "cannot", "find", "symbol", "location", "class", "interface", "enum", "record",
+            "method", "variable", "constructor", "package", "public", "private", "protected", "static",
+            "final", "abstract", "void", "return", "type", "types", "incompatible", "from", "outside",
+            "access", "has", "not", "is", "in", "be", "accessed", "override", "does", "java", "lang",
+            "util", "Object", "String", "Integer", "Long", "Boolean", "List", "Map", "Set", "Optional"
+    );
+
     record BrokenCandidate(String label, String error) {}
 
     record FixSummary(
@@ -59,13 +78,17 @@ final class Fix {
     ) {}
 
     private record Candidate(
+            int order,
             String ruleName,
             String label,
             boolean isSuppression,
-            List<Span> spans
+            List<Span> spans,
+            Set<String> matchTokens
     ) {}
 
-    private record RejectedCandidate(Candidate candidate, String error) {}
+    private record RejectedCandidate(Candidate candidate, String error, int keptCountAtRejection) {}
+
+    private record ErrorClues(Set<String> files, Set<String> strictTokens, Set<String> wideTokens) {}
 
     static FixSummary run(
             Path projectRoot,
@@ -96,14 +119,27 @@ final class Fix {
         var rejected = new ArrayList<RejectedCandidate>();
         var kept = new ArrayList<Candidate>();
         if (!chosen.isEmpty()) {
-            bisectKeep(projectRoot, session, fileCache, chosen, List.of(), null, kept, rejected);
+            verifyWithPeeling(projectRoot, session, fileCache, chosen, List.of(), kept, rejected);
             if (!kept.isEmpty() && !rejected.isEmpty()) {
-                var retryBatch = rejected.stream().map(RejectedCandidate::candidate).toList();
-                var retryKept = new ArrayList<Candidate>();
-                var retryRejected = new ArrayList<RejectedCandidate>();
-                bisectKeep(projectRoot, session, fileCache, retryBatch, kept, null, retryKept, retryRejected);
-                kept.addAll(retryKept);
-                rejected = retryRejected;
+                var finalKeptSize = kept.size();
+                var retryBatch = new ArrayList<Candidate>();
+                var permanentRejected = new ArrayList<RejectedCandidate>();
+                for (var r : rejected) {
+                    if (r.keptCountAtRejection() < finalKeptSize) {
+                        retryBatch.add(r.candidate());
+                    } else {
+                        permanentRejected.add(r);
+                    }
+                }
+                if (!retryBatch.isEmpty()) {
+                    var retryKept = new ArrayList<Candidate>();
+                    var retryRejected = new ArrayList<RejectedCandidate>();
+                    verifyWithPeeling(projectRoot, session, fileCache, retryBatch, kept, retryKept, retryRejected);
+                    kept.addAll(retryKept);
+                    permanentRejected.addAll(retryRejected);
+                    permanentRejected.sort(Comparator.comparingInt(r -> r.candidate().order()));
+                    rejected = permanentRejected;
+                }
             }
         }
         var broken = rejected.stream()
@@ -284,6 +320,7 @@ final class Fix {
                 .thenComparing(f -> f.pos(), Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(Finding.Item::key));
 
+        var order = 0;
         for (Finding.Item f : fixable) {
             String label = (f.pos() != null ? f.pos().file() + ":" + f.pos().line() + ":" + f.pos().column() + ": " : "")
                     + f.rule().name() + " `" + f.key() + "`";
@@ -292,7 +329,8 @@ final class Fix {
                 if (spans.isEmpty()) {
                     unmatched.add(label);
                 } else {
-                    planned.add(new Candidate(f.rule().name(), label, false, spans));
+                    var tokens = collectMatchTokens(program, f, spans);
+                    planned.add(new Candidate(order++, f.rule().name(), label, false, spans, tokens));
                 }
             } catch (IOException e) {
                 unmatched.add(label);
@@ -310,10 +348,50 @@ final class Fix {
             try {
                 SourceFile sf = loadSource(projectRoot, fileCharsets, fileCache, pos.file());
                 Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
-                planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
+                planned.add(new Candidate(order++, "unused-suppression", label, true, List.of(sp), Set.of()));
             } catch (IOException e) {
                 unmatched.add(label);
             }
+        }
+    }
+
+    private static Set<String> collectMatchTokens(Program program, Finding.Item f, List<Span> spans) {
+        var tokens = new TreeSet<String>();
+        var declKey = switch (f.autofix()) {
+            case Finding.DeleteDecl del -> del.declKey();
+            case Finding.DeleteWriteOnly dwo -> dwo.fieldKey();
+            case Finding.StripNullable ignored -> stripParamSuffix(f.key());
+            case Finding.NarrowVisibility ignored -> f.key();
+            case null -> null;
+        };
+        if (declKey != null) {
+            var entry = program.declsByKey.get(declKey);
+            if (entry != null) {
+                addToken(tokens, entry.decl().name());
+                if (entry.decl().ownerFqName() != null) {
+                    addToken(tokens, Program.simpleName(entry.decl().ownerFqName()));
+                }
+            }
+        }
+        for (var sp : spans) {
+            var rel = sp.relPath();
+            var slash = rel.lastIndexOf('/');
+            var fileName = slash >= 0 ? rel.substring(slash + 1) : rel;
+            if (fileName.endsWith(".java")) {
+                addToken(tokens, fileName.substring(0, fileName.length() - 5));
+            }
+        }
+        return tokens;
+    }
+
+    private static String stripParamSuffix(String key) {
+        var idx = key.indexOf("#param:");
+        return idx > 0 ? key.substring(0, idx) : key;
+    }
+
+    private static void addToken(Set<String> out, String token) {
+        if (token != null && token.length() >= 2 && !ERROR_NOISE_TOKENS.contains(token)) {
+            out.add(token);
         }
     }
 
@@ -397,6 +475,154 @@ final class Fix {
         return allContained ? 1 : 0;
     }
 
+    private static void verifyWithPeeling(
+            Path projectRoot,
+            JavacExtractor.Session session,
+            Map<String, SourceFile> fileCache,
+            List<Candidate> batch,
+            List<Candidate> committed,
+            List<Candidate> keptOut,
+            List<RejectedCandidate> rejectedOut
+    ) {
+        var errors = verifyCandidates(projectRoot, session, fileCache, concat(committed, batch));
+        if (errors.isEmpty()) {
+            keptOut.addAll(batch);
+            return;
+        }
+        if (batch.size() == 1) {
+            rejectedOut.add(new RejectedCandidate(batch.get(0), errors.get(0), committed.size() + keptOut.size()));
+            return;
+        }
+
+        var remaining = batch;
+        var deferredSuspects = new ArrayList<Candidate>();
+        for (var round = 0; round < MAX_PEEL_ROUNDS && remaining.size() > 2; round++) {
+            var clues = extractErrorClues(errors);
+            var suspects = selectSuspects(remaining, clues);
+            if (suspects.isEmpty() || suspects.size() == remaining.size()) {
+                break;
+            }
+            var suspectOrders = new HashSet<Integer>(suspects.size() * 2);
+            for (var s : suspects) {
+                suspectOrders.add(s.order());
+            }
+            var clean = new ArrayList<Candidate>(remaining.size() - suspects.size());
+            for (var c : remaining) {
+                if (!suspectOrders.contains(c.order())) {
+                    clean.add(c);
+                }
+            }
+            deferredSuspects.addAll(suspects);
+            remaining = clean;
+
+            errors = verifyCandidates(projectRoot, session, fileCache, concat(committed, remaining));
+            if (errors.isEmpty()) {
+                keptOut.addAll(remaining);
+                remaining = List.of();
+                break;
+            }
+        }
+
+        if (!remaining.isEmpty()) {
+            bisectKeep(projectRoot, session, fileCache, remaining, committed, errors, keptOut, rejectedOut);
+        }
+        if (!deferredSuspects.isEmpty()) {
+            deferredSuspects.sort(Comparator.comparingInt(Candidate::order));
+            var withKept = concat(committed, keptOut);
+            var keptSuspects = new ArrayList<Candidate>();
+            bisectKeep(projectRoot, session, fileCache, deferredSuspects, withKept, null, keptSuspects, rejectedOut);
+            keptOut.addAll(keptSuspects);
+        }
+    }
+
+    private static ErrorClues extractErrorClues(List<String> errors) {
+        var files = new TreeSet<String>();
+        var strictTokens = new TreeSet<String>();
+        var wideTokens = new TreeSet<String>();
+        for (var err : errors) {
+            var locMatcher = ERROR_LOC_PATTERN.matcher(err);
+            var body = err;
+            if (locMatcher.matches()) {
+                files.add(locMatcher.group(1).replace('\\', '/'));
+                body = locMatcher.group(2);
+            }
+            var strictMatcher = STRICT_SYMBOL_PATTERN.matcher(body);
+            while (strictMatcher.find()) {
+                for (var g = 1; g <= strictMatcher.groupCount(); g++) {
+                    var val = strictMatcher.group(g);
+                    if (val != null) {
+                        var dot = val.lastIndexOf('.');
+                        addToken(strictTokens, dot >= 0 ? val.substring(dot + 1) : val);
+                    }
+                }
+            }
+            var identMatcher = IDENT_PATTERN.matcher(body);
+            while (identMatcher.find()) {
+                addToken(wideTokens, identMatcher.group(1));
+            }
+        }
+        return new ErrorClues(files, strictTokens, wideTokens);
+    }
+
+    private static List<Candidate> selectSuspects(List<Candidate> remaining, ErrorClues clues) {
+        var strict = filterSuspects(remaining, clues.files(), clues.strictTokens());
+        if (!strict.isEmpty() && strict.size() < remaining.size()) {
+            var wide = filterSuspects(remaining, clues.files(), clues.wideTokens());
+            if (!wide.isEmpty() && wide.size() <= remaining.size() / 2) {
+                return wide;
+            }
+            return strict;
+        }
+        var wide = filterSuspects(remaining, clues.files(), clues.wideTokens());
+        if (!wide.isEmpty() && wide.size() < remaining.size()) {
+            return wide;
+        }
+        return filterSuspects(remaining, clues.files(), Set.of());
+    }
+
+    private static List<Candidate> filterSuspects(
+            List<Candidate> candidates,
+            Set<String> errorFiles,
+            Set<String> errorTokens
+    ) {
+        var suspects = new ArrayList<Candidate>();
+        for (var c : candidates) {
+            if (matchesError(c, errorFiles, errorTokens)) {
+                suspects.add(c);
+            }
+        }
+        return suspects;
+    }
+
+    private static boolean matchesError(Candidate c, Set<String> errorFiles, Set<String> errorTokens) {
+        for (var sp : c.spans()) {
+            if (errorFiles.contains(sp.relPath())) {
+                return true;
+            }
+        }
+        if (!errorTokens.isEmpty()) {
+            for (var tok : c.matchTokens()) {
+                if (errorTokens.contains(tok)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<Candidate> concat(List<Candidate> first, List<Candidate> second) {
+        if (first.isEmpty()) {
+            return second;
+        }
+        if (second.isEmpty()) {
+            return first;
+        }
+        var out = new ArrayList<Candidate>(first.size() + second.size());
+        out.addAll(first);
+        out.addAll(second);
+        return out;
+    }
+
     private static void bisectKeep(
             Path projectRoot,
             JavacExtractor.Session session,
@@ -411,17 +637,14 @@ final class Fix {
         if (knownFailure != null) {
             errors = knownFailure;
         } else {
-            List<Candidate> trial = new ArrayList<>(committed.size() + batch.size());
-            trial.addAll(committed);
-            trial.addAll(batch);
-            errors = verifyCandidates(projectRoot, session, fileCache, trial);
+            errors = verifyCandidates(projectRoot, session, fileCache, concat(committed, batch));
         }
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
         }
         if (batch.size() == 1) {
-            rejectedOut.add(new RejectedCandidate(batch.get(0), errors.get(0)));
+            rejectedOut.add(new RejectedCandidate(batch.get(0), errors.get(0), committed.size() + keptOut.size()));
             return;
         }
         int mid = batch.size() / 2;
@@ -432,9 +655,7 @@ final class Fix {
         bisectKeep(projectRoot, session, fileCache, left, committed, null, keptLeft, rejectedOut);
         keptOut.addAll(keptLeft);
 
-        List<Candidate> withLeft = new ArrayList<>(committed.size() + keptLeft.size());
-        withLeft.addAll(committed);
-        withLeft.addAll(keptLeft);
+        List<Candidate> withLeft = concat(committed, keptLeft);
         List<String> rightKnownFailure = keptLeft.size() == left.size() ? errors : null;
         bisectKeep(projectRoot, session, fileCache, right, withLeft, rightKnownFailure, keptOut, rejectedOut);
     }
@@ -448,7 +669,7 @@ final class Fix {
         try {
             List<Span> spans = candidates.stream().flatMap(c -> c.spans().stream()).toList();
             DraftResult draft = FixEdits.applyEdits(projectRoot, fileCache, spans);
-            return session.diagnose(draft.overrides(), draft.deletedFiles());
+            return session.diagnoseAndCommit(draft.overrides(), draft.deletedFiles());
         } catch (IOException e) {
             return List.of("I/O error during fix verification: " + e.getMessage());
         }

@@ -255,6 +255,53 @@ final class FixTest {
                 .isEqualTo("git");
     }
 
+    @Test
+    void peelsBreakingSuspectsAndCommitsSessionCheckpoint(@TempDir Path dir) throws IOException {
+        var src = dir.resolve("src/main/java/demo");
+        var extra = dir.resolve("src/main/java/demo/extra");
+        Files.createDirectories(src);
+        Files.createDirectories(extra);
+
+        // 3 dead classes imported by live App (deleting them breaks App's unused single-type imports)
+        for (var i = 1; i <= 3; i++) {
+            Files.writeString(extra.resolve("ImportedDead" + i + ".java"), """
+                    package demo.extra;
+                    public final class ImportedDead%d {}
+                    """.formatted(i));
+        }
+        // 24 clean dead classes that can be deleted safely
+        for (var i = 1; i <= 24; i++) {
+            Files.writeString(src.resolve("CleanDead" + i + ".java"), """
+                    package demo;
+                    final class CleanDead%d {
+                        static int val() { return %d; }
+                    }
+                    """.formatted(i, i));
+        }
+        Files.writeString(src.resolve("App.java"), """
+                package demo;
+                import demo.extra.ImportedDead1;
+                import demo.extra.ImportedDead2;
+                import demo.extra.ImportedDead3;
+                public final class App {
+                    public static void main(String[] args) {
+                        System.out.println("ok");
+                    }
+                }
+                """);
+
+        var model = singleUnitModel(dir);
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
+        assertThat(summary.fixedFindings()).isEqualTo(24);
+        assertThat(summary.broken()).hasSize(3);
+        for (var i = 1; i <= 24; i++) {
+            assertThat(src.resolve("CleanDead" + i + ".java")).doesNotExist();
+        }
+        for (var i = 1; i <= 3; i++) {
+            assertThat(extra.resolve("ImportedDead" + i + ".java")).exists();
+        }
+    }
+
     private static void runGit(Path dir, String... args) throws Exception {
         var cmd = new java.util.ArrayList<String>();
         cmd.add("git");
