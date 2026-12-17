@@ -21,6 +21,8 @@ final class CatchAstMatchers {
             "java.text.ParseException",
             "java.lang.IllegalArgumentException",
             "java.nio.file.NoSuchFileException",
+            "java.io.EOFException",
+            "java.io.UTFDataFormatException",
             "java.io.FileNotFoundException",
             "java.lang.ClassNotFoundException",
             "java.lang.NoSuchMethodException",

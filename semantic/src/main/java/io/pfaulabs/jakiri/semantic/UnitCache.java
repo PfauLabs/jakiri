@@ -238,7 +238,7 @@ final class UnitCache {
                 h.writeLong(attrs.lastModifiedTime().toMillis());
             }
             return true;
-        } catch (IOException e) { // jakiri-ignore[silent-exception]: unreadable classpath directory safely opts out of caching
+        } catch (IOException ignored) {
             return false;
         }
     }
@@ -253,10 +253,10 @@ final class UnitCache {
         }
         try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file), 65536))) {
             return UnitFactsCodec.readEntry(in);
-        } catch (IOException | RuntimeException e) { // jakiri-ignore[silent-exception]: corrupt or unreadable cache entry is deleted and treated as a cache miss
+        } catch (IOException | RuntimeException ignored) {
             try {
                 Files.deleteIfExists(file);
-            } catch (IOException ignored) {
+            } catch (IOException ignore) {
             }
             return null;
         }
