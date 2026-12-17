@@ -448,7 +448,9 @@ public final class JavacExtractor {
             otherSourceDirs.addAll(unit.otherSourceDirs());
             otherClassesDirs.addAll(unit.otherClassesDirs());
         }
-        var scanned = ExternalResourceScanner.scan(resourceDirs, otherSourceDirs);
+        var scanned = ExternalResourceScanner.scan(
+                resourceDirs, otherSourceDirs, ExternalResourceScanner.JAVA_SIBLING_EXTENSIONS
+        );
         var resourceFqNames = new TreeSet<>(scanned.resourceFqNames());
         for (var manifestClass : model.manifestClasses()) {
             if (manifestClass.indexOf('$') >= 0) {
