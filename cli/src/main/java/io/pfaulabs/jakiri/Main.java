@@ -2,11 +2,9 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
-import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
-import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.CompilationException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,177 +35,150 @@ public final class Main {
 
     static Outcome execute(String[] args, String prebuiltModelDir) {
         try {
-            if (args.length == 0 || args[0].equals("help")) {
-                return new Outcome(EXIT_CLEAN, helpText(), "");
-            }
-
-            boolean showHelp = false;
-            boolean showVersion = false;
-            boolean isFix = false;
-            String targetPath = null;
-            String format = "text";
-            String color = "auto";
-            String profile = null;
-            List<String> ignoreProfiles = new ArrayList<>();
-            List<String> only = new ArrayList<>();
-            List<String> ignore = new ArrayList<>();
-            List<String> exclude = new ArrayList<>();
-            String baseline = null;
-            String writeBaseline = null;
-            boolean dryRun = false;
-            boolean allowDirty = false;
-
-            int start = 0;
-            if (args[0].equals("check")) {
-                start = 1;
-            } else if (args[0].equals("fix")) {
-                isFix = true;
-                start = 1;
-            }
-
-            for (int i = start; i < args.length; i++) {
-                String arg = args[i];
-                if (arg.equals("-h") || arg.equals("--help")) {
-                    showHelp = true;
-                    continue;
-                }
-                if (arg.equals("-V") || arg.equals("--version")) {
-                    showVersion = true;
-                    continue;
-                }
-                if (arg.equals("--json")) {
-                    format = "json";
-                    continue;
-                }
-                if (arg.equals("--dry-run")) {
-                    dryRun = true;
-                    continue;
-                }
-                if (arg.equals("--allow-dirty")) {
-                    allowDirty = true;
-                    continue;
-                }
-
-                String flag = arg;
-                String inlineVal = null;
-                int eq = arg.indexOf('=');
-                if (arg.startsWith("--") && eq > 0) {
-                    flag = arg.substring(0, eq);
-                    inlineVal = arg.substring(eq + 1);
-                }
-
-                switch (flag) {
-                    case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
-                    case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
-                    case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
-                    case "--ignore-profile" -> addCsv(ignoreProfiles, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore-profile"));
-                    case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
-                    case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
-                    case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
-                    case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
-                    case "--write-baseline" -> writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
-                    default -> {
-                        if (arg.startsWith("-")) {
-                            throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
-                        }
-                        if (targetPath != null) {
-                            throw new ToolError("unexpected extra positional argument `" + arg + "`");
-                        }
-                        targetPath = arg;
-                    }
-                }
-            }
-
-            if (showHelp) {
-                return new Outcome(EXIT_CLEAN, helpText(), "");
-            }
-            if (showVersion) {
-                return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
-            }
-            if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
-                throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
-            }
-
-            var request = new Request(
-                    targetPath, prebuiltModelDir, format, profile, ignoreProfiles,
-                    only, ignore, exclude, baseline, writeBaseline, null,
-                    new Fixing(isFix, dryRun, allowDirty)
-            );
-            return execute(request, resolveColor(color), false);
+            return parseAndExecute(args, prebuiltModelDir);
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         }
     }
 
-    static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
-        try {
-            Fixing fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
-            if (fixing.enabled() && request.writeBaseline() != null) {
-                throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
-            }
-            if (request.baseline() != null && request.writeBaseline() != null) {
-                throw new ToolError("cannot combine `--baseline` and `--write-baseline`");
-            }
-            if (!fixing.enabled() && (fixing.dryRun() || fixing.allowDirty())) {
-                throw new ToolError("`--dry-run` and `--allow-dirty` are only valid with `jakiri fix`");
+    private static Outcome parseAndExecute(String[] args, String prebuiltModelDir) {
+        if (args.length == 0 || args[0].equals("help")) {
+            return new Outcome(EXIT_CLEAN, helpText(), "");
+        }
+
+        var showHelp = false;
+        var showVersion = false;
+        var isFix = args[0].equals("fix");
+        var start = (args[0].equals("check") || isFix) ? 1 : 0;
+        String targetPath = null;
+        var format = "text";
+        var color = "auto";
+        String profile = null;
+        var ignoreProfiles = new ArrayList<String>();
+        var only = new ArrayList<String>();
+        var ignore = new ArrayList<String>();
+        var exclude = new ArrayList<String>();
+        String baseline = null;
+        String writeBaseline = null;
+        var dryRun = false;
+        var allowDirty = false;
+
+        for (var i = start; i < args.length; i++) {
+            var arg = args[i];
+            switch (arg) {
+                case "-h", "--help" -> {
+                    showHelp = true;
+                    continue;
+                }
+                case "-V", "--version" -> {
+                    showVersion = true;
+                    continue;
+                }
+                case "--json" -> {
+                    format = "json";
+                    continue;
+                }
+                case "--dry-run" -> {
+                    dryRun = true;
+                    continue;
+                }
+                case "--allow-dirty" -> {
+                    allowDirty = true;
+                    continue;
+                }
+                default -> {}
             }
 
-            Path startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
-            Path buildRoot = GradleModelLoader.findBuildRoot(startPath);
-            Configuration config = Config.resolve(buildRoot, request.dslConfig());
-            Set<String> selectedRules = Config.selectRules(
+            var eq = arg.startsWith("--") ? arg.indexOf('=') : -1;
+            var flag = eq > 0 ? arg.substring(0, eq) : arg;
+            var inlineVal = eq > 0 ? arg.substring(eq + 1) : null;
+
+            switch (flag) {
+                case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
+                case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
+                case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
+                case "--ignore-profile" -> addCsv(ignoreProfiles, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore-profile"));
+                case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
+                case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
+                case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
+                case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
+                case "--write-baseline" -> writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
+                default -> {
+                    if (arg.startsWith("-")) {
+                        throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
+                    }
+                    if (targetPath != null) {
+                        throw new ToolError("unexpected extra positional argument `" + arg + "`");
+                    }
+                    targetPath = arg;
+                }
+            }
+        }
+
+        if (showHelp) {
+            return new Outcome(EXIT_CLEAN, helpText(), "");
+        }
+        if (showVersion) {
+            return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
+        }
+        if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
+            throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
+        }
+
+        var request = new Request(
+                targetPath, prebuiltModelDir, format, profile, ignoreProfiles,
+                only, ignore, exclude, baseline, writeBaseline, null,
+                new Fixing(isFix, dryRun, allowDirty)
+        );
+        return execute(request, resolveColor(color), false);
+    }
+
+    static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
+        try {
+            var fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
+            validateRequest(request, fixing);
+
+            var startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
+            var buildRoot = GradleModelLoader.findBuildRoot(startPath);
+            var config = Config.resolve(buildRoot, request.dslConfig());
+            var selectedRules = Config.selectRules(
                     config, request.profile(),
                     request.ignoreProfiles() != null ? request.ignoreProfiles() : List.of(),
                     request.only(), request.ignore()
             );
-            Set<String> excludedProjects = Config.effectiveExcludes(config, request.exclude());
+            var excludedProjects = Config.effectiveExcludes(config, request.exclude());
+            var baselineFps = request.baseline() != null
+                    ? Baseline.readFingerprints(resolvePath(request.baseline()))
+                    : null;
 
-            Set<String> baselineFps = null;
-            if (request.baseline() != null) {
-                baselineFps = Baseline.readFingerprints(resolvePath(request.baseline()));
-            }
-
-            BuildModel model = request.modelDir() != null
+            var model = request.modelDir() != null
                     ? GradleModelLoader.readModelDir(buildRoot, Path.of(request.modelDir()), excludedProjects)
                     : GradleModelLoader.loadFromGradle(buildRoot, excludedProjects);
 
             if (fixing.enabled()) {
-                Fix.FixSummary summary = Fix.run(
+                var summary = Fix.run(
                         buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
                 );
-                String out = Fix.render(summary);
-                int code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
-                return new Outcome(code, out, "");
+                var code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
+                return new Outcome(code, Fix.render(summary), "");
             }
 
-            Analyzer.AnalysisResult res = Analyzer.analyze(
+            var res = Analyzer.analyze(
                     model, config, selectedRules, baselineFps, java.util.Map.of(), Set.of()
             );
 
             if (request.writeBaseline() != null) {
-                Path outPath = resolvePath(request.writeBaseline());
-                int written = Baseline.write(outPath, res.report().findings());
+                var outPath = resolvePath(request.writeBaseline());
+                var written = Baseline.write(outPath, res.report().findings());
                 return new Outcome(EXIT_CLEAN, "",
                         "jakiri: recorded " + written + " finding(s) in " + outPath + "\n");
             }
 
-            var rendered = switch (request.format()) {
-                case "text" -> TextRenderer.render(res.report(), buildRoot, useColor, fromPlugin);
-                case "json" -> JsonRenderer.render(res.report());
-                case "sarif" -> SarifRenderer.render(res.report());
-                default -> throw new ToolError("unknown format `" + request.format() + "`; expected text, json, or sarif");
-            };
-            int exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
+            var rendered = renderReport(request.format(), res.report(), buildRoot, useColor, fromPlugin);
+            var exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
             return new Outcome(exit, rendered, "");
         } catch (CompilationException ce) {
-            StringBuilder err = new StringBuilder();
-            err.append("jakiri: ").append(ce.getMessage()).append('\n');
-            for (String e : ce.errors()) {
-                err.append("  ").append(e).append('\n');
-            }
-            err.append("jakiri: fix compiler errors before running jakiri (Java runtime: ")
-                    .append(Runtime.version()).append(")\n");
-            return new Outcome(EXIT_ERROR, "", err.toString());
+            return new Outcome(EXIT_ERROR, "", formatCompilationError(ce));
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         } catch (OutOfMemoryError oom) {
@@ -217,6 +188,44 @@ public final class Main {
             return new Outcome(EXIT_ERROR, "",
                     "jakiri: internal error: " + t.getClass().getSimpleName() + ": " + t.getMessage() + "\n");
         }
+    }
+
+    private static void validateRequest(Request request, Fixing fixing) {
+        if (fixing.enabled() && request.writeBaseline() != null) {
+            throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
+        }
+        if (request.baseline() != null && request.writeBaseline() != null) {
+            throw new ToolError("cannot combine `--baseline` and `--write-baseline`");
+        }
+        if (!fixing.enabled() && (fixing.dryRun() || fixing.allowDirty())) {
+            throw new ToolError("`--dry-run` and `--allow-dirty` are only valid with `jakiri fix`");
+        }
+    }
+
+    private static String renderReport(
+            String format,
+            io.pfaulabs.jakiri.core.Finding.Report report,
+            Path buildRoot,
+            boolean useColor,
+            boolean fromPlugin
+    ) {
+        return switch (format) {
+            case "text" -> TextRenderer.render(report, buildRoot, useColor, fromPlugin);
+            case "json" -> JsonRenderer.render(report);
+            case "sarif" -> SarifRenderer.render(report);
+            default -> throw new ToolError("unknown format `" + format + "`; expected text, json, or sarif");
+        };
+    }
+
+    private static String formatCompilationError(CompilationException ce) {
+        var err = new StringBuilder();
+        err.append("jakiri: ").append(ce.getMessage()).append('\n');
+        for (var e : ce.errors()) {
+            err.append("  ").append(e).append('\n');
+        }
+        err.append("jakiri: fix compiler errors before running jakiri (Java runtime: ")
+                .append(Runtime.version()).append(")\n");
+        return err.toString();
     }
 
     private static String nextArg(String[] args, int idx, String flag) {

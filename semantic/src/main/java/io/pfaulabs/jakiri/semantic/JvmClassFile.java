@@ -76,7 +76,7 @@ record JvmClassFile(
                     fieldDescs,
                     methodDescs
             ));
-        } catch (EOFException | UTFDataFormatException malformed) { // jakiri-ignore[silent-exception]: truncated or malformed sibling classfile is skipped cleanly
+        } catch (EOFException | UTFDataFormatException malformed) {
             return Optional.empty();
         }
     }

@@ -144,66 +144,76 @@ final class FixEdits {
      * comments, and string literals) and replaces it with {@code ""} (package-private) or {@code "private "}.
      */
     static Span narrowVisibility(String relPath, String lfText, Pos declPos, String targetVisibility) {
-        int start = Math.clamp(declPos.startOffset(), 0, lfText.length());
-        int end = Math.clamp(declPos.endOffset(), start, lfText.length());
-        int i = start;
-        int parenDepth = 0;
+        var start = Math.clamp(declPos.startOffset(), 0, lfText.length());
+        var end = Math.clamp(declPos.endOffset(), start, lfText.length());
+        var i = start;
+        var parenDepth = 0;
         while (i < end) {
-            char c = lfText.charAt(i);
+            var c = lfText.charAt(i);
             if (c == '/' && i + 1 < end && lfText.charAt(i + 1) == '/') {
                 while (i < end && lfText.charAt(i) != '\n') i++;
-                continue;
-            }
-            if (c == '/' && i + 1 < end && lfText.charAt(i + 1) == '*') {
-                int close = lfText.indexOf("*/", i + 2);
+            } else if (c == '/' && i + 1 < end && lfText.charAt(i + 1) == '*') {
+                var close = lfText.indexOf("*/", i + 2);
                 i = close >= 0 ? Math.min(end, close + 2) : end;
-                continue;
-            }
-            if (c == '"') {
-                i++;
-                while (i < end) {
-                    if (lfText.charAt(i) == '\\') {
-                        i += 2;
-                    } else if (lfText.charAt(i) == '"') {
-                        i++;
-                        break;
-                    } else {
-                        i++;
-                    }
-                }
-                continue;
-            }
-            if (c == '(') {
+            } else if (c == '"') {
+                i = skipStringLiteral(lfText, i + 1, end);
+            } else if (c == '(') {
                 parenDepth++;
                 i++;
-                continue;
-            }
-            if (c == ')') {
+            } else if (c == ')') {
                 parenDepth = Math.max(0, parenDepth - 1);
                 i++;
-                continue;
-            }
-            if (parenDepth == 0 && (c == '{' || c == ';')) {
+            } else if (parenDepth == 0 && (c == '{' || c == ';')) {
                 break;
+            } else if (parenDepth == 0 && c == 'p' && isPublicKeywordAt(lfText, start, end, i)) {
+                return buildVisibilityReplacement(relPath, lfText, i, end, targetVisibility);
+            } else {
+                i++;
             }
-            if (parenDepth == 0 && c == 'p' && lfText.startsWith("public", i)) {
-                boolean prevOk = i == start || !Character.isJavaIdentifierPart(lfText.charAt(i - 1));
-                int afterWord = i + "public".length();
-                boolean nextOk = afterWord < end && !Character.isJavaIdentifierPart(lfText.charAt(afterWord));
-                if (prevOk && nextOk) {
-                    if (targetVisibility.isEmpty()) {
-                        int delEnd = afterWord;
-                        while (delEnd < end && (lfText.charAt(delEnd) == ' ' || lfText.charAt(delEnd) == '\t')) {
-                            delEnd++;
-                        }
-                        return new Span(relPath, i, delEnd, "");
-                    }
-                    return new Span(relPath, i, afterWord, targetVisibility);
-                }
-            }
-            i++;
         }
         return null;
+    }
+
+    private static int skipStringLiteral(String text, int i, int end) {
+        while (i < end) {
+            var c = text.charAt(i);
+            if (c == '\\') {
+                i += 2;
+            } else {
+                i++;
+                if (c == '"') {
+                    return i;
+                }
+            }
+        }
+        return end;
+    }
+
+    private static boolean isPublicKeywordAt(String text, int start, int end, int i) {
+        if (!text.startsWith("public", i)) {
+            return false;
+        }
+        var prevOk = i == start || !Character.isJavaIdentifierPart(text.charAt(i - 1));
+        var afterWord = i + "public".length();
+        return prevOk && afterWord < end && !Character.isJavaIdentifierPart(text.charAt(afterWord));
+    }
+
+    private static Span buildVisibilityReplacement(
+            String relPath,
+            String lfText,
+            int kwStart,
+            int end,
+            String targetVisibility
+    ) {
+        var afterWord = kwStart + "public".length();
+        if (!targetVisibility.isEmpty()) {
+            return new Span(relPath, kwStart, afterWord, targetVisibility);
+        }
+        var delEnd = afterWord;
+        while (delEnd < end && (lfText.charAt(delEnd) == ' ' || lfText.charAt(delEnd) == '\t')) {
+            delEnd++;
+        }
+        return new Span(relPath, kwStart, delEnd, "");
     }
 
     private static int extendBackOverComments(String text, int declLineStart) {

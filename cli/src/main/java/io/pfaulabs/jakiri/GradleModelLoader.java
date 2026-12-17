@@ -7,7 +7,6 @@ import io.pfaulabs.jakiri.semantic.Json;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileVisitResult;
@@ -30,6 +29,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -77,52 +78,77 @@ final class GradleModelLoader {
                 + " (expected settings.gradle.kts, settings.gradle, build.gradle.kts, or build.gradle)");
     }
 
+    private record RawProject(
+            String projectPath,
+            Path buildDir,
+            boolean isLibrary,
+            List<String> mainClasses,
+            List<String> manifestClasses,
+            Map<String, List<Path>> artifacts,
+            List<Json.Obj> rawUnits
+    ) {}
+
+    private record ParsedProjects(Map<String, RawProject> byPath, boolean cacheable) {}
+
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class BuildDefinitionCollector extends SimpleFileVisitor<Path> {
+        private final Path root;
+        final Map<String, String> entries = new TreeMap<>();
+        boolean failed;
+
+        @Override
+        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+            if (!dir.equals(root)) {
+                var name = dir.getFileName();
+                if (name != null && SKIPPED_FINGERPRINT_DIRS.contains(name.toString())) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            var rel = root.relativize(file).toString().replace('\\', '/');
+            var fileName = file.getFileName();
+            if (fileName != null && isBuildDefinitionFile(rel, fileName.toString())) {
+                entries.put(rel, attrs.size() + ":" + attrs.lastModifiedTime().toMillis());
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path file, IOException exc) {
+            var fileName = file.getFileName();
+            if (fileName != null) {
+                var rel = root.relativize(file).toString().replace('\\', '/');
+                if (isBuildDefinitionFile(rel, fileName.toString())) {
+                    failed = true;
+                }
+            }
+            return FileVisitResult.CONTINUE;
+        }
+    }
+
     static BuildModel loadFromGradle(Path buildRoot, Set<String> excludedProjects) {
         try {
-            Path canonicalRoot = canonicalize(buildRoot);
-            String rootHash = rootHash(canonicalRoot);
-            Path tmpBase = tempBaseDir();
+            var canonicalRoot = canonicalize(buildRoot);
+            var rootHash = rootHash(canonicalRoot);
+            var tmpBase = tempBaseDir();
             Files.createDirectories(tmpBase);
 
-            boolean cacheEnabled = isCacheEnabled();
-            Path cacheDir = cacheEnabled ? resolveCacheDir(canonicalRoot) : null;
-            String fingerprint = cacheEnabled ? computeBuildFingerprint(canonicalRoot, excludedProjects) : null;
+            var cacheEnabled = isCacheEnabled();
+            var cacheDir = cacheEnabled ? resolveCacheDir(canonicalRoot) : null;
+            var fingerprint = cacheEnabled ? computeBuildFingerprint(canonicalRoot, excludedProjects) : null;
 
-            Path lockFile = tmpBase.resolve("jakiri-model-" + rootHash + ".lock");
+            var lockFile = tmpBase.resolve("jakiri-model-" + rootHash + ".lock");
             synchronized (jvmLockFor(rootHash)) {
-                try (FileChannel lockChannel = FileChannel.open(
+                try (var lockChannel = FileChannel.open(
                         lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
-                    FileLock lock = lockChannel.lock();
+                    var lock = lockChannel.lock();
                     try {
-                        if (cacheEnabled && fingerprint != null) {
-                            BuildModel cached = tryLoadCachedModel(buildRoot, excludedProjects, cacheDir, fingerprint);
-                            if (cached != null) {
-                                return cached;
-                            }
-                        }
-
-                        Path initScript = ensureInitScript(tmpBase);
-                        Path modelDir = tmpBase.resolve("jakiri-model-" + rootHash);
-                        Files.createDirectories(modelDir);
-                        deleteMatchingFiles(modelDir, ".json");
-
-                        boolean skipArtifacts = excludedProjects.isEmpty();
-                        GradleRunResult run = runGradleModel(
-                                buildRoot, initScript, modelDir, skipArtifacts, false);
-                        if (run.exitCode() != 0) {
-                            deleteMatchingFiles(modelDir, ".json");
-                            run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, true);
-                            if (run.exitCode() != 0) {
-                                throw new ToolError("Gradle model task failed (exit " + run.exitCode()
-                                        + "):\n" + run.output().trim());
-                            }
-                        }
-
-                        ModelLoadResult loaded = loadModelDirInternal(buildRoot, modelDir, excludedProjects, false);
-                        if (cacheEnabled && fingerprint != null && loaded.cacheable()) {
-                            saveCachedModel(modelDir, cacheDir, fingerprint);
-                        }
-                        return loaded.model();
+                        return loadLockedFromGradle(
+                                buildRoot, excludedProjects, tmpBase, rootHash, cacheEnabled, cacheDir, fingerprint);
                     } finally {
                         lock.release();
                     }
@@ -136,17 +162,56 @@ final class GradleModelLoader {
         }
     }
 
+    private static BuildModel loadLockedFromGradle(
+            Path buildRoot,
+            Set<String> excludedProjects,
+            Path tmpBase,
+            String rootHash,
+            boolean cacheEnabled,
+            Path cacheDir,
+            String fingerprint
+    ) throws IOException, InterruptedException {
+        if (cacheEnabled && fingerprint != null) {
+            var cached = tryLoadCachedModel(buildRoot, excludedProjects, cacheDir, fingerprint);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
+        var initScript = ensureInitScript(tmpBase);
+        var modelDir = tmpBase.resolve("jakiri-model-" + rootHash);
+        Files.createDirectories(modelDir);
+        deleteMatchingFiles(modelDir, ".json");
+
+        var skipArtifacts = excludedProjects.isEmpty();
+        var run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, false);
+        if (run.exitCode() != 0) {
+            deleteMatchingFiles(modelDir, ".json");
+            run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, true);
+            if (run.exitCode() != 0) {
+                throw new ToolError("Gradle model task failed (exit " + run.exitCode()
+                        + "):\n" + run.output().trim());
+            }
+        }
+
+        var loaded = loadModelDirInternal(buildRoot, modelDir, excludedProjects, false);
+        if (cacheEnabled && fingerprint != null && loaded.cacheable()) {
+            saveCachedModel(modelDir, cacheDir, fingerprint);
+        }
+        return loaded.model();
+    }
+
     static BuildModel readModelDir(Path buildRoot, Path modelDir, Set<String> excludedProjects) {
         return loadModelDirInternal(buildRoot, modelDir, excludedProjects, false).model();
     }
 
     static Path resolveCacheDir(Path buildRoot) {
-        String hash = rootHash(canonicalize(buildRoot));
-        String prop = System.getProperty("jakiri.cacheDir");
+        var hash = rootHash(canonicalize(buildRoot));
+        var prop = System.getProperty("jakiri.cacheDir");
         if (prop != null && !prop.isBlank()) {
             return Path.of(prop).resolve("models").resolve(hash);
         }
-        String env = System.getenv("JAKIRI_CACHE_DIR");
+        var env = System.getenv("JAKIRI_CACHE_DIR");
         if (env != null && !env.isBlank()) {
             return Path.of(env).resolve("models").resolve(hash);
         }
@@ -154,63 +219,28 @@ final class GradleModelLoader {
     }
 
     static String computeBuildFingerprint(Path buildRoot, Set<String> excludedProjects) {
-        Path root = canonicalize(buildRoot);
+        var root = canonicalize(buildRoot);
         if (!Files.isDirectory(root)) {
             return null;
         }
-        Map<String, String> entries = new TreeMap<>();
-        boolean[] failed = {false};
+        var collector = new BuildDefinitionCollector(root);
         try {
-            Files.walkFileTree(root, new SimpleFileVisitor<>() {
-                @Override
-                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                    if (!dir.equals(root)) {
-                        Path name = dir.getFileName();
-                        if (name != null && SKIPPED_FINGERPRINT_DIRS.contains(name.toString())) {
-                            return FileVisitResult.SKIP_SUBTREE;
-                        }
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                    String rel = root.relativize(file).toString().replace('\\', '/');
-                    Path fileName = file.getFileName();
-                    if (fileName != null && isBuildDefinitionFile(rel, fileName.toString())) {
-                        entries.put(rel, attrs.size() + ":" + attrs.lastModifiedTime().toMillis());
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult visitFileFailed(Path file, IOException exc) {
-                    Path fileName = file.getFileName();
-                    if (fileName != null) {
-                        String rel = root.relativize(file).toString().replace('\\', '/');
-                        if (isBuildDefinitionFile(rel, fileName.toString())) {
-                            failed[0] = true;
-                        }
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-            });
+            Files.walkFileTree(root, collector);
         } catch (IOException ignored) {
             return null;
         }
-        if (failed[0]) {
+        if (collector.failed) {
             return null;
         }
 
-        MessageDigest md = sha256();
+        var md = sha256();
         updateDigest(md, "version=" + Version.CURRENT);
         updateDigest(md, "init=" + loadInitScript().shortHash());
         updateDigest(md, "java=" + Runtime.version().feature());
-        Set<String> sortedExcludes = new TreeSet<>(excludedProjects);
-        for (String ex : sortedExcludes) {
+        for (var ex : new TreeSet<>(excludedProjects)) {
             updateDigest(md, "exclude=" + ex);
         }
-        for (Map.Entry<String, String> e : entries.entrySet()) {
+        for (var e : collector.entries.entrySet()) {
             updateDigest(md, e.getKey() + "=" + e.getValue());
         }
         return HexFormat.of().formatHex(md.digest(), 0, 16);
@@ -226,30 +256,27 @@ final class GradleModelLoader {
                 || !Files.isRegularFile(cacheDir.resolve(fingerprint + ".meta"))) {
             return null;
         }
-        ModelLoadResult loaded = loadModelDirInternal(buildRoot, cacheDir, excludedProjects, true);
-        if (loaded == null || !loaded.cacheable()) {
-            return null;
-        }
-        return loaded.model();
+        var loaded = loadModelDirInternal(buildRoot, cacheDir, excludedProjects, true);
+        return loaded != null && loaded.cacheable() ? loaded.model() : null;
     }
 
     static void saveCachedModel(Path modelDir, Path cacheDir, String fingerprint) {
         if (cacheDir == null || fingerprint == null) {
             return;
         }
-        Path metaFile = cacheDir.resolve(fingerprint + ".meta");
+        var metaFile = cacheDir.resolve(fingerprint + ".meta");
         try {
             Files.createDirectories(cacheDir);
             deleteMatchingFiles(cacheDir, ".meta");
             deleteMatchingFiles(cacheDir, ".json");
             List<Path> jsonFiles;
-            try (Stream<Path> s = Files.list(modelDir)) {
+            try (var s = Files.list(modelDir)) {
                 jsonFiles = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
             }
             if (jsonFiles.isEmpty()) {
                 return;
             }
-            for (Path src : jsonFiles) {
+            for (var src : jsonFiles) {
                 Files.copy(src, cacheDir.resolve(src.getFileName()), StandardCopyOption.REPLACE_EXISTING);
             }
             writeAtomic(metaFile, (fingerprint + "\n").getBytes(StandardCharsets.UTF_8));
@@ -267,6 +294,48 @@ final class GradleModelLoader {
             Set<String> excludedProjects,
             boolean cacheMode
     ) {
+        var files = listModelFiles(modelDir, cacheMode);
+        if (files == null) {
+            return null;
+        }
+        var parsed = parseRawProjects(files, cacheMode);
+        if (parsed == null) {
+            return null;
+        }
+
+        var projects = parsed.byPath();
+        var excluded = computeExcludedProjects(projects.keySet(), excludedProjects);
+        var usedByExcluded = computeUsedByExcluded(projects, excluded);
+        var analyzedBuildDirs = collectAnalyzedBuildDirs(projects, excluded);
+
+        var units = new ArrayList<UnitModel>();
+        var mainClasses = new TreeSet<String>();
+        var manifestClasses = new TreeSet<String>();
+
+        for (var rp : projects.values()) {
+            if (excluded.contains(rp.projectPath())) {
+                continue;
+            }
+            mainClasses.addAll(rp.mainClasses());
+            manifestClasses.addAll(rp.manifestClasses());
+
+            for (var uo : rp.rawUnits()) {
+                var unit = buildUnitModel(rp, uo, projects, excluded, analyzedBuildDirs, cacheMode);
+                if (unit == null) {
+                    return null;
+                }
+                units.add(unit);
+            }
+        }
+
+        units.sort(Comparator.comparing(UnitModel::unitId));
+        return new ModelLoadResult(
+                new BuildModel(buildRoot, units, usedByExcluded, List.copyOf(mainClasses), List.copyOf(manifestClasses)),
+                parsed.cacheable()
+        );
+    }
+
+    private static List<Path> listModelFiles(Path modelDir, boolean cacheMode) {
         if (!Files.isDirectory(modelDir)) {
             if (cacheMode) {
                 return null;
@@ -274,7 +343,7 @@ final class GradleModelLoader {
             throw new ToolError("Gradle model directory does not exist: " + modelDir);
         }
         List<Path> files;
-        try (Stream<Path> s = Files.list(modelDir)) {
+        try (var s = Files.list(modelDir)) {
             files = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
         } catch (IOException e) {
             if (cacheMode) {
@@ -288,37 +357,17 @@ final class GradleModelLoader {
             }
             throw new ToolError("Gradle produced no jakiri model files in " + modelDir);
         }
+        return files;
+    }
 
-        record RawProject(
-                String projectPath,
-                Path buildDir,
-                boolean isLibrary,
-                List<String> mainClasses,
-                List<String> manifestClasses,
-                Map<String, List<Path>> artifacts,
-                List<Json.Obj> rawUnits
-        ) {}
-
-        boolean cacheable = true;
-        Map<String, RawProject> projects = new TreeMap<>();
-        for (Path f : files) {
+    private static ParsedProjects parseRawProjects(List<Path> files, boolean cacheMode) {
+        var cacheable = true;
+        var projects = new TreeMap<String, RawProject>();
+        for (var f : files) {
             try {
-                Json.Obj obj = Json.parseObject(Files.readString(f, StandardCharsets.UTF_8));
-                int fmt = obj.intOr("formatVersion", -1);
-                if (fmt != MODEL_FORMAT_VERSION) {
-                    if (cacheMode) {
-                        return null;
-                    }
-                    throw new ToolError("stale Gradle model format version " + fmt
-                            + " in " + f.getFileName() + " (expected " + MODEL_FORMAT_VERSION + ")");
-                }
-                String ver = obj.string("jakiriVersion");
-                if (ver != null && !ver.equals(Version.CURRENT)) {
-                    if (cacheMode) {
-                        return null;
-                    }
-                    throw new ToolError("stale Gradle model written by jakiri " + ver
-                            + " (current is " + Version.CURRENT + ")");
+                var obj = Json.parseObject(Files.readString(f, StandardCharsets.UTF_8));
+                if (!validateModelHeader(obj, f, cacheMode)) {
+                    return null;
                 }
                 if (obj.boolOr("hasSourceGenTaskDeps", true)) {
                     cacheable = false;
@@ -326,30 +375,8 @@ final class GradleModelLoader {
                         return null;
                     }
                 }
-                String projectPath = obj.requireString("projectPath");
-                Path buildDir = Path.of(obj.requireString("buildDir"));
-                boolean isLibrary = obj.boolOr("isLibrary", false);
-                List<String> mainClasses = obj.stringList("mainClasses");
-                List<String> manifestClasses = obj.stringList("manifestClasses");
-
-                Map<String, List<Path>> artifacts = new TreeMap<>();
-                Json.Obj artsObj = obj.object("artifacts");
-                if (artsObj != null) {
-                    for (String k : artsObj.fields().keySet()) {
-                        List<Path> paths = artsObj.stringList(k).stream().map(Path::of).toList();
-                        artifacts.put(k, paths);
-                    }
-                }
-                List<Json.Obj> rawUnits = new ArrayList<>();
-                for (Json.Value u : obj.array("units").items()) {
-                    if (u instanceof Json.Obj uo) {
-                        rawUnits.add(uo);
-                    }
-                }
-                projects.put(projectPath, new RawProject(
-                        projectPath, buildDir, isLibrary,
-                        mainClasses, manifestClasses, artifacts, rawUnits
-                ));
+                var rp = parseRawProject(obj);
+                projects.put(rp.projectPath(), rp);
             } catch (IOException | IllegalArgumentException e) {
                 if (cacheMode) {
                     return null;
@@ -357,178 +384,222 @@ final class GradleModelLoader {
                 throw new ToolError("invalid model file " + f.getFileName() + ": " + e.getMessage(), e);
             }
         }
+        return new ParsedProjects(projects, cacheable);
+    }
 
-        // Compute normalized excluded project set (supports prefix `:legacy` -> `:legacy:*`)
-        Set<String> excluded = new TreeSet<>();
-        for (String projPath : projects.keySet()) {
-            if (isProjectExcluded(projPath, excludedProjects)) {
+    private static boolean validateModelHeader(Json.Obj obj, Path file, boolean cacheMode) {
+        var fmt = obj.intOr("formatVersion", -1);
+        if (fmt != MODEL_FORMAT_VERSION) {
+            if (cacheMode) {
+                return false;
+            }
+            throw new ToolError("stale Gradle model format version " + fmt
+                    + " in " + file.getFileName() + " (expected " + MODEL_FORMAT_VERSION + ")");
+        }
+        var ver = obj.string("jakiriVersion");
+        if (ver != null && !ver.equals(Version.CURRENT)) {
+            if (cacheMode) {
+                return false;
+            }
+            throw new ToolError("stale Gradle model written by jakiri " + ver
+                    + " (current is " + Version.CURRENT + ")");
+        }
+        return true;
+    }
+
+    private static RawProject parseRawProject(Json.Obj obj) {
+        var projectPath = obj.requireString("projectPath");
+        var buildDir = Path.of(obj.requireString("buildDir"));
+        var isLibrary = obj.boolOr("isLibrary", false);
+        var mainClasses = obj.stringList("mainClasses");
+        var manifestClasses = obj.stringList("manifestClasses");
+
+        var artifacts = new TreeMap<String, List<Path>>();
+        var artsObj = obj.object("artifacts");
+        if (artsObj != null) {
+            for (var k : artsObj.fields().keySet()) {
+                artifacts.put(k, artsObj.stringList(k).stream().map(Path::of).toList());
+            }
+        }
+        var rawUnits = new ArrayList<Json.Obj>();
+        for (var u : obj.array("units").items()) {
+            if (u instanceof Json.Obj uo) {
+                rawUnits.add(uo);
+            }
+        }
+        return new RawProject(projectPath, buildDir, isLibrary, mainClasses, manifestClasses, artifacts, rawUnits);
+    }
+
+    private static Set<String> computeExcludedProjects(Set<String> allProjects, Set<String> excludedPatterns) {
+        var excluded = new TreeSet<String>();
+        for (var projPath : allProjects) {
+            if (isProjectExcluded(projPath, excludedPatterns)) {
                 excluded.add(projPath);
             }
         }
+        return excluded;
+    }
 
-        // Build project dependency graph to compute `usedByExcluded`
-        Set<String> usedByExcluded = new TreeSet<>();
-        if (!excluded.isEmpty()) {
-            Map<String, Set<String>> projectDeps = new TreeMap<>();
-            for (RawProject rp : projects.values()) {
-                Set<String> deps = new TreeSet<>();
-                for (Json.Obj uo : rp.rawUnits()) {
-                    for (String depUnit : uo.stringList("dependencies")) {
-                        int slash = depUnit.lastIndexOf('/');
-                        if (slash > 0) {
-                            String depProj = depUnit.substring(0, slash);
-                            if (!depProj.equals(rp.projectPath())) {
-                                deps.add(depProj);
-                            }
+    private static Set<String> computeUsedByExcluded(Map<String, RawProject> projects, Set<String> excluded) {
+        var usedByExcluded = new TreeSet<String>();
+        if (excluded.isEmpty()) {
+            return usedByExcluded;
+        }
+        var projectDeps = new TreeMap<String, Set<String>>();
+        for (var rp : projects.values()) {
+            var deps = new TreeSet<String>();
+            for (var uo : rp.rawUnits()) {
+                for (var depUnit : uo.stringList("dependencies")) {
+                    var slash = depUnit.lastIndexOf('/');
+                    if (slash > 0) {
+                        var depProj = depUnit.substring(0, slash);
+                        if (!depProj.equals(rp.projectPath())) {
+                            deps.add(depProj);
                         }
                     }
                 }
-                projectDeps.put(rp.projectPath(), deps);
             }
+            projectDeps.put(rp.projectPath(), deps);
+        }
 
-            List<String> queue = new ArrayList<>(excluded);
-            while (!queue.isEmpty()) {
-                String cur = queue.remove(queue.size() - 1);
-                for (String dep : projectDeps.getOrDefault(cur, Set.of())) {
-                    if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
-                        queue.add(dep);
-                    }
+        var queue = new ArrayList<>(excluded);
+        while (!queue.isEmpty()) {
+            var cur = queue.remove(queue.size() - 1);
+            for (var dep : projectDeps.getOrDefault(cur, Set.of())) {
+                if (!excluded.contains(dep) && usedByExcluded.add(dep)) {
+                    queue.add(dep);
                 }
             }
         }
+        return usedByExcluded;
+    }
 
-        // Collect all analyzed buildDirs so directClasspath doesn't accidentally point at uncompiled sibling Java outputs
-        Set<Path> analyzedBuildDirs = new TreeSet<>();
-        for (RawProject rp : projects.values()) {
+    private static Set<Path> collectAnalyzedBuildDirs(Map<String, RawProject> projects, Set<String> excluded) {
+        var analyzedBuildDirs = new TreeSet<Path>();
+        for (var rp : projects.values()) {
             if (!excluded.contains(rp.projectPath())) {
                 analyzedBuildDirs.add(rp.buildDir().toAbsolutePath().normalize());
             }
         }
+        return analyzedBuildDirs;
+    }
 
-        List<UnitModel> units = new ArrayList<>();
-        Set<String> mainClasses = new TreeSet<>();
-        Set<String> manifestClasses = new TreeSet<>();
+    private static UnitModel buildUnitModel(
+            RawProject rp,
+            Json.Obj uo,
+            Map<String, RawProject> projects,
+            Set<String> excluded,
+            Set<Path> analyzedBuildDirs,
+            boolean cacheMode
+    ) {
+        String ss;
+        try {
+            ss = uo.requireString("sourceSet");
+        } catch (IllegalArgumentException e) {
+            if (cacheMode) {
+                return null;
+            }
+            throw new ToolError("invalid unit in project " + rp.projectPath() + ": " + e.getMessage(), e);
+        }
 
-        for (RawProject rp : projects.values()) {
-            if (excluded.contains(rp.projectPath())) {
+        var cp = new ArrayList<Path>();
+        var seenCp = new TreeSet<Path>();
+        for (var s : uo.stringList("classpath")) {
+            var p = Path.of(s).toAbsolutePath().normalize();
+            if (cacheMode && !Files.exists(p)) {
+                return null;
+            }
+            if (seenCp.add(p)) {
+                cp.add(p);
+            }
+        }
+        for (var s : uo.stringList("directClasspath")) {
+            var p = Path.of(s).toAbsolutePath().normalize();
+            if (isUnderAny(p, analyzedBuildDirs) && p.toString().contains("/classes/java/")) {
                 continue;
             }
-            mainClasses.addAll(rp.mainClasses());
-            manifestClasses.addAll(rp.manifestClasses());
-
-            for (Json.Obj uo : rp.rawUnits()) {
-                String ss;
-                try {
-                    ss = uo.requireString("sourceSet");
-                } catch (IllegalArgumentException e) {
-                    if (cacheMode) {
-                        return null;
-                    }
-                    throw new ToolError("invalid unit in project " + rp.projectPath() + ": " + e.getMessage(), e);
-                }
-                String unitId = rp.projectPath() + "/" + ss;
-                boolean isTest = isTestSourceSet(ss);
-
-                List<Path> javaDirs = uo.stringList("javaDirs").stream().map(Path::of).toList();
-                List<Path> genDirs = uo.stringList("generatedDirs").stream().map(Path::of).toList();
-                List<Path> otherDirs = uo.stringList("otherSourceDirs").stream().map(Path::of).toList();
-                List<Path> otherClassesDirs = uo.stringList("otherClassesDirs").stream().map(Path::of).toList();
-                List<Path> resDirs = uo.stringList("resourceDirs").stream().map(Path::of).toList();
-
-                List<Path> cp = new ArrayList<>();
-                Set<Path> seenCp = new TreeSet<>();
-                for (String s : uo.stringList("classpath")) {
-                    Path p = Path.of(s).toAbsolutePath().normalize();
-                    if (cacheMode && !Files.exists(p)) {
-                        return null;
-                    }
-                    if (seenCp.add(p)) cp.add(p);
-                }
-                for (String s : uo.stringList("directClasspath")) {
-                    Path p = Path.of(s).toAbsolutePath().normalize();
-                    if (isUnderAny(p, analyzedBuildDirs) && p.toString().contains("/classes/java/")) {
-                        continue;
-                    }
-                    if (seenCp.add(p) && Files.exists(p)) cp.add(p);
-                }
-                Set<String> depSet = new TreeSet<>();
-                for (String d : uo.stringList("dependencies")) {
-                    int slash = d.lastIndexOf('/');
-                    String p = slash > 0 ? d.substring(0, slash) : d;
-                    if (!excluded.contains(p)) {
-                        depSet.add(d);
-                    }
-                }
-                // For dependencies on excluded projects, add their consumable variant jars;
-                // for analyzed projects, also resolve custom source-set variants (e.g. `testArtifacts` -> `test`,
-                // `processStarterApiElements` -> `processStarter`).
-                for (Json.Value pv : uo.array("projectVariants").items()) {
-                    if (pv instanceof Json.Obj pvo) {
-                        String depProj = pvo.string("project");
-                        String variant = pvo.string("variant");
-                        if (depProj == null || variant == null) continue;
-                        RawProject depRp = projects.get(depProj);
-                        if (depRp == null) continue;
-                        if (excluded.contains(depProj)) {
-                            for (Path art : depRp.artifacts().getOrDefault(variant, List.of())) {
-                                Path norm = art.toAbsolutePath().normalize();
-                                if (seenCp.add(norm) && Files.exists(norm)) {
-                                    cp.add(norm);
-                                }
-                            }
-                        } else {
-                            String matchedSs = matchVariantToSourceSet(variant, depRp.rawUnits());
-                            if (matchedSs != null) {
-                                depSet.add(depProj + "/" + matchedSs);
-                            }
-                        }
-                    }
-                }
-
-                List<Path> ap = uo.stringList("annotationProcessorPath").stream().map(Path::of).toList();
-                if (cacheMode) {
-                    for (Path apEntry : ap) {
-                        if (apEntry.toString().endsWith(".jar") && !Files.exists(apEntry)) {
-                            return null;
-                        }
-                    }
-                }
-                List<String> deps = List.copyOf(depSet);
-
-                units.add(new UnitModel(
-                        unitId,
-                        rp.projectPath(),
-                        ss,
-                        isTest,
-                        rp.isLibrary(),
-                        javaDirs,
-                        genDirs,
-                        otherDirs,
-                        otherClassesDirs,
-                        resDirs,
-                        cp,
-                        ap,
-                        deps,
-                        uo.intOrNull("release"),
-                        uo.string("sourceCompatibility"),
-                        uo.string("targetCompatibility"),
-                        uo.string("encoding"),
-                        uo.stringList("compilerArgs")
-                ));
+            if (seenCp.add(p) && Files.exists(p)) {
+                cp.add(p);
             }
         }
 
-        units.sort(Comparator.comparing(UnitModel::unitId));
-        return new ModelLoadResult(
-                new BuildModel(
-                        buildRoot,
-                        units,
-                        usedByExcluded,
-                        List.copyOf(mainClasses),
-                        List.copyOf(manifestClasses)
-                ),
-                cacheable
+        var depSet = new TreeSet<String>();
+        for (var d : uo.stringList("dependencies")) {
+            var slash = d.lastIndexOf('/');
+            var p = slash > 0 ? d.substring(0, slash) : d;
+            if (!excluded.contains(p)) {
+                depSet.add(d);
+            }
+        }
+        resolveProjectVariants(uo, projects, excluded, seenCp, cp, depSet);
+
+        var ap = uo.stringList("annotationProcessorPath").stream().map(Path::of).toList();
+        if (cacheMode && ap.stream().anyMatch(e -> e.toString().endsWith(".jar") && !Files.exists(e))) {
+            return null;
+        }
+
+        return new UnitModel(
+                rp.projectPath() + "/" + ss,
+                rp.projectPath(),
+                ss,
+                isTestSourceSet(ss),
+                rp.isLibrary(),
+                uo.stringList("javaDirs").stream().map(Path::of).toList(),
+                uo.stringList("generatedDirs").stream().map(Path::of).toList(),
+                uo.stringList("otherSourceDirs").stream().map(Path::of).toList(),
+                uo.stringList("otherClassesDirs").stream().map(Path::of).toList(),
+                uo.stringList("resourceDirs").stream().map(Path::of).toList(),
+                cp,
+                ap,
+                List.copyOf(depSet),
+                uo.intOrNull("release"),
+                uo.string("sourceCompatibility"),
+                uo.string("targetCompatibility"),
+                uo.string("encoding"),
+                uo.stringList("compilerArgs")
         );
+    }
+
+    /**
+     * For dependencies on excluded projects, adds their consumable variant jars; for analyzed
+     * projects, also resolves custom source-set variants (e.g. {@code testArtifacts -> test},
+     * {@code processStarterApiElements -> processStarter}).
+     */
+    private static void resolveProjectVariants(
+            Json.Obj uo,
+            Map<String, RawProject> projects,
+            Set<String> excluded,
+            Set<Path> seenCp,
+            List<Path> cp,
+            Set<String> depSet
+    ) {
+        for (var pv : uo.array("projectVariants").items()) {
+            if (!(pv instanceof Json.Obj pvo)) {
+                continue;
+            }
+            var depProj = pvo.string("project");
+            var variant = pvo.string("variant");
+            if (depProj == null || variant == null) {
+                continue;
+            }
+            var depRp = projects.get(depProj);
+            if (depRp == null) {
+                continue;
+            }
+            if (excluded.contains(depProj)) {
+                for (var art : depRp.artifacts().getOrDefault(variant, List.of())) {
+                    var norm = art.toAbsolutePath().normalize();
+                    if (seenCp.add(norm) && Files.exists(norm)) {
+                        cp.add(norm);
+                    }
+                }
+            } else {
+                var matchedSs = matchVariantToSourceSet(variant, depRp.rawUnits());
+                if (matchedSs != null) {
+                    depSet.add(depProj + "/" + matchedSs);
+                }
+            }
+        }
     }
 
     private static GradleRunResult runGradleModel(

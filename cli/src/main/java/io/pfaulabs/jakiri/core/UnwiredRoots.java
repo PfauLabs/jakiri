@@ -88,41 +88,50 @@ final class UnwiredRoots {
     );
 
 
+    private record DeclMetadata(
+            Set<String> inertProjectAnnotations,
+            Set<String> paddingOwnerKeys,
+            Set<String> junitMethodRefs
+    ) {}
+
     static Set<String> computeRoots(Program program) {
-        Set<String> roots = new LinkedHashSet<>();
-        ProgramFacts facts = program.facts;
-        ExternalRefs ext = facts.externalRefs();
+        var roots = new LinkedHashSet<String>();
+        var namedRootClasses = collectNamedRootClasses(program.facts);
+        var meta = scanDeclMetadata(program);
+        var unusedSuppressSpans = buildUnusedSuppressSpans(program);
 
-        Set<String> namedRootClasses = new HashSet<>();
-        namedRootClasses.addAll(facts.mainClasses());
-        namedRootClasses.addAll(facts.manifestClasses());
-        namedRootClasses.addAll(ext.serviceProviders());
-        namedRootClasses.addAll(ext.resourceFqNames());
-        namedRootClasses.addAll(ext.stringLiteralFqNames());
-        for (UnitFacts u : facts.units()) {
-            namedRootClasses.addAll(u.jpmsServiceProviders());
+        for (var entry : program.declsByKey.values()) {
+            classifyRoot(program, entry, namedRootClasses, meta, unusedSuppressSpans, roots);
         }
+        return roots;
+    }
 
-        // Single fused scan to collect:
-        // 1) project-local inert annotations (not meta-annotated by any framework)
-        // 2) classes containing a JVM cache-line padding block (>= 4 primitive pN/padN fields)
-        // 3) methods/fields referenced by string in JUnit @MethodSource/@FieldSource/@EnabledIf/@DisabledIf
-        Set<String> inertProjectAnnotations = new HashSet<>();
-        Map<String, Integer> paddingCounts = new HashMap<>();
-        Set<String> junitMethodRefs = new HashSet<>();
-        for (DeclEntry entry : program.declsByKey.values()) {
-            DeclFact d = entry.decl();
-            if (d.kind() == DeclKind.ANNOTATION) {
-                boolean activeAnnotation = false;
-                for (AnnotationFact a : d.annotations()) {
-                    if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
-                        activeAnnotation = true;
-                        break;
-                    }
-                }
-                if (!activeAnnotation) {
-                    inertProjectAnnotations.add(d.fqName());
-                }
+    private static Set<String> collectNamedRootClasses(ProgramFacts facts) {
+        var ext = facts.externalRefs();
+        var named = new HashSet<String>();
+        named.addAll(facts.mainClasses());
+        named.addAll(facts.manifestClasses());
+        named.addAll(ext.serviceProviders());
+        named.addAll(ext.resourceFqNames());
+        named.addAll(ext.stringLiteralFqNames());
+        for (var u : facts.units()) {
+            named.addAll(u.jpmsServiceProviders());
+        }
+        return named;
+    }
+
+    /**
+     * Single fused scan collecting: (1) project-local inert annotations, (2) classes with >= 4
+     * primitive JVM cache-line padding fields, and (3) JUnit reflective member references.
+     */
+    private static DeclMetadata scanDeclMetadata(Program program) {
+        var inertProjectAnnotations = new HashSet<String>();
+        var paddingCounts = new HashMap<String, Integer>();
+        var junitMethodRefs = new HashSet<String>();
+        for (var entry : program.declsByKey.values()) {
+            var d = entry.decl();
+            if (d.kind() == DeclKind.ANNOTATION && isProjectAnnotationInert(d)) {
+                inertProjectAnnotations.add(d.fqName());
             }
             if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
                 paddingCounts.merge(d.ownerKey(), 1, Integer::sum);
@@ -131,87 +140,81 @@ final class UnwiredRoots {
                 collectJunitReflectiveMemberRefs(program, d, junitMethodRefs);
             }
         }
-
-        Set<String> paddingOwnerKeys = new HashSet<>();
+        var paddingOwnerKeys = new HashSet<String>();
         for (var e : paddingCounts.entrySet()) {
             if (e.getValue() >= 4) {
                 paddingOwnerKeys.add(e.getKey());
             }
         }
+        return new DeclMetadata(inertProjectAnnotations, paddingOwnerKeys, junitMethodRefs);
+    }
 
-        // Precompute per-file @SuppressWarnings("unused") spans (empty for 99% of files)
-        Map<String, List<Pos>> unusedSuppressSpans = buildUnusedSuppressSpans(program);
-
-        for (DeclEntry entry : program.declsByKey.values()) {
-            UnitFacts u = entry.unit();
-            DeclFact d = entry.decl();
-
-            // 1. Test units and test methods are roots (keeping directly tested production helpers live)
-            if (u.isTest() || (d.body() != null && d.body().isTestMethod())) {
-                roots.add(d.key());
-                continue;
-            }
-
-            // 2. main() methods
-            if (d.body() != null && d.body().isMainMethod()) {
-                roots.add(d.key());
-                continue;
-            }
-
-            // 3. Published library API or public API used by excluded modules
-            if (program.isExternalApi(entry)) {
-                roots.add(d.key());
-                continue;
-            }
-
-            // 4. Classes named by mainClass, AndroidManifest, META-INF/services, resources, string literals, JPMS provides
-            if (Program.isTypeDecl(d.kind()) && namedRootClasses.contains(d.fqName())) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
-                continue;
-            }
-
-            // 5. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
-            if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
-                    || ext.bytecodeMethods().contains(d.key())
-                    || ext.bytecodeFields().contains(d.key())) {
-                roots.add(d.key());
-                continue;
-            }
-            if (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name())) {
-                roots.add(d.key());
-                continue;
-            }
-
-            // 6. Generated code roots outgoing refs (its own decls are never reported)
-            if (d.isGenerated()) {
-                roots.add(d.key());
-                continue;
-            }
-
-            // 7. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, JUnit extensions, JPA, JAX-RS, etc.)
-            if (hasFrameworkRootAnnotation(u, d, inertProjectAnnotations)) {
-                roots.add(d.key());
-                if (Program.isTypeDecl(d.kind())) {
-                    rootTypeAndPublicMembers(program, d.key(), roots);
-                }
-                continue;
-            }
-
-            // 8. Classes implementing ServiceLoader/Gradle Plugin/Servlet/Spring interfaces from external libs
-            if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(d)) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
-                continue;
-            }
-
-            // 9. Standard @SuppressWarnings("unused"), JVM cache-line padding fields, and JUnit reflective refs
-            if (hasSuppressUnused(unusedSuppressSpans, d)
-                    || isCacheLinePaddingField(d, paddingOwnerKeys)
-                    || isJunitReflectiveMember(d, junitMethodRefs)) {
-                roots.add(d.key());
+    private static boolean isProjectAnnotationInert(DeclFact d) {
+        for (var a : d.annotations()) {
+            if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
+                return false;
             }
         }
+        return true;
+    }
 
-        return roots;
+    private static void classifyRoot(
+            Program program,
+            DeclEntry entry,
+            Set<String> namedRootClasses,
+            DeclMetadata meta,
+            Map<String, List<Pos>> unusedSuppressSpans,
+            Set<String> roots
+    ) {
+        var u = entry.unit();
+        var d = entry.decl();
+        var ext = program.facts.externalRefs();
+
+        // 1-3: tests, main(), published/external API, generated code
+        if (u.isTest()
+                || (d.body() != null && (d.body().isTestMethod() || d.body().isMainMethod()))
+                || program.isExternalApi(entry)
+                || d.isGenerated()) {
+            roots.add(d.key());
+            return;
+        }
+
+        // 4. Named by mainClass, AndroidManifest, META-INF/services, resources, string literals, JPMS provides
+        if (Program.isTypeDecl(d.kind()) && namedRootClasses.contains(d.fqName())) {
+            rootTypeAndPublicMembers(program, d.key(), roots);
+            return;
+        }
+
+        // 5. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
+        if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
+                || ext.bytecodeMethods().contains(d.key())
+                || ext.bytecodeFields().contains(d.key())
+                || (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name()))) {
+            roots.add(d.key());
+            return;
+        }
+
+        // 6. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, JUnit extensions, JPA, JAX-RS, etc.)
+        if (hasFrameworkRootAnnotation(u, d, meta.inertProjectAnnotations())) {
+            roots.add(d.key());
+            if (Program.isTypeDecl(d.kind())) {
+                rootTypeAndPublicMembers(program, d.key(), roots);
+            }
+            return;
+        }
+
+        // 7. Classes implementing ServiceLoader/Gradle Plugin/Servlet/Spring interfaces from external libs
+        if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(d)) {
+            rootTypeAndPublicMembers(program, d.key(), roots);
+            return;
+        }
+
+        // 8. Standard @SuppressWarnings("unused"), JVM cache-line padding fields, and JUnit reflective refs
+        if (hasSuppressUnused(unusedSuppressSpans, d)
+                || isCacheLinePaddingField(d, meta.paddingOwnerKeys())
+                || isJunitReflectiveMember(d, meta.junitMethodRefs())) {
+            roots.add(d.key());
+        }
     }
 
     static boolean isPublishedApi(Program program, DeclEntry entry) {

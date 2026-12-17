@@ -35,50 +35,19 @@ public final class InertConfigFieldRule {
 
 
     public static List<Finding.Item> check(Program program) {
-        Set<String> configClasses = new TreeSet<>();
-        for (UnitFacts u : program.facts.units()) {
-            if (!u.isTest() && !u.configClassFqNames().isEmpty()) {
-                configClasses.addAll(u.configClassFqNames());
-            }
-        }
-        if (configClasses.isEmpty()) {
-            return List.of();
-        }
-
-        List<DeclEntry> candidates = new ArrayList<>();
-        Set<String> seenKeys = new HashSet<>();
-        for (String cfgFq : configClasses) {
-            List<DeclEntry> members = program.declsByOwner.get(cfgFq);
-            if (members == null) continue;
-            for (DeclEntry entry : members) {
-                if (!program.isProductionDecl(entry)) continue;
-                DeclFact d = entry.decl();
-                if (d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT) continue;
-                if (d.isStatic()) continue;
-                if (d.ownerFqName() == null || !entry.unit().configClassFqNames().contains(d.ownerFqName())) continue;
-                if (!entry.equals(program.declsByKey.get(d.key())) || !seenKeys.add(d.key())) continue;
-                candidates.add(entry);
-            }
-        }
+        var candidates = collectCandidateConfigFields(program);
         if (candidates.isEmpty()) {
             return List.of();
         }
-        candidates.sort(Comparator.comparing(e -> e.decl().key()));
 
-        Rules.Rule rule = Rules.require("inert-config-field");
-        List<Finding.Item> findings = new ArrayList<>();
+        var rule = Rules.require("inert-config-field");
+        var findings = new ArrayList<Finding.Item>();
         Set<String> referencedPropertyKeys = null;
-        Map<String, List<String>> ownerPrefixesCache = new HashMap<>();
+        var ownerPrefixesCache = new HashMap<String, List<String>>();
 
-        for (DeclEntry entry : candidates) {
-            DeclFact d = entry.decl();
-            if (program.isExternalApi(entry)) {
-                continue;
-            }
-
-            // Check direct reads of the field, getter/accessor calls (including via super-interfaces),
-            // and framework conditional-property annotations (@Requires, @ConditionalOnProperty, etc.).
-            if (isFieldOrAccessorRead(program, d)) {
+        for (var entry : candidates) {
+            var d = entry.decl();
+            if (program.isExternalApi(entry) || isFieldOrAccessorRead(program, d)) {
                 continue;
             }
             if (referencedPropertyKeys == null) {
@@ -93,16 +62,51 @@ public final class InertConfigFieldRule {
                     d.key(),
                     "config field `" + d.fqName() + "` is populated but never read",
                     d.pos(),
-                    List.of(
-                            "declared on config type `" + d.ownerFqName() + "` with 0 reads (and 0 calls to its getter) across the build"
-                    ),
+                    List.of("declared on config type `" + d.ownerFqName() + "` with 0 reads (and 0 calls to its getter) across the build"),
                     "wire `" + d.name() + "` into the behavior it configures, or remove the dead setting",
                     "bound for external configuration validation or documentation — suppress with `" + rule.suppression() + "`",
                     null
             ));
         }
-
         return findings;
+    }
+
+    private static List<DeclEntry> collectCandidateConfigFields(Program program) {
+        var configClasses = new TreeSet<String>();
+        for (var u : program.facts.units()) {
+            if (!u.isTest() && !u.configClassFqNames().isEmpty()) {
+                configClasses.addAll(u.configClassFqNames());
+            }
+        }
+        if (configClasses.isEmpty()) {
+            return List.of();
+        }
+
+        var candidates = new ArrayList<DeclEntry>();
+        var seenKeys = new HashSet<String>();
+        for (var cfgFq : configClasses) {
+            var members = program.declsByOwner.get(cfgFq);
+            if (members == null) {
+                continue;
+            }
+            for (var entry : members) {
+                if (!program.isProductionDecl(entry)) {
+                    continue;
+                }
+                var d = entry.decl();
+                if ((d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT)
+                        || d.isStatic()
+                        || d.ownerFqName() == null
+                        || !entry.unit().configClassFqNames().contains(d.ownerFqName())
+                        || !entry.equals(program.declsByKey.get(d.key()))
+                        || !seenKeys.add(d.key())) {
+                    continue;
+                }
+                candidates.add(entry);
+            }
+        }
+        candidates.sort(Comparator.comparing(e -> e.decl().key()));
+        return candidates;
     }
 
     private static boolean isFieldOrAccessorRead(Program program, DeclFact field) {

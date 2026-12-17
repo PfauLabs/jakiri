@@ -188,105 +188,104 @@ final class AbiHasher {
                     throw new AbiParseException("Non-empty marker attribute: " + attrName);
                 }
             }
-            case "Exceptions" -> {
-                int n = r.u2();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    out.writeBytes(cp.className(r.u2()));
-                }
-            }
-            case "EnclosingMethod" -> {
-                out.writeBytes(cp.className(r.u2()));
-                int methodIdx = r.u2();
-                if (methodIdx == 0) {
-                    out.writeByte((byte) 0);
-                } else {
-                    out.writeByte((byte) 1);
-                    cp.writeNameAndType(methodIdx, out);
-                }
-            }
-            case "InnerClasses" -> {
-                int n = r.u2();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    int inner = r.u2();
-                    int outer = r.u2();
-                    int innerName = r.u2();
-                    int innerFlags = r.u2();
-                    out.writeBytes(cp.className(inner));
-                    out.writeBytes(outer == 0 ? null : cp.className(outer));
-                    out.writeBytes(innerName == 0 ? null : cp.utf8(innerName));
-                    out.writeShort(innerFlags);
-                }
-            }
-            case "NestHost" -> out.writeBytes(cp.className(r.u2()));
-            case "NestMembers", "PermittedSubclasses" -> {
-                int n = r.u2();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    out.writeBytes(cp.className(r.u2()));
-                }
-            }
-            case "MethodParameters" -> {
-                int n = r.u1();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    int paramName = r.u2();
-                    int paramFlags = r.u2();
-                    out.writeBytes(paramName == 0 ? null : cp.utf8(paramName));
-                    out.writeShort(paramFlags);
-                }
-            }
-            case "Record" -> {
-                int n = r.u2();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    out.writeBytes(cp.utf8(r.u2()));
-                    out.writeBytes(cp.utf8(r.u2()));
-                    int compAttrs = r.u2();
-                    hashAttributes(r, compAttrs, cp, out);
-                }
-            }
-            case "RuntimeVisibleAnnotations", "RuntimeInvisibleAnnotations" -> {
-                int n = r.u2();
-                out.writeInt(n);
-                for (int i = 0; i < n; i++) {
-                    hashAnnotation(r, cp, out);
-                }
-            }
+            case "Exceptions", "NestMembers", "PermittedSubclasses" -> hashClassNameList(r, cp, out);
+            case "EnclosingMethod" -> hashEnclosingMethod(r, cp, out);
+            case "InnerClasses" -> hashInnerClasses(r, cp, out);
+            case "NestHost", "ModuleMainClass" -> out.writeBytes(cp.className(r.u2()));
+            case "MethodParameters" -> hashMethodParameters(r, cp, out);
+            case "Record" -> hashRecordComponents(r, cp, out);
+            case "RuntimeVisibleAnnotations", "RuntimeInvisibleAnnotations" -> hashAnnotationList(r, cp, out);
             case "RuntimeVisibleParameterAnnotations", "RuntimeInvisibleParameterAnnotations" -> {
-                int params = r.u1();
+                var params = r.u1();
                 out.writeInt(params);
-                for (int i = 0; i < params; i++) {
-                    int n = r.u2();
-                    out.writeInt(n);
-                    for (int j = 0; j < n; j++) {
-                        hashAnnotation(r, cp, out);
-                    }
+                for (var i = 0; i < params; i++) {
+                    hashAnnotationList(r, cp, out);
                 }
             }
             case "RuntimeVisibleTypeAnnotations", "RuntimeInvisibleTypeAnnotations" -> {
-                int n = r.u2();
+                var n = r.u2();
                 out.writeInt(n);
-                for (int i = 0; i < n; i++) {
+                for (var i = 0; i < n; i++) {
                     hashTypeAnnotation(r, cp, out);
                 }
             }
             case "AnnotationDefault" -> hashElementValue(r, cp, out);
             case "Module" -> hashModuleAttribute(r, cp, out);
             case "ModulePackages" -> {
-                int n = r.u2();
+                var n = r.u2();
                 out.writeInt(n);
-                for (int i = 0; i < n; i++) {
+                for (var i = 0; i < n; i++) {
                     out.writeBytes(cp.packageName(r.u2()));
                 }
             }
-            case "ModuleMainClass" -> out.writeBytes(cp.className(r.u2()));
             default -> {
                 // Unknown/custom attribute: hash raw bytes so we never miss an unknown ABI attribute.
                 out.writeInt(len);
                 out.writeRaw(r.slice(len));
             }
+        }
+    }
+
+    private static void hashClassNameList(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        var n = r.u2();
+        out.writeInt(n);
+        for (var i = 0; i < n; i++) {
+            out.writeBytes(cp.className(r.u2()));
+        }
+    }
+
+    private static void hashAnnotationList(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        var n = r.u2();
+        out.writeInt(n);
+        for (var i = 0; i < n; i++) {
+            hashAnnotation(r, cp, out);
+        }
+    }
+
+    private static void hashEnclosingMethod(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        out.writeBytes(cp.className(r.u2()));
+        var methodIdx = r.u2();
+        if (methodIdx == 0) {
+            out.writeByte((byte) 0);
+        } else {
+            out.writeByte((byte) 1);
+            cp.writeNameAndType(methodIdx, out);
+        }
+    }
+
+    private static void hashInnerClasses(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        var n = r.u2();
+        out.writeInt(n);
+        for (var i = 0; i < n; i++) {
+            var inner = r.u2();
+            var outer = r.u2();
+            var innerName = r.u2();
+            var innerFlags = r.u2();
+            out.writeBytes(cp.className(inner));
+            out.writeBytes(outer == 0 ? null : cp.className(outer));
+            out.writeBytes(innerName == 0 ? null : cp.utf8(innerName));
+            out.writeShort(innerFlags);
+        }
+    }
+
+    private static void hashMethodParameters(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        var n = r.u1();
+        out.writeInt(n);
+        for (var i = 0; i < n; i++) {
+            var paramName = r.u2();
+            var paramFlags = r.u2();
+            out.writeBytes(paramName == 0 ? null : cp.utf8(paramName));
+            out.writeShort(paramFlags);
+        }
+    }
+
+    private static void hashRecordComponents(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
+        var n = r.u2();
+        out.writeInt(n);
+        for (var i = 0; i < n; i++) {
+            out.writeBytes(cp.utf8(r.u2()));
+            out.writeBytes(cp.utf8(r.u2()));
+            hashAttributes(r, r.u2(), cp, out);
         }
     }
 

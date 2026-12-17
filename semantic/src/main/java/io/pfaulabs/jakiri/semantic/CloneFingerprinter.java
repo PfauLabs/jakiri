@@ -18,6 +18,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -45,155 +46,166 @@ final class CloneFingerprinter {
             return null;
         }
         var stmts = body.getStatements();
-        if (stmts.isEmpty()) {
-            return null;
-        }
-        if (BOILERPLATE_METHODS.contains(ee.getSimpleName().toString())) {
+        if (stmts.isEmpty() || BOILERPLATE_METHODS.contains(ee.getSimpleName().toString())) {
             return null;
         }
         if (stmts.size() < MIN_STATEMENTS && !hasAtLeastStatements(stmts, MIN_STATEMENTS)) {
             return null;
         }
 
-        Map<Element, Integer> locals = new HashMap<>();
-        var tokens = new StringBuilder(256);
+        var tokenizer = new BodyTokenizer(new TreePath(methodPath, body));
+        tokenizer.appendHeader(ee);
+        tokenizer.scan(stmts, null);
 
-        // Encode return type and parameter signature (types only, names alpha-renamed)
-        tokens.append("RET:").append(symbols.erasedTypeName(ee.getReturnType())).append('\n');
-        tokens.append("PARAMS(").append(ee.getParameters().size()).append("):");
-        for (var param : ee.getParameters()) {
-            var id = registerLocal(locals, param);
-            tokens.append(symbols.erasedTypeName(param.asType())).append("=$").append(id).append(',');
-        }
-        tokens.append('\n');
-
-        var counts = new int[2]; // [0] = nodeCount, [1] = statementCount
-        new TreeScanner<Void, Void>() {
-            private TreePath currentPath = new TreePath(methodPath, body);
-
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (tree == null) return null;
-                counts[0]++;
-                if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
-                    counts[1]++;
-                }
-                tokens.append('(').append(tree.getKind().name());
-                if (tree instanceof LiteralTree lt) {
-                    var v = lt.getValue();
-                    tokens.append('=').append(v == null ? "null" : v.getClass().getSimpleName() + ":" + v).append(')');
-                    return null;
-                }
-                if (tree instanceof PrimitiveTypeTree pt) {
-                    tokens.append('=').append(pt.getPrimitiveTypeKind().name()).append(')');
-                    return null;
-                }
-                var prev = currentPath;
-                var nodePath = new TreePath(prev, tree);
-                currentPath = nodePath;
-                try {
-                    appendNodeSpecifics(tree, nodePath);
-                    var r = super.scan(tree, p);
-                    tokens.append(')');
-                    return r;
-                } finally {
-                    currentPath = prev;
-                }
-            }
-
-            private void appendNodeSpecifics(Tree tree, TreePath path) {
-                switch (tree) {
-                    case VariableTree vt -> {
-                        var el = trees.getElement(path);
-                        if (el != null) {
-                            tokens.append('=').append(encodeRef(el, locals));
-                        }
-                    }
-                    case IdentifierTree id -> {
-                        var raw = id.getName().toString();
-                        if ("this".equals(raw) || "super".equals(raw)) {
-                            tokens.append('=').append(raw);
-                            return;
-                        }
-                        var el = trees.getElement(path);
-                        if (el != null) {
-                            tokens.append('=').append(encodeRef(el, locals));
-                        } else {
-                            tokens.append("=RAW:").append(raw);
-                        }
-                    }
-                    case MemberSelectTree ms -> {
-                        var el = trees.getElement(path);
-                        if (el != null) {
-                            tokens.append('=').append(encodeRef(el, locals));
-                        } else {
-                            tokens.append("=SEL:").append(ms.getIdentifier());
-                        }
-                    }
-                    case MethodInvocationTree mi -> {
-                        var el = trees.getElement(path);
-                        if (el != null) {
-                            tokens.append("=CALL:").append(encodeElement(el));
-                        }
-                    }
-                    case NewClassTree nc -> {
-                        var el = trees.getElement(path);
-                        if (el != null) {
-                            tokens.append("=NEW:").append(encodeElement(el));
-                        }
-                    }
-                    case MemberReferenceTree mr -> {
-                        var el = trees.getElement(path);
-                        tokens.append("=MREF:").append(mr.getMode().name());
-                        if (el != null) {
-                            tokens.append(':').append(encodeElement(el));
-                        }
-                    }
-                    case TypeCastTree tc -> {
-                        var tm = trees.getTypeMirror(path);
-                        if (tm != null) {
-                            tokens.append("=CAST:").append(symbols.erasedTypeName(tm));
-                        }
-                    }
-                    case InstanceOfTree io -> {
-                        if (io.getType() != null) {
-                            var tm = trees.getTypeMirror(new TreePath(path, io.getType()));
-                            if (tm != null) {
-                                tokens.append("=IOF:").append(symbols.erasedTypeName(tm));
-                            }
-                        }
-                    }
-                    case BindingPatternTree bp -> {
-                        var ve = trees.getElement(new TreePath(path, bp.getVariable()));
-                        if (ve != null) {
-                            tokens.append("=BIND:$").append(registerLocal(locals, ve));
-                        }
-                    }
-                    default -> {}
-                }
-            }
-        }.scan(stmts, null);
-
-        if (counts[0] < MIN_AST_NODES || counts[1] < MIN_STATEMENTS) {
+        if (tokenizer.nodeCount < MIN_AST_NODES || tokenizer.statementCount < MIN_STATEMENTS) {
             return null;
         }
-        return new CloneFact(sha256Hex(tokens.toString()), counts[0], counts[1]);
+        return new CloneFact(sha256Hex(tokenizer.tokens.toString()), tokenizer.nodeCount, tokenizer.statementCount);
+    }
+
+    private final class BodyTokenizer extends TreeScanner<Void, Void> {
+        private final Map<Element, Integer> locals = new HashMap<>();
+        private final StringBuilder tokens = new StringBuilder(256);
+        private TreePath currentPath;
+        private int nodeCount;
+        private int statementCount;
+
+        BodyTokenizer(TreePath bodyPath) {
+            this.currentPath = bodyPath;
+        }
+
+        void appendHeader(ExecutableElement ee) {
+            // Encode return type and parameter signature (types only, names alpha-renamed)
+            tokens.append("RET:").append(symbols.erasedTypeName(ee.getReturnType())).append('\n');
+            tokens.append("PARAMS(").append(ee.getParameters().size()).append("):");
+            for (var param : ee.getParameters()) {
+                var id = registerLocal(locals, param);
+                tokens.append(symbols.erasedTypeName(param.asType())).append("=$").append(id).append(',');
+            }
+            tokens.append('\n');
+        }
+
+        @Override
+        public Void scan(Tree tree, Void p) {
+            if (tree == null) {
+                return null;
+            }
+            nodeCount++;
+            if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
+                statementCount++;
+            }
+            tokens.append('(').append(tree.getKind().name());
+            if (tree instanceof LiteralTree lt) {
+                var v = lt.getValue();
+                tokens.append('=').append(v == null ? "null" : v.getClass().getSimpleName() + ":" + v).append(')');
+                return null;
+            }
+            if (tree instanceof PrimitiveTypeTree pt) {
+                tokens.append('=').append(pt.getPrimitiveTypeKind().name()).append(')');
+                return null;
+            }
+            var prev = currentPath;
+            var nodePath = new TreePath(prev, tree);
+            currentPath = nodePath;
+            try {
+                appendNodeSpecifics(tree, nodePath);
+                var r = super.scan(tree, p);
+                tokens.append(')');
+                return r;
+            } finally {
+                currentPath = prev;
+            }
+        }
+
+        private void appendNodeSpecifics(Tree tree, TreePath path) {
+            switch (tree) {
+                case VariableTree vt -> appendResolvedRef(path, null, null);
+                case IdentifierTree id -> appendIdentifier(id, path);
+                case MemberSelectTree ms -> appendResolvedRef(path, "=SEL:", ms.getIdentifier());
+                case MethodInvocationTree mi -> appendResolvedElement(path, "=CALL:");
+                case NewClassTree nc -> appendResolvedElement(path, "=NEW:");
+                case MemberReferenceTree mr -> appendMemberReference(mr, path);
+                case TypeCastTree tc -> appendTypeMirror(path, "=CAST:");
+                case InstanceOfTree io -> {
+                    if (io.getType() != null) {
+                        appendTypeMirror(new TreePath(path, io.getType()), "=IOF:");
+                    }
+                }
+                case BindingPatternTree bp -> {
+                    var ve = trees.getElement(new TreePath(path, bp.getVariable()));
+                    if (ve != null) {
+                        tokens.append("=BIND:$").append(registerLocal(locals, ve));
+                    }
+                }
+                default -> {}
+            }
+        }
+
+        private void appendResolvedRef(TreePath path, String fallbackPrefix, CharSequence fallbackName) {
+            var el = trees.getElement(path);
+            if (el != null) {
+                tokens.append('=').append(encodeRef(el, locals));
+            } else if (fallbackPrefix != null) {
+                tokens.append(fallbackPrefix).append(fallbackName);
+            }
+        }
+
+        private void appendIdentifier(IdentifierTree id, TreePath path) {
+            var raw = id.getName().toString();
+            if ("this".equals(raw) || "super".equals(raw)) {
+                tokens.append('=').append(raw);
+                return;
+            }
+            appendResolvedRef(path, "=RAW:", raw);
+        }
+
+        private void appendResolvedElement(TreePath path, String prefix) {
+            var el = trees.getElement(path);
+            if (el != null) {
+                tokens.append(prefix).append(encodeElement(el));
+            }
+        }
+
+        private void appendMemberReference(MemberReferenceTree mr, TreePath path) {
+            var el = trees.getElement(path);
+            tokens.append("=MREF:").append(mr.getMode().name());
+            if (el != null) {
+                tokens.append(':').append(encodeElement(el));
+            }
+        }
+
+        private void appendTypeMirror(TreePath path, String prefix) {
+            var tm = trees.getTypeMirror(path);
+            if (tm != null) {
+                tokens.append(prefix).append(symbols.erasedTypeName(tm));
+            }
+        }
     }
 
     private static boolean hasAtLeastStatements(List<? extends StatementTree> stmts, int minStatements) {
-        var count = new int[]{0};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (tree == null || count[0] >= minStatements) return null;
-                if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
-                    count[0]++;
-                    if (count[0] >= minStatements) return null;
-                }
-                return super.scan(tree, p);
+        var counter = new StatementCounter(minStatements);
+        counter.scan(stmts, null);
+        return counter.count >= minStatements;
+    }
+
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class StatementCounter extends TreeScanner<Void, Void> {
+        private final int limit;
+        private int count;
+
+        @Override
+        public Void scan(Tree tree, Void p) {
+            if (tree == null || count >= limit) {
+                return null;
             }
-        }.scan(stmts, null);
-        return count[0] >= minStatements;
+            if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
+                count++;
+                if (count >= limit) {
+                    return null;
+                }
+            }
+            return super.scan(tree, p);
+        }
     }
 
     private String encodeRef(Element el, Map<Element, Integer> locals) {

@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.gradle;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeMap;
 import javax.inject.Inject;
 import org.gradle.api.Action;
@@ -43,11 +42,11 @@ public abstract class JakiriExtension {
     }
 
     Configuration toApiConfiguration() {
-        Map<String, Boolean> ruleMap = new TreeMap<>();
-        for (JakiriRuleConfig rc : rules) {
-            Boolean en = rc.getEnabled().getOrNull();
-            if (en != null) {
-                ruleMap.put(rc.getName(), en);
+        var ruleMap = new TreeMap<String, Boolean>();
+        for (var rc : rules) {
+            var enabled = rc.getEnabled().getOrNull();
+            if (enabled != null) {
+                ruleMap.put(rc.getName(), enabled);
             }
         }
         var cfg = new Configuration(

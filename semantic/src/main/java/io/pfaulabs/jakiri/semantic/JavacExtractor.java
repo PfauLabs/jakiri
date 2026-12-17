@@ -4,7 +4,6 @@ import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
-import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BatchResult;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BuildGraph;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.SubgraphRequest;
 import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
@@ -14,7 +13,6 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,6 +20,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -46,7 +46,7 @@ public final class JavacExtractor {
             Set<Path> deletedFiles,
             UnitCache cache
     ) {
-        JavaCompiler compiler = requireCompiler();
+        var compiler = requireCompiler();
         var normOverrides = normalizeOverrides(fileOverrides);
         var normDeleted = normalizeDeleted(deletedFiles);
         var graph = BuildGraph.of(model.units());
@@ -55,7 +55,7 @@ public final class JavacExtractor {
                 ? cache
                 : null;
 
-        BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+        var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                 compiler,
                 model.rootDir(),
                 graph.ordered(),
@@ -89,13 +89,13 @@ public final class JavacExtractor {
     }
 
     static Session openSessionWithCache(BuildModel model, UnitCache cache) {
-        JavaCompiler compiler = requireCompiler();
+        var compiler = requireCompiler();
         var graph = BuildGraph.of(model.units());
         var runCaches = new RunCaches();
         var activeCache = cache != null && cache.isEnabled() ? cache : null;
-        boolean fullAp = isFullApMode();
+        var fullAp = isFullApMode();
 
-        BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+        var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                 compiler,
                 model.rootDir(),
                 graph.ordered(),
@@ -115,7 +115,7 @@ public final class JavacExtractor {
                 runCaches,
                 fullAp
         ));
-        ProgramFacts initial = assembleProgramFacts(
+        var initial = assembleProgramFacts(
                 model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes()
         );
         return new Session(
@@ -140,6 +140,8 @@ public final class JavacExtractor {
     public static final class Session {
         private final BuildModel model;
         private final JavaCompiler compiler;
+        @Getter
+        @Accessors(fluent = true)
         private final ProgramFacts initialFacts;
         private final BuildGraph graph;
         private final Map<String, List<SourceEntry>> baseSources;
@@ -199,10 +201,6 @@ public final class JavacExtractor {
             this.normalizedSourceDirs = dirMap;
         }
 
-        public ProgramFacts initialFacts() {
-            return initialFacts;
-        }
-
         public List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
             var normOverrides = normalizeOverrides(fileOverrides);
             var normDeleted = normalizeDeleted(deletedFiles);
@@ -210,28 +208,9 @@ public final class JavacExtractor {
             if (affected.isEmpty()) {
                 return List.of();
             }
-            var sub = buildAffectedSubgraph(affected);
             try {
-                JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                        compiler,
-                        model.rootDir(),
-                        sub.ordered(),
-                        graph.byId(),
-                        sub.directDeps(),
-                        sub.reverseDeps(),
-                        graph.transDeps(),
-                        graph.hasCycle(),
-                        baseIndices,
-                        baseSources,
-                        normOverrides,
-                        normDeleted,
-                        false,
-                        false,
-                        false,
-                        null,
-                        runCaches,
-                        fullApMode
-                ));
+                JavacBatchRunner.executeSubgraph(
+                        affectedRequest(buildAffectedSubgraph(affected), normOverrides, normDeleted, false));
                 return List.of();
             } catch (CompilationException ce) {
                 return ce.errors();
@@ -250,8 +229,31 @@ public final class JavacExtractor {
             if (affected.isEmpty()) {
                 return initialFacts;
             }
-            var sub = buildAffectedSubgraph(affected);
-            BatchResult batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+            var batch = JavacBatchRunner.executeSubgraph(
+                    affectedRequest(buildAffectedSubgraph(affected), normOverrides, normDeleted, true));
+
+            var mergedFacts = new TreeMap<>(baseUnitFacts);
+            var mergedLiterals = new TreeMap<>(baseStringLiterals);
+            var mergedNotes = new TreeMap<>(baseNotes);
+            for (var id : affected) {
+                mergedFacts.remove(id);
+                mergedLiterals.remove(id);
+                mergedNotes.remove(id);
+            }
+            mergedFacts.putAll(batch.unitFacts());
+            mergedLiterals.putAll(batch.stringLiterals());
+            mergedNotes.putAll(batch.notes());
+
+            return assembleProgramFacts(model, graph.ordered(), mergedFacts, mergedLiterals, mergedNotes);
+        }
+
+        private SubgraphRequest affectedRequest(
+                AffectedSubgraph sub,
+                Map<Path, String> normOverrides,
+                Set<Path> normDeleted,
+                boolean extractFacts
+        ) {
+            return new SubgraphRequest(
                     compiler,
                     model.rootDir(),
                     sub.ordered(),
@@ -264,67 +266,64 @@ public final class JavacExtractor {
                     baseSources,
                     normOverrides,
                     normDeleted,
-                    true,
+                    extractFacts,
                     false,
                     false,
                     null,
                     runCaches,
                     fullApMode
-            ));
-
-            var mergedFacts = new TreeMap<String, UnitFacts>(baseUnitFacts);
-            var mergedLiterals = new TreeMap<String, Set<String>>(baseStringLiterals);
-            var mergedNotes = new TreeMap<String, List<String>>(baseNotes);
-            for (String id : affected) {
-                mergedFacts.remove(id);
-                mergedLiterals.remove(id);
-                mergedNotes.remove(id);
-            }
-            mergedFacts.putAll(batch.unitFacts());
-            mergedLiterals.putAll(batch.stringLiterals());
-            mergedNotes.putAll(batch.notes());
-
-            return assembleProgramFacts(model, graph.ordered(), mergedFacts, mergedLiterals, mergedNotes);
+            );
         }
 
         private Set<String> computeAffectedUnits(Map<Path, String> normOverrides, Set<Path> normDeleted) {
             if (normOverrides.isEmpty() && normDeleted.isEmpty()) {
                 return Set.of();
             }
+            var directlyAffected = findDirectlyAffectedUnits(normOverrides, normDeleted);
+            if (directlyAffected.isEmpty()) {
+                return Set.of();
+            }
+            return propagateReverseDeps(directlyAffected);
+        }
+
+        private Set<String> findDirectlyAffectedUnits(Map<Path, String> normOverrides, Set<Path> normDeleted) {
             var directlyAffected = new TreeSet<String>();
             var changedPaths = new TreeSet<Path>();
             changedPaths.addAll(normOverrides.keySet());
             changedPaths.addAll(normDeleted);
 
-            for (Path p : changedPaths) {
-                Set<String> known = pathToUnitIds.get(p);
+            for (var p : changedPaths) {
+                var known = pathToUnitIds.get(p);
                 if (known != null) {
                     directlyAffected.addAll(known);
                 }
                 for (var e : normalizedSourceDirs.entrySet()) {
-                    if (directlyAffected.contains(e.getKey())) {
-                        continue;
-                    }
-                    for (Path dir : e.getValue()) {
-                        if (p.startsWith(dir)) {
-                            directlyAffected.add(e.getKey());
-                            break;
-                        }
+                    if (!directlyAffected.contains(e.getKey()) && isUnderAnyDir(p, e.getValue())) {
+                        directlyAffected.add(e.getKey());
                     }
                 }
             }
-            if (directlyAffected.isEmpty()) {
-                return Set.of();
-            }
+            return directlyAffected;
+        }
 
+        private static boolean isUnderAnyDir(Path path, List<Path> dirs) {
+            for (var dir : dirs) {
+                if (path.startsWith(dir)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Set<String> propagateReverseDeps(Set<String> seeds) {
             var closure = new TreeSet<String>();
-            Deque<String> queue = new ArrayDeque<>(directlyAffected);
+            var queue = new ArrayDeque<>(seeds);
             while (!queue.isEmpty()) {
-                String id = queue.poll();
+                var id = queue.poll();
                 if (!closure.add(id)) {
                     continue;
                 }
-                for (String dependent : graph.reverseDeps().getOrDefault(id, Set.of())) {
+                for (var dependent : graph.reverseDeps().getOrDefault(id, Set.of())) {
                     if (!closure.contains(dependent)) {
                         queue.add(dependent);
                     }

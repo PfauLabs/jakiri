@@ -1,7 +1,6 @@
 package io.pfaulabs.jakiri.gradle;
 
 import io.pfaulabs.jakiri.api.Engine;
-import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -32,16 +31,16 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
 
     @Override
     public void execute() {
-        File cpJar = new File(getParameters().getClasspathJar().get());
-        String cacheKey = cpJar.getAbsolutePath() + "@" + cpJar.lastModified();
-        Engine engine = CACHE.computeIfAbsent(cacheKey, k -> loadEngine(cpJar));
-        Outcome outcome = engine.run(getParameters().getRequest().get());
-        File outFile = new File(getParameters().getOutcomeFile().get());
-        File parent = outFile.getParentFile();
+        var cpJar = new File(getParameters().getClasspathJar().get());
+        var cacheKey = cpJar.getAbsolutePath() + "@" + cpJar.lastModified();
+        var engine = CACHE.computeIfAbsent(cacheKey, k -> loadEngine(cpJar));
+        var outcome = engine.run(getParameters().getRequest().get());
+        var outFile = new File(getParameters().getOutcomeFile().get());
+        var parent = outFile.getParentFile();
         if (parent != null) {
             parent.mkdirs();
         }
-        try (ObjectOutputStream oos = new ObjectOutputStream(new FileOutputStream(outFile))) {
+        try (var oos = new ObjectOutputStream(new FileOutputStream(outFile))) {
             oos.writeObject(outcome);
         } catch (Exception e) {
             throw new IllegalStateException("failed writing jakiri worker outcome", e);
@@ -50,9 +49,9 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
 
     private static Engine loadEngine(File classpathJar) {
         try {
-            ClassLoader apiOnly = new ApiOnlyClassLoader(Engine.class.getClassLoader());
-            URLClassLoader cl = new URLClassLoader(new URL[]{classpathJar.toURI().toURL()}, apiOnly);
-            Class<?> cls = cl.loadClass(ENGINE_CLASS);
+            var apiOnly = new ApiOnlyClassLoader(Engine.class.getClassLoader());
+            var cl = new URLClassLoader(new URL[]{classpathJar.toURI().toURL()}, apiOnly);
+            var cls = cl.loadClass(ENGINE_CLASS);
             return (Engine) cls.getDeclaredConstructor().newInstance();
         } catch (Exception e) {
             throw new IllegalStateException("failed to load jakiri engine from " + classpathJar, e);
