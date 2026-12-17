@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -18,21 +17,11 @@ public final class LombokLoggerRule {
         var rule = Rules.require("lombok-logger");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.prodDecls) {
-            var d = entry.decl();
-            if (d.kind() != DeclKind.CLASS || !program.isLive(d.key()) || !entry.unit().hasLombok()) continue;
-            var cs = program.classStructuresByKey.get(d.key());
-            if (cs == null || cs.loggerFields().isEmpty()) continue;
-
-            var hasLombokLogger = false;
-            for (var la : BoilerplateRulesSupport.LOMBOK_LOGGER_ANNOTATIONS) {
-                if (cs.lombokAnnotations().contains(la)) {
-                    hasLombokLogger = true;
-                    break;
-                }
+        BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
+            if (cs.loggerFields().isEmpty() || cs.hasAnyLombok(BoilerplateRulesSupport.LOMBOK_LOGGER_ANNOTATIONS)) {
+                return;
             }
-            if (hasLombokLogger) continue;
-
+            var d = entry.decl();
             for (var lf : cs.loggerFields()) {
                 var ann = lf.kind().annotation();
                 var renameNote = lf.fieldName().equals("log")
@@ -54,7 +43,7 @@ public final class LombokLoggerRule {
                         null
                 ));
             }
-        }
+        });
         return findings;
     }
 }

@@ -405,7 +405,27 @@ public final class Facts {
         FLUENT_GET,
         STANDARD_SET,
         CHAINED_SET,
-        FLUENT_SET
+        FLUENT_SET;
+
+        public boolean isGetter() {
+            return this == STANDARD_GET || this == STANDARD_IS || this == FLUENT_GET;
+        }
+
+        public boolean isFluent() {
+            return this == FLUENT_GET || this == FLUENT_SET;
+        }
+
+        public boolean isStandardBeanGetter() {
+            return this == STANDARD_GET || this == STANDARD_IS;
+        }
+
+        public String lombokAccessorsModifier() {
+            return switch (this) {
+                case FLUENT_GET, FLUENT_SET -> " @Accessors(fluent = true)";
+                case CHAINED_SET -> " @Accessors(chain = true)";
+                case STANDARD_GET, STANDARD_IS, STANDARD_SET -> "";
+            };
+        }
     }
 
     public enum LoggerKind {
@@ -442,6 +462,10 @@ public final class Facts {
             lombokAnnotations = sortedSet(lombokAnnotations);
             otherAnnotations = sortedSet(otherAnnotations);
         }
+
+        public boolean hasLombok(String annotation) {
+            return lombokAnnotations.contains(annotation);
+        }
     }
 
     public record LoggerFieldFact(
@@ -467,7 +491,11 @@ public final class Facts {
             boolean assignsAllLombokFieldsInOrder,
             boolean recordCompatibleCanonical,
             boolean recordCompatibleDelegating
-    ) {}
+    ) {
+        public boolean isUnannotated() {
+            return !hasAnnotations && !hasAnnotatedParams;
+        }
+    }
 
     public record AccessorFact(
             String methodName,
@@ -481,9 +509,12 @@ public final class Facts {
             Pos pos
     ) {
         public boolean isGetter() {
-            return style == AccessorStyle.STANDARD_GET
-                    || style == AccessorStyle.STANDARD_IS
-                    || style == AccessorStyle.FLUENT_GET;
+            return style.isGetter();
+        }
+
+        public boolean isEligibleForLombok() {
+            return !isOverride && !hasAnnotations && !isSynchronized
+                    && typeMatchesField && visibility != Visibility.PRIVATE;
         }
     }
 
@@ -526,6 +557,26 @@ public final class Facts {
             constructors = List.copyOf(constructors);
             accessors = List.copyOf(accessors);
             builderCandidates = List.copyOf(builderCandidates);
+        }
+
+        public boolean hasLombok(String annotation) {
+            return lombokAnnotations.contains(annotation);
+        }
+
+        public boolean hasAnyLombok(Set<String> annotations) {
+            for (var ann : annotations) {
+                if (lombokAnnotations.contains(ann)) return true;
+            }
+            return false;
+        }
+
+        public boolean hasSpecialJvmSemantics() {
+            return hasSynchronizedMembers || hasCustomSerialization
+                    || hasInstanceInitializerBlock || hasNativeMethods;
+        }
+
+        public boolean hasAnyBoilerplateObjectMethod() {
+            return hasBoilerplateEquals || hasBoilerplateHashCode || hasBoilerplateToString;
         }
     }
 

@@ -3,9 +3,9 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -14,20 +14,15 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class LombokBuilderRule {
+    private static final Set<String> BUILDER_ANNOS = Set.of("Builder", "SuperBuilder");
+
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("lombok-builder");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.prodDecls) {
+        BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
+            if (cs.builderCandidates().isEmpty() || cs.hasAnyLombok(BUILDER_ANNOS)) return;
             var d = entry.decl();
-            if (d.kind() != DeclKind.CLASS || !program.isLive(d.key()) || !entry.unit().hasLombok()) continue;
-            var cs = program.classStructuresByKey.get(d.key());
-            if (cs == null || cs.builderCandidates().isEmpty()) continue;
-
-            if (cs.lombokAnnotations().contains("Builder") || cs.lombokAnnotations().contains("SuperBuilder")) {
-                continue;
-            }
-
             for (var bc : cs.builderCandidates()) {
                 findings.add(new Finding.Item(
                         rule,
@@ -46,7 +41,7 @@ public final class LombokBuilderRule {
                         null
                 ));
             }
-        }
+        });
         return findings;
     }
 }

@@ -3,9 +3,9 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -14,34 +14,25 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class LombokStandardMethodsRule {
+    private static final Set<String> EQ_HASH_ANNOS = Set.of("EqualsAndHashCode", "Data", "Value");
+    private static final Set<String> TO_STRING_ANNOS = Set.of("ToString", "Data", "Value");
+
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("lombok-standard-methods");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.prodDecls) {
+        BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
             var d = entry.decl();
-            if (d.kind() != DeclKind.CLASS || !program.isLive(d.key()) || !entry.unit().hasLombok()) continue;
-            var cs = program.classStructuresByKey.get(d.key());
-            if (cs == null) continue;
-
             if (BoilerplateRulesSupport.isJpaEntity(d)
                     || BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
-                continue;
+                return;
             }
+            var needEqHash = cs.hasBoilerplateEquals() && cs.hasBoilerplateHashCode() && !cs.hasAnyLombok(EQ_HASH_ANNOS);
+            var needToString = cs.hasBoilerplateToString() && !cs.hasAnyLombok(TO_STRING_ANNOS);
+            if (!needEqHash && !needToString) return;
 
-            var hasEqHashAnno = cs.lombokAnnotations().contains("EqualsAndHashCode")
-                    || cs.lombokAnnotations().contains("Data")
-                    || cs.lombokAnnotations().contains("Value");
-            var hasToStringAnno = cs.lombokAnnotations().contains("ToString")
-                    || cs.lombokAnnotations().contains("Data")
-                    || cs.lombokAnnotations().contains("Value");
-
-            var needEqHash = cs.hasBoilerplateEquals() && cs.hasBoilerplateHashCode() && !hasEqHashAnno;
-            var needToString = cs.hasBoilerplateToString() && !hasToStringAnno;
-            if (!needEqHash && !needToString) continue;
-
-            var methods = new ArrayList<String>();
-            var annotations = new ArrayList<String>();
+            var methods = new ArrayList<String>(2);
+            var annotations = new ArrayList<String>(2);
             if (needEqHash) {
                 methods.add("`equals`/`hashCode`");
                 annotations.add(cs.extendsObject()
@@ -54,14 +45,12 @@ public final class LombokStandardMethodsRule {
             }
 
             var pos = needEqHash ? cs.equalsPos() : cs.toStringPos();
-            if (pos == null) pos = d.pos();
-
             findings.add(new Finding.Item(
                     rule,
                     d.key(),
                     "hand-written boilerplate " + String.join(" and ", methods) + " in `" + d.fqName()
                             + "` can use Lombok " + String.join(" and ", annotations),
-                    pos,
+                    pos != null ? pos : d.pos(),
                     List.of(
                             "standard field-by-field " + String.join(" and ", methods) + " implementation",
                             "Lombok is present on this unit's annotation processor path"
@@ -72,7 +61,7 @@ public final class LombokStandardMethodsRule {
                             + rule.suppression() + "`",
                     null
             ));
-        }
+        });
         return findings;
     }
 }

@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -18,12 +17,9 @@ public final class LombokUtilityClassRule {
         var rule = Rules.require("lombok-utility-class");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.prodDecls) {
+        BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
+            if (!BoilerplateRulesSupport.isUtilityClassCandidate(program, entry, cs)) return;
             var d = entry.decl();
-            if (d.kind() != DeclKind.CLASS || !program.isLive(d.key())) continue;
-            var cs = program.classStructuresByKey.get(d.key());
-            if (cs == null || !BoilerplateRulesSupport.isUtilityClassCandidate(program, entry, cs)) continue;
-
             var ctorEvidence = cs.constructors().isEmpty()
                     ? "`final` class with 0 `new` instantiations across the build"
                     : "hand-written private no-arg constructor preventing instantiation";
@@ -43,7 +39,7 @@ public final class LombokUtilityClassRule {
                             + rule.suppression() + "`",
                     null
             ));
-        }
+        });
         return findings;
     }
 }

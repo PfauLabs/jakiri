@@ -4,7 +4,6 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.BoilerplateRulesSupport.DataClassKind;
-import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -19,21 +18,16 @@ public final class LombokDataClassRule {
         var rule = Rules.require("lombok-data-class");
         var findings = new ArrayList<Finding.Item>();
 
-        for (var entry : program.prodDecls) {
-            var d = entry.decl();
-            if (d.kind() != DeclKind.CLASS || !program.isLive(d.key()) || !entry.unit().hasLombok()) continue;
-            var cs = program.classStructuresByKey.get(d.key());
-            if (cs == null) continue;
-
+        BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
             var kind = BoilerplateRulesSupport.classifyDataClass(program, entry, cs);
-            if (kind == DataClassKind.NONE) continue;
+            if (kind == DataClassKind.NONE) return;
 
+            var d = entry.decl();
             var ann = kind == DataClassKind.VALUE ? "@Value" : "@Data";
             var styleNote = BoilerplateRulesSupport.accessorStyleNote(cs.accessors());
             var superNote = cs.extendsObject() ? "" : " (and add `@EqualsAndHashCode(callSuper = true)` or `false` as appropriate)";
-            var desc = kind == DataClassKind.VALUE
-                    ? "immutable data-carrier class `" + d.fqName() + "` can use Lombok `@Value`"
-                    : "mutable data-carrier class `" + d.fqName() + "` can use Lombok `@Data`";
+            var desc = (kind == DataClassKind.VALUE ? "immutable" : "mutable")
+                    + " data-carrier class `" + d.fqName() + "` can use Lombok `" + ann + "`";
 
             findings.add(new Finding.Item(
                     rule,
@@ -51,7 +45,7 @@ public final class LombokDataClassRule {
                             + rule.suppression() + "`",
                     null
             ));
-        }
+        });
         return findings;
     }
 }
