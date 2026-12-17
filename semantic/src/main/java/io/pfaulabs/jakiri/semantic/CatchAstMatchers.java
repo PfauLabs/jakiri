@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -191,51 +190,32 @@ final class CatchAstMatchers {
     }
 
     private static boolean containsCleanupCall(BlockTree block) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 var sel = node.getMethodSelect();
                 if (sel instanceof MemberSelectTree ms) {
-                    var name = ms.getIdentifier();
-                    var lower = name.toString().toLowerCase(Locale.ROOT);
-                    if (CLEANUP_MEMBER_METHODS.contains(lower)
-                            || lower.endsWith("deleteifexists")
-                            || lower.endsWith("deletequietly")
-                            || lower.endsWith("deletedirectory")) {
-                        found[0] = true;
-                        return null;
+                    var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
+                    if (CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower)) {
+                        return markFound();
                     }
-                } else if (sel instanceof IdentifierTree id) {
-                    var lower = id.getName().toString().toLowerCase(Locale.ROOT);
-                    if (lower.endsWith("deleteifexists")
-                            || lower.endsWith("deletequietly")
-                            || lower.endsWith("deletedirectory")) {
-                        found[0] = true;
-                        return null;
-                    }
+                } else if (sel instanceof IdentifierTree id
+                        && isDeleteMethodName(id.getName().toString().toLowerCase(Locale.ROOT))) {
+                    return markFound();
                 }
                 return super.visitMethodInvocation(node, p);
             }
-        }.scan(block, null);
-        return found[0];
+        }.matches(block);
+    }
+
+    private static boolean isDeleteMethodName(String lower) {
+        return lower.endsWith("deleteifexists")
+                || lower.endsWith("deletequietly")
+                || lower.endsWith("deletedirectory");
     }
 
     static boolean containsInitCause(BlockTree block, String varName) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 if (node.getMethodSelect() instanceof MemberSelectTree ms
@@ -243,13 +223,11 @@ final class CatchAstMatchers {
                         && node.getArguments().size() == 1
                         && node.getArguments().get(0) instanceof IdentifierTree id
                         && id.getName().contentEquals(varName)) {
-                    found[0] = true;
-                    return null;
+                    return markFound();
                 }
                 return super.visitMethodInvocation(node, p);
             }
-        }.scan(block, null);
-        return found[0];
+        }.matches(block);
     }
 
     static boolean referencesIdent(Tree tree, String varName) {
@@ -277,23 +255,12 @@ final class CatchAstMatchers {
     }
 
     static boolean referencesAnyIdent(Tree tree, Set<String> names) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (names.contains(node.getName().toString())) {
-                    found[0] = true;
-                }
-                return null;
+                return names.contains(node.getName().toString()) ? markFound() : null;
             }
-        }.scan(tree, null);
-        return found[0];
+        }.matches(tree);
     }
 
     static boolean argsUseExceptionText(List<? extends ExpressionTree> args, String varName) {
@@ -330,49 +297,31 @@ final class CatchAstMatchers {
     }
 
     private static boolean mentionsInterrupt(BlockTree block) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
-                if (node.getName().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
-                    found[0] = true;
-                }
-                return null;
+                return containsInterrupt(node.getName()) ? markFound() : null;
             }
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                if (node.getIdentifier().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
-                    found[0] = true;
-                    return null;
-                }
-                return super.visitMemberSelect(node, p);
+                return containsInterrupt(node.getIdentifier()) ? markFound() : super.visitMemberSelect(node, p);
             }
 
             @Override
             public Void visitVariable(VariableTree node, Void p) {
-                if (node.getName().toString().toLowerCase(Locale.ROOT).contains("interrupt")) {
-                    found[0] = true;
-                    return null;
-                }
-                return super.visitVariable(node, p);
+                return containsInterrupt(node.getName()) ? markFound() : super.visitVariable(node, p);
             }
 
             @Override
             public Void visitLiteral(LiteralTree node, Void p) {
-                if (node.getValue() instanceof String s && s.toLowerCase(Locale.ROOT).contains("interrupt")) {
-                    found[0] = true;
-                }
-                return null;
+                return node.getValue() instanceof String s && containsInterrupt(s) ? markFound() : null;
             }
-        }.scan(block, null);
-        return found[0];
+        }.matches(block);
+    }
+
+    private static boolean containsInterrupt(CharSequence text) {
+        return text.toString().toLowerCase(Locale.ROOT).contains("interrupt");
     }
 
     static boolean isCloneMethodCatch(TreePath catchPath, List<String> caughtTypes) {
@@ -443,26 +392,17 @@ final class CatchAstMatchers {
     }
 
     static boolean passesExceptionObjectToCall(ExpressionTree expr, Set<String> causeVars) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 for (var arg : node.getArguments()) {
                     if (isExceptionRef(arg, causeVars)) {
-                        found[0] = true;
-                        return null;
+                        return markFound();
                     }
                 }
                 return super.visitMethodInvocation(node, p);
             }
-        }.scan(expr, null);
-        return found[0];
+        }.matches(expr);
     }
 
     static boolean isThreadInterruptCall(ExpressionTree expr) {
@@ -478,24 +418,12 @@ final class CatchAstMatchers {
     }
 
     private static boolean containsThreadInterrupt(StatementTree st) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                if (isThreadInterruptCall(node)) {
-                    found[0] = true;
-                    return null;
-                }
-                return super.visitMethodInvocation(node, p);
+                return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, p);
             }
-        }.scan(st, null);
-        return found[0];
+        }.matches(st);
     }
 
     private static boolean isLoggerName(String name) {

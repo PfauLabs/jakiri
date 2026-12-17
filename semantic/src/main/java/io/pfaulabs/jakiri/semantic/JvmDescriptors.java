@@ -62,26 +62,18 @@ class JvmDescriptors {
             }
             var c = desc.charAt(i++);
             String base;
-            switch (c) {
-                case 'B' -> base = "byte";
-                case 'C' -> base = "char";
-                case 'D' -> base = "double";
-                case 'F' -> base = "float";
-                case 'I' -> base = "int";
-                case 'J' -> base = "long";
-                case 'S' -> base = "short";
-                case 'Z' -> base = "boolean";
-                case 'L' -> {
-                    var semi = desc.indexOf(';', i);
-                    if (semi <= i) {
-                        return null;
-                    }
-                    var internal = desc.substring(i, semi);
-                    i = semi + 1;
-                    refs.add(internal);
-                    base = internalToFqName(internal);
+            if (c == 'L') {
+                var semi = desc.indexOf(';', i);
+                if (semi <= i) {
+                    return null;
                 }
-                default -> {
+                var internal = desc.substring(i, semi);
+                i = semi + 1;
+                refs.add(internal);
+                base = internalToFqName(internal);
+            } else {
+                base = primitiveTypeName(c);
+                if (base == null) {
                     return null;
                 }
             }
@@ -119,5 +111,19 @@ class JvmDescriptors {
             }
         }
         return new MethodDescriptor(params.toString(), refs, returnInternal);
+    }
+
+    private static String primitiveTypeName(char code) {
+        return switch (code) {
+            case 'B' -> "byte";
+            case 'C' -> "char";
+            case 'D' -> "double";
+            case 'F' -> "float";
+            case 'I' -> "int";
+            case 'J' -> "long";
+            case 'S' -> "short";
+            case 'Z' -> "boolean";
+            default -> null;
+        };
     }
 }

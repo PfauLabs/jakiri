@@ -131,6 +131,20 @@ final class UnitCache {
         }
         var md = sha256();
         var h = new HashWriter(md);
+        hashUnitMetadata(unit, needBytecode, fullApMode, h);
+        hashSources(sources, h);
+        if (!hashPathEntries(unit.classpath(), true, fileMetaCache, h)) {
+            return null;
+        }
+        // Skip cache if any existing annotation-processor path entry is a directory
+        if (!hashPathEntries(unit.annotationProcessorPath(), false, fileMetaCache, h)) {
+            return null;
+        }
+        hashUpstreamAbis(upstreamAbis, h);
+        return HexFormat.of().formatHex(md.digest());
+    }
+
+    private static void hashUnitMetadata(UnitModel unit, boolean needBytecode, boolean fullApMode, HashWriter h) {
         h.writeInt(CACHE_FORMAT_VERSION);
         h.writeString(Runtime.version().toString());
         h.writeString(unit.unitId());
@@ -145,32 +159,42 @@ final class UnitCache {
         h.writeNullableString(unit.targetCompatibility());
         h.writeNullableString(unit.encoding());
         h.writeInt(unit.compilerArgs().size());
-        for (String arg : unit.compilerArgs()) {
+        for (var arg : unit.compilerArgs()) {
             h.writeString(arg);
         }
+    }
 
-        // Sources sorted by relPath (defensive sort)
+    private static void hashSources(List<SourceInput> sources, HashWriter h) {
         var sortedSources = new ArrayList<>(sources);
         sortedSources.sort(Comparator.comparing(SourceInput::relPath));
         h.writeInt(sortedSources.size());
-        for (SourceInput src : sortedSources) {
+        for (var src : sortedSources) {
             h.writeString(src.relPath());
             h.writeBoolean(src.generated());
             h.writeBytes(sha256Bytes(src.content().getBytes(StandardCharsets.UTF_8)));
         }
+    }
 
-        // External classpath entries
-        h.writeInt(unit.classpath().size());
-        for (Path p : unit.classpath()) {
-            Path abs = p.toAbsolutePath().normalize();
+    private static boolean hashPathEntries(
+            List<Path> paths,
+            boolean allowDirectories,
+            ConcurrentHashMap<Path, FileMeta> fileMetaCache,
+            HashWriter h
+    ) {
+        h.writeInt(paths.size());
+        for (var p : paths) {
+            var abs = p.toAbsolutePath().normalize();
             h.writeString(abs.toString());
-            FileMeta meta = statCached(abs, fileMetaCache);
+            var meta = statCached(abs, fileMetaCache);
             if (!meta.exists()) {
                 h.writeByte((byte) 0);
             } else if (meta.isDirectory()) {
+                if (!allowDirectories) {
+                    return false;
+                }
                 h.writeByte((byte) 2);
                 if (!hashClasspathDir(abs, h)) {
-                    return null;
+                    return false;
                 }
             } else {
                 h.writeByte((byte) 1);
@@ -178,26 +202,11 @@ final class UnitCache {
                 h.writeLong(meta.lastModifiedMillis());
             }
         }
+        return true;
+    }
 
-        // Annotation processor path entries (skip cache if any existing entry is a directory)
-        h.writeInt(unit.annotationProcessorPath().size());
-        for (Path p : unit.annotationProcessorPath()) {
-            Path abs = p.toAbsolutePath().normalize();
-            h.writeString(abs.toString());
-            FileMeta meta = statCached(abs, fileMetaCache);
-            if (!meta.exists()) {
-                h.writeByte((byte) 0);
-            } else if (meta.isDirectory()) {
-                return null;
-            } else {
-                h.writeByte((byte) 1);
-                h.writeLong(meta.size());
-                h.writeLong(meta.lastModifiedMillis());
-            }
-        }
-
-        // Transitive upstream units sorted by unitId
-        Map<String, String> sortedAbis = upstreamAbis instanceof TreeMap<String, String> tm
+    private static void hashUpstreamAbis(Map<String, String> upstreamAbis, HashWriter h) {
+        var sortedAbis = upstreamAbis instanceof TreeMap<String, String> tm
                 ? tm
                 : new TreeMap<>(upstreamAbis);
         h.writeInt(sortedAbis.size());
@@ -205,8 +214,6 @@ final class UnitCache {
             h.writeString(e.getKey());
             h.writeString(e.getValue());
         }
-
-        return HexFormat.of().formatHex(md.digest());
     }
 
     private static boolean hashClasspathDir(Path dir, HashWriter h) {

@@ -130,24 +130,8 @@ class BytecodeRefScanner {
                         }
                     }
                 }
-                case ConstantPool.TAG_INVOKE_DYNAMIC -> {
-                    var nat = cp.dynamicNameAndType(i);
-                    if (nat != null) {
-                        var parsed = JvmDescriptors.parseMethodDescriptor(nat.descriptor());
-                        if (parsed != null) {
-                            acc.recordTypes(parsed.referencedInternals(), thisPkg);
-                            var ret = parsed.returnInternal();
-                            if (ret != null
-                                    && !"makeConcatWithConstants".equals(nat.name())
-                                    && !"java/lang/String".equals(ret)
-                                    && !IGNORED_SUPER_INTERNALS.contains(ret)) {
-                                acc.implementorsBySuperFq
-                                        .computeIfAbsent(JvmDescriptors.internalToFqName(ret), k -> new TreeSet<>())
-                                        .add("<bytecode-lambda>@" + thisFq);
-                            }
-                        }
-                    }
-                }
+                case ConstantPool.TAG_INVOKE_DYNAMIC ->
+                        recordInvokeDynamic(cp.dynamicNameAndType(i), thisFq, thisPkg, acc);
                 case ConstantPool.TAG_DYNAMIC -> {
                     var nat = cp.dynamicNameAndType(i);
                     if (nat != null) {
@@ -157,6 +141,26 @@ class BytecodeRefScanner {
                 default -> {
                 }
             }
+        }
+    }
+
+    private void recordInvokeDynamic(JvmClassFile.NameAndType nat, String thisFq, String thisPkg, Accumulator acc) {
+        if (nat == null) {
+            return;
+        }
+        var parsed = JvmDescriptors.parseMethodDescriptor(nat.descriptor());
+        if (parsed == null) {
+            return;
+        }
+        acc.recordTypes(parsed.referencedInternals(), thisPkg);
+        var ret = parsed.returnInternal();
+        if (ret != null
+                && !"makeConcatWithConstants".equals(nat.name())
+                && !"java/lang/String".equals(ret)
+                && !IGNORED_SUPER_INTERNALS.contains(ret)) {
+            acc.implementorsBySuperFq
+                    .computeIfAbsent(JvmDescriptors.internalToFqName(ret), k -> new TreeSet<>())
+                    .add("<bytecode-lambda>@" + thisFq);
         }
     }
 

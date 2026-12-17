@@ -371,12 +371,12 @@ public final class Json {
 
         private String parseString() {
             pos++; // '"'
-            int len = s.length();
-            int start = pos;
+            var len = s.length();
+            var start = pos;
             while (pos < len) {
-                char c = s.charAt(pos);
+                var c = s.charAt(pos);
                 if (c == '"') {
-                    String result = s.substring(start, pos);
+                    var result = s.substring(start, pos);
                     pos++;
                     return result;
                 }
@@ -391,37 +391,15 @@ public final class Json {
             if (pos >= len) {
                 throw new IllegalArgumentException("Unterminated JSON string");
             }
-            StringBuilder sb = new StringBuilder(pos - start + 16);
+            var sb = new StringBuilder(pos - start + 16);
             sb.append(s, start, pos);
             while (pos < len) {
-                char c = s.charAt(pos++);
+                var c = s.charAt(pos++);
                 if (c == '"') {
                     return sb.toString();
                 }
                 if (c == '\\') {
-                    if (pos >= len) {
-                        throw new IllegalArgumentException("Unterminated escape in JSON string");
-                    }
-                    char esc = s.charAt(pos++);
-                    switch (esc) {
-                        case '"' -> sb.append('"');
-                        case '\\' -> sb.append('\\');
-                        case '/' -> sb.append('/');
-                        case 'b' -> sb.append('\b');
-                        case 'f' -> sb.append('\f');
-                        case 'n' -> sb.append('\n');
-                        case 'r' -> sb.append('\r');
-                        case 't' -> sb.append('\t');
-                        case 'u' -> {
-                            if (pos + 4 > len) {
-                                throw new IllegalArgumentException("Incomplete unicode escape");
-                            }
-                            String hex = s.substring(pos, pos + 4);
-                            sb.append((char) Integer.parseInt(hex, 16));
-                            pos += 4;
-                        }
-                        default -> throw new IllegalArgumentException("Invalid JSON escape '\\" + esc + "'");
-                    }
+                    appendEscape(sb, len);
                 } else if (c < 0x20) {
                     throw new IllegalArgumentException("Unescaped control char in JSON string");
                 } else {
@@ -429,6 +407,31 @@ public final class Json {
                 }
             }
             throw new IllegalArgumentException("Unterminated JSON string");
+        }
+
+        private void appendEscape(StringBuilder sb, int len) {
+            if (pos >= len) {
+                throw new IllegalArgumentException("Unterminated escape in JSON string");
+            }
+            var esc = s.charAt(pos++);
+            switch (esc) {
+                case '"' -> sb.append('"');
+                case '\\' -> sb.append('\\');
+                case '/' -> sb.append('/');
+                case 'b' -> sb.append('\b');
+                case 'f' -> sb.append('\f');
+                case 'n' -> sb.append('\n');
+                case 'r' -> sb.append('\r');
+                case 't' -> sb.append('\t');
+                case 'u' -> {
+                    if (pos + 4 > len) {
+                        throw new IllegalArgumentException("Incomplete unicode escape");
+                    }
+                    sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                    pos += 4;
+                }
+                default -> throw new IllegalArgumentException("Invalid JSON escape '\\" + esc + "'");
+            }
         }
 
         private Num parseNumber() {

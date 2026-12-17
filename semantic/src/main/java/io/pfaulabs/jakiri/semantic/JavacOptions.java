@@ -137,6 +137,8 @@ final class JavacOptions {
             int effectiveLanguageLevel
     ) {}
 
+    private record ApSelection(boolean hasProcessorPath, boolean apFiltered) {}
+
     static List<SourceEntry> applyOverlayToBaseline(
             Path rootDir,
             UnitModel unit,
@@ -147,29 +149,9 @@ final class JavacOptions {
         if (normOverrides.isEmpty() && normDeleted.isEmpty()) {
             return base;
         }
-        boolean anyChanged = false;
-        for (var se : base) {
-            if (normDeleted.contains(se.path()) || normOverrides.containsKey(se.path())) {
-                anyChanged = true;
-                break;
-            }
-        }
-        var extraEntries = new TreeMap<Path, Boolean>();
-        if (!normOverrides.isEmpty()) {
-            for (Path overridePath : normOverrides.keySet()) {
-                if (normDeleted.contains(overridePath) || !overridePath.getFileName().toString().endsWith(".java")) {
-                    continue;
-                }
-                if (containsPath(base, overridePath)) {
-                    continue;
-                }
-                Boolean gen = belongsToUnitDirs(unit, overridePath);
-                if (gen != null) {
-                    extraEntries.put(overridePath, gen);
-                    anyChanged = true;
-                }
-            }
-        }
+        var extraEntries = findNewOverlayEntries(unit, base, normOverrides, normDeleted);
+        var anyChanged = !extraEntries.isEmpty() || base.stream()
+                .anyMatch(se -> normDeleted.contains(se.path()) || normOverrides.containsKey(se.path()));
         if (!anyChanged) {
             return base;
         }
@@ -180,8 +162,8 @@ final class JavacOptions {
                 continue;
             }
             if (normOverrides.containsKey(se.path())) {
-                String content = normalizeContent(normOverrides.get(se.path()));
-                JavaFileObject jfo = InMemoryFileManager.inMemorySource(se.path().toUri(), content);
+                var content = normalizeContent(normOverrides.get(se.path()));
+                var jfo = InMemoryFileManager.inMemorySource(se.path().toUri(), content);
                 result.add(new SourceEntry(se.path(), se.relPath(), content, se.generated(), jfo));
             } else {
                 result.add(se);
@@ -189,15 +171,36 @@ final class JavacOptions {
         }
         if (!extraEntries.isEmpty()) {
             for (var e : extraEntries.entrySet()) {
-                Path abs = e.getKey();
-                String content = normalizeContent(normOverrides.get(abs));
-                String rel = relativePath(rootDir, abs);
-                JavaFileObject jfo = InMemoryFileManager.inMemorySource(abs.toUri(), content);
+                var abs = e.getKey();
+                var content = normalizeContent(normOverrides.get(abs));
+                var rel = relativePath(rootDir, abs);
+                var jfo = InMemoryFileManager.inMemorySource(abs.toUri(), content);
                 result.add(new SourceEntry(abs, rel, content, e.getValue(), jfo));
             }
             result.sort(Comparator.comparing(SourceEntry::path));
         }
         return result;
+    }
+
+    private static Map<Path, Boolean> findNewOverlayEntries(
+            UnitModel unit,
+            List<SourceEntry> base,
+            Map<Path, String> normOverrides,
+            Set<Path> normDeleted
+    ) {
+        var extraEntries = new TreeMap<Path, Boolean>();
+        for (var overridePath : normOverrides.keySet()) {
+            if (normDeleted.contains(overridePath)
+                    || !overridePath.getFileName().toString().endsWith(".java")
+                    || containsPath(base, overridePath)) {
+                continue;
+            }
+            var gen = belongsToUnitDirs(unit, overridePath);
+            if (gen != null) {
+                extraEntries.put(overridePath, gen);
+            }
+        }
+        return extraEntries;
     }
 
     private static boolean containsPath(List<SourceEntry> entries, Path target) {
@@ -299,7 +302,14 @@ final class JavacOptions {
         opts.add(unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding());
         opts.add("-Xlint:none");
 
-        Integer releaseFlag = null;
+        var releaseFlag = appendReleaseOption(unit, opts, notes);
+        var hasClasspath = appendClasspathOption(unit, unitHasModuleInfo, upstreamClassDirs, runCaches, opts);
+        var ap = appendAnnotationProcessorOptions(unit, runCaches, forceFullAp, opts);
+        var canPool = appendFilteredCompilerArgs(unit, !unitHasModuleInfo, opts);
+        return new CompilerOptions(opts, releaseFlag, hasClasspath, ap.hasProcessorPath(), ap.apFiltered(), canPool);
+    }
+
+    private static Integer appendReleaseOption(UnitModel unit, List<String> opts, List<String> notes) {
         var release = unit.release();
         if (release != null) {
             if (release < 8) {
@@ -310,22 +320,32 @@ final class JavacOptions {
                         + " but jakiri runs on Java " + HOST_JAVA_FEATURE + "; analyzing with --release " + HOST_JAVA_FEATURE);
                 release = HOST_JAVA_FEATURE;
             }
-            releaseFlag = release;
             opts.add("--release");
             opts.add(Integer.toString(release));
-        } else if (unit.sourceCompatibility() != null && !unit.sourceCompatibility().isBlank()) {
+            return release;
+        }
+        if (unit.sourceCompatibility() != null && !unit.sourceCompatibility().isBlank()) {
             var parsed = parseJavaVersion(unit.sourceCompatibility());
             if (parsed != null && parsed >= 8 && parsed <= HOST_JAVA_FEATURE) {
                 var hasAddExports = unit.compilerArgs().stream()
                         .anyMatch(a -> a.startsWith("--add-exports") || a.startsWith("--add-opens"));
                 if (!hasAddExports) {
-                    releaseFlag = parsed;
                     opts.add("--release");
                     opts.add(Integer.toString(parsed));
+                    return parsed;
                 }
             }
         }
+        return null;
+    }
 
+    private static boolean appendClasspathOption(
+            UnitModel unit,
+            boolean unitHasModuleInfo,
+            List<Path> upstreamClassDirs,
+            RunCaches runCaches,
+            List<String> opts
+    ) {
         var cp = new ArrayList<String>();
         if (unitHasModuleInfo) {
             for (var dir : upstreamClassDirs) {
@@ -339,18 +359,26 @@ final class JavacOptions {
                 cp.add(p.toString());
             }
         }
-        boolean hasClasspath = !cp.isEmpty();
-        if (hasClasspath) {
-            opts.add(unitHasModuleInfo ? "--module-path" : "-classpath");
-            opts.add(String.join(File.pathSeparator, cp));
+        if (cp.isEmpty()) {
+            return false;
         }
+        opts.add(unitHasModuleInfo ? "--module-path" : "-classpath");
+        opts.add(String.join(File.pathSeparator, cp));
+        return true;
+    }
 
+    private static ApSelection appendAnnotationProcessorOptions(
+            UnitModel unit,
+            RunCaches runCaches,
+            boolean forceFullAp,
+            List<String> opts
+    ) {
         // Smart annotation processing selection + metadata-only AP fast path.
         var existingApPaths = new ArrayList<Path>();
         var existingApStrings = new ArrayList<String>();
-        boolean anyApDir = false;
-        for (Path p : unit.annotationProcessorPath()) {
-            FileMeta meta = runCaches.stat(p);
+        var anyApDir = false;
+        for (var p : unit.annotationProcessorPath()) {
+            var meta = runCaches.stat(p);
             if (meta.exists()) {
                 existingApPaths.add(p);
                 existingApStrings.add(p.toString());
@@ -359,49 +387,31 @@ final class JavacOptions {
                 }
             }
         }
+        if (existingApPaths.isEmpty()) {
+            opts.add("-proc:none");
+            return new ApSelection(false, false);
+        }
 
-        boolean userSpecifiesProc = hasExplicitProcessorArgs(unit.compilerArgs());
-        boolean hasProcessorPath = false;
-        boolean apFiltered = false;
+        var hasProcessorPath = false;
+        var apFiltered = false;
         List<String> filteredProcessors = null;
 
-        if (!existingApPaths.isEmpty()) {
-            if (anyApDir || userSpecifiesProc) {
+        if (anyApDir || hasExplicitProcessorArgs(unit.compilerArgs())) {
+            hasProcessorPath = true;
+        } else {
+            var allProcessors = collectDeclaredProcessors(existingApPaths, runCaches);
+            if (allProcessors == null || (forceFullAp && !allProcessors.isEmpty())) {
                 hasProcessorPath = true;
-            } else {
-                var allProcessors = new ArrayList<String>();
-                var seen = new TreeSet<String>();
-                boolean unreadableJar = false;
-                for (Path jar : existingApPaths) {
-                    List<String> declared = runCaches.readApServices(jar);
-                    if (declared == UNREADABLE_AP_JAR) {
-                        unreadableJar = true;
-                        break;
-                    }
-                    for (String proc : declared) {
-                        if (seen.add(proc)) {
-                            allProcessors.add(proc);
-                        }
-                    }
-                }
-                if (unreadableJar || (forceFullAp && !allProcessors.isEmpty())) {
+            } else if (!allProcessors.isEmpty()) {
+                var remaining = allProcessors.stream().filter(proc -> !isMetadataOnlyProcessor(proc)).toList();
+                if (remaining.size() == allProcessors.size()) {
                     hasProcessorPath = true;
-                } else if (!allProcessors.isEmpty()) {
-                    var remaining = new ArrayList<String>(allProcessors.size());
-                    for (String proc : allProcessors) {
-                        if (!isMetadataOnlyProcessor(proc)) {
-                            remaining.add(proc);
-                        }
-                    }
-                    if (remaining.size() == allProcessors.size()) {
-                        hasProcessorPath = true;
-                    } else if (remaining.isEmpty()) {
-                        apFiltered = true;
-                    } else {
-                        hasProcessorPath = true;
-                        apFiltered = true;
-                        filteredProcessors = remaining;
-                    }
+                } else if (remaining.isEmpty()) {
+                    apFiltered = true;
+                } else {
+                    hasProcessorPath = true;
+                    apFiltered = true;
+                    filteredProcessors = remaining;
                 }
             }
         }
@@ -417,9 +427,29 @@ final class JavacOptions {
         } else {
             opts.add("-proc:none");
         }
+        return new ApSelection(hasProcessorPath, apFiltered);
+    }
 
-        boolean canPool = !unitHasModuleInfo;
-        for (String arg : unit.compilerArgs()) {
+    /** Returns {@code null} if any AP jar could not be inspected. */
+    private static List<String> collectDeclaredProcessors(List<Path> apJars, RunCaches runCaches) {
+        var allProcessors = new ArrayList<String>();
+        var seen = new TreeSet<String>();
+        for (var jar : apJars) {
+            var declared = runCaches.readApServices(jar);
+            if (declared == UNREADABLE_AP_JAR) {
+                return null;
+            }
+            for (var proc : declared) {
+                if (seen.add(proc)) {
+                    allProcessors.add(proc);
+                }
+            }
+        }
+        return allProcessors;
+    }
+
+    private static boolean appendFilteredCompilerArgs(UnitModel unit, boolean canPool, List<String> opts) {
+        for (var arg : unit.compilerArgs()) {
             if (!arg.equals("-Werror") && !arg.startsWith("-Xlint")) {
                 opts.add(arg);
                 if (canPool && isFileManagerMutatingArg(arg)) {
@@ -427,7 +457,7 @@ final class JavacOptions {
                 }
             }
         }
-        return new CompilerOptions(opts, releaseFlag, hasClasspath, hasProcessorPath, apFiltered, canPool);
+        return canPool;
     }
 
     private static boolean hasExplicitProcessorArgs(List<String> compilerArgs) {

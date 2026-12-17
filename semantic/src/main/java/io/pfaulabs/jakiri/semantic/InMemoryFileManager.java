@@ -22,6 +22,9 @@ import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.experimental.Accessors;
 
 /**
  * In-memory {@link javax.tools.JavaFileManager} that keeps compiled {@code .class} outputs and
@@ -53,6 +56,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
         private final Map<String, List<JavaFileObject>> byPackage;
         private final TreeMap<String, List<JavaFileObject>> sortedByPackage;
+        @Getter(AccessLevel.PACKAGE)
+        @Accessors(fluent = true)
         private final Map<String, byte[]> rawClasses;
 
         private UnitIndex(Map<String, byte[]> classes) {
@@ -65,16 +70,16 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             var sortedRaw = new TreeMap<String, byte[]>(classes);
             var grouped = new TreeMap<String, List<JavaFileObject>>();
             for (var e : sortedRaw.entrySet()) {
-                String binaryName = e.getKey();
-                int lastDot = binaryName.lastIndexOf('.');
-                String pkg = lastDot >= 0 ? binaryName.substring(0, lastDot) : "";
+                var binaryName = e.getKey();
+                var lastDot = binaryName.lastIndexOf('.');
+                var pkg = lastDot >= 0 ? binaryName.substring(0, lastDot) : "";
                 grouped.computeIfAbsent(pkg, k -> new ArrayList<>())
                         .add(new ReadOnlyClassFile(binaryName, e.getValue()));
             }
             var sortedImmutable = new TreeMap<String, List<JavaFileObject>>();
             var hashed = new HashMap<String, List<JavaFileObject>>(Math.max(16, grouped.size() * 2));
             for (var e : grouped.entrySet()) {
-                List<JavaFileObject> immutableList = List.copyOf(e.getValue());
+                var immutableList = List.copyOf(e.getValue());
                 sortedImmutable.put(e.getKey(), immutableList);
                 hashed.put(e.getKey(), immutableList);
             }
@@ -90,15 +95,11 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         boolean isEmpty() {
             return rawClasses.isEmpty();
         }
-
-        Map<String, byte[]> rawClasses() {
-            return rawClasses;
-        }
     }
 
     Map<String, byte[]> compiledClasses() {
-        Map<String, byte[]> out = new TreeMap<>();
-        for (Map.Entry<String, MemoryClassFile> e : outputClasses.entrySet()) {
+        var out = new TreeMap<String, byte[]>();
+        for (var e : outputClasses.entrySet()) {
             out.put(e.getKey(), e.getValue().bytes());
         }
         return out;
@@ -112,7 +113,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             FileObject sibling
     ) throws IOException {
         if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
-            MemoryClassFile file = new MemoryClassFile(className);
+            var file = new MemoryClassFile(className);
             outputClasses.put(className, file);
             return file;
         }
@@ -129,7 +130,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             String relativeName,
             FileObject sibling
     ) {
-        String path = packageName.isEmpty() ? relativeName : packageName.replace('.', '/') + "/" + relativeName;
+        var path = packageName.isEmpty() ? relativeName : packageName.replace('.', '/') + "/" + relativeName;
         return new MemoryResourceFile(path);
     }
 
@@ -140,60 +141,57 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             Set<JavaFileObject.Kind> kinds,
             boolean recurse
     ) throws IOException {
-        Iterable<JavaFileObject> base = super.list(location, packageName, kinds, recurse);
-        if (location != StandardLocation.CLASS_PATH || !kinds.contains(JavaFileObject.Kind.CLASS)) {
+        var base = super.list(location, packageName, kinds, recurse);
+        if (location != StandardLocation.CLASS_PATH || !kinds.contains(JavaFileObject.Kind.CLASS) || upstream.isEmpty()) {
             return base;
         }
-        if (upstream.isEmpty()) {
-            return base;
-        }
-        List<JavaFileObject> combined = null;
-        if (!recurse) {
-            for (int i = 0, n = upstream.size(); i < n; i++) {
-                List<JavaFileObject> found = upstream.get(i).byPackage.get(packageName);
-                if (found != null) {
-                    if (combined == null) {
-                        combined = new ArrayList<>();
-                    }
-                    combined.addAll(found);
-                }
-            }
-        } else if (packageName.isEmpty()) {
-            for (int i = 0, n = upstream.size(); i < n; i++) {
-                for (List<JavaFileObject> list : upstream.get(i).sortedByPackage.values()) {
-                    if (combined == null) {
-                        combined = new ArrayList<>();
-                    }
-                    combined.addAll(list);
-                }
-            }
-        } else {
-            String prefixStart = packageName + ".";
-            String prefixEnd = packageName + "/";
-            for (int i = 0, n = upstream.size(); i < n; i++) {
-                UnitIndex idx = upstream.get(i);
-                List<JavaFileObject> exact = idx.byPackage.get(packageName);
-                if (exact != null) {
-                    if (combined == null) {
-                        combined = new ArrayList<>();
-                    }
-                    combined.addAll(exact);
-                }
-                for (List<JavaFileObject> sub : idx.sortedByPackage.subMap(prefixStart, true, prefixEnd, false).values()) {
-                    if (combined == null) {
-                        combined = new ArrayList<>();
-                    }
-                    combined.addAll(sub);
-                }
-            }
-        }
+        var combined = collectUpstream(packageName, recurse);
         if (combined == null) {
             return base;
         }
-        for (JavaFileObject f : base) {
+        for (var f : base) {
             combined.add(f);
         }
         return combined;
+    }
+
+    private List<JavaFileObject> collectUpstream(String packageName, boolean recurse) {
+        List<JavaFileObject> combined = null;
+        if (!recurse) {
+            for (var idx : upstream) {
+                combined = appendIfPresent(combined, idx.byPackage.get(packageName));
+            }
+            return combined;
+        }
+        if (packageName.isEmpty()) {
+            for (var idx : upstream) {
+                for (var list : idx.sortedByPackage.values()) {
+                    combined = appendIfPresent(combined, list);
+                }
+            }
+            return combined;
+        }
+        var prefixStart = packageName + ".";
+        var prefixEnd = packageName + "/";
+        for (var idx : upstream) {
+            combined = appendIfPresent(combined, idx.byPackage.get(packageName));
+            for (var sub : idx.sortedByPackage.subMap(prefixStart, true, prefixEnd, false).values()) {
+                combined = appendIfPresent(combined, sub);
+            }
+        }
+        return combined;
+    }
+
+    private static List<JavaFileObject> appendIfPresent(
+            List<JavaFileObject> acc,
+            List<JavaFileObject> items
+    ) {
+        if (items == null) {
+            return acc;
+        }
+        var out = acc != null ? acc : new ArrayList<JavaFileObject>();
+        out.addAll(items);
+        return out;
     }
 
     @Override
@@ -247,16 +245,14 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class MemoryClassFile extends SimpleJavaFileObject {
+        @Getter(AccessLevel.PACKAGE)
+        @Accessors(fluent = true)
         private final String binaryName;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         MemoryClassFile(String binaryName) {
             super(fakeFileUri("classes", binaryName.replace('.', '/') + Kind.CLASS.extension), Kind.CLASS);
             this.binaryName = binaryName;
-        }
-
-        String binaryName() {
-            return binaryName;
         }
 
         byte[] bytes() {
@@ -276,6 +272,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class ReadOnlyClassFile extends SimpleJavaFileObject {
+        @Getter(AccessLevel.PACKAGE)
+        @Accessors(fluent = true)
         private final String binaryName;
         private final byte[] bytes;
 
@@ -283,10 +281,6 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             super(fakeFileUri("upstream", binaryName.replace('.', '/') + Kind.CLASS.extension), Kind.CLASS);
             this.binaryName = binaryName;
             this.bytes = bytes;
-        }
-
-        String binaryName() {
-            return binaryName;
         }
 
         @Override

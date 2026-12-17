@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
-import com.sun.source.util.TreeScanner;
 import io.pfaulabs.jakiri.semantic.Facts.AsyncContext;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallFact;
@@ -186,31 +185,21 @@ final class AsyncAndTimeAnalyzer {
     }
 
     private static boolean containsAssertion(BlockTree body) {
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        return new TreePredicateScanner() {
             @Override
             public Void visitAssert(AssertTree node, Void p) {
-                found[0] = true;
-                return null;
+                return markFound();
             }
 
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 var name = extractSimpleCallName(node).toLowerCase(Locale.ROOT);
                 if (isAssertCallName(name) || name.startsWith("check")) {
-                    found[0] = true;
-                    return null;
+                    return markFound();
                 }
                 return super.visitMethodInvocation(node, p);
             }
-        }.scan(body, null);
-        return found[0];
+        }.matches(body);
     }
 
     private static boolean isInsidePollingLoop(TreePath callPath) {
@@ -257,28 +246,20 @@ final class AsyncAndTimeAnalyzer {
     }
 
     private static boolean containsEarlyExit(StatementTree st) {
-        if (st == null) return false;
-        var found = new boolean[]{false};
-        new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        if (st == null) {
+            return false;
+        }
+        return new TreePredicateScanner() {
             @Override
             public Void visitBreak(BreakTree node, Void p) {
-                found[0] = true;
-                return null;
+                return markFound();
             }
 
             @Override
             public Void visitReturn(ReturnTree node, Void p) {
-                found[0] = true;
-                return null;
+                return markFound();
             }
-        }.scan(st, null);
-        return found[0];
+        }.matches(st);
     }
 
     private static String extractSimpleCallName(MethodInvocationTree mi) {
@@ -363,48 +344,32 @@ final class AsyncAndTimeAnalyzer {
     }
 
     private static boolean argsSpecifyBlockingScheduler(List<? extends ExpressionTree> args) {
-        if (args.isEmpty()) return false;
-        var found = new boolean[]{false};
-        var scanner = new TreeScanner<Void, Void>() {
-            @Override
-            public Void scan(Tree tree, Void p) {
-                if (found[0]) return null;
-                return super.scan(tree, p);
-            }
-
+        if (args.isEmpty()) {
+            return false;
+        }
+        return new TreePredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
                 var name = node.getName();
-                if (name.length() >= 14 && name.toString().contains("boundedElastic")) {
-                    found[0] = true;
-                }
-                return null;
+                return name.length() >= 14 && name.toString().contains("boundedElastic") ? markFound() : null;
             }
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
                 var name = node.getIdentifier();
                 if (name.length() >= 14 && name.toString().contains("boundedElastic")) {
-                    found[0] = true;
-                    return null;
+                    return markFound();
                 }
                 if (name.contentEquals("io") && endsWithName(node.getExpression(), "Schedulers")) {
-                    found[0] = true;
-                    return null;
+                    return markFound();
                 }
                 if (name.contentEquals("getDefaultWorkerPool")
                         && endsWithName(node.getExpression(), "Infrastructure")) {
-                    found[0] = true;
-                    return null;
+                    return markFound();
                 }
                 return super.visitMemberSelect(node, p);
             }
-        };
-        for (var arg : args) {
-            scanner.scan(arg, null);
-            if (found[0]) return true;
-        }
-        return false;
+        }.matchesAny(args);
     }
 
     private static boolean endsWithName(ExpressionTree expr, String name) {
