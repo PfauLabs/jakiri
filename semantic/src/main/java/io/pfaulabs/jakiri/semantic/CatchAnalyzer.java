@@ -390,9 +390,7 @@ final class CatchAnalyzer {
             }
             while (expr instanceof ParenthesizedTree pt) {
                 expr = pt.getExpression();
-                if (exprPath != null) {
-                    exprPath = new TreePath(exprPath, expr);
-                }
+                exprPath = new TreePath(exprPath, expr);
             }
             if (CatchAstMatchers.isFallbackReturn(expr)) {
                 return true;
@@ -401,15 +399,13 @@ final class CatchAnalyzer {
                     && mi.getArguments().size() == 1
                     && isCompletedFutureOrStageCall(mi, exprPath)) {
                 var arg = mi.getArguments().get(0);
-                var argPath = exprPath == null ? null : new TreePath(exprPath, arg);
-                return isFallbackReturn(arg, argPath);
+                return isFallbackReturn(arg, new TreePath(exprPath, arg));
             }
             return false;
         }
 
         private boolean isCompletedFutureOrStageCall(MethodInvocationTree mi, TreePath miPath) {
-            if (miPath != null
-                    && trees.getElement(miPath) instanceof ExecutableElement ee
+            if (trees.getElement(miPath) instanceof ExecutableElement ee
                     && ee.getEnclosingElement() instanceof TypeElement owner) {
                 var method = ee.getSimpleName().toString();
                 return owner.getQualifiedName().contentEquals("java.util.concurrent.CompletableFuture")

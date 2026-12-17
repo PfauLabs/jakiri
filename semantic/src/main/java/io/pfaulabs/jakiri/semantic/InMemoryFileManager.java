@@ -109,7 +109,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return out;
     }
 
-    boolean isUpstreamClass(String binaryName) {
+    private boolean isUpstreamClass(String binaryName) {
         for (var idx : upstream) {
             if (idx.rawClasses().containsKey(binaryName)) {
                 return true;
@@ -180,7 +180,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
                 }
             }
             var container = root != null ? root : classFile.getParent();
-            if (container == null || (jpmsScratch != null && container.startsWith(jpmsScratch))) {
+            if (container == null) {
                 return null;
             }
             return "dir:" + container.toString().replace('\\', '/');

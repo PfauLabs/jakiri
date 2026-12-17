@@ -87,7 +87,7 @@ final class CloneFingerprinter {
     }
 
     private Map<String, String> resolveExternalOrigins(Set<TypeElement> referencedTypes) {
-        if (externalOriginResolver == null || referencedTypes.isEmpty()) {
+        if (referencedTypes.isEmpty()) {
             return Map.of();
         }
         Map<String, String> origins = null;
@@ -165,44 +165,9 @@ final class CloneFingerprinter {
             }
             tokens.append('\n');
             for (var thrown : ee.getThrownTypes()) {
-                collectReferencedTypes(thrown, 0);
-            }
-        }
-
-        private void collectReferencedTypes(TypeMirror mirror, int depth) {
-            if (mirror == null || depth >= MAX_TYPE_DEPTH) {
-                return;
-            }
-            switch (mirror.getKind()) {
-                case ARRAY -> collectReferencedTypes(((ArrayType) mirror).getComponentType(), depth + 1);
-                case DECLARED -> {
-                    var dt = (DeclaredType) mirror;
-                    if (dt.asElement() instanceof TypeElement te) {
-                        referencedTypes.add(te);
-                    }
-                    if (dt.getEnclosingType() instanceof DeclaredType enc) {
-                        collectReferencedTypes(enc, depth + 1);
-                    }
-                    for (var arg : dt.getTypeArguments()) {
-                        collectReferencedTypes(arg, depth + 1);
-                    }
+                if (thrown instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+                    referencedTypes.add(te);
                 }
-                case WILDCARD -> {
-                    var wt = (WildcardType) mirror;
-                    collectReferencedTypes(wt.getExtendsBound(), depth + 1);
-                    collectReferencedTypes(wt.getSuperBound(), depth + 1);
-                }
-                case INTERSECTION -> {
-                    for (var b : ((IntersectionType) mirror).getBounds()) {
-                        collectReferencedTypes(b, depth + 1);
-                    }
-                }
-                case UNION -> {
-                    for (var alt : ((UnionType) mirror).getAlternatives()) {
-                        collectReferencedTypes(alt, depth + 1);
-                    }
-                }
-                default -> {}
             }
         }
 

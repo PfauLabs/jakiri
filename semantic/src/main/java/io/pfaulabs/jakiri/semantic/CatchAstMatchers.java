@@ -331,15 +331,12 @@ final class CatchAstMatchers {
         if (expr == null || expr.getKind() == Tree.Kind.NULL_LITERAL) {
             return true;
         }
-        if (expr instanceof ParenthesizedTree pt) {
-            return isFallbackReturn(pt.getExpression());
-        }
         if (expr instanceof LiteralTree lt) {
             var v = lt.getValue();
             return Boolean.FALSE.equals(v) || Integer.valueOf(0).equals(v)
                     || Long.valueOf(0L).equals(v) || "".equals(v);
         }
-        return isEmptyCollectionOrOptionalFactory(expr) || MethodBodyAnalyzer.isTrivialStubReturn(expr);
+        return isEmptyCollectionOrOptionalFactory(expr);
     }
 
     static boolean isCompletedFutureOrStageCallAst(MethodInvocationTree mi) {
@@ -353,7 +350,7 @@ final class CatchAstMatchers {
         return "CompletableFuture".equals(immediateReceiverName(ms.getExpression()));
     }
 
-    private static boolean isEmptyCollectionOrOptionalFactory(ExpressionTree expr) {
+    static boolean isEmptyCollectionOrOptionalFactory(ExpressionTree expr) {
         if (!(expr instanceof MethodInvocationTree mi)
                 || !mi.getArguments().isEmpty()
                 || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
@@ -618,7 +615,6 @@ final class CatchAstMatchers {
                 || m.startsWith("notify")
                 || m.startsWith("alert")
                 || m.startsWith("warn")
-                || m.startsWith("fail")
                 || m.startsWith("reject")
                 || m.startsWith("abort")
                 || m.startsWith("deny")

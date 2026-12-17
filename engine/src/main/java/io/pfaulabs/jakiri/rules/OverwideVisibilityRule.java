@@ -232,16 +232,16 @@ public final class OverwideVisibilityRule {
         if (d.isOverride() || d.isNative() || (d.kind() == DeclKind.METHOD && d.isAbstract())) {
             return true;
         }
-        if (d.kind() == DeclKind.METHOD) {
-            if (Program.isStandardObjectOrSerializationMethod(d)) return true;
-            if (hasNonInertAnnotation(program, d)) return true;
-        }
-        if (d.kind() == DeclKind.FIELD
-                && (program.hasReflectiveSerializer(entry.unit()) || hasNonInertAnnotation(program, d))) {
+        if (hasNonInertAnnotation(program, d)) {
             return true;
         }
-        if (Program.isTypeDecl(d.kind())
-                && (hasNonInertAnnotation(program, d) || isReflectivelyInstantiatedClass(program, d))) {
+        if (d.kind() == DeclKind.METHOD && Program.isStandardObjectOrSerializationMethod(d)) {
+            return true;
+        }
+        if (d.kind() == DeclKind.FIELD && program.hasReflectiveSerializer(entry.unit())) {
+            return true;
+        }
+        if (Program.isTypeDecl(d.kind()) && isReflectivelyInstantiatedClass(program, d)) {
             return true;
         }
         if (d.ownerKey() != null) {
@@ -254,7 +254,6 @@ public final class OverwideVisibilityRule {
                 }
                 if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
                         || program.hasReflectiveSerializer(entry.unit())
-                        || hasNonInertAnnotation(program, d)
                         || hasNonInertAnnotation(program, owner.decl())
                         || isReflectivelyInstantiatedClass(program, owner.decl()))) {
                     return true;
@@ -429,7 +428,7 @@ public final class OverwideVisibilityRule {
             }
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
-                if (shouldPropagateMemberExposure(program, typeDecl, member, md)) {
+                if (shouldPropagateMemberExposure(program, typeDecl, md)) {
                     addSignatureTypes(md, exposed, queue);
                 }
             }
@@ -440,7 +439,6 @@ public final class OverwideVisibilityRule {
     private static boolean shouldPropagateMemberExposure(
             Program program,
             DeclFact owner,
-            DeclEntry member,
             DeclFact md
     ) {
         if (Program.isTypeDecl(md.kind())) {
@@ -452,11 +450,7 @@ public final class OverwideVisibilityRule {
         if (md.visibility() != Visibility.PUBLIC && md.visibility() != Visibility.PROTECTED) {
             return false;
         }
-        return program.isExternalApi(member)
-                || program.rootKeys.contains(md.key())
-                || hasCrossPackageRef(program, md.packageName(), program.refsByTarget.getOrDefault(md.key(), List.of()))
-                || hasCrossPackageDecl(
-                        program, md.packageName(), program.overridesBySuperKey.getOrDefault(md.key(), Set.of()))
+        return program.rootKeys.contains(md.key())
                 || md.isOverride()
                 || md.isNative()
                 || (md.kind() == DeclKind.METHOD && md.isAbstract())
