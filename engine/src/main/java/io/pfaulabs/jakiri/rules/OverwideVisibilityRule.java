@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.rules;
 
+import io.pfaulabs.deslop.jvm.model.FqMatcher;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
@@ -15,6 +16,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet; // determinism: lookup only
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -26,6 +28,86 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class OverwideVisibilityRule {
+    /**
+     * Annotations that never imply reflective/proxy/framework visibility requirements.
+     * Unknown annotations are treated as non-inert by default; model-declared framework
+     * annotations are checked separately before consulting this allowlist.
+     */
+    private static final FqMatcher INERT_ANNOTATIONS = FqMatcher.compile(Set.of(
+            // JDK compiler & documentation annotations
+            "java.lang.Deprecated",
+            "java.lang.FunctionalInterface",
+            "java.lang.Override",
+            "java.lang.SafeVarargs",
+            "java.lang.SuppressWarnings",
+            // Nullability & static-analysis annotations
+            "org.jetbrains.annotations.*",
+            "org.jspecify.annotations.*",
+            "org.checkerframework.*",
+            "edu.umd.cs.findbugs.annotations.*",
+            "org.springframework.lang.*",
+            "org.eclipse.jdt.annotation.*",
+            "javax.annotation.Nullable",
+            "javax.annotation.Nonnull",
+            "javax.annotation.CheckForNull",
+            "javax.annotation.CheckReturnValue",
+            "javax.annotation.ParametersAreNonnullByDefault",
+            "javax.annotation.ParametersAreNullableByDefault",
+            "javax.annotation.OverridingMethodsMustInvokeSuper",
+            "javax.annotation.WillClose",
+            "javax.annotation.WillNotClose",
+            "javax.annotation.concurrent.*",
+            "jakarta.annotation.Nullable",
+            "jakarta.annotation.Nonnull",
+            "jakarta.annotation.CheckForNull",
+            "jakarta.annotation.ParametersAreNonnullByDefault",
+            "jakarta.annotation.ParametersAreNullableByDefault",
+            "androidx.annotation.NonNull",
+            "androidx.annotation.Nullable",
+            "androidx.annotation.CheckResult",
+            "androidx.annotation.VisibleForTesting",
+            "android.annotation.NonNull",
+            "android.annotation.Nullable",
+            "android.support.annotation.NonNull",
+            "android.support.annotation.Nullable",
+            "reactor.util.annotation.NonNull",
+            "reactor.util.annotation.Nullable",
+            "com.google.errorprone.annotations.*",
+            "com.google.common.annotations.*",
+            "io.swagger.*",
+            // Lombok annotations (excluding lombok.extern.jackson.Jacksonized)
+            "lombok.AllArgsConstructor",
+            "lombok.Builder",
+            "lombok.Builder.Default",
+            "lombok.Builder.ObtainVia",
+            "lombok.Cleanup",
+            "lombok.Data",
+            "lombok.EqualsAndHashCode",
+            "lombok.EqualsAndHashCode.Exclude",
+            "lombok.EqualsAndHashCode.Include",
+            "lombok.Generated",
+            "lombok.Getter",
+            "lombok.NoArgsConstructor",
+            "lombok.NonNull",
+            "lombok.RequiredArgsConstructor",
+            "lombok.Setter",
+            "lombok.Singular",
+            "lombok.SneakyThrows",
+            "lombok.Synchronized",
+            "lombok.ToString",
+            "lombok.ToString.Exclude",
+            "lombok.ToString.Include",
+            "lombok.Value",
+            "lombok.With",
+            "lombok.experimental.*",
+            "lombok.extern.apachecommons.*",
+            "lombok.extern.flogger.*",
+            "lombok.extern.java.*",
+            "lombok.extern.jbosslog.*",
+            "lombok.extern.log4j.*",
+            "lombok.extern.slf4j.*"
+    ));
+
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
     public static List<Finding.Item> check(Program program) {
@@ -147,16 +229,19 @@ public final class OverwideVisibilityRule {
                 || d.kind() == DeclKind.ANNOTATION) {
             return true;
         }
-        if (d.isOverride() || d.isAbstract() || d.isNative()) return true;
+        if (d.isOverride() || d.isNative() || (d.kind() == DeclKind.METHOD && d.isAbstract())) {
+            return true;
+        }
         if (d.kind() == DeclKind.METHOD) {
             if (Program.isStandardObjectOrSerializationMethod(d)) return true;
-            if (!d.annotations().isEmpty()) return true;
+            if (hasNonInertAnnotation(program, d)) return true;
         }
-        if (d.kind() == DeclKind.FIELD && (program.hasReflectiveSerializer(entry.unit()) || !d.annotations().isEmpty())) {
+        if (d.kind() == DeclKind.FIELD
+                && (program.hasReflectiveSerializer(entry.unit()) || hasNonInertAnnotation(program, d))) {
             return true;
         }
         if (Program.isTypeDecl(d.kind())
-                && (!d.annotations().isEmpty() || isReflectivelyInstantiatedClass(program, d))) {
+                && (hasNonInertAnnotation(program, d) || isReflectivelyInstantiatedClass(program, d))) {
             return true;
         }
         if (d.ownerKey() != null) {
@@ -169,10 +254,38 @@ public final class OverwideVisibilityRule {
                 }
                 if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
                         || program.hasReflectiveSerializer(entry.unit())
-                        || !owner.decl().annotations().isEmpty()
+                        || hasNonInertAnnotation(program, d)
+                        || hasNonInertAnnotation(program, owner.decl())
                         || isReflectivelyInstantiatedClass(program, owner.decl()))) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
+        if (d.annotations().isEmpty()) {
+            return false;
+        }
+        var roots = program.models.roots();
+        var reflection = program.models.reflection();
+        var annos = program.models.annotations();
+        var config = program.models.config();
+        if (program.hasMatchingAnnotation(d, roots.entryAnnotations())
+                || program.hasMatchingAnnotation(d, roots.instantiatedAnnotations())
+                || program.hasMatchingAnnotation(d, roots.bindingAnnotations())
+                || program.hasMatchingAnnotation(d, reflection.proxyTypeAnnotations())
+                || program.hasMatchingAnnotation(d, reflection.serializerTypeAnnotations())
+                || program.hasMatchingAnnotation(d, annos.lifecycleAnnotations())
+                || program.hasMatchingAnnotation(d, config.annotations())
+                || program.hasMatchingAnnotation(d, config.fieldAnnotations())) {
+            return true;
+        }
+        for (var a : d.annotations()) {
+            var fq = a.fqName();
+            if (fq == null || fq.isEmpty() || !INERT_ANNOTATIONS.matches(fq)) {
+                return true;
             }
         }
         return false;
@@ -260,10 +373,11 @@ public final class OverwideVisibilityRule {
      * Collects type FQCNs that are referenced across packages (including via implicit record
      * accessors / enum methods via {@code targetOwnerFqName}) or exposed in the signature (return
      * type, parameter type, field/record-component type, or supertype) of any cross-package
-     * declaration, propagated to a fixed point.
+     * declaration, propagated to a fixed point only through exposed {@code public}/{@code protected}
+     * members and record components.
      */
     private static Set<String> collectTypesExposedCrossPackage(Program program) {
-        var exposed = new HashSet<String>();
+        var exposed = new LinkedHashSet<String>();
 
         // 1. Direct cross-package references by targetOwnerFqName (covers implicit record accessors & inherited methods)
         for (var u : program.facts.units()) {
@@ -280,35 +394,76 @@ public final class OverwideVisibilityRule {
             }
         }
 
-        // 2. Seed from every declaration that is published API or directly referenced across packages
+        // 2. Seed from every declaration that is published API or directly referenced/overridden across packages
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
+            var isType = Program.isTypeDecl(d.kind());
             var usedCrossPkg = program.isExternalApi(entry)
-                    || (Program.isTypeDecl(d.kind()) && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
-                    || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()));
+                    || (isType && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
+                    || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()))
+                    || (!isType && hasCrossPackageDecl(
+                            program, d.packageName(), program.overridesBySuperKey.getOrDefault(d.key(), Set.of())))
+                    || (isType && hasCrossPackageDecl(
+                            program, d.packageName(), program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())));
             if (!usedCrossPkg) continue;
-            if (Program.isTypeDecl(d.kind())) {
+            if (isType) {
                 exposed.add(d.fqName());
+            } else if (d.visibility() == Visibility.PUBLIC
+                    || d.visibility() == Visibility.PROTECTED
+                    || d.kind() == DeclKind.RECORD_COMPONENT) {
+                addSignatureTypes(d, exposed, null);
             }
-            addSignatureTypes(d, exposed, null);
         }
 
-        // 3. Fixed-point propagation: every exposed type exposes types named in its non-private members & record components
+        // 3. Fixed-point propagation: every exposed type exposes its supertypes, enclosing type, and
+        //    signature types of its genuinely exposed public/protected members & record components
         var queue = new ArrayDeque<>(exposed);
         while (!queue.isEmpty()) {
             var fq = queue.poll();
             var typeEntry = program.declsByKey.get(fq);
             if (typeEntry == null) continue;
-            addSignatureTypes(typeEntry.decl(), exposed, queue);
+            var typeDecl = typeEntry.decl();
+            addSignatureTypes(typeDecl, exposed, queue);
+            if (typeDecl.ownerKey() != null) {
+                addExposed(typeDecl.ownerKey(), exposed, queue);
+            }
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
-                if (md.visibility() == Visibility.PRIVATE && md.kind() != DeclKind.RECORD_COMPONENT) {
-                    continue;
+                if (shouldPropagateMemberExposure(program, typeDecl, member, md)) {
+                    addSignatureTypes(md, exposed, queue);
                 }
-                addSignatureTypes(md, exposed, queue);
             }
         }
         return exposed;
+    }
+
+    private static boolean shouldPropagateMemberExposure(
+            Program program,
+            DeclFact owner,
+            DeclEntry member,
+            DeclFact md
+    ) {
+        if (Program.isTypeDecl(md.kind())) {
+            return false;
+        }
+        if (md.kind() == DeclKind.RECORD_COMPONENT) {
+            return true;
+        }
+        if (md.visibility() != Visibility.PUBLIC && md.visibility() != Visibility.PROTECTED) {
+            return false;
+        }
+        return program.isExternalApi(member)
+                || program.rootKeys.contains(md.key())
+                || hasCrossPackageRef(program, md.packageName(), program.refsByTarget.getOrDefault(md.key(), List.of()))
+                || hasCrossPackageDecl(
+                        program, md.packageName(), program.overridesBySuperKey.getOrDefault(md.key(), Set.of()))
+                || md.isOverride()
+                || md.isNative()
+                || (md.kind() == DeclKind.METHOD && md.isAbstract())
+                || hasNonInertAnnotation(program, md)
+                || owner.kind() == DeclKind.INTERFACE
+                || owner.kind() == DeclKind.ANNOTATION
+                || (md.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner));
     }
 
     private static void addSignatureTypes(DeclFact d, Set<String> exposed, ArrayDeque<String> queue) {
