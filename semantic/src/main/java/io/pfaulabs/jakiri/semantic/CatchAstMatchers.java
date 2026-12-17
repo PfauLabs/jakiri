@@ -46,6 +46,51 @@ final class CatchAstMatchers {
             "atinfo", "atwarn", "aterror", "atdebug", "attrace"
     );
 
+    private static final Set<String> ALWAYS_PURE_METHODS = Set.of(
+            "toString", "hashCode", "equals", "getClass",
+            "getMessage", "getLocalizedMessage", "getCause", "getStackTrace", "getSuppressed"
+    );
+
+    private static final Set<String> PURE_LOCAL_TYPES = Set.of(
+            "String", "StringBuilder", "StringBuffer",
+            "ArrayList", "LinkedList", "HashSet", "LinkedHashSet", "TreeSet", "ArrayDeque",
+            "HashMap", "LinkedHashMap", "TreeMap", "EnumMap", "EnumSet", "BitSet"
+    );
+
+    private static final Set<String> PURE_JDK_IMMUTABLE_OWNERS = Set.of(
+            "java.lang.String",
+            "java.lang.Math",
+            "java.lang.StrictMath",
+            "java.lang.Boolean",
+            "java.lang.Byte",
+            "java.lang.Short",
+            "java.lang.Integer",
+            "java.lang.Long",
+            "java.lang.Float",
+            "java.lang.Double",
+            "java.lang.Character"
+    );
+
+    private static final Set<String> PURE_COLLECTION_FACTORY_METHODS = Set.of(
+            "of", "copyOf", "ofEntries", "entry"
+    );
+
+    private static final Set<String> PURE_COLLECTIONS_METHODS = Set.of(
+            "emptyList", "emptySet", "emptyMap", "emptyIterator", "emptyListIterator",
+            "emptyEnumeration", "emptyNavigableMap", "emptyNavigableSet",
+            "emptySortedMap", "emptySortedSet",
+            "singleton", "singletonList", "singletonMap", "nCopies"
+    );
+
+    private static final Set<String> PURE_OPTIONAL_METHODS = Set.of(
+            "empty", "of", "ofNullable", "isPresent", "isEmpty", "get", "orElse"
+    );
+
+    private static final Set<String> PURE_OBJECTS_METHODS = Set.of(
+            "toString", "equals", "deepEquals", "hash", "hashCode",
+            "isNull", "nonNull", "requireNonNullElse", "requireNonNullElseGet"
+    );
+
 
     static boolean receiverEndsWith(ExpressionTree recv, String suffix) {
         if (recv instanceof IdentifierTree id) {
@@ -441,6 +486,81 @@ final class CatchAstMatchers {
                 return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, p);
             }
         }.matches(st);
+    }
+
+    static boolean isAlwaysPureMethodName(String methodName) {
+        return ALWAYS_PURE_METHODS.contains(methodName);
+    }
+
+    static boolean isPureJdkMethod(String ownerFqName, String methodName) {
+        if (ALWAYS_PURE_METHODS.contains(methodName)) {
+            return true;
+        }
+        if (PURE_JDK_IMMUTABLE_OWNERS.contains(ownerFqName)) {
+            return true;
+        }
+        return switch (ownerFqName) {
+            case "java.util.Collections" -> PURE_COLLECTIONS_METHODS.contains(methodName)
+                    || methodName.startsWith("unmodifiable");
+            case "java.util.List", "java.util.Set", "java.util.Map" ->
+                    PURE_COLLECTION_FACTORY_METHODS.contains(methodName);
+            case "java.util.Optional", "java.util.OptionalInt",
+                    "java.util.OptionalLong", "java.util.OptionalDouble" ->
+                    PURE_OPTIONAL_METHODS.contains(methodName);
+            case "java.util.Objects" -> PURE_OBJECTS_METHODS.contains(methodName);
+            default -> false;
+        };
+    }
+
+    static boolean isPureStaticFactoryCall(MethodInvocationTree mi) {
+        if (!(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        var m = ms.getIdentifier().toString();
+        if (ALWAYS_PURE_METHODS.contains(m)) {
+            return true;
+        }
+        var recv = ms.getExpression();
+        var owner = switch (recv) {
+            case IdentifierTree id -> id.getName().toString();
+            case MemberSelectTree recvMs -> recvMs.getIdentifier().toString();
+            default -> "";
+        };
+        return switch (owner) {
+            case "Collections" -> PURE_COLLECTIONS_METHODS.contains(m) || m.startsWith("unmodifiable");
+            case "List", "Set", "Map" -> PURE_COLLECTION_FACTORY_METHODS.contains(m);
+            case "Optional", "OptionalInt", "OptionalLong", "OptionalDouble" -> PURE_OPTIONAL_METHODS.contains(m);
+            case "Objects" -> PURE_OBJECTS_METHODS.contains(m);
+            case "String" -> m.equals("valueOf") || m.equals("format") || m.equals("copyValueOf") || m.equals("join");
+            default -> false;
+        };
+    }
+
+    static boolean isPureLocalNewClass(NewClassTree nc) {
+        if (nc.getClassBody() != null) {
+            return false;
+        }
+        Tree id = nc.getIdentifier();
+        if (id instanceof ParameterizedTypeTree ptt) {
+            id = ptt.getType();
+        }
+        return PURE_LOCAL_TYPES.contains(SymbolKeys.simpleTreeName(id));
+    }
+
+    static boolean isPureLocalInitializer(ExpressionTree expr) {
+        if (expr == null) {
+            return true;
+        }
+        return switch (expr) {
+            case ParenthesizedTree pt -> isPureLocalInitializer(pt.getExpression());
+            case LiteralTree ignored -> true;
+            case BinaryTree ignored -> true;
+            case UnaryTree ignored -> true;
+            case NewArrayTree ignored -> true;
+            case NewClassTree nc -> isPureLocalNewClass(nc);
+            case MethodInvocationTree mi -> isPureStaticFactoryCall(mi);
+            default -> false;
+        };
     }
 
     private static boolean isLoggerName(String name) {
