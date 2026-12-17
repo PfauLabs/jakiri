@@ -434,6 +434,106 @@ final class RecordAndLombokRulesTest {
                     .findFirst().orElseThrow();
             assertThat(ctorFinding.fix()).contains("@RequiredArgsConstructor");
         }
+
+        @Test
+        void avoidsCorpusFalsePositivesAndPreservesAccessorVisibilityAndStyles(@TempDir Path dir) throws IOException {
+            var report = analyze(dir, Map.of(
+                    // Mixed standard + fluent + boolean `isX` + package-private visibility
+                    "demo/MixedAccessors.java", """
+                            package demo;
+                            public class MixedAccessors {
+                                private final String defaultId;
+                                private final boolean isResolved;
+                                private final boolean hasProvider;
+                                private String tag;
+                                public MixedAccessors(String defaultId, boolean isResolved, boolean hasProvider) {
+                                    if (defaultId == null) throw new IllegalArgumentException();
+                                    this.defaultId = defaultId;
+                                    this.isResolved = isResolved;
+                                    this.hasProvider = hasProvider;
+                                }
+                                public String getDefaultId() { return defaultId; }
+                                public boolean isResolved() { return isResolved; }
+                                public boolean hasProvider() { return hasProvider; }
+                                void setTag(String tag) { this.tag = tag; }
+                                String getTag() { return tag; }
+                            }
+                            """,
+                    // Exception with empty + super(msg) ctors must NOT trigger @NoArgsConstructor
+                    "demo/DomainException.java", """
+                            package demo;
+                            public class DomainException extends RuntimeException {
+                                public DomainException() { super(); }
+                                public DomainException(String message) { super(message); }
+                            }
+                            """,
+                    // Custom toString format (label != fieldName) must NOT trigger @ToString
+                    "demo/CustomToString.java", """
+                            package demo;
+                            public class CustomToString {
+                                private final String pluginLocation;
+                                public CustomToString(String pluginLocation) {
+                                    if (pluginLocation == null) throw new IllegalArgumentException();
+                                    this.pluginLocation = pluginLocation;
+                                }
+                                @Override
+                                public String toString() {
+                                    return "CustomToString[location=" + pluginLocation + "] ";
+                                }
+                            }
+                            """,
+                    // Single-field handle wrapper without Object methods must NOT trigger @Value (uses @RequiredArgsConstructor/@Getter)
+                    "demo/TxHandle.java", """
+                            package demo;
+                            public class TxHandle {
+                                private final Object ctx;
+                                public TxHandle(Object ctx) { this.ctx = ctx; }
+                                public Object getCtx() { return ctx; }
+                            }
+                            """,
+                    "demo/App.java", """
+                            package demo;
+                            import lombok.experimental.UtilityClass;
+                            public class App {
+                                @UtilityClass
+                                private static final class NestedUtil {
+                                    static int one() { return 1; }
+                                }
+                                public static void main(String[] args) {
+                                    var m = new MixedAccessors("id", true, false);
+                                    m.setTag("t");
+                                    var ex = new DomainException();
+                                    var ex2 = new DomainException("boom");
+                                    var c = new CustomToString("/tmp");
+                                    var tx = new TxHandle("ctx");
+                                    System.out.println(NestedUtil.one() + m.getDefaultId() + m.isResolved()
+                                            + m.hasProvider() + m.getTag() + ex + ex2 + c + tx.getCtx());
+                                }
+                            }
+                            """
+            ), true, true, 21, allNewRules());
+
+            // No @NoArgsConstructor on DomainException, no @ToString on CustomToString, no @Value on TxHandle
+            assertThat(report.findings()).noneMatch(f -> f.key().contains("DomainException"));
+            assertThat(report.findings()).noneMatch(f -> f.rule().name().equals("lombok-standard-methods"));
+            assertThat(report.findings()).noneMatch(f -> f.rule().name().equals("lombok-data-class"));
+
+            // TxHandle gets @RequiredArgsConstructor + @Getter instead of @Value
+            assertThat(report.findings())
+                    .anyMatch(f -> f.rule().name().equals("lombok-constructor") && f.key().contains("TxHandle"))
+                    .anyMatch(f -> f.rule().name().equals("lombok-accessor") && f.key().contains("TxHandle"));
+
+            // MixedAccessors separates standard `@Getter` (defaultId, isResolved), fluent `@Getter @Accessors(fluent = true)`
+            // (hasProvider), package-private `@Getter(AccessLevel.PACKAGE)` (tag), and `@Setter(AccessLevel.PACKAGE)` (tag)
+            var mixedAcc = report.findings().stream()
+                    .filter(f -> f.rule().name().equals("lombok-accessor") && f.key().contains("MixedAccessors"))
+                    .findFirst().orElseThrow();
+            assertThat(mixedAcc.fix())
+                    .contains("field-level `@Getter` on `defaultId`, `isResolved`")
+                    .contains("field-level `@Getter @Accessors(fluent = true)` on `hasProvider`")
+                    .contains("field-level `@Getter(AccessLevel.PACKAGE)` on `tag`")
+                    .contains("class-level `@Setter(AccessLevel.PACKAGE)`");
+        }
     }
 
     @Nested

@@ -455,10 +455,16 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private static AccessorStyle classifyGetterStyle(String methodName, String fieldName, VariableElement fieldEl) {
+        var isPrimitiveBoolean = fieldEl.asType().getKind() == TypeKind.BOOLEAN;
+        // Lombok standard @Getter generates `isFoo()` (not `isIsFoo()`) for `boolean isFoo` fields.
+        if (isPrimitiveBoolean && fieldName.length() > 2 && fieldName.startsWith("is")
+                && Character.isUpperCase(fieldName.charAt(2)) && methodName.equals(fieldName)) {
+            return AccessorStyle.STANDARD_IS;
+        }
         if (methodName.equals(fieldName)) return AccessorStyle.FLUENT_GET;
         var cap = capitalize(fieldName);
         if (methodName.equals("get" + cap)) return AccessorStyle.STANDARD_GET;
-        if (fieldEl.asType().getKind() == TypeKind.BOOLEAN && methodName.equals("is" + cap)) {
+        if (isPrimitiveBoolean && methodName.equals("is" + cap)) {
             return AccessorStyle.STANDARD_IS;
         }
         return null;

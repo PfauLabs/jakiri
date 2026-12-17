@@ -68,6 +68,12 @@ public final class LombokConstructorRule {
                         reason = "assigns all " + ctor.paramCount() + " non-final/uninitialized instance field(s) in declaration order";
                     }
                 } else if (ctor.paramCount() == 0 && ctor.isEmptyBody()) {
+                    // Skip Throwable/Exception subclasses and pure super(...)-delegating subclass hierarchies
+                    if (BoilerplateRulesSupport.isThrowableSubclass(program, d)) continue;
+                    var onlySuperDelegatingOthers = !cs.extendsObject()
+                            && !hasOtherLombokCtor
+                            && cs.constructors().size() > 1
+                            && cs.constructors().stream().allMatch(c -> c == ctor || c.callsSuperWithArgs());
                     // Skip private anti-instantiation guard on static/namespace classes (e.g. Main or record holders)
                     var isPrivateGuardOnly = ctor.visibility() == Visibility.PRIVATE
                             && cs.instanceFields().isEmpty()
@@ -76,6 +82,7 @@ public final class LombokConstructorRule {
                             && !hasOtherLombokCtor;
                     // Priority 3: @NoArgsConstructor when another ctor exists or visibility differs from class
                     var needsExplicitNoArg = !isPrivateGuardOnly
+                            && !onlySuperDelegatingOthers
                             && (cs.constructors().size() > 1
                             || hasOtherLombokCtor
                             || ctor.visibility() != d.visibility());

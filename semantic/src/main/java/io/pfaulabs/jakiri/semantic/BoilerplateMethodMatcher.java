@@ -141,14 +141,16 @@ final class BoilerplateMethodMatcher {
         if (expectedFields.isEmpty()) return false;
         var simpleName = owner.getSimpleName().toString();
         var hasClassName = new boolean[]{false};
-        var hasEqualsSep = new boolean[]{false};
+        var labeledFields = new HashSet<String>();
 
         var scanner = new BoilerplateBodyScanner(owner, false, false) {
             @Override
             public Void visitLiteral(LiteralTree n, Void p) {
                 if (n.getValue() instanceof String s) {
                     if (s.contains(simpleName)) hasClassName[0] = true;
-                    if (s.contains("=")) hasEqualsSep[0] = true;
+                    for (var field : expectedFields) {
+                        if (containsFieldLabel(s, field)) labeledFields.add(field);
+                    }
                 }
                 return super.visitLiteral(n, p);
             }
@@ -171,9 +173,22 @@ final class BoilerplateMethodMatcher {
             }
         };
         scanner.scan(new TreePath(methodPath, mt.getBody()), null);
-        return !scanner.disallowed && hasClassName[0] && hasEqualsSep[0]
+        return !scanner.disallowed && hasClassName[0]
                 && !scanner.referencedFields.isEmpty()
+                && labeledFields.containsAll(scanner.referencedFields)
                 && scanner.referencedFields.size() >= (expectedFields.size() + 1) / 2;
+    }
+
+    private static boolean containsFieldLabel(String literal, String fieldName) {
+        var needle = fieldName + "=";
+        var idx = literal.indexOf(needle);
+        while (idx >= 0) {
+            if (idx == 0 || !Character.isJavaIdentifierPart(literal.charAt(idx - 1))) {
+                return true;
+            }
+            idx = literal.indexOf(needle, idx + 1);
+        }
+        return false;
     }
 
     BuilderCandidateFact detectBuilderCandidate(

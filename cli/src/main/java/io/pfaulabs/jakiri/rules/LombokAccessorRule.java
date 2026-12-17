@@ -4,12 +4,14 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.AccessorFact;
+import io.pfaulabs.jakiri.semantic.Facts.AccessorStyle;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
@@ -85,19 +87,12 @@ public final class LombokAccessorRule {
 
             var suggestions = new ArrayList<String>();
             if (!getters.isEmpty()) {
-                var scope = getterFields.size() >= eligibleGetterFields && eligibleGetterFields > 0
-                        ? "class-level `@Getter`"
-                        : "field-level `@Getter` on " + formatNames(getterFields);
-                suggestions.add(scope);
+                appendAccessorSuggestions("@Getter", getters, getterFields.size(), eligibleGetterFields, suggestions);
             }
             if (!setters.isEmpty()) {
-                var scope = setterFields.size() >= eligibleSetterFields && eligibleSetterFields > 0
-                        ? "class-level `@Setter`"
-                        : "field-level `@Setter` on " + formatNames(setterFields);
-                suggestions.add(scope);
+                appendAccessorSuggestions("@Setter", setters, setterFields.size(), eligibleSetterFields, suggestions);
             }
 
-            var styleNote = BoilerplateRulesSupport.accessorStyleNote(combined);
             var methodNames = new TreeSet<String>();
             for (var a : combined) methodNames.add(a.methodName() + "()");
             var pos = combined.get(0).pos();
@@ -112,13 +107,43 @@ public final class LombokAccessorRule {
                             "trivial accessor method(s): " + String.join(", ", methodNames),
                             "Lombok is present on this unit's annotation processor path"
                     ),
-                    "replace the hand-written accessor(s) with " + String.join(" and ", suggestions) + styleNote,
+                    "replace the hand-written accessor(s) with " + String.join(" and ", suggestions),
                     "explicit accessors are kept for Javadoc, debugging breakpoints, or non-standard visibility — suppress with `"
                             + rule.suppression() + "`",
                     null
             ));
         }
         return findings;
+    }
+
+    private static void appendAccessorSuggestions(
+            String baseAnn,
+            List<AccessorFact> group,
+            int coveredFieldCount,
+            int eligibleFieldCount,
+            List<String> out
+    ) {
+        var byAnnotation = new TreeMap<String, TreeSet<String>>();
+        for (var a : group) {
+            var ann = baseAnn + BoilerplateRulesSupport.accessLevelValueSuffix(a.visibility()) + styleSuffix(a.style());
+            byAnnotation.computeIfAbsent(ann, k -> new TreeSet<>()).add(a.fieldName());
+        }
+        if (byAnnotation.size() == 1 && coveredFieldCount >= eligibleFieldCount && eligibleFieldCount > 0) {
+            var ann = byAnnotation.firstKey();
+            out.add("class-level `" + ann + "`");
+            return;
+        }
+        for (var e : byAnnotation.entrySet()) {
+            out.add("field-level `" + e.getKey() + "` on " + formatNames(e.getValue()));
+        }
+    }
+
+    private static String styleSuffix(AccessorStyle style) {
+        return switch (style) {
+            case FLUENT_GET, FLUENT_SET -> " @Accessors(fluent = true)";
+            case CHAINED_SET -> " @Accessors(chain = true)";
+            case STANDARD_GET, STANDARD_IS, STANDARD_SET -> "";
+        };
     }
 
     private static String formatNames(TreeSet<String> names) {

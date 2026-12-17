@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
+import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
@@ -304,36 +305,78 @@ final class BoilerplateRulesSupport {
         }
 
         // Case A: @Value for immutable data carrier that cannot be a record
-        if (nonFinalCount == 0 && !hasSubclasses(program, d)) {
+        // Require >= 2 fields or existing Object methods so single-field wrappers aren't given unexpected equals/hashCode
+        if (nonFinalCount == 0 && !hasSubclasses(program, d)
+                && (cs.instanceFields().size() >= 2
+                || cs.hasBoilerplateEquals() || cs.hasBoilerplateHashCode() || cs.hasBoilerplateToString())) {
             var eligibleFields = true;
+            var coveringAccessors = new ArrayList<AccessorFact>();
             for (var f : cs.instanceFields()) {
+                var g = getters.get(f.name());
                 if (f.isVolatile() || f.isTransient() || f.hasInitializer()
                         || hasCollectionMutation(program, f)
-                        || !getters.containsKey(f.name())) {
+                        || g == null || g.visibility() != Visibility.PUBLIC) {
                     eligibleFields = false;
                     break;
                 }
+                coveringAccessors.add(g);
             }
-            if (eligibleFields && hasMatchingPureAllArgsCtor(cs)) {
+            if (eligibleFields && hasUniformStyle(coveringAccessors) && hasMatchingPureAllArgsCtor(cs)) {
                 return DataClassKind.VALUE;
             }
         }
 
-        // Case B: @Data for mutable data carrier with boilerplate getters & setters covering fields
+        // Case B: @Data for mutable data carrier with uniform public boilerplate getters & setters covering fields
         if (nonFinalCount > 0) {
             var setters = validAccessorsByField(cs, false);
+            var coveringAccessors = new ArrayList<AccessorFact>();
             var coveredGetters = 0;
             var coveredSetters = 0;
             for (var f : cs.instanceFields()) {
                 if (f.isVolatile() || f.isTransient()) return DataClassKind.NONE;
-                if (getters.containsKey(f.name())) coveredGetters++;
-                if (!f.isFinal() && setters.containsKey(f.name())) coveredSetters++;
+                var g = getters.get(f.name());
+                if (g != null && g.visibility() == Visibility.PUBLIC) {
+                    coveredGetters++;
+                    coveringAccessors.add(g);
+                }
+                if (!f.isFinal()) {
+                    var s = setters.get(f.name());
+                    if (s != null && s.visibility() == Visibility.PUBLIC) {
+                        coveredSetters++;
+                        coveringAccessors.add(s);
+                    }
+                }
             }
-            if (coveredGetters == cs.instanceFields().size() && coveredSetters == nonFinalCount) {
+            if (coveredGetters == cs.instanceFields().size()
+                    && coveredSetters == nonFinalCount
+                    && hasUniformStyle(coveringAccessors)) {
                 return DataClassKind.DATA;
             }
         }
         return DataClassKind.NONE;
+    }
+
+    private static boolean hasUniformStyle(List<AccessorFact> accessors) {
+        if (accessors.isEmpty()) return false;
+        var anyFluent = false;
+        var anyStandard = false;
+        var anyChained = false;
+        var anyPlainSetter = false;
+        for (var a : accessors) {
+            switch (a.style()) {
+                case FLUENT_GET, FLUENT_SET -> anyFluent = true;
+                case STANDARD_GET, STANDARD_IS -> anyStandard = true;
+                case STANDARD_SET -> {
+                    anyStandard = true;
+                    anyPlainSetter = true;
+                }
+                case CHAINED_SET -> {
+                    anyStandard = true;
+                    anyChained = true;
+                }
+            }
+        }
+        return !(anyFluent && anyStandard) && !(anyChained && anyPlainSetter);
     }
 
     private static Map<String, AccessorFact> validAccessorsByField(ClassStructureFact cs, boolean getters) {
@@ -373,18 +416,42 @@ final class BoilerplateRulesSupport {
         };
     }
 
-    static String accessorStyleNote(List<AccessorFact> accessors) {
-        var hasFluent = false;
-        var hasChain = false;
-        for (var a : accessors) {
-            if (a.style() == AccessorStyle.FLUENT_GET || a.style() == AccessorStyle.FLUENT_SET) {
-                hasFluent = true;
-            } else if (a.style() == AccessorStyle.CHAINED_SET) {
-                hasChain = true;
+    static String accessLevelValueSuffix(Visibility vis) {
+        return switch (vis) {
+            case PUBLIC -> "";
+            case PACKAGE -> "(AccessLevel.PACKAGE)";
+            case PROTECTED -> "(AccessLevel.PROTECTED)";
+            case PRIVATE -> "(AccessLevel.PRIVATE)";
+        };
+    }
+
+    static boolean isThrowableSubclass(Program program, DeclFact d) {
+        for (var sup : program.supertypeClosure(d.key())) {
+            if (sup.equals("java.lang.Throwable")
+                    || sup.equals("java.lang.Exception")
+                    || sup.equals("java.lang.RuntimeException")
+                    || sup.equals("java.lang.Error")) {
+                return true;
             }
         }
-        if (hasFluent) return " with `@Accessors(fluent = true)`";
-        if (hasChain) return " with `@Accessors(chain = true)`";
+        return false;
+    }
+
+    static String accessorStyleNote(List<AccessorFact> accessors) {
+        if (accessors.isEmpty()) return "";
+        var allFluent = true;
+        var hasChainedSetter = false;
+        var allSettersChained = true;
+        for (var a : accessors) {
+            var fluent = a.style() == AccessorStyle.FLUENT_GET || a.style() == AccessorStyle.FLUENT_SET;
+            if (!fluent) allFluent = false;
+            if (!a.isGetter()) {
+                if (a.style() == AccessorStyle.CHAINED_SET) hasChainedSetter = true;
+                else allSettersChained = false;
+            }
+        }
+        if (allFluent) return " with `@Accessors(fluent = true)`";
+        if (hasChainedSetter && allSettersChained) return " with `@Accessors(chain = true)`";
         return "";
     }
 
