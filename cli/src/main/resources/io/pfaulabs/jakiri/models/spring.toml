@@ -1,0 +1,51 @@
+[library]
+name = "spring"
+artifacts = [
+    "org.springframework:spring-context",
+    "org.springframework.boot:spring-boot",
+]
+
+[roots]
+entry_supertypes = [
+    "org.springframework.boot.CommandLineRunner",
+    "org.springframework.boot.ApplicationRunner",
+    "org.springframework.context.ApplicationListener",
+]
+
+[config]
+annotations = [
+    "org.springframework.boot.context.properties.ConfigurationProperties",
+]
+field_annotations = [
+    "org.springframework.beans.factory.annotation.Value",
+]
+named_component_annotations = [
+    "org.springframework.stereotype.Component",
+]
+property_ref_annotations = [
+    "org.springframework.boot.autoconfigure.condition.ConditionalOnProperty",
+    "org.springframework.beans.factory.annotation.Value",
+    "org.springframework.scheduling.annotation.Scheduled",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.springframework.stereotype.Component",
+    "org.springframework.stereotype.Service",
+    "org.springframework.stereotype.Repository",
+    "org.springframework.stereotype.Controller",
+    "org.springframework.web.bind.annotation.RestController",
+    "org.springframework.context.annotation.Configuration",
+    "org.springframework.boot.autoconfigure.SpringBootApplication",
+    "org.springframework.boot.context.properties.ConfigurationProperties",
+]
+field_di_annotations = [
+    "org.springframework.beans.factory.annotation.Autowired",
+    "org.springframework.beans.factory.annotation.Value",
+]
+
+[test]
+mock_annotations = [
+    "org.springframework.boot.test.mock.mockito.MockBean",
+    "org.springframework.test.context.bean.override.mockito.MockitoBean",
+]

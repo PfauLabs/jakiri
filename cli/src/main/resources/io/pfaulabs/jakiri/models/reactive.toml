@@ -1,0 +1,37 @@
+[library]
+name = "reactive"
+artifacts = [
+    "io.projectreactor:reactor-core",
+    "io.reactivex.rxjava3:rxjava",
+    "io.reactivex.rxjava2:rxjava",
+    "io.smallrye.reactive:mutiny",
+    "io.netty:*",
+    "io.vertx:*",
+]
+
+[async]
+reactive_types = [
+    "reactor.core.publisher.Mono",
+    "reactor.core.publisher.Flux",
+    "io.reactivex.*",
+    "io.smallrye.mutiny.*",
+]
+async_callback_owners = [
+    "io.vertx.core.*",
+]
+async_handler_supertypes = [
+    "io.netty.channel.*",
+]
+offload_methods = [
+    "executeBlocking",
+]
+scheduler_methods = [
+    "subscribeOn",
+    "publishOn",
+    "runSubscriptionOn",
+]
+blocking_schedulers = [
+    "boundedElastic",
+    "Schedulers.io",
+    "Infrastructure.getDefaultWorkerPool",
+]

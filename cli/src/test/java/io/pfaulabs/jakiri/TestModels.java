@@ -101,7 +101,7 @@ final class TestModels {
         Files.createDirectories(modelDir);
         Files.writeString(modelDir.resolve(fileName), """
                 {
-                  "formatVersion": 1,
+                  "formatVersion": 2,
                   "jakiriVersion": "%s",
                   "projectPath": "%s",
                   "buildDir": "%s",

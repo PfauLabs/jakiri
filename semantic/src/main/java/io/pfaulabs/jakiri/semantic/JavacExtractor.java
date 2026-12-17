@@ -37,7 +37,16 @@ public final class JavacExtractor {
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
     ) {
-        return extractWithCache(model, fileOverrides, deletedFiles, UnitCache.defaultInstance());
+        return extract(model, fileOverrides, deletedFiles, SemanticModels.JDK_DEFAULTS);
+    }
+
+    public static ProgramFacts extract(
+            BuildModel model,
+            Map<Path, String> fileOverrides,
+            Set<Path> deletedFiles,
+            SemanticModels semanticModels
+    ) {
+        return extractWithCache(model, fileOverrides, deletedFiles, UnitCache.defaultInstance(), semanticModels);
     }
 
     static ProgramFacts extractWithCache(
@@ -45,6 +54,16 @@ public final class JavacExtractor {
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles,
             UnitCache cache
+    ) {
+        return extractWithCache(model, fileOverrides, deletedFiles, cache, SemanticModels.JDK_DEFAULTS);
+    }
+
+    static ProgramFacts extractWithCache(
+            BuildModel model,
+            Map<Path, String> fileOverrides,
+            Set<Path> deletedFiles,
+            UnitCache cache,
+            SemanticModels semanticModels
     ) {
         var compiler = requireCompiler();
         var normOverrides = normalizeOverrides(fileOverrides);
@@ -54,6 +73,8 @@ public final class JavacExtractor {
         var activeCache = normOverrides.isEmpty() && normDeleted.isEmpty() && cache != null && cache.isEnabled()
                 ? cache
                 : null;
+        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
+        var modelsFp = models.fingerprint();
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                 compiler,
@@ -73,7 +94,9 @@ public final class JavacExtractor {
                 false,
                 activeCache,
                 runCaches,
-                isFullApMode()
+                isFullApMode(),
+                models,
+                modelsFp
         ));
         return assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
     }
@@ -85,15 +108,25 @@ public final class JavacExtractor {
      * affected unit subgraph.
      */
     public static Session openSession(BuildModel model) {
-        return openSessionWithCache(model, UnitCache.defaultInstance());
+        return openSession(model, SemanticModels.JDK_DEFAULTS);
+    }
+
+    public static Session openSession(BuildModel model, SemanticModels semanticModels) {
+        return openSessionWithCache(model, UnitCache.defaultInstance(), semanticModels);
     }
 
     static Session openSessionWithCache(BuildModel model, UnitCache cache) {
+        return openSessionWithCache(model, cache, SemanticModels.JDK_DEFAULTS);
+    }
+
+    static Session openSessionWithCache(BuildModel model, UnitCache cache, SemanticModels semanticModels) {
         var compiler = requireCompiler();
         var graph = BuildGraph.of(model.units());
         var runCaches = new RunCaches();
         var activeCache = cache != null && cache.isEnabled() ? cache : null;
         var fullAp = isFullApMode();
+        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
+        var modelsFp = models.fingerprint();
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                 compiler,
@@ -113,7 +146,9 @@ public final class JavacExtractor {
                 true,
                 activeCache,
                 runCaches,
-                fullAp
+                fullAp,
+                models,
+                modelsFp
         ));
         var initial = assembleProgramFacts(
                 model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes()
@@ -129,7 +164,9 @@ public final class JavacExtractor {
                 batch.stringLiterals(),
                 batch.notes(),
                 runCaches,
-                fullAp
+                fullAp,
+                models,
+                modelsFp
         );
     }
 
@@ -153,6 +190,8 @@ public final class JavacExtractor {
         private final Map<String, List<Path>> normalizedSourceDirs;
         private final RunCaches runCaches;
         private final boolean fullApMode;
+        private final SemanticModels semanticModels;
+        private final String semanticModelsFingerprint;
 
         private Session(
                 BuildModel model,
@@ -165,7 +204,9 @@ public final class JavacExtractor {
                 Map<String, Set<String>> baseStringLiterals,
                 Map<String, List<String>> baseNotes,
                 RunCaches runCaches,
-                boolean fullApMode
+                boolean fullApMode,
+                SemanticModels semanticModels,
+                String semanticModelsFingerprint
         ) {
             this.model = model;
             this.compiler = compiler;
@@ -178,6 +219,8 @@ public final class JavacExtractor {
             this.baseNotes = baseNotes;
             this.runCaches = runCaches;
             this.fullApMode = fullApMode;
+            this.semanticModels = semanticModels;
+            this.semanticModelsFingerprint = semanticModelsFingerprint;
 
             var pMap = new TreeMap<Path, Set<String>>();
             for (var e : baseSources.entrySet()) {
@@ -271,7 +314,9 @@ public final class JavacExtractor {
                     false,
                     null,
                     runCaches,
-                    fullApMode
+                    fullApMode,
+                    semanticModels,
+                    semanticModelsFingerprint
             );
         }
 

@@ -37,12 +37,41 @@ public record BuildModel(
             List<Path> classpath,
             List<Path> annotationProcessorPath,
             List<String> dependencies,
+            List<String> externalArtifacts,
             Integer release,
             String sourceCompatibility,
             String targetCompatibility,
             String encoding,
             List<String> compilerArgs
     ) {
+        public UnitModel(
+                String unitId,
+                String projectPath,
+                String sourceSet,
+                boolean isTest,
+                boolean isLibrary,
+                List<Path> javaDirs,
+                List<Path> generatedDirs,
+                List<Path> otherSourceDirs,
+                List<Path> otherClassesDirs,
+                List<Path> resourceDirs,
+                List<Path> classpath,
+                List<Path> annotationProcessorPath,
+                List<String> dependencies,
+                Integer release,
+                String sourceCompatibility,
+                String targetCompatibility,
+                String encoding,
+                List<String> compilerArgs
+        ) {
+            this(
+                    unitId, projectPath, sourceSet, isTest, isLibrary,
+                    javaDirs, generatedDirs, otherSourceDirs, otherClassesDirs, resourceDirs,
+                    classpath, annotationProcessorPath, dependencies, List.of(),
+                    release, sourceCompatibility, targetCompatibility, encoding, compilerArgs
+            );
+        }
+
         public UnitModel {
             javaDirs = List.copyOf(javaDirs);
             generatedDirs = List.copyOf(generatedDirs);
@@ -52,6 +81,7 @@ public record BuildModel(
             classpath = List.copyOf(classpath);
             annotationProcessorPath = List.copyOf(annotationProcessorPath);
             dependencies = List.copyOf(dependencies);
+            externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
             compilerArgs = List.copyOf(compilerArgs);
         }
     }

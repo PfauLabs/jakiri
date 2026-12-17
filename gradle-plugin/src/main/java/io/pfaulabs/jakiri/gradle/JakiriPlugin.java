@@ -151,6 +151,11 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 var rootPath = buildRoot;
                 t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
                     tree.include("**/*.java", "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml");
+                    if (dslConfig != null) {
+                        for (var mf : dslConfig.modelFiles()) {
+                            tree.include(mf);
+                        }
+                    }
                     tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**");
                 }));
                 t.getBaselineFile().fileProvider(project.getProviders().provider(() -> {
@@ -199,63 +204,60 @@ public final class JakiriPlugin implements Plugin<Settings> {
         @Override
         public String obtain() {
             var dir = new File(getParameters().getDir().get());
-            var isSnapshot = dir.getName().endsWith("-SNAPSHOT");
             var readyFile = new File(dir, ".ready");
-            if (!isSnapshot && isReadyStampValid(dir, readyFile)) {
-                return dir.getAbsolutePath();
-            }
-
-            var libDir = new File(dir, "lib");
             try {
-                Files.createDirectories(libDir.toPath());
-                var stamp = new StringBuilder();
-                var initLen = writeResourceIfChanged(INIT_RESOURCE, new File(dir, "jakiri-model.init.gradle"));
-                stamp.append("jakiri-model.init.gradle=").append(initLen).append('\n');
-
+                var initBytes = readResource(INIT_RESOURCE);
                 var manifestBytes = readResource(ENGINE_PREFIX + "manifest.txt");
                 var manifest = new String(manifestBytes, StandardCharsets.UTF_8);
+                var expectedStamp = "init=" + initBytes.length + ":" + Arrays.hashCode(initBytes) + "\n" + manifest;
+                if (isReadyStampValid(dir, readyFile, expectedStamp, manifest)) {
+                    return dir.getAbsolutePath();
+                }
+
+                var libDir = new File(dir, "lib");
+                Files.createDirectories(libDir.toPath());
+                writeBytesIfChanged(initBytes, new File(dir, "jakiri-model.init.gradle"));
+
                 for (var raw : manifest.split("\n")) {
-                    var jarName = raw.trim();
-                    if (!jarName.isEmpty()) {
-                        var jarLen = writeResourceIfChanged(ENGINE_PREFIX + jarName, new File(libDir, jarName));
-                        stamp.append("lib/").append(jarName).append('=').append(jarLen).append('\n');
+                    var jarName = parseManifestJarName(raw);
+                    if (jarName != null) {
+                        writeBytesIfChanged(readResource(ENGINE_PREFIX + jarName), new File(libDir, jarName));
                     }
                 }
-                if (!isSnapshot) {
-                    writeAtomic(readyFile, stamp.toString().getBytes(StandardCharsets.UTF_8));
-                }
+                writeAtomic(readyFile, expectedStamp.getBytes(StandardCharsets.UTF_8));
                 return dir.getAbsolutePath();
             } catch (IOException e) {
                 throw new GradleException("cannot unpack bundled jakiri runtime to " + dir, e);
             }
         }
 
-        private static boolean isReadyStampValid(File dir, File readyFile) {
-            if (!readyFile.isFile()) {
+        private static String parseManifestJarName(String raw) {
+            var line = raw.trim();
+            if (line.isEmpty()) {
+                return null;
+            }
+            var eq = line.indexOf('=');
+            return eq > 0 ? line.substring(0, eq) : line;
+        }
+
+        private static boolean isReadyStampValid(File dir, File readyFile, String expectedStamp, String manifest) {
+            if (!readyFile.isFile() || !new File(dir, "jakiri-model.init.gradle").isFile()) {
                 return false;
             }
             try {
-                var lines = Files.readAllLines(readyFile.toPath(), StandardCharsets.UTF_8);
-                int count = 0;
-                for (var raw : lines) {
-                    var line = raw.trim();
-                    if (line.isEmpty()) {
-                        continue;
-                    }
-                    int eq = line.lastIndexOf('=');
-                    if (eq <= 0 || eq == line.length() - 1) {
-                        return false;
-                    }
-                    var relPath = line.substring(0, eq);
-                    long expectedSize = Long.parseLong(line.substring(eq + 1));
-                    var f = new File(dir, relPath);
-                    if (!f.isFile() || f.length() != expectedSize) {
-                        return false;
-                    }
-                    count++;
+                var currentStamp = Files.readString(readyFile.toPath(), StandardCharsets.UTF_8);
+                if (!expectedStamp.equals(currentStamp)) {
+                    return false;
                 }
-                return count > 0;
-            } catch (IOException | NumberFormatException ignored) {
+                var libDir = new File(dir, "lib");
+                for (var raw : manifest.split("\n")) {
+                    var jarName = parseManifestJarName(raw);
+                    if (jarName != null && !new File(libDir, jarName).isFile()) {
+                        return false;
+                    }
+                }
+                return true;
+            } catch (IOException ignored) {
                 return false;
             }
         }
@@ -269,13 +271,11 @@ public final class JakiriPlugin implements Plugin<Settings> {
             }
         }
 
-        private static long writeResourceIfChanged(String resourcePath, File target) throws IOException {
-            var bytes = readResource(resourcePath);
+        private static void writeBytesIfChanged(byte[] bytes, File target) throws IOException {
             if (target.isFile() && Arrays.equals(Files.readAllBytes(target.toPath()), bytes)) {
-                return bytes.length;
+                return;
             }
             writeAtomic(target, bytes);
-            return bytes.length;
         }
 
         private static void writeAtomic(File target, byte[] bytes) throws IOException {

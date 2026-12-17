@@ -18,19 +18,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class WriteOnlyStateRule {
-    private static final Set<String> REFLECTIVE_PARAM_ANNOTATIONS = Set.of(
-            "feign.QueryMap",
-            "org.springframework.cloud.openfeign.SpringQueryMap",
-            "org.springframework.web.bind.annotation.RequestBody",
-            "org.springframework.web.bind.annotation.ModelAttribute",
-            "jakarta.ws.rs.BeanParam",
-            "javax.ws.rs.BeanParam",
-            "retrofit2.http.Body",
-            "retrofit2.http.QueryMap",
-            "retrofit2.http.FieldMap",
-            "io.micronaut.http.annotation.Body"
-    );
-
     private record WriteSummary(int writes, boolean allWritesPure, List<Pos> writeStmts) {}
 
     public static List<Finding.Item> check(Program program) {
@@ -78,11 +65,15 @@ public final class WriteOnlyStateRule {
     }
 
     private static Set<String> collectReflectivePayloadTypes(Program program) {
+        var payloadAnnos = program.models.reflection().payloadParamAnnotations();
+        if (payloadAnnos.isEmpty()) {
+            return Set.of();
+        }
         var payloadTypes = new HashSet<String>();
         var queue = new ArrayDeque<String>();
         for (var entry : program.declsByKey.values()) {
             for (var param : entry.decl().params()) {
-                if (param.type() != null && hasReflectiveParamAnnotation(param)) {
+                if (param.type() != null && program.hasMatchingParamAnnotation(param, payloadAnnos)) {
                     var fq = param.type().fqName();
                     if (fq != null && !fq.isEmpty() && payloadTypes.add(fq)) {
                         queue.add(fq);
@@ -116,15 +107,6 @@ public final class WriteOnlyStateRule {
         return payloadTypes;
     }
 
-    private static boolean hasReflectiveParamAnnotation(ParamFact param) {
-        for (var fq : param.annotationFqNames()) {
-            if (REFLECTIVE_PARAM_ANNOTATIONS.contains(fq)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static boolean isExemptField(
             Program program,
             DeclEntry entry,
@@ -136,10 +118,10 @@ public final class WriteOnlyStateRule {
                 || (d.ownerKey() != null && !program.isLive(d.ownerKey()))
                 || program.isExternalApi(entry)
                 || (d.name().equals("serialVersionUID") && d.isStatic() && d.isFinal())
-                || (d.ownerFqName() != null && entry.unit().configClassFqNames().contains(d.ownerFqName()))
+                || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
                 || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
-                || (entry.unit().hasReflectiveSerializer() && hasAnySerializationHint(program, d))
-                || hasNonInertAnnotation(d)
+                || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
+                || hasNonInertAnnotation(program, d)
                 || (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey()))
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
     }
@@ -187,11 +169,14 @@ public final class WriteOnlyStateRule {
         return !owner.decl().annotations().isEmpty();
     }
 
-    private static boolean hasNonInertAnnotation(DeclFact d) {
+    private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
+        var inert = program.models.roots().inertAnnotations();
+        var entries = program.models.roots().entryAnnotations();
         for (AnnotationFact a : d.annotations()) {
-            String s = a.simpleName();
-            if (!s.equals("Nullable") && !s.equals("NonNull") && !s.equals("NotNull")
-                    && !s.equals("Deprecated") && !s.equals("SuppressWarnings")) {
+            if (program.annotationMatchesAny(a, entries)) {
+                return true;
+            }
+            if (!inert.matches(a.fqName()) && !inert.matches(a.simpleName())) {
                 return true;
             }
         }

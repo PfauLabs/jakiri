@@ -1,0 +1,23 @@
+[library]
+name = "jackson"
+artifacts = [
+    "com.fasterxml.jackson.core:jackson-databind",
+    "tools.jackson.core:jackson-databind",
+]
+jar_prefixes = ["jackson-databind"]
+
+[roots]
+non_root_annotations = [
+    "com.fasterxml.jackson.annotation.JsonIgnoreProperties",
+    "com.fasterxml.jackson.annotation.JsonInclude",
+    "com.fasterxml.jackson.databind.annotation.JsonSerialize",
+    "com.fasterxml.jackson.databind.annotation.JsonDeserialize",
+]
+
+[reflection]
+reflective_serializer = true
+instantiated_supertypes = [
+    "com.fasterxml.jackson.databind.JsonSerializer",
+    "com.fasterxml.jackson.databind.JsonDeserializer",
+    "com.fasterxml.jackson.databind.KeyDeserializer",
+]

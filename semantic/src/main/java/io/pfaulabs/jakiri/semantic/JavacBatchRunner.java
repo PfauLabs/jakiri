@@ -99,7 +99,9 @@ final class JavacBatchRunner {
             boolean retainSources,
             UnitCache unitCache,
             RunCaches runCaches,
-            boolean fullApMode
+            boolean fullApMode,
+            SemanticModels semanticModels,
+            String semanticModelsFingerprint
     ) {}
 
     private record UnitOutcome(
@@ -459,7 +461,8 @@ final class JavacBatchRunner {
             sourceInputs.add(new SourceInput(s.relPath(), s.generated(), s.content()));
         }
         return unitCache.computeKey(
-                unit, sourceInputs, needBytecode, req.fullApMode(), upstream.abiHashes(), req.runCaches().fileMeta
+                unit, sourceInputs, needBytecode, req.fullApMode(),
+                req.semanticModelsFingerprint(), upstream.abiHashes(), req.runCaches().fileMeta
         );
     }
 
@@ -650,7 +653,9 @@ final class JavacBatchRunner {
             }
         }
 
-        var extractor = new AstExtractor(Trees.instance(task), task.getElements(), task.getTypes());
+        var extractor = new AstExtractor(
+                Trees.instance(task), task.getElements(), task.getTypes(), req.semanticModels()
+        );
         var collector = new AstExtractor.Collector();
         if (!unitSources.compileModuleInfo() && !unitSources.moduleInfos().isEmpty()) {
             JavacOptions.parseDeferredModuleInfo(unitSources.moduleInfos(), collector);
@@ -676,12 +681,12 @@ final class JavacBatchRunner {
         var traits = JavacOptions.detectTraits(unit, req.runCaches());
         var uf = new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                traits.hasReflectiveSerializer(), traits.hasDaggerOrGuice(),
+                unit.externalArtifacts(), traits.classpathJarNames(),
                 traits.hasLombok(), traits.effectiveLanguageLevel(),
                 collector.hasModuleInfo, collector.jpmsExportedPackages, collector.jpmsServiceProviders,
                 collector.files, collector.declarations, collector.references, collector.calls,
                 collector.catches, collector.blockingCalls, collector.timeCalls, collector.packageDeps,
-                collector.configClassFqNames, collector.throwSites, collector.messageMatches,
+                collector.throwSites, collector.messageMatches,
                 collector.classStructures
         );
         return new ExtractedUnit(uf, collector.stringLiteralFqNames);

@@ -1,0 +1,23 @@
+[library]
+name = "junit-mockito"
+artifacts = [
+    "org.junit.jupiter:*",
+    "org.mockito:*",
+]
+
+[roots]
+entry_supertypes = [
+    "org.junit.jupiter.api.extension.*",
+]
+
+[test]
+mock_annotations = [
+    "org.mockito.Mock",
+    "org.mockito.Spy",
+]
+member_ref_annotations = [
+    "MethodSource",
+    "FieldSource",
+    "EnabledIf",
+    "DisabledIf",
+]

@@ -1,0 +1,33 @@
+[library]
+name = "micronaut"
+artifacts = ["io.micronaut:*"]
+
+[reflection]
+payload_param_annotations = [
+    "io.micronaut.http.annotation.Body",
+]
+
+[config]
+annotations = [
+    "io.micronaut.context.annotation.ConfigurationProperties",
+]
+field_annotations = [
+    "io.micronaut.context.annotation.Value",
+]
+property_ref_annotations = [
+    "io.micronaut.context.annotation.Requires",
+    "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property",
+    "io.micronaut.scheduling.annotation.Scheduled",
+]
+
+[boilerplate]
+bean_annotations = [
+    "io.micronaut.http.annotation.Controller",
+    "io.micronaut.context.annotation.Bean",
+    "io.micronaut.context.annotation.Factory",
+    "io.micronaut.context.annotation.ConfigurationProperties",
+]
+field_di_annotations = [
+    "io.micronaut.context.annotation.Value",
+]

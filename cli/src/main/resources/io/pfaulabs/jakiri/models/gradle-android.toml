@@ -1,0 +1,9 @@
+[library]
+name = "gradle-android"
+
+[roots]
+entry_supertypes = [
+    "org.gradle.api.Plugin",
+    "android.app.*",
+    "androidx.*",
+]

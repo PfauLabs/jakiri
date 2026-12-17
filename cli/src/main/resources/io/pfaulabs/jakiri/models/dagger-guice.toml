@@ -1,0 +1,27 @@
+[library]
+name = "dagger-guice"
+artifacts = [
+    "com.google.dagger:*",
+    "com.google.inject:guice",
+]
+jar_prefixes = [
+    "dagger-",
+    "guice-",
+]
+
+[roots]
+di_container = true
+di_non_root_annotations = [
+    "javax.inject.Inject",
+    "jakarta.inject.Inject",
+    "javax.inject.Singleton",
+    "jakarta.inject.Singleton",
+    "dagger.hilt.android.lifecycle.HiltViewModel",
+    "dagger.hilt.android.AndroidEntryPoint",
+]
+
+[boilerplate]
+bean_annotations = [
+    "dagger.Module",
+    "dagger.Component",
+]

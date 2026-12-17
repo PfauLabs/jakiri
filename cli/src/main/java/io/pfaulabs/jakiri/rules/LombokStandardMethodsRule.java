@@ -23,7 +23,7 @@ public final class LombokStandardMethodsRule {
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
             var d = entry.decl();
-            if (BoilerplateRulesSupport.isJpaEntity(d)
+            if (BoilerplateRulesSupport.isJpaEntity(program, d)
                     || BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
                 return;
             }

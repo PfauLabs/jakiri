@@ -1,0 +1,74 @@
+[library]
+name = "jakarta-ee"
+artifacts = [
+    "jakarta.persistence:jakarta.persistence-api",
+    "javax.persistence:javax.persistence-api",
+    "javax.persistence:persistence-api",
+]
+jar_prefixes = [
+    "jakarta.persistence",
+    "javax.persistence",
+]
+
+[roots]
+entry_supertypes = [
+    "jakarta.servlet.*",
+    "javax.servlet.*",
+]
+
+[reflection]
+reflective_serializer = true
+payload_param_annotations = [
+    "jakarta.ws.rs.BeanParam",
+    "javax.ws.rs.BeanParam",
+]
+instantiated_supertypes = [
+    "jakarta.validation.ConstraintValidator",
+    "javax.validation.ConstraintValidator",
+    "jakarta.persistence.AttributeConverter",
+    "javax.persistence.AttributeConverter",
+]
+
+[config]
+annotations = [
+    "org.eclipse.microprofile.config.inject.ConfigProperties",
+]
+field_annotations = [
+    "org.eclipse.microprofile.config.inject.ConfigProperty",
+]
+property_ref_annotations = [
+    "org.eclipse.microprofile.config.inject.ConfigProperty",
+]
+
+[boilerplate]
+entity_annotations = [
+    "jakarta.persistence.Entity",
+    "javax.persistence.Entity",
+    "jakarta.persistence.MappedSuperclass",
+    "javax.persistence.MappedSuperclass",
+    "jakarta.persistence.Embeddable",
+    "javax.persistence.Embeddable",
+    "jakarta.persistence.Table",
+    "javax.persistence.Table",
+]
+bean_annotations = [
+    "jakarta.inject.Singleton",
+    "javax.inject.Singleton",
+    "jakarta.enterprise.context.ApplicationScoped",
+    "javax.enterprise.context.ApplicationScoped",
+    "jakarta.enterprise.context.RequestScoped",
+    "javax.enterprise.context.RequestScoped",
+    "jakarta.enterprise.context.SessionScoped",
+    "javax.enterprise.context.SessionScoped",
+    "jakarta.enterprise.context.Dependent",
+    "javax.enterprise.context.Dependent",
+    "jakarta.inject.Named",
+    "javax.inject.Named",
+]
+field_di_annotations = [
+    "javax.inject.Inject",
+    "jakarta.inject.Inject",
+    "javax.persistence.PersistenceContext",
+    "jakarta.persistence.PersistenceContext",
+    "org.eclipse.microprofile.config.inject.ConfigProperty",
+]

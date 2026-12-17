@@ -1,0 +1,13 @@
+[library]
+name = "hibernate"
+artifacts = [
+    "org.hibernate.orm:hibernate-core",
+    "org.hibernate:hibernate-core",
+]
+jar_prefixes = ["hibernate-core"]
+
+[reflection]
+reflective_serializer = true
+instantiated_supertypes = [
+    "org.hibernate.usertype.UserType",
+]

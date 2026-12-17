@@ -1,0 +1,14 @@
+[library]
+name = "spring-data"
+artifacts = ["org.springframework.data:*"]
+jar_prefixes = ["spring-data-"]
+
+[reflection]
+reflective_serializer = true
+
+[boilerplate]
+entity_annotations = [
+    "org.springframework.data.mongodb.core.mapping.Document",
+    "org.springframework.data.neo4j.core.schema.Node",
+    "org.springframework.data.redis.core.RedisHash",
+]

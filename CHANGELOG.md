@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Declarative **Library Models** (`models/*.toml` built-in presets for JDK, Spring/Web/Data, Feign, Jakarta EE, Hibernate, Jackson, Gson/Moshi, Dagger/Guice, Micronaut, Quarkus, Retrofit, AWS, JUnit/Mockito, Reactor/RxJava/Mutiny/Netty/Vert.x, Gradle/Android, static-analysis annotations, and logging) replacing scattered framework hardcodes across `:semantic` and `:cli`.
+- User-extensible library models via `jakiri.toml` (`disable_models`, `[models] files = [...]`, inline `[models.*]` tables) and Gradle `jakiri { modelsFiles; disableModels; metaAnnotations }` DSL, with hybrid activation (unit-wide `reflective_serializer` / `di_container` flags match resolved Gradle `ModuleComponentIdentifier` coordinates; exact FQCN rules work across fat/shaded JARs unless disabled).
+- Configurable transitive meta-annotation resolution (`meta_annotations = "all" | "project" | "off"`, default `"all"`) so custom composed annotations (e.g. `@AppService` meta-annotated with `@Service`, or `@CustomQueryMap` meta-annotated with `@SpringQueryMap`) automatically inherit matching library model semantics without invalidating the `javac` unit cache.
+
 ### Fixed
 
 - Exempt fields of types (including superclasses, subtypes, and nested DTO fields) passed to reflectively-read parameter annotations such as Feign `@QueryMap`, Spring Cloud `@SpringQueryMap`, `@RequestBody`, `@ModelAttribute`, `@BeanParam`, and Retrofit/Micronaut payload annotations from `write-only-state` (#19).

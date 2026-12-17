@@ -23,66 +23,6 @@ final class BoilerplateRulesSupport {
         DATA
     }
 
-    private static final Set<String> JPA_ANNOTATIONS = Set.of(
-            "jakarta.persistence.Entity", "javax.persistence.Entity",
-            "jakarta.persistence.MappedSuperclass", "javax.persistence.MappedSuperclass",
-            "jakarta.persistence.Embeddable", "javax.persistence.Embeddable",
-            "jakarta.persistence.Table", "javax.persistence.Table",
-            "org.springframework.data.mongodb.core.mapping.Document",
-            "org.springframework.data.neo4j.core.schema.Node",
-            "org.springframework.data.redis.core.RedisHash",
-            "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean"
-    );
-
-    private static final Set<String> FRAMEWORK_CLASS_ANNOTATIONS = Set.of(
-            "org.springframework.stereotype.Component", "org.springframework.stereotype.Service",
-            "org.springframework.stereotype.Repository", "org.springframework.stereotype.Controller",
-            "org.springframework.web.bind.annotation.RestController",
-            "org.springframework.context.annotation.Configuration",
-            "org.springframework.boot.autoconfigure.SpringBootApplication",
-            "org.springframework.boot.context.properties.ConfigurationProperties",
-            "jakarta.inject.Singleton", "javax.inject.Singleton",
-            "jakarta.enterprise.context.ApplicationScoped", "javax.enterprise.context.ApplicationScoped",
-            "jakarta.enterprise.context.RequestScoped", "javax.enterprise.context.RequestScoped",
-            "jakarta.enterprise.context.SessionScoped", "javax.enterprise.context.SessionScoped",
-            "jakarta.enterprise.context.Dependent", "javax.enterprise.context.Dependent",
-            "jakarta.inject.Named", "javax.inject.Named",
-            "io.micronaut.http.annotation.Controller", "io.micronaut.context.annotation.Bean",
-            "io.micronaut.context.annotation.Factory",
-            "io.micronaut.context.annotation.ConfigurationProperties",
-            "io.quarkus.runtime.annotations.ConfigRoot",
-            "com.google.auto.value.AutoValue", "org.immutables.value.Value.Immutable",
-            "dagger.Module", "dagger.Component"
-    );
-
-    private static final Set<String> FIELD_DI_ANNOTATIONS = Set.of(
-            "javax.inject.Inject", "jakarta.inject.Inject",
-            "org.springframework.beans.factory.annotation.Autowired",
-            "javax.persistence.PersistenceContext", "jakarta.persistence.PersistenceContext",
-            "javax.annotation.Resource", "jakarta.annotation.Resource",
-            "org.springframework.beans.factory.annotation.Value",
-            "io.micronaut.context.annotation.Value",
-            "org.eclipse.microprofile.config.inject.ConfigProperty"
-    );
-
-    private static final Set<String> RESOURCE_OR_CONCURRENCY_TYPES = Set.of(
-            "java.util.concurrent.Semaphore", "java.util.concurrent.CountDownLatch",
-            "java.util.concurrent.CyclicBarrier", "java.util.concurrent.Phaser",
-            "java.util.concurrent.Exchanger", "java.util.concurrent.Executor",
-            "java.util.concurrent.ExecutorService", "java.util.concurrent.ScheduledExecutorService",
-            "java.util.concurrent.ThreadPoolExecutor", "java.util.concurrent.ForkJoinPool",
-            "java.util.concurrent.BlockingQueue", "java.util.concurrent.ArrayBlockingQueue",
-            "java.util.concurrent.LinkedBlockingQueue", "java.util.concurrent.ConcurrentHashMap",
-            "java.util.concurrent.CompletableFuture", "java.util.concurrent.Future",
-            "java.lang.Thread", "java.lang.ThreadLocal", "java.lang.AutoCloseable", "java.io.Closeable",
-            "java.io.InputStream", "java.io.OutputStream", "java.io.Reader", "java.io.Writer",
-            "java.io.PrintStream", "java.io.PrintWriter", "java.io.RandomAccessFile",
-            "java.net.Socket", "java.net.ServerSocket", "java.net.http.HttpClient",
-            "java.util.Random", "java.security.SecureRandom",
-            "org.slf4j.Logger", "org.apache.logging.log4j.Logger", "java.util.logging.Logger",
-            "org.apache.commons.logging.Log", "org.jboss.logging.Logger"
-    );
-
     private static final Set<String> THROWABLE_ROOTS = Set.of(
             "java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException", "java.lang.Error"
     );
@@ -109,8 +49,8 @@ final class BoilerplateRulesSupport {
         }
     }
 
-    static boolean isJpaEntity(DeclFact d) {
-        return d.annotations().stream().anyMatch(a -> JPA_ANNOTATIONS.contains(a.fqName()));
+    static boolean isJpaEntity(Program program, DeclFact d) {
+        return program.hasMatchingAnnotation(d, program.models.boilerplate().entityAnnotations());
     }
 
     static boolean isThrowableSubclass(Program program, DeclFact d) {
@@ -125,8 +65,8 @@ final class BoilerplateRulesSupport {
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
                 || cs.hasAnyLombok(RECORD_DISQUALIFYING_LOMBOK)
-                || isFrameworkBeanOrEntity(d, cs)
-                || hasResourceOrConcurrencyField(cs)) {
+                || isFrameworkBeanOrEntity(program, d, cs)
+                || hasResourceOrConcurrencyField(program, cs)) {
             return false;
         }
         return areFieldsRecordEligible(program, d, cs)
@@ -139,7 +79,7 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (cs.isInnerNonStatic() || !cs.extendsObject() || !d.supertypes().isEmpty()
                 || cs.hasLombok("UtilityClass") || hasMainMethod(program, d)
-                || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(d, cs)
+                || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(program, d, cs)
                 || cs.staticFieldCount() + cs.staticMethodCount() == 0
                 || !cs.instanceFields().isEmpty() || cs.instanceMethodCount() > 0
                 || hasSubclasses(program, d)) {
@@ -209,7 +149,7 @@ final class BoilerplateRulesSupport {
         if (!entry.unit().hasLombok() || cs.isInnerNonStatic() || cs.isSealed()
                 || cs.hasAnyLombok(DATA_OR_VALUE) || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
-                || isFrameworkBeanOrEntity(d, cs) || hasResourceOrConcurrencyField(cs)) {
+                || isFrameworkBeanOrEntity(program, d, cs) || hasResourceOrConcurrencyField(program, cs)) {
             return DataClassKind.NONE;
         }
         var getters = validAccessorsByField(cs, true);
@@ -302,25 +242,25 @@ final class BoilerplateRulesSupport {
         return !program.isExternalApi(entry) || !usesBeanGetter;
     }
 
-    private static boolean isFrameworkBeanOrEntity(DeclFact d, ClassStructureFact cs) {
-        if (d.isConfigClass() || isJpaEntity(d)) return true;
-        if (d.annotations().stream().anyMatch(a -> FRAMEWORK_CLASS_ANNOTATIONS.contains(a.fqName()))) return true;
+    private static boolean isFrameworkBeanOrEntity(Program program, DeclFact d, ClassStructureFact cs) {
+        var bp = program.models.boilerplate();
+        if (program.isConfigClass(d) || isJpaEntity(program, d)) return true;
+        if (program.hasMatchingAnnotation(d, bp.beanAnnotations())) return true;
+        var fieldDi = bp.fieldDiAnnotations();
+        if (fieldDi.isEmpty()) return false;
+        for (var member : program.declsByOwner.getOrDefault(d.key(), List.of())) {
+            var md = member.decl();
+            if (md.kind() == DeclKind.FIELD && !md.isStatic() && program.hasMatchingAnnotation(md, fieldDi)) {
+                return true;
+            }
+        }
         return cs.instanceFields().stream()
-                .anyMatch(f -> f.otherAnnotations().stream().anyMatch(FIELD_DI_ANNOTATIONS::contains));
+                .anyMatch(f -> f.otherAnnotations().stream().anyMatch(fieldDi::contains));
     }
 
-    private static boolean hasResourceOrConcurrencyField(ClassStructureFact cs) {
-        return cs.instanceFields().stream().anyMatch(f -> isResourceOrConcurrencyType(f.typeFq()));
-    }
-
-    private static boolean isResourceOrConcurrencyType(String typeFq) {
-        if (typeFq == null || typeFq.isEmpty()) return false;
-        return RESOURCE_OR_CONCURRENCY_TYPES.contains(typeFq)
-                || typeFq.startsWith("java.util.concurrent.locks.")
-                || typeFq.startsWith("java.util.concurrent.atomic.")
-                || typeFq.startsWith("java.nio.channels.")
-                || typeFq.startsWith("java.sql.")
-                || typeFq.startsWith("javax.sql.");
+    private static boolean hasResourceOrConcurrencyField(Program program, ClassStructureFact cs) {
+        var resources = program.models.boilerplate().resourceTypes();
+        return cs.instanceFields().stream().anyMatch(f -> resources.matches(f.typeFq()));
     }
 
     private static boolean hasCollectionMutation(Program program, FieldStructureFact field) {

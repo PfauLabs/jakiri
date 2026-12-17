@@ -1,0 +1,13 @@
+[library]
+name = "gson-moshi"
+artifacts = [
+    "com.google.code.gson:gson",
+    "com.squareup.moshi:moshi",
+]
+jar_prefixes = [
+    "gson-",
+    "moshi-",
+]
+
+[reflection]
+reflective_serializer = true

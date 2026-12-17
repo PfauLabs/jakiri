@@ -1,9 +1,12 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.Configuration;
+import io.pfaulabs.jakiri.core.LibraryModels;
+import io.pfaulabs.jakiri.core.TomlReader;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
@@ -20,67 +23,80 @@ final class TomlParser {
         var exclude = List.<String>of();
         var excludePaths = List.<String>of();
         var ruleEnabled = new TreeMap<String, Boolean>();
+        var disableModels = List.<String>of();
+        var modelFiles = new ArrayList<String>();
+        String metaAnnotations = null;
+        var inlineModels = new TreeMap<String, Map<String, List<String>>>();
+        var inlineFlags = new TreeMap<String, Boolean>();
 
-        var rawLines = text.split("\n", -1);
-        String currentRuleTable = null;
-        var i = 0;
-        while (i < rawLines.length) {
-            var line = stripComment(rawLines[i]).trim();
-            i++;
-            if (line.isEmpty()) continue;
+        for (var entry : TomlReader.readEntries(text, source)) {
+            var table = entry.table();
+            var key = entry.key();
+            var val = entry.rawValue();
+            var line = entry.line();
 
-            if (line.startsWith("[")) {
-                currentRuleTable = parseRuleTableHeader(line, source, i);
+            if (table.isEmpty()) {
+                switch (key) {
+                    case "profile" -> profile = TomlReader.parseString(val, source, line);
+                    case "ignore_profiles" -> ignoreProfiles = TomlReader.parseStringList(val, source, line);
+                    case "only" -> only = TomlReader.parseStringList(val, source, line);
+                    case "ignore" -> ignore = TomlReader.parseStringList(val, source, line);
+                    case "exclude" -> exclude = TomlReader.parseStringList(val, source, line);
+                    case "exclude_paths" -> excludePaths = TomlReader.parseStringList(val, source, line);
+                    case "disable_models" -> disableModels = TomlReader.parseStringList(val, source, line);
+                    case "meta_annotations" -> metaAnnotations = TomlReader.parseString(val, source, line);
+                    default -> throw new ToolError(source + ":" + line + ": unknown config key `" + key + "`");
+                }
                 continue;
             }
 
-            var eq = line.indexOf('=');
-            if (eq <= 0) {
-                throw new ToolError(source + ":" + i + ": expected `key = value`, got `" + line + "`");
-            }
-            var key = line.substring(0, eq).trim();
-            var valBuf = new StringBuilder(line.substring(eq + 1).trim());
-
-            if (valBuf.toString().startsWith("[") && !hasClosingBracket(valBuf.toString())) {
-                while (i < rawLines.length) {
-                    var cont = stripComment(rawLines[i]).trim();
-                    i++;
-                    if (!cont.isEmpty()) valBuf.append(' ').append(cont);
-                    if (hasClosingBracket(valBuf.toString())) break;
-                }
-            }
-            var val = valBuf.toString().trim();
-
-            if (currentRuleTable != null) {
+            if (table.startsWith("rules.")) {
+                var ruleName = parseRuleName(table, source, line);
                 if (!"enabled".equals(key)) {
-                    throw new ToolError(source + ":" + i + ": unknown key `" + key + "` in [rules." + currentRuleTable + "]");
+                    throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in [rules." + ruleName + "]");
                 }
-                ruleEnabled.put(currentRuleTable, parseBool(val, source, i));
+                ruleEnabled.put(ruleName, TomlReader.parseBool(val, source, line));
                 continue;
             }
 
-            switch (key) {
-                case "profile" -> profile = parseString(val, source, i);
-                case "ignore_profiles" -> ignoreProfiles = parseStringList(val, source, i);
-                case "only" -> only = parseStringList(val, source, i);
-                case "ignore" -> ignore = parseStringList(val, source, i);
-                case "exclude" -> exclude = parseStringList(val, source, i);
-                case "exclude_paths" -> excludePaths = parseStringList(val, source, i);
-                default -> throw new ToolError(source + ":" + i + ": unknown config key `" + key + "`");
+            if ("models".equals(table)) {
+                if ("files".equals(key)) {
+                    modelFiles.addAll(TomlReader.parseStringList(val, source, line));
+                } else {
+                    throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in [models]");
+                }
+                continue;
             }
+
+            if (table.startsWith("models.")) {
+                var section = table.substring("models.".length()).trim();
+                if (!LibraryModels.isKnownModelSection(section)) {
+                    throw new ToolError(source + ":" + line + ": unknown model section `[" + table + "]`");
+                }
+                if (LibraryModels.isKnownBoolKey(section, key)) {
+                    inlineFlags.put(section + "." + key, TomlReader.parseBool(val, source, line));
+                } else if (LibraryModels.isKnownListKey(section, key)) {
+                    var parsed = TomlReader.parseStringList(val, source, line);
+                    var secMap = inlineModels.computeIfAbsent(section, k -> new TreeMap<>());
+                    var combined = new ArrayList<>(secMap.getOrDefault(key, List.of()));
+                    combined.addAll(parsed);
+                    secMap.put(key, combined);
+                } else {
+                    throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in `[" + table + "]`");
+                }
+                continue;
+            }
+
+            throw new ToolError(source + ":" + line + ": unknown table `[" + table + "]`");
         }
 
-        return new Configuration(profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled);
+        return new Configuration(
+                profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled,
+                disableModels, modelFiles, metaAnnotations, inlineModels, inlineFlags
+        );
     }
 
-    private static String parseRuleTableHeader(String line, String source, int lineNum) {
-        if (!line.endsWith("]")) {
-            throw new ToolError(source + ":" + lineNum + ": malformed TOML table header `" + line + "`");
-        }
-        var header = line.substring(1, line.length() - 1).trim();
-        if (!header.startsWith("rules.")) {
-            throw new ToolError(source + ":" + lineNum + ": unknown table `[" + header + "]`");
-        }
+    private static String parseRuleName(String header, String source, int lineNum) {
         var ruleName = header.substring("rules.".length()).trim();
         if (ruleName.startsWith("\"") && ruleName.endsWith("\"") && ruleName.length() >= 2) {
             ruleName = ruleName.substring(1, ruleName.length() - 1);
@@ -89,115 +105,5 @@ final class TomlParser {
             throw new ToolError(source + ":" + lineNum + ": invalid rule table `[" + header + "]`");
         }
         return ruleName;
-    }
-
-    private static String stripComment(String line) {
-        var inStr = false;
-        for (var i = 0; i < line.length(); i++) {
-            var c = line.charAt(i);
-            if (inStr) {
-                if (c == '\\' && i + 1 < line.length()) i++;
-                else if (c == '"') inStr = false;
-            } else if (c == '"') {
-                inStr = true;
-            } else if (c == '#') {
-                return line.substring(0, i);
-            }
-        }
-        return line;
-    }
-
-    private static boolean hasClosingBracket(String s) {
-        var inStr = false;
-        var depth = 0;
-        for (var i = 0; i < s.length(); i++) {
-            var c = s.charAt(i);
-            if (inStr) {
-                if (c == '\\') i++;
-                else if (c == '"') inStr = false;
-            } else if (c == '"') {
-                inStr = true;
-            } else if (c == '[') {
-                depth++;
-            } else if (c == ']') {
-                depth--;
-                if (depth == 0) return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean parseBool(String val, String source, int line) {
-        if ("true".equals(val)) return true;
-        if ("false".equals(val)) return false;
-        throw new ToolError(source + ":" + line + ": expected boolean, got `" + val + "`");
-    }
-
-    private static String parseString(String val, String source, int line) {
-        if (val.length() >= 2 && val.startsWith("\"") && val.endsWith("\"")) {
-            return unescape(val.substring(1, val.length() - 1));
-        }
-        if (val.length() >= 2 && val.startsWith("'") && val.endsWith("'")) {
-            return val.substring(1, val.length() - 1);
-        }
-        throw new ToolError(source + ":" + line + ": expected string, got `" + val + "`");
-    }
-
-    private static List<String> parseStringList(String val, String source, int line) {
-        if (!val.startsWith("[") || !val.endsWith("]")) {
-            throw new ToolError(source + ":" + line + ": expected array of strings, got `" + val + "`");
-        }
-        var inner = val.substring(1, val.length() - 1).trim();
-        if (inner.isEmpty()) return List.of();
-        var items = new ArrayList<String>();
-        var idx = 0;
-        while (idx < inner.length()) {
-            while (idx < inner.length() && (Character.isWhitespace(inner.charAt(idx)) || inner.charAt(idx) == ',')) {
-                idx++;
-            }
-            if (idx >= inner.length()) break;
-            var q = inner.charAt(idx);
-            if (q != '"' && q != '\'') {
-                throw new ToolError(source + ":" + line + ": expected string element in array");
-            }
-            var end = idx + 1;
-            while (end < inner.length()) {
-                var c = inner.charAt(end);
-                if (q == '"' && c == '\\') {
-                    end += 2;
-                    continue;
-                }
-                if (c == q) break;
-                end++;
-            }
-            if (end >= inner.length()) {
-                throw new ToolError(source + ":" + line + ": unterminated string in array");
-            }
-            var raw = inner.substring(idx + 1, end);
-            items.add(q == '"' ? unescape(raw) : raw);
-            idx = end + 1;
-        }
-        return items;
-    }
-
-    private static String unescape(String s) {
-        var sb = new StringBuilder(s.length());
-        for (var i = 0; i < s.length(); i++) {
-            var c = s.charAt(i);
-            if (c == '\\' && i + 1 < s.length()) {
-                var n = s.charAt(++i);
-                switch (n) {
-                    case 'n' -> sb.append('\n');
-                    case 'r' -> sb.append('\r');
-                    case 't' -> sb.append('\t');
-                    case '"' -> sb.append('"');
-                    case '\\' -> sb.append('\\');
-                    default -> sb.append(n);
-                }
-            } else {
-                sb.append(c);
-            }
-        }
-        return sb.toString();
     }
 }

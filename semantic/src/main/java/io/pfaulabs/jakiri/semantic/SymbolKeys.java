@@ -57,6 +57,7 @@ final class SymbolKeys {
     private final Map<String, TypeMirror> erasedTargetTypeCache = new HashMap<>();
     private final Map<TypeElement, Boolean> throwableCauseCtorCache = new HashMap<>();
     private final Map<TypeElement, Map<Name, List<ExecutableElement>>> superMethodsByOwner = new HashMap<>();
+    private final Map<TypeElement, List<String>> metaAnnotationCache = new HashMap<>();
 
     boolean isExplicit(Element el) {
         return elements.getOrigin(el) == Elements.Origin.EXPLICIT;
@@ -282,12 +283,50 @@ final class SymbolKeys {
             var at = treeList.get(i);
             var simple = simpleTreeName(at.getAnnotationType());
             var fq = simple;
+            var meta = List.<String>of();
             if (i < mirrors.size() && mirrors.get(i).getAnnotationType().asElement() instanceof TypeElement te) {
                 fq = te.getQualifiedName().toString();
+                meta = extractMetaAnnotations(te);
             }
-            result.add(new AnnotationFact(fq, simple, extractAnnotationStringArgs(at)));
+            result.add(new AnnotationFact(fq, simple, extractAnnotationStringArgs(at), meta));
         }
         return result;
+    }
+
+    private List<String> extractMetaAnnotations(TypeElement annotationType) {
+        var cached = metaAnnotationCache.get(annotationType);
+        if (cached != null) {
+            return cached;
+        }
+        var found = new TreeSet<String>();
+        var visited = new HashSet<String>();
+        visited.add(annotationType.getQualifiedName().toString());
+        collectMetaAnnotations(annotationType, visited, found, 0);
+        var result = found.isEmpty() ? List.<String>of() : List.copyOf(found);
+        metaAnnotationCache.put(annotationType, result);
+        return result;
+    }
+
+    private static void collectMetaAnnotations(
+            TypeElement current,
+            Set<String> visited,
+            Set<String> found,
+            int depth
+    ) {
+        if (depth >= 6) {
+            return;
+        }
+        for (var mirror : current.getAnnotationMirrors()) {
+            if (!(mirror.getAnnotationType().asElement() instanceof TypeElement metaTe)) {
+                continue;
+            }
+            var fq = metaTe.getQualifiedName().toString();
+            if (fq.isEmpty() || fq.startsWith("java.lang.annotation.") || !visited.add(fq)) {
+                continue;
+            }
+            found.add(fq);
+            collectMetaAnnotations(metaTe, visited, found, depth + 1);
+        }
     }
 
     static List<String> extractAnnotationStringArgs(AnnotationTree at) {

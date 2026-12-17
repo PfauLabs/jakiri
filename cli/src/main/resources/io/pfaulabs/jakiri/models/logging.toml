@@ -1,0 +1,10 @@
+[library]
+name = "logging"
+
+[boilerplate]
+resource_types = [
+    "org.slf4j.Logger",
+    "org.apache.logging.log4j.Logger",
+    "org.apache.commons.logging.Log",
+    "org.jboss.logging.Logger",
+]

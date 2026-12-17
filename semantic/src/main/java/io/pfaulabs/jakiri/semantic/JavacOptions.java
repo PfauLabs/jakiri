@@ -131,8 +131,7 @@ final class JavacOptions {
     }
 
     record ClasspathTraits(
-            boolean hasReflectiveSerializer,
-            boolean hasDaggerOrGuice,
+            List<String> classpathJarNames,
             boolean hasLombok,
             int effectiveLanguageLevel
     ) {}
@@ -654,24 +653,26 @@ final class JavacOptions {
     }
 
     static ClasspathTraits detectTraits(UnitModel unit, RunCaches runCaches) {
-        boolean reflective = false;
-        boolean daggerOrGuice = false;
-        List<Path> all = new ArrayList<>(unit.classpath());
-        all.addAll(unit.annotationProcessorPath());
-        for (Path p : all) {
-            String name = p.getFileName() == null ? "" : p.getFileName().toString().toLowerCase(Locale.ROOT);
-            if (name.contains("jackson-databind") || name.contains("gson-") || name.contains("moshi-")
-                    || name.contains("hibernate-core") || name.contains("jakarta.persistence")
-                    || name.contains("javax.persistence") || name.contains("spring-data-")) {
-                reflective = true;
-            }
-            if (name.startsWith("dagger-") || name.startsWith("guice-")) {
-                daggerOrGuice = true;
-            }
+        var jarNames = new TreeSet<String>();
+        for (Path p : unit.classpath()) {
+            addJarName(p, jarNames);
+        }
+        for (Path p : unit.annotationProcessorPath()) {
+            addJarName(p, jarNames);
         }
         boolean hasLombok = detectLombok(unit.annotationProcessorPath(), runCaches);
         int langLevel = resolveLanguageLevel(unit);
-        return new ClasspathTraits(reflective, daggerOrGuice, hasLombok, langLevel);
+        return new ClasspathTraits(List.copyOf(jarNames), hasLombok, langLevel);
+    }
+
+    private static void addJarName(Path p, Set<String> jarNames) {
+        if (p == null || p.getFileName() == null) {
+            return;
+        }
+        var name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!name.isEmpty()) {
+            jarNames.add(name);
+        }
     }
 
     private static boolean detectLombok(List<Path> apPath, RunCaches runCaches) {
@@ -719,9 +720,9 @@ final class JavacOptions {
         ClasspathTraits t = detectTraits(unit, runCaches);
         return new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                t.hasReflectiveSerializer(), t.hasDaggerOrGuice(), t.hasLombok(), t.effectiveLanguageLevel(),
+                unit.externalArtifacts(), t.classpathJarNames(), t.hasLombok(), t.effectiveLanguageLevel(),
                 false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), Set.of(), List.of(), List.of(), List.of()
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
         );
     }
 

@@ -1,0 +1,9 @@
+[library]
+name = "spring-web"
+artifacts = ["org.springframework:spring-web"]
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.web.bind.annotation.RequestBody",
+    "org.springframework.web.bind.annotation.ModelAttribute",
+]

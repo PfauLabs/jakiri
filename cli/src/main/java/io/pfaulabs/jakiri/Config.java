@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.Configuration;
+import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
@@ -152,6 +153,16 @@ final class Config {
                 throw new ToolError(source + ": invalid glob `" + glob + "` in exclude_paths: " + e.getMessage(), e);
             }
         }
+        LibraryModels.MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
+        var builtins = LibraryModels.builtinPackNames();
+        for (var raw : cfg.disableModels()) {
+            var norm = LibraryModels.normalizePackName(raw);
+            if (!builtins.contains(norm)) {
+                throw new ToolError(source + ": unknown model pack `" + raw
+                        + "` in disable_models; known packs: " + String.join(", ", builtins));
+            }
+        }
+        LibraryModels.validateInline(cfg.inlineModels(), cfg.inlineModelFlags(), source);
     }
 
     private static void validateProfile(String profile, String source) {

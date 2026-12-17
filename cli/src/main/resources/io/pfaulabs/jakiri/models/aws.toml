@@ -1,0 +1,8 @@
+[library]
+name = "aws"
+artifacts = ["software.amazon.awssdk:*"]
+
+[boilerplate]
+entity_annotations = [
+    "software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean",
+]

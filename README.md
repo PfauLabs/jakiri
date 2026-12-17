@@ -181,6 +181,9 @@ jakiri {
     ignore.set(listOf("long-file", "wide-directory"))
     exclude.set(listOf(":benchmarks", ":samples"))
     excludePaths.set(listOf("**/generated/**"))
+    modelsFiles.add("config/jakiri-models.toml")     // custom library/internal framework models
+    disableModels.add("hibernate")                   // disable a built-in library model pack
+    metaAnnotations.set("all")                       // all (default), project, or off
     rules {
         register("overwide-visibility") { enabled.set(true) }
     }
@@ -188,7 +191,7 @@ jakiri {
 ```
 
 <details>
-<summary><b>Groovy <code>settings.gradle</code> &amp; <code>jakiri.toml</code> (for standalone CLI)</b></summary>
+<summary><b>Groovy <code>settings.gradle</code>, <code>jakiri.toml</code> &amp; custom Library Models</b></summary>
 
 ```groovy
 // settings.gradle
@@ -198,6 +201,9 @@ jakiri {
     ignore = ['long-file', 'wide-directory']
     exclude = [':benchmarks', ':samples']
     excludePaths = ['**/generated/**']
+    modelsFiles = ['config/jakiri-models.toml']
+    disableModels = ['hibernate']
+    metaAnnotations = 'all'
 }
 ```
 
@@ -208,7 +214,25 @@ ignore_profiles = ["lombok"]
 ignore = ["long-file", "wide-directory"]
 exclude = [":benchmarks", ":samples"]
 exclude_paths = ["**/generated/**"]
+disable_models = ["hibernate"]
+meta_annotations = "all"   # all (default), project, or off
+
+# Extend built-in Library Models (19 presets in cli/src/main/resources/.../models/)
+[models]
+files = ["config/jakiri-models/*.toml"]
+
+[models.reflection]
+payload_param_annotations = ["com.company.rpc.QueryDto"]
+instantiated_supertypes = ["com.company.spi.CustomCodec"]
+
+[models.roots]
+entry_supertypes = ["com.company.plugin.Extension"]
+
+[models.async]
+blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
+
+Built-in presets cover JDK, Spring/Web/Data, Feign, Jakarta/Javax EE, Hibernate, Jackson, Gson/Moshi, Dagger/Guice, Micronaut, Quarkus, Retrofit, AWS, JUnit/Mockito, Reactor/RxJava/Mutiny/Netty/Vert.x, Gradle/Android, static-analysis nullability annotations, and logging. Exact FQCN rules apply whenever a preset is enabled; unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
 
 </details>
 

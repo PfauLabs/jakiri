@@ -1,0 +1,10 @@
+[library]
+name = "retrofit"
+artifacts = ["com.squareup.retrofit2:retrofit"]
+
+[reflection]
+payload_param_annotations = [
+    "retrofit2.http.Body",
+    "retrofit2.http.QueryMap",
+    "retrofit2.http.FieldMap",
+]

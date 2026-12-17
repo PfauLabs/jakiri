@@ -33,6 +33,12 @@ public abstract class JakiriExtension {
 
     public abstract ListProperty<String> getExcludePaths();
 
+    public abstract ListProperty<String> getDisableModels();
+
+    public abstract ListProperty<String> getModelsFiles();
+
+    public abstract Property<String> getMetaAnnotations();
+
     public NamedDomainObjectContainer<JakiriRuleConfig> getRules() {
         return rules;
     }
@@ -56,7 +62,12 @@ public abstract class JakiriExtension {
                 getIgnore().getOrElse(List.of()),
                 getExclude().getOrElse(List.of()),
                 getExcludePaths().getOrElse(List.of()),
-                ruleMap
+                ruleMap,
+                getDisableModels().getOrElse(List.of()),
+                getModelsFiles().getOrElse(List.of()),
+                getMetaAnnotations().getOrNull(),
+                java.util.Map.of(),
+                java.util.Map.of()
         );
         return cfg.isEmpty() ? null : cfg;
     }

@@ -1,0 +1,24 @@
+[library]
+name = "static-analysis"
+
+[roots]
+inert_annotations = [
+    "org.jspecify.annotations",
+    "org.jspecify.annotations.*",
+    "org.jetbrains.annotations",
+    "org.jetbrains.annotations.*",
+    "edu.umd.cs.findbugs.annotations",
+    "edu.umd.cs.findbugs.annotations.*",
+    "org.checkerframework",
+    "org.checkerframework.*",
+    "com.google.errorprone.annotations",
+    "com.google.errorprone.annotations.*",
+    "lombok",
+    "lombok.*",
+]
+
+[boilerplate]
+bean_annotations = [
+    "com.google.auto.value.AutoValue",
+    "org.immutables.value.Value.Immutable",
+]

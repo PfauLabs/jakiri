@@ -25,6 +25,7 @@ public final class Program {
     public record FileEntry(UnitFacts unit, FileFact file) {}
 
     public final ProgramFacts facts;
+    public final LibraryModels models;
     public final Map<String, DeclEntry> declsByKey;
     public final Map<String, List<DeclEntry>> declsByOwner;
     public final Map<String, FileEntry> filesByPath;
@@ -37,13 +38,19 @@ public final class Program {
     public final Set<String> instantiatedTypeFqNames;
     public final Set<String> mockedTypeFqNames;
     public final Set<String> allProdPackages;
+    public final Set<String> configClassFqNames = new TreeSet<>();
+    private final Set<String> directConfigClassFqNames = new HashSet<>();
     private final Set<String> liveKeys = new HashSet<>();
     public final Set<String> rootKeys = new LinkedHashSet<>();
     private final Map<String, Boolean> externalApiCache = new HashMap<>();
     private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
+    private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
+    private final Map<String, Boolean> diUnitCache = new HashMap<>();
+    private final Map<String, Set<String>> projectMetaCache = new HashMap<>();
 
     private Program(
             ProgramFacts facts,
+            LibraryModels models,
             Map<String, FileEntry> filesByPath,
             Map<String, DeclEntry> declsByKey,
             List<DeclEntry> prodDecls,
@@ -58,6 +65,7 @@ public final class Program {
             Set<String> allProdPackages
     ) {
         this.facts = facts;
+        this.models = models;
         this.filesByPath = filesByPath;
         this.declsByKey = declsByKey;
         this.prodDecls = prodDecls;
@@ -72,7 +80,8 @@ public final class Program {
         this.allProdPackages = allProdPackages;
     }
 
-    public static Program build(ProgramFacts facts) {
+    public static Program build(ProgramFacts facts, LibraryModels models) {
+        var resolvedModels = models != null ? models : LibraryModels.builtinDefaults();
         var fileEstimate = 0;
         var declEstimate = 0;
         for (var u : facts.units()) {
@@ -93,6 +102,7 @@ public final class Program {
 
         var p = new Program(
                 facts,
+                resolvedModels,
                 filesByPath,
                 declsByKey,
                 Collections.unmodifiableList(prod),
@@ -107,10 +117,162 @@ public final class Program {
                 acc.prodPackages
         );
 
+        p.populateModelDerivedIndices();
+
         // Compute liveness from closed-world entry roots
         p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
         p.computeLiveness(acc.refsBySourceDecl);
         return p;
+    }
+
+    private void populateModelDerivedIndices() {
+        var cfg = models.config();
+        var mockAnnos = models.test().mockAnnotations();
+        for (var entry : declsByKey.values()) {
+            var d = entry.decl();
+            if (isTypeDecl(d.kind())) {
+                if (isDirectConfigType(d, cfg)) {
+                    directConfigClassFqNames.add(d.fqName());
+                    if (!entry.unit().isTest()) {
+                        configClassFqNames.add(d.fqName());
+                    }
+                }
+            } else if (d.kind() == DeclKind.FIELD) {
+                if (d.fieldType() != null && !d.fieldType().fqName().isEmpty()
+                        && hasMatchingAnnotation(d, mockAnnos)) {
+                    mockedTypeFqNames.add(d.fieldType().fqName());
+                }
+                if (d.ownerFqName() != null && hasMatchingAnnotation(d, cfg.fieldAnnotations())) {
+                    if (!entry.unit().isTest()) {
+                        configClassFqNames.add(d.ownerFqName());
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isDirectConfigType(DeclFact d, LibraryModels.ConfigSection cfg) {
+        if (hasMatchingAnnotation(d, cfg.annotations())) {
+            return true;
+        }
+        var name = d.name();
+        return (name.endsWith("Properties") || name.endsWith("Config") || name.endsWith("Settings"))
+                && hasMatchingAnnotation(d, cfg.namedComponentAnnotations());
+    }
+
+    public boolean isConfigClass(DeclFact d) {
+        return d != null && directConfigClassFqNames.contains(d.fqName());
+    }
+
+    public boolean hasReflectiveSerializer(UnitFacts unit) {
+        return reflectiveUnitCache.computeIfAbsent(unit.unitId(), k -> models.hasReflectiveSerializer(unit));
+    }
+
+    boolean hasDaggerOrGuice(UnitFacts unit) {
+        return diUnitCache.computeIfAbsent(unit.unitId(), k -> models.hasDaggerOrGuice(unit));
+    }
+
+    public boolean hasMatchingAnnotation(DeclFact d, Set<String> targets) {
+        if (targets.isEmpty() || d.annotations().isEmpty()) {
+            return false;
+        }
+        for (var a : d.annotations()) {
+            if (annotationMatchesAny(a, targets)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean annotationMatchesAny(AnnotationFact a, Set<String> targets) {
+        if (targets.contains(a.fqName())) {
+            return true;
+        }
+        return switch (models.metaAnnotationMode()) {
+            case OFF -> false;
+            case ALL -> {
+                for (var meta : a.metaAnnotationFqNames()) {
+                    if (targets.contains(meta)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case PROJECT -> {
+                for (var fq : projectMetaClosure(a.fqName())) {
+                    if (targets.contains(fq)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+        };
+    }
+
+    public boolean hasMatchingParamAnnotation(ParamFact p, Set<String> targets) {
+        if (targets.isEmpty() || p.annotationFqNames().isEmpty()) {
+            return false;
+        }
+        for (var fq : p.annotationFqNames()) {
+            if (targets.contains(fq)) {
+                return true;
+            }
+        }
+        return switch (models.metaAnnotationMode()) {
+            case OFF -> false;
+            case ALL -> {
+                for (var meta : p.metaAnnotationFqNames()) {
+                    if (targets.contains(meta)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case PROJECT -> {
+                for (var fq : p.annotationFqNames()) {
+                    for (var resolved : projectMetaClosure(fq)) {
+                        if (targets.contains(resolved)) {
+                            yield true;
+                        }
+                    }
+                }
+                yield false;
+            }
+        };
+    }
+
+    private Set<String> projectMetaClosure(String startFq) {
+        var cached = projectMetaCache.get(startFq);
+        if (cached != null) {
+            return cached;
+        }
+        var declEntry = declsByKey.get(startFq);
+        if (declEntry == null || declEntry.decl().kind() != DeclKind.ANNOTATION
+                || declEntry.decl().annotations().isEmpty()) {
+            var single = Set.of(startFq);
+            projectMetaCache.put(startFq, single);
+            return single;
+        }
+        var visited = new HashSet<String>();
+        var queue = new ArrayDeque<String>();
+        visited.add(startFq);
+        queue.add(startFq);
+        while (!queue.isEmpty()) {
+            var cur = queue.poll();
+            var entry = declsByKey.get(cur);
+            if (entry == null || entry.decl().kind() != DeclKind.ANNOTATION) {
+                continue;
+            }
+            for (var meta : entry.decl().annotations()) {
+                var mfq = meta.fqName();
+                if (!mfq.startsWith("java.lang.annotation.") && visited.add(mfq)) {
+                    queue.add(mfq);
+                }
+            }
+        }
+        var result = Collections.unmodifiableSet(visited);
+        projectMetaCache.put(startFq, result);
+        return result;
     }
 
     private static final class IndexAccumulator {
@@ -299,8 +461,8 @@ public final class Program {
                 hasFrameworkAnnotatedField = true;
             }
         }
-        var isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
-        var hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
+        var isConfigHolder = isConfigClass(d) || isNestedInConfigClass(d);
+        var hasReflectiveSerializer = hasReflectiveSerializer(entry.unit());
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
         var directGraphqlFields = facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
         for (var member : members) {
@@ -383,13 +545,13 @@ public final class Program {
     }
 
     private boolean isInOrReferencedByReflectiveUnit(String typeKey, DeclEntry entry) {
-        if (entry.unit().hasReflectiveSerializer()) {
+        if (hasReflectiveSerializer(entry.unit())) {
             return true;
         }
         for (var r : refsByTarget.getOrDefault(typeKey, List.of())) {
             if (r.fromDeclKey() != null) {
                 var caller = declsByKey.get(r.fromDeclKey());
-                if (caller != null && caller.unit().hasReflectiveSerializer()) {
+                if (caller != null && hasReflectiveSerializer(caller.unit())) {
                     return true;
                 }
             }
@@ -397,15 +559,14 @@ public final class Program {
         return false;
     }
 
-    private static boolean hasFrameworkBindingAnnotation(DeclFact field) {
+    private boolean hasFrameworkBindingAnnotation(DeclFact field) {
+        var inert = models.roots().inertAnnotations();
+        var entries = models.roots().entryAnnotations();
         for (var a : field.annotations()) {
-            var fq = a.fqName();
-            if (!fq.startsWith("java.lang.")
-                    && !fq.startsWith("org.jspecify.")
-                    && !fq.startsWith("org.jetbrains.")
-                    && !fq.startsWith("javax.annotation.")
-                    && !fq.startsWith("jakarta.annotation.")
-                    && !fq.startsWith("lombok.")) {
+            if (annotationMatchesAny(a, entries)) {
+                return true;
+            }
+            if (!inert.matches(a.fqName())) {
                 return true;
             }
         }
@@ -511,7 +672,7 @@ public final class Program {
         while (ownerKey != null) {
             DeclEntry owner = declsByKey.get(ownerKey);
             if (owner == null) return false;
-            if (owner.decl().isConfigClass()) return true;
+            if (isConfigClass(owner.decl())) return true;
             ownerKey = owner.decl().ownerKey();
         }
         return false;

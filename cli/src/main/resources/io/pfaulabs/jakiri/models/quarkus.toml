@@ -1,0 +1,17 @@
+[library]
+name = "quarkus"
+artifacts = [
+    "io.quarkus:*",
+    "io.smallrye.config:*",
+]
+
+[config]
+annotations = [
+    "io.smallrye.config.ConfigMapping",
+    "io.quarkus.runtime.annotations.ConfigRoot",
+]
+
+[boilerplate]
+bean_annotations = [
+    "io.quarkus.runtime.annotations.ConfigRoot",
+]

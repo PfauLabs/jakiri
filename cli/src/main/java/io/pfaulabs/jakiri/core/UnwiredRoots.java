@@ -21,63 +21,6 @@ import lombok.experimental.UtilityClass;
 final class UnwiredRoots {
     private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
-    private static final Set<String> INERT_ANNOTATION_EXACT = Set.of(
-            "Override",
-            "Deprecated",
-            "SuppressWarnings",
-            "FunctionalInterface",
-            "SafeVarargs",
-            "Nullable",
-            "NonNull",
-            "NotNull",
-            "java.lang",
-            "org.jspecify.annotations",
-            "org.jetbrains.annotations",
-            "edu.umd.cs.findbugs.annotations",
-            "javax.annotation",
-            "jakarta.annotation",
-            "org.checkerframework",
-            "com.google.errorprone.annotations",
-            "lombok"
-    );
-
-    private static final String[] INERT_ANNOTATION_PREFIXES = {
-            "java.lang.",
-            "org.jspecify.annotations.",
-            "org.jetbrains.annotations.",
-            "edu.umd.cs.findbugs.annotations.",
-            "javax.annotation.",
-            "jakarta.annotation.",
-            "org.checkerframework.",
-            "com.google.errorprone.annotations.",
-            "lombok."
-    };
-
-    private static final Set<String> KEEPING_INERT_ANNOTATIONS = Set.of(
-            "jakarta.annotation.PostConstruct",
-            "jakarta.annotation.PreDestroy",
-            "jakarta.annotation.Resource",
-            "javax.annotation.PostConstruct",
-            "javax.annotation.PreDestroy",
-            "javax.annotation.Resource"
-    );
-
-    private static final Set<String> DAGGER_GUICE_NON_ROOT_ANNOTATIONS = Set.of(
-            "javax.inject.Inject",
-            "jakarta.inject.Inject",
-            "javax.inject.Singleton",
-            "jakarta.inject.Singleton",
-            "dagger.hilt.android.lifecycle.HiltViewModel",
-            "dagger.hilt.android.AndroidEntryPoint"
-    );
-
-    private static final Set<String> CODEC_NON_ROOT_ANNOTATIONS = Set.of(
-            "com.fasterxml.jackson.annotation.JsonIgnoreProperties",
-            "com.fasterxml.jackson.annotation.JsonInclude",
-            "com.fasterxml.jackson.databind.annotation.JsonSerialize",
-            "com.fasterxml.jackson.databind.annotation.JsonDeserialize"
-    );
-
     private static final Set<String> UNUSED_SUPPRESS_VALUES = Set.of(
             "unused",
             "all",
@@ -130,7 +73,7 @@ final class UnwiredRoots {
         var junitMethodRefs = new HashSet<String>();
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
-            if (d.kind() == DeclKind.ANNOTATION && isProjectAnnotationInert(d)) {
+            if (d.kind() == DeclKind.ANNOTATION && isProjectAnnotationInert(program, d)) {
                 inertProjectAnnotations.add(d.fqName());
             }
             if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
@@ -149,9 +92,12 @@ final class UnwiredRoots {
         return new DeclMetadata(inertProjectAnnotations, paddingOwnerKeys, junitMethodRefs);
     }
 
-    private static boolean isProjectAnnotationInert(DeclFact d) {
+    private static boolean isProjectAnnotationInert(Program program, DeclFact d) {
+        var roots = program.models.roots();
         for (var a : d.annotations()) {
-            if (a.fqName().equals("java.lang.annotation.Retention") || !isInertAnnotationFq(a.fqName())) {
+            if (a.fqName().equals("java.lang.annotation.Retention")
+                    || program.annotationMatchesAny(a, roots.entryAnnotations())
+                    || !roots.inertAnnotations().matches(a.fqName())) {
                 return false;
             }
         }
@@ -195,7 +141,7 @@ final class UnwiredRoots {
         }
 
         // 6. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, JUnit extensions, JPA, JAX-RS, etc.)
-        if (hasFrameworkRootAnnotation(u, d, meta.inertProjectAnnotations())) {
+        if (hasFrameworkRootAnnotation(program, u, d, meta.inertProjectAnnotations())) {
             roots.add(d.key());
             if (Program.isTypeDecl(d.kind())) {
                 rootTypeAndPublicMembers(program, d.key(), roots);
@@ -204,7 +150,7 @@ final class UnwiredRoots {
         }
 
         // 7. Classes implementing ServiceLoader/Gradle Plugin/Servlet/Spring interfaces from external libs
-        if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(d)) {
+        if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(program, d)) {
             rootTypeAndPublicMembers(program, d.key(), roots);
             return;
         }
@@ -264,21 +210,24 @@ final class UnwiredRoots {
         }
     }
 
-    private static boolean hasFrameworkRootAnnotation(UnitFacts u, DeclFact d, Set<String> inertProjectAnnotations) {
-        for (AnnotationFact a : d.annotations()) {
-            String fq = a.fqName();
-            if (KEEPING_INERT_ANNOTATIONS.contains(fq)) {
+    private static boolean hasFrameworkRootAnnotation(
+            Program program, UnitFacts u, DeclFact d, Set<String> inertProjectAnnotations
+    ) {
+        var roots = program.models.roots();
+        for (var a : d.annotations()) {
+            if (program.annotationMatchesAny(a, roots.entryAnnotations())) {
                 return true;
             }
-            if (isInertAnnotationFq(fq) || inertProjectAnnotations.contains(fq)) {
+            var fq = a.fqName();
+            if (roots.inertAnnotations().matches(fq) || inertProjectAnnotations.contains(fq)) {
                 continue;
             }
             // Dagger/Guice @Inject on a class/constructor/field does not root an unreferenced class
-            if (u.hasDaggerOrGuice() && DAGGER_GUICE_NON_ROOT_ANNOTATIONS.contains(fq)) {
+            if (program.hasDaggerOrGuice(u) && roots.diNonRootAnnotations().contains(fq)) {
                 continue;
             }
             // Pure codec annotations on classes without supertypes don't root an unused DTO
-            if (Program.isTypeDecl(d.kind()) && d.supertypes().isEmpty() && CODEC_NON_ROOT_ANNOTATIONS.contains(fq)) {
+            if (Program.isTypeDecl(d.kind()) && d.supertypes().isEmpty() && roots.nonRootAnnotations().contains(fq)) {
                 continue;
             }
             return true;
@@ -286,29 +235,10 @@ final class UnwiredRoots {
         return false;
     }
 
-    private static boolean isInertAnnotationFq(String fq) {
-        if (INERT_ANNOTATION_EXACT.contains(fq)) {
-            return true;
-        }
-        for (String prefix : INERT_ANNOTATION_PREFIXES) {
-            if (fq.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean implementsFrameworkEntrySupertype(DeclFact d) {
-        for (String sup : d.supertypes()) {
-            if (sup.startsWith("org.gradle.api.Plugin")
-                    || sup.startsWith("jakarta.servlet.")
-                    || sup.startsWith("javax.servlet.")
-                    || sup.startsWith("android.app.")
-                    || sup.startsWith("androidx.")
-                    || sup.startsWith("org.springframework.boot.CommandLineRunner")
-                    || sup.startsWith("org.springframework.boot.ApplicationRunner")
-                    || sup.startsWith("org.springframework.context.ApplicationListener")
-                    || sup.startsWith("org.junit.jupiter.api.extension.")) {
+    private static boolean implementsFrameworkEntrySupertype(Program program, DeclFact d) {
+        var entrySupers = program.models.roots().entrySupertypes();
+        for (var sup : d.supertypes()) {
+            if (entrySupers.matches(sup)) {
                 return true;
             }
         }
@@ -338,10 +268,13 @@ final class UnwiredRoots {
     private static void collectJunitReflectiveMemberRefs(Program program, DeclFact d, Set<String> refs) {
         var ownerFq = Program.isTypeDecl(d.kind()) ? d.fqName() : d.ownerFqName();
         if (ownerFq == null || ownerFq.isEmpty()) return;
+        var memberRefAnnos = program.models.test().memberRefAnnotations();
+        if (memberRefAnnos.isEmpty()) {
+            return;
+        }
         for (var a : d.annotations()) {
             var sn = a.simpleName();
-            if (!sn.equals("MethodSource") && !sn.equals("FieldSource")
-                    && !sn.equals("EnabledIf") && !sn.equals("DisabledIf")) {
+            if (!memberRefAnnos.contains(sn) && !memberRefAnnos.contains(a.fqName())) {
                 continue;
             }
             if (a.stringArgs().isEmpty() && sn.equals("MethodSource")) {

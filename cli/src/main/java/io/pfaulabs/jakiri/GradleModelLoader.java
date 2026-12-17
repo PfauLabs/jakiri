@@ -40,7 +40,7 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class GradleModelLoader {
-    private static final int MODEL_FORMAT_VERSION = 1;
+    private static final int MODEL_FORMAT_VERSION = 2;
     private static final String INIT_SCRIPT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
     private static final Set<String> SKIPPED_FINGERPRINT_DIRS =
             Set.of(".git", ".gradle", "build", "node_modules", "target");
@@ -552,6 +552,7 @@ final class GradleModelLoader {
                 cp,
                 ap,
                 List.copyOf(depSet),
+                uo.stringList("externalArtifacts"),
                 uo.intOrNull("release"),
                 uo.string("sourceCompatibility"),
                 uo.string("targetCompatibility"),
