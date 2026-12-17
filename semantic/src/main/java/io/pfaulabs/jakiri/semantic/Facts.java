@@ -244,8 +244,17 @@ public final class Facts {
     public record CloneFact(
             String hash,
             int nodeCount,
-            int statementCount
-    ) {}
+            int statementCount,
+            Map<String, String> externalTypeOrigins
+    ) {
+        public CloneFact {
+            if (externalTypeOrigins == null || externalTypeOrigins.isEmpty()) {
+                externalTypeOrigins = Map.of();
+            } else {
+                externalTypeOrigins = Collections.unmodifiableMap(new TreeMap<>(externalTypeOrigins));
+            }
+        }
+    }
 
     public record BodyFact(
             boolean hasBody,
@@ -442,7 +451,7 @@ public final class Facts {
         CHAINED_SET,
         FLUENT_SET;
 
-        public boolean isGetter() {
+        private boolean isGetter() {
             return this == STANDARD_GET || this == STANDARD_IS || this == FLUENT_GET;
         }
 

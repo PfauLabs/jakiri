@@ -98,6 +98,21 @@ final class SourceLocator {
         return null;
     }
 
+    boolean isExplicitAnnotation(AnnotationTree at, String simpleName) {
+        var start = positions.getStartPosition(cu, at);
+        if (start < 0 || start >= sourceText.length() || sourceText.charAt((int) start) != '@') {
+            return false;
+        }
+        var n = sourceText.length();
+        var i = skipSpacesAndComments(sourceText, (int) start + 1, n);
+        var nameStart = i;
+        while (i < n && (Character.isJavaIdentifierPart(sourceText.charAt(i)) || sourceText.charAt(i) == '.')) {
+            i++;
+        }
+        var raw = sourceText.substring(nameStart, i);
+        return raw.equals(simpleName) || raw.endsWith("." + simpleName);
+    }
+
     boolean hasMethodOrCtorHeader(long start, long end, String name) {
         if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
         var s = (int) Math.min(start, sourceText.length());

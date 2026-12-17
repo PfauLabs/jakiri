@@ -22,6 +22,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -35,6 +36,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -589,7 +593,7 @@ final class JavacBatchRunner {
 
             // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
             var extracted = req.extractFacts()
-                    ? extractUnitFacts(unit, unitSources, task, parsed, analyzedCus)
+                    ? extractUnitFacts(unit, unitSources, task, fm, parsed, analyzedCus)
                     : new ExtractedUnit(null, Set.of());
 
             Map<String, byte[]> bytecode = Map.of();
@@ -636,6 +640,7 @@ final class JavacBatchRunner {
             UnitModel unit,
             UnitSources unitSources,
             JavacTask task,
+            InMemoryFileManager fm,
             Iterable<? extends CompilationUnitTree> parsed,
             Map<String, CompilationUnitTree> analyzedCus
     ) {
@@ -654,8 +659,16 @@ final class JavacBatchRunner {
             }
         }
 
+        var trees = Trees.instance(task);
+        var elements = task.getElements();
+        var originCache = new HashMap<TypeElement, String>();
+        var normJpmsScratch = jpmsScratch != null ? jpmsScratch.toAbsolutePath().normalize() : null;
+        var hasModuleInfo = unitSources.compileModuleInfo();
+        Function<TypeElement, String> externalOriginResolver = te -> resolveExternalTypeOrigin(
+                te, trees, elements, fm, hasModuleInfo, normJpmsScratch, originCache
+        );
         var extractor = new AstExtractor(
-                Trees.instance(task), task.getElements(), task.getTypes(), req.semanticModels()
+                trees, elements, task.getTypes(), req.semanticModels(), externalOriginResolver
         );
         var collector = new AstExtractor.Collector();
         if (!unitSources.compileModuleInfo() && !unitSources.moduleInfos().isEmpty()) {
@@ -691,6 +704,36 @@ final class JavacBatchRunner {
                 collector.classStructures
         );
         return new ExtractedUnit(uf, collector.stringLiteralFqNames);
+    }
+
+    private static String resolveExternalTypeOrigin(
+            TypeElement te,
+            Trees trees,
+            Elements elements,
+            InMemoryFileManager fm,
+            boolean hasModuleInfo,
+            Path jpmsScratch,
+            Map<TypeElement, String> cache
+    ) {
+        var cached = cache.get(te);
+        if (cached != null) {
+            return cached.isEmpty() ? null : cached;
+        }
+        String origin = null;
+        if (trees.getPath(te) == null) {
+            var mod = elements.getModuleOf(te);
+            var modName = mod != null && !mod.isUnnamed() ? mod.getQualifiedName().toString() : "";
+            var isJdkModule = !modName.isEmpty()
+                    && (!hasModuleInfo || modName.startsWith("java.") || modName.startsWith("jdk."));
+            if (!isJdkModule) {
+                var binaryName = elements.getBinaryName(te);
+                if (binaryName != null && !binaryName.isEmpty()) {
+                    origin = fm.resolveExternalClassOrigin(binaryName.toString(), modName, hasModuleInfo, jpmsScratch);
+                }
+            }
+        }
+        cache.put(te, origin == null ? "" : origin);
+        return origin;
     }
 
     private static int resolveWorkerCount(int unitCount) {

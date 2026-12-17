@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Function;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -66,10 +67,10 @@ final class MethodBodyAnalyzer {
     private final SymbolKeys symbols;
     private final CloneFingerprinter cloneFingerprinter;
 
-    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols) {
+    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols, Function<TypeElement, String> externalOriginResolver) {
         this.trees = trees;
         this.symbols = symbols;
-        this.cloneFingerprinter = new CloneFingerprinter(trees, symbols);
+        this.cloneFingerprinter = new CloneFingerprinter(trees, symbols, externalOriginResolver);
     }
 
     BodyFact analyzeBody(

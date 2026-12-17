@@ -57,7 +57,6 @@ public final class SemanticCloneRule {
 
         var transDeps = computeTransitiveUnitDeps(program.facts.units());
         var transDependentCounts = computeTransitiveDependentCounts(transDeps);
-        var unitArtifacts = indexUnitArtifacts(program.facts.units());
 
         var findings = new ArrayList<Finding.Item>();
         for (var group : duplicateGroups) {
@@ -73,7 +72,7 @@ public final class SemanticCloneRule {
                 if (restoresAnyAncestorInGroup(program, dup, group)) {
                     continue;
                 }
-                var canonEntry = findCompatibleCanonical(program, dupEntry, group, i, unitArtifacts);
+                var canonEntry = findCompatibleCanonical(program, dupEntry, group, i);
                 if (canonEntry == null) {
                     continue;
                 }
@@ -106,8 +105,7 @@ public final class SemanticCloneRule {
             Program program,
             DeclEntry dupEntry,
             List<DeclEntry> group,
-            int dupIdx,
-            Map<String, Map<String, Set<String>>> unitArtifacts
+            int dupIdx
     ) {
         var dup = dupEntry.decl();
         for (var j = 0; j < dupIdx; j++) {
@@ -119,7 +117,7 @@ public final class SemanticCloneRule {
             if (restoresGrandparentBehavior(program, cand, dup)) {
                 continue;
             }
-            if (hasConflictingArtifactVersion(candEntry.unit(), dupEntry.unit(), unitArtifacts)) {
+            if (hasConflictingExternalTypeOrigin(program, candEntry, dupEntry)) {
                 continue;
             }
             return candEntry;
@@ -306,60 +304,35 @@ public final class SemanticCloneRule {
         return counts;
     }
 
-    private static Map<String, Map<String, Set<String>>> indexUnitArtifacts(List<UnitFacts> units) {
-        var byUnit = new TreeMap<String, Map<String, Set<String>>>();
-        for (var u : units) {
-            if (u.externalArtifacts().isEmpty()) {
+    private static boolean hasConflictingExternalTypeOrigin(
+            Program program,
+            DeclEntry candEntry,
+            DeclEntry dupEntry
+    ) {
+        if (candEntry.unit().unitId().equals(dupEntry.unit().unitId())) {
+            return false;
+        }
+        var o1 = candEntry.decl().body().cloneFact().externalTypeOrigins();
+        var o2 = dupEntry.decl().body().cloneFact().externalTypeOrigins();
+        if (o1.isEmpty() && o2.isEmpty()) {
+            return false;
+        }
+        for (var e : o1.entrySet()) {
+            var typeFq = e.getKey();
+            if (program.declsByKey.containsKey(typeFq)) {
                 continue;
             }
-            var byGa = new TreeMap<String, Set<String>>();
-            for (var coord : u.externalArtifacts()) {
-                indexExternalArtifact(coord, byGa);
-            }
-            if (!byGa.isEmpty()) {
-                byUnit.put(u.unitId(), byGa);
+            var otherOrigin = o2.get(typeFq);
+            if (otherOrigin == null || !e.getValue().equals(otherOrigin)) {
+                return true;
             }
         }
-        return byUnit;
-    }
-
-    private static void indexExternalArtifact(String coord, Map<String, Set<String>> byGa) {
-        if (coord == null || coord.isEmpty()) {
-            return;
-        }
-        var first = coord.indexOf(':');
-        if (first <= 0) {
-            return;
-        }
-        var second = coord.indexOf(':', first + 1);
-        if (second <= first + 1 || second + 1 >= coord.length()) {
-            return;
-        }
-        var ga = coord.substring(0, second);
-        var rest = coord.substring(second + 1);
-        var third = rest.indexOf(':');
-        var version = third >= 0 ? rest.substring(0, third) : rest;
-        if (!version.isEmpty()) {
-            byGa.computeIfAbsent(ga, k -> new TreeSet<>()).add(version);
-        }
-    }
-
-    private static boolean hasConflictingArtifactVersion(
-            UnitFacts u1,
-            UnitFacts u2,
-            Map<String, Map<String, Set<String>>> unitArtifacts
-    ) {
-        if (u1.unitId().equals(u2.unitId())) {
-            return false;
-        }
-        var a1 = unitArtifacts.get(u1.unitId());
-        var a2 = unitArtifacts.get(u2.unitId());
-        if (a1 == null || a2 == null) {
-            return false;
-        }
-        for (var e : a1.entrySet()) {
-            var v2 = a2.get(e.getKey());
-            if (v2 != null && !e.getValue().equals(v2)) {
+        for (var e : o2.entrySet()) {
+            var typeFq = e.getKey();
+            if (program.declsByKey.containsKey(typeFq)) {
+                continue;
+            }
+            if (!o1.containsKey(typeFq)) {
                 return true;
             }
         }

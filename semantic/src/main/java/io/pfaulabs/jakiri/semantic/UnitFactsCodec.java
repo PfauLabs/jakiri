@@ -295,34 +295,40 @@ final class UnitFactsCodec {
         w.out.writeBoolean(b.isTestMethod());
         w.out.writeBoolean(b.isMainMethod());
         CloneFact cf = b.cloneFact();
-        if (cf == null) {
-            w.out.writeBoolean(false);
-        } else {
-            w.out.writeBoolean(true);
+        w.out.writeBoolean(cf != null);
+        if (cf != null) {
             w.writeStr(cf.hash());
             w.out.writeInt(cf.nodeCount());
             w.out.writeInt(cf.statementCount());
+            w.out.writeInt(cf.externalTypeOrigins().size());
+            for (var e : cf.externalTypeOrigins().entrySet()) {
+                w.writeStr(e.getKey());
+                w.writeStr(e.getValue());
+            }
         }
     }
 
     private static BodyFact readBodyFact(BodyReader r) throws IOException {
-        if (!r.in.readBoolean()) {
-            return null;
-        }
+        if (!r.in.readBoolean()) return null;
         return new BodyFact(
-                r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.readStr(),
-                r.readStr(),
-                r.readStr(),
-                r.in.readBoolean(),
-                r.readStr(),
-                readEnum(r.in, RETURN_NULLABILITIES),
-                r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.in.readBoolean(),
-                r.in.readBoolean() ? new CloneFact(r.readStr(), r.in.readInt(), r.in.readInt()) : null
+                r.in.readBoolean(), r.in.readBoolean(), r.readStr(), r.readStr(), r.readStr(),
+                r.in.readBoolean(), r.readStr(), readEnum(r.in, RETURN_NULLABILITIES),
+                r.in.readBoolean(), r.in.readBoolean(), r.in.readBoolean(),
+                r.in.readBoolean() ? readCloneFact(r) : null
         );
+    }
+
+    private static CloneFact readCloneFact(BodyReader r) throws IOException {
+        var hash = r.readStr();
+        int nodes = r.in.readInt(), stmts = r.in.readInt(), count = readBoundedCount(r.in, MAX_COLLECTION_SIZE);
+        if (count == 0) return new CloneFact(hash, nodes, stmts, Map.of());
+        var origins = new TreeMap<String, String>();
+        for (var i = 0; i < count; i++) {
+            var k = r.readStr();
+            var v = r.readStr();
+            if (k != null && v != null) origins.put(k, v);
+        }
+        return new CloneFact(hash, nodes, stmts, origins);
     }
 
     private static void writeDeclFact(BodyWriter w, DeclFact d) throws IOException {
