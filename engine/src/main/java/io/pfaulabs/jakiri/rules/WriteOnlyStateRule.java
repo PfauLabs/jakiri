@@ -31,7 +31,7 @@ public final class WriteOnlyStateRule {
             if (isExemptField(program, entry, ownersWithNativeMethods, reflectivePayloadTypes)) {
                 continue;
             }
-            var summary = analyzeFieldWrites(d, program.refsByTarget.getOrDefault(d.key(), List.of()));
+            var summary = analyzeFieldWrites(program, d, program.refsByTarget.getOrDefault(d.key(), List.of()));
             if (summary == null) {
                 continue;
             }
@@ -131,7 +131,7 @@ public final class WriteOnlyStateRule {
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
     }
 
-    private static WriteSummary analyzeFieldWrites(DeclFact d, List<RefFact> refs) {
+    private static WriteSummary analyzeFieldWrites(Program program, DeclFact d, List<RefFact> refs) {
         var writes = 0;
         var mutates = 0;
         var aliasWrites = 0;
@@ -147,6 +147,12 @@ public final class WriteOnlyStateRule {
                 writes++;
                 if (k == RefKind.MUTATE_COLLECTION) mutates++;
                 if (k == RefKind.ALIAS_WRITE) aliasWrites++;
+                var fromEntry = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
+                if (fromEntry != null && fromEntry.decl().isSynthetic()) {
+                    // Processor-synthesized constructor/setter writes have no source statement to delete;
+                    // deleting the field lets the annotation processor regenerate the member cleanly.
+                    continue;
+                }
                 if (!r.writePure() || r.statementPos() == null) {
                     allWritesPure = false;
                 } else {
