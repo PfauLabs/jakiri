@@ -223,6 +223,7 @@ public final class Program {
     }
 
     private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
+        var allGraphqlFields = collectAllGraphqlFields();
         Deque<String> queue = new ArrayDeque<>(rootKeys);
         liveKeys.addAll(rootKeys);
 
@@ -237,7 +238,7 @@ public final class Program {
             // If a member is live, its enclosing owner type is live
             enqueueIfPresent(d.ownerKey(), queue);
             if (isTypeDecl(d.kind())) {
-                enqueueLiveTypeMembers(cur, entry, queue);
+                enqueueLiveTypeMembers(cur, entry, allGraphqlFields, queue);
             }
 
             // Bidirectional override propagation
@@ -264,7 +265,24 @@ public final class Program {
         }
     }
 
-    private void enqueueLiveTypeMembers(String typeKey, DeclEntry entry, Deque<String> queue) {
+    private Set<String> collectAllGraphqlFields() {
+        var schema = facts.externalRefs().graphqlTypeFields();
+        if (schema.isEmpty()) {
+            return Set.of();
+        }
+        var all = new HashSet<String>();
+        for (var fields : schema.values()) {
+            all.addAll(fields);
+        }
+        return all;
+    }
+
+    private void enqueueLiveTypeMembers(
+            String typeKey,
+            DeclEntry entry,
+            Set<String> allGraphqlFields,
+            Deque<String> queue
+    ) {
         var d = entry.decl();
         for (var sup : d.supertypes()) {
             enqueueIfPresent(sup, queue);
@@ -284,72 +302,43 @@ public final class Program {
         var isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
         var hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
-        var graphqlFields = graphqlFieldsForType(typeKey, d);
+        var directGraphqlFields = facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
         for (var member : members) {
             var md = member.decl();
             if ((shouldKeepTypeMemberLive(
                     d, md, isConfigHolder, hasFrameworkAnnotatedField,
                     hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
-                    || (!graphqlFields.isEmpty() && matchesGraphqlField(md, graphqlFields)))
+                    || (!allGraphqlFields.isEmpty() && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
                     && liveKeys.add(md.key())) {
                 queue.add(md.key());
             }
         }
     }
 
-    private Set<String> graphqlFieldsForType(String typeKey, DeclFact d) {
-        var schema = facts.externalRefs().graphqlTypeFields();
-        if (schema.isEmpty()) {
-            return Set.of();
-        }
-        Set<String> matched = null;
-        var direct = schema.get(d.name());
-        if (direct != null) {
-            matched = new HashSet<>(direct);
-        }
-        // Also check concrete/interface subtypes whose simple name appears in the GraphQL schema
-        // so getters inherited from a base Java class stay live.
-        var visited = new HashSet<String>();
-        var stack = new ArrayDeque<String>();
-        visited.add(typeKey);
-        stack.push(typeKey);
-        while (!stack.isEmpty()) {
-            var cur = stack.pop();
-            for (var subFq : implementorsBySuperFq.getOrDefault(cur, Set.of())) {
-                if (!visited.add(subFq)) {
-                    continue;
-                }
-                var subFields = schema.get(simpleName(subFq));
-                if (subFields != null) {
-                    if (matched == null) {
-                        matched = new HashSet<>(subFields);
-                    } else {
-                        matched.addAll(subFields);
-                    }
-                }
-                stack.push(subFq);
-            }
-        }
-        return matched != null ? matched : Set.of();
-    }
-
-    private static boolean matchesGraphqlField(DeclFact member, Set<String> graphqlFields) {
+    private static boolean matchesGraphqlField(
+            DeclFact member,
+            Set<String> allGraphqlFields,
+            Set<String> directGraphqlFields
+    ) {
         if (member.isStatic()) {
             return false;
         }
         var name = member.name();
         if (member.kind() == DeclKind.FIELD) {
-            return graphqlFields.contains(name);
+            return directGraphqlFields.contains(name)
+                    || (member.visibility() == Visibility.PUBLIC && allGraphqlFields.contains(name));
         }
         if (member.kind() != DeclKind.METHOD || member.visibility() != Visibility.PUBLIC) {
             return false;
         }
+        // graphql-java's PropertyDataFetcher resolves fields by property name on whatever Java type
+        // the parent resolver returned, even when the GraphQL type name differs from the Java class name.
         if (member.params().isEmpty() && member.returnType() != null && !"void".equals(member.returnType().fqName())) {
-            return graphqlFields.contains(name)
-                    || matchesPrefixedProperty(name, "get", graphqlFields)
-                    || matchesPrefixedProperty(name, "is", graphqlFields);
+            return allGraphqlFields.contains(name)
+                    || matchesPrefixedProperty(name, "get", allGraphqlFields)
+                    || matchesPrefixedProperty(name, "is", allGraphqlFields);
         }
-        return member.params().size() == 1 && matchesPrefixedProperty(name, "set", graphqlFields);
+        return member.params().size() == 1 && matchesPrefixedProperty(name, "set", allGraphqlFields);
     }
 
     private static boolean matchesPrefixedProperty(String methodName, String prefix, Set<String> fieldNames) {

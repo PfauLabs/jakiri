@@ -138,6 +138,7 @@ public abstract class JakiriTask extends DefaultTask {
             var queue = getWorkerExecutor().processIsolation(spec -> spec.forkOptions(fork -> {
                 fork.jvmArgs("-Xss16m", "-XX:+UseParallelGC");
                 fork.setMaxHeapSize("2g");
+                fork.environment(System.getenv());
             }));
             queue.submit(JakiriWork.class, p -> {
                 p.getClasspathJar().set(cpJar.getAbsolutePath());

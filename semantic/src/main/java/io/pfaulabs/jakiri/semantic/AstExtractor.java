@@ -317,10 +317,15 @@ final class AstExtractor {
             for (var i = 0; i < count; i++) {
                 var pt = paramTrees.get(i);
                 var pe = paramEls.get(i);
+                var paramAnnos = symbols.extractAnnotations(pt.getModifiers(), pe);
+                var annoFqNames = paramAnnos.isEmpty()
+                        ? List.<String>of()
+                        : paramAnnos.stream().map(AnnotationFact::fqName).toList();
                 params.add(new ParamFact(
                         pe.getSimpleName().toString(), i,
                         symbols.toTypeFact(pe.asType(), pt.getModifiers(), locator),
-                        locator.treePos(pt)
+                        locator.treePos(pt),
+                        annoFqNames
                 ));
             }
             return params;

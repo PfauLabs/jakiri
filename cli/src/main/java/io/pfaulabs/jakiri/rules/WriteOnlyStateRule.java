@@ -5,6 +5,7 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -17,6 +18,18 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class WriteOnlyStateRule {
+    private static final Set<String> REFLECTIVE_PARAM_ANNOTATIONS = Set.of(
+            "feign.QueryMap",
+            "org.springframework.cloud.openfeign.SpringQueryMap",
+            "org.springframework.web.bind.annotation.RequestBody",
+            "org.springframework.web.bind.annotation.ModelAttribute",
+            "jakarta.ws.rs.BeanParam",
+            "javax.ws.rs.BeanParam",
+            "retrofit2.http.Body",
+            "retrofit2.http.QueryMap",
+            "retrofit2.http.FieldMap",
+            "io.micronaut.http.annotation.Body"
+    );
 
     private record WriteSummary(int writes, boolean allWritesPure, List<Pos> writeStmts) {}
 
@@ -24,10 +37,11 @@ public final class WriteOnlyStateRule {
         var rule = Rules.require("write-only-state");
         var findings = new ArrayList<Finding.Item>();
         var ownersWithNativeMethods = collectNativeMethodOwners(program);
+        var reflectivePayloadTypes = collectReflectivePayloadTypes(program);
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
-            if (isExemptField(program, entry, ownersWithNativeMethods)) {
+            if (isExemptField(program, entry, ownersWithNativeMethods, reflectivePayloadTypes)) {
                 continue;
             }
             var summary = analyzeFieldWrites(d, program.refsByTarget.getOrDefault(d.key(), List.of()));
@@ -63,13 +77,67 @@ public final class WriteOnlyStateRule {
         return owners;
     }
 
-    private static boolean isExemptField(Program program, DeclEntry entry, Set<String> ownersWithNativeMethods) {
+    private static Set<String> collectReflectivePayloadTypes(Program program) {
+        var payloadTypes = new HashSet<String>();
+        var queue = new ArrayDeque<String>();
+        for (var entry : program.declsByKey.values()) {
+            for (var param : entry.decl().params()) {
+                if (param.type() != null && hasReflectiveParamAnnotation(param)) {
+                    var fq = param.type().fqName();
+                    if (fq != null && !fq.isEmpty() && payloadTypes.add(fq)) {
+                        queue.add(fq);
+                    }
+                }
+            }
+        }
+        // Propagate to supertypes (Feign/serializers encode superclass fields), subtypes, and nested field DTOs.
+        while (!queue.isEmpty()) {
+            var fq = queue.poll();
+            for (var sup : program.supertypeClosure(fq)) {
+                if (payloadTypes.add(sup)) {
+                    queue.add(sup);
+                }
+            }
+            for (var sub : program.implementorsBySuperFq.getOrDefault(fq, Set.of())) {
+                if (payloadTypes.add(sub)) {
+                    queue.add(sub);
+                }
+            }
+            for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
+                var md = member.decl();
+                if (md.kind() == DeclKind.FIELD && !md.isStatic() && md.fieldType() != null) {
+                    var ft = md.fieldType().fqName();
+                    if (ft != null && program.declsByKey.containsKey(ft) && payloadTypes.add(ft)) {
+                        queue.add(ft);
+                    }
+                }
+            }
+        }
+        return payloadTypes;
+    }
+
+    private static boolean hasReflectiveParamAnnotation(ParamFact param) {
+        for (var fq : param.annotationFqNames()) {
+            if (REFLECTIVE_PARAM_ANNOTATIONS.contains(fq)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isExemptField(
+            Program program,
+            DeclEntry entry,
+            Set<String> ownersWithNativeMethods,
+            Set<String> reflectivePayloadTypes
+    ) {
         var d = entry.decl();
         return d.kind() != DeclKind.FIELD
                 || (d.ownerKey() != null && !program.isLive(d.ownerKey()))
                 || program.isExternalApi(entry)
                 || (d.name().equals("serialVersionUID") && d.isStatic() && d.isFinal())
                 || (d.ownerFqName() != null && entry.unit().configClassFqNames().contains(d.ownerFqName()))
+                || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
                 || (entry.unit().hasReflectiveSerializer() && hasAnySerializationHint(program, d))
                 || hasNonInertAnnotation(d)
                 || (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey()))

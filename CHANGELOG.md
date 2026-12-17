@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Exempt fields of types (including superclasses, subtypes, and nested DTO fields) passed to reflectively-read parameter annotations such as Feign `@QueryMap`, Spring Cloud `@SpringQueryMap`, `@RequestBody`, `@ModelAttribute`, `@BeanParam`, and Retrofit/Micronaut payload annotations from `write-only-state` (#19).
+- Match GraphQL schema fields from `*.graphql` / `*.graphqls` / `*.gql` resources by property name across all schema `type` / `interface` / `input` definitions rather than requiring the GraphQL type name to match the Java simple class name (#20).
+- Forward the Gradle daemon environment to the isolated `jakiri` worker process, resolve `git.exe` case-insensitively on Windows `PATH` (with standard Git for Windows fallbacks and `JAKIRI_GIT` override), and clearly distinguish missing `git` from dirty work-tree errors in `jakiri fix` (#21).
+
 ## [0.3.2] - 2026-12-17
 
 ### Fixed

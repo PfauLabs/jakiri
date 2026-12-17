@@ -356,6 +356,7 @@ final class UnitFactsCodec {
             bw.out.writeInt(p.index());
             writeTypeFact(bw, p.type());
             writePos(bw, p.pos());
+            writeList(bw, p.annotationFqNames(), BodyWriter::writeStr);
         });
         writeTypeFact(w, d.fieldType());
         w.out.writeBoolean(d.initializerPure());
@@ -386,7 +387,9 @@ final class UnitFactsCodec {
                 readList(r, BodyReader::readStr),
                 readList(r, BodyReader::readStr),
                 readTypeFact(r),
-                readList(r, br -> new ParamFact(br.readStr(), br.in.readInt(), readTypeFact(br), readPos(br))),
+                readList(r, br -> new ParamFact(
+                        br.readStr(), br.in.readInt(), readTypeFact(br), readPos(br),
+                        readList(br, BodyReader::readStr))),
                 readTypeFact(r),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
