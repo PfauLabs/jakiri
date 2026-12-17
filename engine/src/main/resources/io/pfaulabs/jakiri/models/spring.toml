@@ -3,9 +3,6 @@ name = "spring"
 
 [roots]
 entry_annotations = [
-    "org.springframework.stereotype.Component",
-    "org.springframework.stereotype.Service",
-    "org.springframework.stereotype.Repository",
     "org.springframework.stereotype.Controller",
     "org.springframework.context.annotation.Configuration",
     "org.springframework.context.annotation.Bean",
@@ -19,14 +16,17 @@ entry_annotations = [
     "org.springframework.transaction.event.TransactionalEventListener",
     "org.springframework.scheduling.annotation.Scheduled",
     "org.springframework.scheduling.annotation.Schedules",
-    "org.springframework.scheduling.annotation.Async",
     "org.springframework.messaging.handler.annotation.MessageMapping",
     "org.springframework.messaging.handler.annotation.SubscribeMapping",
     "org.springframework.messaging.handler.annotation.SendTo",
     "org.springframework.messaging.handler.annotation.SendToUser",
+    "org.springframework.messaging.handler.annotation.MessageExceptionHandler",
     "org.springframework.boot.actuate.endpoint.annotation.Endpoint",
+    "org.springframework.boot.actuate.endpoint.annotation.EndpointExtension",
     "org.springframework.boot.actuate.endpoint.web.annotation.WebEndpoint",
+    "org.springframework.boot.actuate.endpoint.web.annotation.EndpointWebExtension",
     "org.springframework.boot.actuate.endpoint.jmx.annotation.JmxEndpoint",
+    "org.springframework.boot.actuate.endpoint.jmx.annotation.EndpointJmxExtension",
     "org.springframework.boot.actuate.endpoint.annotation.ReadOperation",
     "org.springframework.boot.actuate.endpoint.annotation.WriteOperation",
     "org.springframework.boot.actuate.endpoint.annotation.DeleteOperation",
@@ -63,10 +63,19 @@ entry_annotations = [
     "org.aspectj.lang.annotation.AfterThrowing",
     "org.aspectj.lang.annotation.Pointcut",
     "org.springframework.ai.tool.annotation.Tool",
+    "org.springframework.ai.mcp.annotation.McpTool",
+    "org.springframework.ai.mcp.annotation.McpResource",
+    "org.springframework.ai.mcp.annotation.McpPrompt",
+    "org.springframework.ai.mcp.annotation.McpComplete",
     "org.springaicommunity.mcp.annotation.McpTool",
     "org.springaicommunity.mcp.annotation.McpResource",
     "org.springaicommunity.mcp.annotation.McpPrompt",
     "org.springaicommunity.mcp.annotation.McpComplete",
+]
+instantiated_annotations = [
+    "org.springframework.stereotype.Component",
+    "org.springframework.stereotype.Service",
+    "org.springframework.stereotype.Repository",
 ]
 binding_annotations = [
     "org.springframework.beans.factory.annotation.Autowired",
@@ -83,9 +92,31 @@ member_ref_attributes = [
     "org.springframework.context.annotation.Bean#destroyMethod",
     "org.springframework.retry.annotation.Retryable#recover",
 ]
+expr_ref_attributes = [
+    "org.springframework.security.access.prepost.PreAuthorize#value",
+    "org.springframework.security.access.prepost.PostAuthorize#value",
+    "org.springframework.security.access.prepost.PreFilter#value",
+    "org.springframework.security.access.prepost.PostFilter#value",
+    "org.springframework.cache.annotation.Cacheable#key",
+    "org.springframework.cache.annotation.Cacheable#condition",
+    "org.springframework.cache.annotation.Cacheable#unless",
+    "org.springframework.cache.annotation.CacheEvict#key",
+    "org.springframework.cache.annotation.CacheEvict#condition",
+    "org.springframework.cache.annotation.CachePut#key",
+    "org.springframework.cache.annotation.CachePut#condition",
+    "org.springframework.cache.annotation.CachePut#unless",
+    "org.springframework.context.event.EventListener#condition",
+    "org.springframework.transaction.event.TransactionalEventListener#condition",
+    "org.springframework.beans.factory.annotation.Value#value",
+    "org.springframework.scheduling.annotation.Scheduled#cron",
+    "org.springframework.scheduling.annotation.Scheduled#fixedDelayString",
+    "org.springframework.scheduling.annotation.Scheduled#fixedRateString",
+]
 entry_supertypes = [
     "org.springframework.boot.CommandLineRunner",
     "org.springframework.boot.ApplicationRunner",
+    "org.springframework.boot.SpringApplicationRunListener",
+    "org.springframework.boot.diagnostics.FailureAnalyzer",
     "org.springframework.context.ApplicationListener",
     "org.springframework.context.ApplicationContextInitializer",
     "org.springframework.boot.env.EnvironmentPostProcessor",
@@ -95,9 +126,13 @@ entry_supertypes = [
     "org.springframework.context.annotation.ImportBeanDefinitionRegistrar",
     "org.springframework.boot.actuate.health.HealthIndicator",
     "org.springframework.boot.actuate.health.ReactiveHealthIndicator",
+    "org.springframework.boot.actuate.info.InfoContributor",
     "org.springframework.core.convert.converter.Converter",
     "org.springframework.core.convert.converter.GenericConverter",
     "org.springframework.format.Formatter",
+    "org.springframework.scheduling.annotation.SchedulingConfigurer",
+    "org.springframework.scheduling.annotation.AsyncConfigurer",
+    "org.springframework.cache.annotation.CachingConfigurer",
 ]
 
 [reflection]
@@ -108,6 +143,16 @@ instantiated_supertypes = [
     "org.springframework.core.convert.converter.Converter",
     "org.springframework.core.convert.converter.GenericConverter",
     "org.springframework.format.Formatter",
+]
+proxy_type_annotations = [
+    "org.springframework.transaction.annotation.Transactional",
+    "org.springframework.scheduling.annotation.Async",
+    "org.springframework.validation.annotation.Validated",
+    "org.springframework.cache.annotation.CacheConfig",
+    "org.springframework.retry.annotation.Retryable",
+    "org.springframework.security.access.prepost.PreAuthorize",
+    "org.springframework.security.access.prepost.PostAuthorize",
+    "org.springframework.security.access.annotation.Secured",
 ]
 
 [config]

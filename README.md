@@ -224,19 +224,22 @@ files = ["config/jakiri-models/*.toml"]
 
 [models.roots]
 entry_annotations = ["com.company.rpc.RpcEndpoint"]
+instantiated_annotations = ["com.company.di.ServiceBean"]
 binding_annotations = ["com.company.rpc.RpcField"]
 entry_supertypes = ["com.company.plugin.Extension"]
 member_ref_attributes = ["com.company.resilience.Guarded#fallbackMethod"]
+expr_ref_attributes = ["com.company.security.Authorize#value"]
 
 [models.reflection]
 payload_param_annotations = ["com.company.rpc.QueryDto"]
 instantiated_supertypes = ["com.company.spi.CustomCodec"]
+proxy_type_annotations = ["com.company.tx.Transactional"]
 
 [models.async]
 blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
 
-Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `binding_annotations`, `entry_supertypes`, `member_ref_attributes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
+Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `instantiated_annotations`, `binding_annotations`, `entry_supertypes`, `member_ref_attributes`, `expr_ref_attributes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
 
 </details>
 

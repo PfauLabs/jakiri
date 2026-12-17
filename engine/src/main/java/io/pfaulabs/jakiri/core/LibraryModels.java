@@ -49,9 +49,13 @@ public final class LibraryModels {
     private static final Set<String> SKIPPED_WALK_DIRS = Set.of(".git", "build", ".gradle", "node_modules");
 
     private static final Map<String, Set<String>> KNOWN_LIST_KEYS = Map.of(
-            "roots", Set.of("entry_annotations", "binding_annotations", "entry_supertypes", "member_ref_attributes"),
+            "roots", Set.of(
+                    "entry_annotations", "instantiated_annotations", "binding_annotations",
+                    "entry_supertypes", "member_ref_attributes", "expr_ref_attributes"
+            ),
             "reflection", Set.of(
-                    "payload_param_annotations", "instantiated_supertypes", "serializer_type_annotations"
+                    "payload_param_annotations", "instantiated_supertypes",
+                    "serializer_type_annotations", "proxy_type_annotations"
             ),
             "config", Set.of(
                     "annotations", "field_annotations", "named_component_annotations",
@@ -140,9 +144,11 @@ public final class LibraryModels {
 
     public record Roots(
             FqMatcher entryAnnotations,
+            FqMatcher instantiatedAnnotations,
             FqMatcher bindingAnnotations,
             FqMatcher entrySupertypes,
             Map<String, Set<String>> memberRefAttributes,
+            Map<String, Set<String>> exprRefAttributes,
             List<ArtifactRule> diContainerRules
     ) {}
 
@@ -150,6 +156,7 @@ public final class LibraryModels {
             Set<String> payloadParamAnnotations,
             Set<String> instantiatedSupertypes,
             FqMatcher serializerTypeAnnotations,
+            FqMatcher proxyTypeAnnotations,
             List<ArtifactRule> reflectiveSerializerRules
     ) {}
 
@@ -543,15 +550,18 @@ public final class LibraryModels {
             memberRefSpecs.addAll(get("test", "member_ref_annotations"));
             var roots = new Roots(
                     FqMatcher.compile(get("roots", "entry_annotations")),
+                    FqMatcher.compile(get("roots", "instantiated_annotations")),
                     FqMatcher.compile(get("roots", "binding_annotations")),
                     FqMatcher.compile(get("roots", "entry_supertypes")),
-                    compileMemberRefAttributes(memberRefSpecs),
+                    compileAttrSpecs(memberRefSpecs),
+                    compileAttrSpecs(get("roots", "expr_ref_attributes")),
                     List.copyOf(diContainerRules)
             );
             var reflection = new Reflection(
                     Set.copyOf(get("reflection", "payload_param_annotations")),
                     Set.copyOf(get("reflection", "instantiated_supertypes")),
                     FqMatcher.compile(get("reflection", "serializer_type_annotations")),
+                    FqMatcher.compile(get("reflection", "proxy_type_annotations")),
                     List.copyOf(reflectiveSerializerRules)
             );
             var config = new ConfigSection(
@@ -584,7 +594,7 @@ public final class LibraryModels {
             return new LibraryModels(roots, reflection, config, boilerplate, test, semantic, mode, activePacks);
         }
 
-        private static Map<String, Set<String>> compileMemberRefAttributes(Set<String> specs) {
+        private static Map<String, Set<String>> compileAttrSpecs(Set<String> specs) {
             if (specs.isEmpty()) {
                 return Map.of();
             }

@@ -200,7 +200,16 @@ public final class Program {
             "io.swagger.*",
             "io.micrometer.core.annotation.*",
             "io.micrometer.observation.annotation.*",
-            "io.opentelemetry.instrumentation.annotations.*"
+            "io.opentelemetry.instrumentation.annotations.*",
+            "org.springframework.transaction.annotation.*",
+            "org.springframework.cache.annotation.*",
+            "org.springframework.security.access.*",
+            "org.springframework.scheduling.annotation.Async",
+            "org.springframework.validation.annotation.Validated",
+            "jakarta.transaction.Transactional",
+            "javax.transaction.Transactional",
+            "jakarta.annotation.security.RolesAllowed",
+            "javax.annotation.security.RolesAllowed"
     ));
 
     private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
@@ -257,13 +266,15 @@ public final class Program {
             return List.of();
         }
         var entryAnnotations = models.roots().entryAnnotations();
+        var instantiatedAnnotations = models.roots().instantiatedAnnotations();
         var found = new TreeSet<String>();
         for (var a : d.annotations()) {
             var fq = a.fqName();
             if (fq != null && !fq.isEmpty()
                     && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
                     && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))
-                    && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))) {
+                    && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))
+                    && (instantiatedAnnotations.isEmpty() || !annotationMatchesAny(a, instantiatedAnnotations))) {
                 found.add(fq);
             }
         }
@@ -294,7 +305,7 @@ public final class Program {
         };
     }
 
-    private Set<String> projectMetaClosure(String startFq) {
+    Set<String> projectMetaClosure(String startFq) {
         var cached = projectMetaCache.get(startFq);
         if (cached != null) {
             return cached;
@@ -441,6 +452,7 @@ public final class Program {
 
     private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
         var allGraphqlFields = collectAllGraphqlFields();
+        Map<String, Set<String>> beanTargetsByName = null;
         Deque<String> queue = new ArrayDeque<>(rootKeys);
         liveKeys.addAll(rootKeys);
 
@@ -474,98 +486,20 @@ public final class Program {
                 enqueueIfPresent(r.targetOwnerFqName(), queue);
             }
 
-            // Follow reflective member references declared in annotation attributes (e.g. Resilience4j fallbackMethod)
+            // Follow reflective member & expression references declared in annotation attributes
             if (!d.annotations().isEmpty()) {
-                enqueueAnnotationMemberRefs(d, queue);
-            }
-        }
-    }
-
-    private void enqueueAnnotationMemberRefs(DeclFact d, Deque<String> queue) {
-        var memberRefAttrs = models.roots().memberRefAttributes();
-        if (memberRefAttrs.isEmpty()) {
-            return;
-        }
-        for (var a : d.annotations()) {
-            var attrs = matchingMemberRefAttributes(a, memberRefAttrs);
-            if (attrs.isEmpty()) {
-                continue;
-            }
-            var resolvedNames = new ArrayList<String>();
-            if (attrs.contains("*")) {
-                resolvedNames.addAll(a.stringArgs());
-            } else {
-                for (var attr : attrs) {
-                    var vals = a.attrStrings().get(attr);
-                    if (vals != null) {
-                        resolvedNames.addAll(vals);
+                AnnotationRefResolver.enqueueMemberRefs(this, d, queue);
+                if (!models.roots().exprRefAttributes().isEmpty()) {
+                    if (beanTargetsByName == null) {
+                        beanTargetsByName = AnnotationRefResolver.buildBeanTargetsByName(this);
                     }
+                    AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
                 }
             }
-            if (resolvedNames.isEmpty() && a.attrStrings().isEmpty()
-                    && (a.simpleName().equals("MethodSource") || a.simpleName().equals("FieldSource"))) {
-                resolvedNames.add(d.name());
-            }
-            for (var raw : resolvedNames) {
-                enqueueMemberRefTarget(d, raw, queue);
-            }
         }
     }
 
-    private Set<String> matchingMemberRefAttributes(AnnotationFact a, Map<String, Set<String>> memberRefAttrs) {
-        var direct = memberRefAttrs.get(a.fqName());
-        if (direct != null) {
-            return direct;
-        }
-        var bySimple = memberRefAttrs.get(a.simpleName());
-        if (bySimple != null) {
-            return bySimple;
-        }
-        if (models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.OFF) {
-            return Set.of();
-        }
-        var metas = models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.ALL
-                ? a.metaAnnotationFqNames()
-                : projectMetaClosure(a.fqName());
-        for (var meta : metas) {
-            var matched = memberRefAttrs.get(meta);
-            if (matched != null) {
-                return matched;
-            }
-        }
-        return Set.of();
-    }
-
-    private void enqueueMemberRefTarget(DeclFact source, String rawRef, Deque<String> queue) {
-        if (rawRef == null || rawRef.isBlank()) {
-            return;
-        }
-        var cleaned = rawRef.trim();
-        var paren = cleaned.indexOf('(');
-        if (paren > 0) {
-            cleaned = cleaned.substring(0, paren).trim();
-        }
-        var hash = cleaned.indexOf('#');
-        if (hash > 0 && hash < cleaned.length() - 1) {
-            var targetOwner = cleaned.substring(0, hash).replace('$', '.').trim();
-            var memberName = cleaned.substring(hash + 1).trim();
-            enqueueMatchingMembers(targetOwner, memberName, queue);
-            return;
-        }
-        // Check declaring/enclosing type (and outer types for @Nested) plus returned bean type (e.g. @Bean(initMethod = ...))
-        var ownerKey = isTypeDecl(source.kind()) ? source.key() : source.ownerKey();
-        var seenOwners = new HashSet<String>();
-        while (ownerKey != null && seenOwners.add(ownerKey)) {
-            enqueueMatchingMembers(ownerKey, cleaned, queue);
-            var ownerEntry = declsByKey.get(ownerKey);
-            ownerKey = ownerEntry != null ? ownerEntry.decl().ownerKey() : null;
-        }
-        if (source.returnType() != null && source.returnType().fqName() != null) {
-            enqueueMatchingMembers(source.returnType().fqName(), cleaned, queue);
-        }
-    }
-
-    private void enqueueMatchingMembers(String ownerKey, String memberName, Deque<String> queue) {
+    void enqueueMatchingMembers(String ownerKey, String memberName, Deque<String> queue) {
         if (ownerKey == null || memberName.isEmpty()) {
             return;
         }

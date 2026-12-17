@@ -65,3 +65,25 @@ entity_annotations = [
     "org.springframework.data.elasticsearch.annotations.Document",
     "org.springframework.data.cassandra.core.mapping.Table",
 ]
+
+[async]
+blocking_calls = [
+    "org.springframework.data.repository.CrudRepository#*",
+    "org.springframework.data.repository.ListCrudRepository#*",
+    "org.springframework.data.repository.PagingAndSortingRepository#*",
+    "org.springframework.data.repository.ListPagingAndSortingRepository#*",
+    "org.springframework.data.jpa.repository.JpaRepository#*",
+    "org.springframework.data.jpa.repository.JpaSpecificationExecutor#*",
+    "org.springframework.data.mongodb.repository.MongoRepository#*",
+    "org.springframework.data.mongodb.core.MongoOperations#*",
+    "org.springframework.data.mongodb.core.MongoTemplate#*",
+    "org.springframework.data.elasticsearch.repository.ElasticsearchRepository#*",
+    "org.springframework.data.cassandra.repository.CassandraRepository#*",
+    "org.springframework.data.redis.core.RedisOperations#*",
+    "org.springframework.data.redis.core.RedisTemplate#*",
+    "org.springframework.data.redis.core.ValueOperations#*",
+    "org.springframework.data.redis.core.HashOperations#*",
+    "org.springframework.data.redis.core.ListOperations#*",
+    "org.springframework.data.redis.core.SetOperations#*",
+    "org.springframework.data.redis.core.ZSetOperations#*",
+]

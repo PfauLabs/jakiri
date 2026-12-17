@@ -28,3 +28,24 @@ instantiated_supertypes = [
     "org.hibernate.usertype.UserType",
     "org.hibernate.usertype.CompositeUserType",
 ]
+
+[async]
+blocking_calls = [
+    "org.hibernate.Session#get",
+    "org.hibernate.Session#find",
+    "org.hibernate.Session#persist",
+    "org.hibernate.Session#merge",
+    "org.hibernate.Session#remove",
+    "org.hibernate.Session#save",
+    "org.hibernate.Session#update",
+    "org.hibernate.Session#saveOrUpdate",
+    "org.hibernate.Session#delete",
+    "org.hibernate.Session#flush",
+    "org.hibernate.Session#refresh",
+    "org.hibernate.query.Query#list",
+    "org.hibernate.query.Query#uniqueResult",
+    "org.hibernate.query.Query#uniqueResultOptional",
+    "org.hibernate.query.Query#getResultList",
+    "org.hibernate.query.Query#getSingleResult",
+    "org.hibernate.query.Query#executeUpdate",
+]

@@ -114,6 +114,7 @@ public final class SingleImplAbstractionRule {
 
     private static boolean hasFrameworkAbstractionAnnotation(Program program, DeclFact d) {
         return program.hasMatchingAnnotation(d, program.models.roots().entryAnnotations())
+                || program.hasMatchingAnnotation(d, program.models.roots().instantiatedAnnotations())
                 || program.hasMatchingAnnotation(d, program.models.reflection().serializerTypeAnnotations())
                 || program.hasMatchingAnnotation(d, program.models.boilerplate().entityAnnotations())
                 || program.hasMatchingAnnotation(d, program.models.boilerplate().beanAnnotations());
