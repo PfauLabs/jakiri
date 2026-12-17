@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Added
 
 - New `class-could-be-record` rule (`slop`, `warning`) flagging immutable data-carrier classes on Java 16+ with 0 subclasses across the build that can be replaced with a Java `record`.
