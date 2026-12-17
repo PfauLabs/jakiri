@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Extract annotation-processor generated compilation units (such as MapStruct `*MapperImpl` classes) from `javac`'s final `ANALYZE` round as generated roots so calls made by generated code keep target getters, methods, and fields live instead of triggering `unwired-code` false positives and unsafe `jakiri fix` deletions (while skipping generated glue classes in `package-cycle` and `single-impl-abstraction`).
+- Keep abstract zero-argument non-void accessor methods live on zero-implementation interfaces (such as Spring Data interface-based projections and Jackson interface DTOs) when the interface or its sub-interfaces are used in modules with a reflective serializer or Spring Data on the classpath.
+
 ## [0.3.1] - 2026-12-17
 
 ### Changed

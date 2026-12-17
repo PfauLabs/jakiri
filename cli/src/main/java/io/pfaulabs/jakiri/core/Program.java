@@ -283,13 +283,59 @@ public final class Program {
         }
         var isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
         var hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
+        var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
         for (var member : members) {
             var md = member.decl();
-            if (shouldKeepTypeMemberLive(d, md, isConfigHolder, hasFrameworkAnnotatedField, hasReflectiveSerializer, hasNativeMethod)
+            if (shouldKeepTypeMemberLive(
+                    d, md, isConfigHolder, hasFrameworkAnnotatedField,
+                    hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
                     && liveKeys.add(md.key())) {
                 queue.add(md.key());
             }
         }
+    }
+
+    private boolean isReflectiveInterfaceProjection(String typeKey, DeclEntry entry) {
+        if (entry.decl().kind() != DeclKind.INTERFACE) {
+            return false;
+        }
+        var visited = new HashSet<String>();
+        var stack = new ArrayDeque<String>();
+        visited.add(typeKey);
+        stack.push(typeKey);
+        var anyReflective = false;
+        while (!stack.isEmpty()) {
+            var cur = stack.pop();
+            var curEntry = declsByKey.get(cur);
+            if (!anyReflective && curEntry != null && isInOrReferencedByReflectiveUnit(cur, curEntry)) {
+                anyReflective = true;
+            }
+            for (var subFq : implementorsBySuperFq.getOrDefault(cur, Set.of())) {
+                var sub = declsByKey.get(subFq);
+                if (sub == null || sub.decl().kind() != DeclKind.INTERFACE) {
+                    return false;
+                }
+                if (visited.add(subFq)) {
+                    stack.push(subFq);
+                }
+            }
+        }
+        return anyReflective;
+    }
+
+    private boolean isInOrReferencedByReflectiveUnit(String typeKey, DeclEntry entry) {
+        if (entry.unit().hasReflectiveSerializer()) {
+            return true;
+        }
+        for (var r : refsByTarget.getOrDefault(typeKey, List.of())) {
+            if (r.fromDeclKey() != null) {
+                var caller = declsByKey.get(r.fromDeclKey());
+                if (caller != null && caller.unit().hasReflectiveSerializer()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean hasFrameworkBindingAnnotation(DeclFact field) {
@@ -313,7 +359,8 @@ public final class Program {
             boolean isConfigHolder,
             boolean hasFrameworkAnnotatedField,
             boolean hasReflectiveSerializer,
-            boolean hasNativeMethod
+            boolean hasNativeMethod,
+            boolean isReflectiveProjection
     ) {
         return member.isOverride()
                 || member.kind() == DeclKind.RECORD_COMPONENT
@@ -325,7 +372,17 @@ public final class Program {
                 || (hasFrameworkAnnotatedField && member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())
                 || isStandardObjectOrSerializationMethod(member)
                 || (hasReflectiveSerializer && (member.kind() == DeclKind.FIELD || member.kind() == DeclKind.CONSTRUCTOR))
+                || (isReflectiveProjection && isProjectionAccessorMethod(member))
                 || (hasNativeMethod && member.kind() == DeclKind.FIELD);
+    }
+
+    private static boolean isProjectionAccessorMethod(DeclFact member) {
+        return member.kind() == DeclKind.METHOD
+                && member.isAbstract()
+                && !member.isStatic()
+                && member.params().isEmpty()
+                && member.returnType() != null
+                && !"void".equals(member.returnType().fqName());
     }
 
     public boolean isLive(String declKey) {

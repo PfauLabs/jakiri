@@ -5,7 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.StringWriter;
+import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -286,20 +286,27 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class MemorySourceFile extends SimpleJavaFileObject {
-        private final StringWriter writer = new StringWriter();
+        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         MemorySourceFile(String className) {
             super(fakeFileUri("generated", className.replace('.', '/') + Kind.SOURCE.extension), Kind.SOURCE);
         }
 
         @Override
+        public OutputStream openOutputStream() {
+            out.reset();
+            return out;
+        }
+
+        @Override
         public Writer openWriter() {
-            return writer;
+            out.reset();
+            return new OutputStreamWriter(out, StandardCharsets.UTF_8);
         }
 
         @Override
         public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return writer.toString();
+            return out.toString(StandardCharsets.UTF_8);
         }
     }
 

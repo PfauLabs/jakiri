@@ -690,7 +690,7 @@ final class AstExtractor {
         }
 
         private void recordPackageDep(String targetFqName, int line) {
-            if (isTestUnit || targetFqName == null || targetFqName.isEmpty() || targetFqName.indexOf('.') <= 0) return;
+            if (isTestUnit || fileIsGenerated || targetFqName == null || targetFqName.isEmpty() || targetFqName.indexOf('.') <= 0) return;
             var targetPkg = SymbolKeys.packageFromFqName(targetFqName);
             if (targetPkg.isEmpty() || targetPkg.equals(packageName)
                     || targetPkg.startsWith("java.") || targetPkg.startsWith("javax.") || targetPkg.startsWith("jakarta.")) {
