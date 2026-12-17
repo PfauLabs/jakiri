@@ -2,19 +2,16 @@
 name = "static-analysis"
 
 [roots]
-inert_annotations = [
-    "org.jspecify.annotations",
-    "org.jspecify.annotations.*",
-    "org.jetbrains.annotations",
-    "org.jetbrains.annotations.*",
-    "edu.umd.cs.findbugs.annotations",
-    "edu.umd.cs.findbugs.annotations.*",
-    "org.checkerframework",
-    "org.checkerframework.*",
-    "com.google.errorprone.annotations",
-    "com.google.errorprone.annotations.*",
-    "lombok",
-    "lombok.*",
+entry_annotations = [
+    "com.google.auto.service.AutoService",
+    "com.google.errorprone.BugPattern",
+]
+binding_annotations = [
+    "org.immutables.value.Value.Check",
+    "org.immutables.value.Value.Default",
+    "org.immutables.value.Value.Derived",
+    "org.immutables.value.Value.Lazy",
+    "com.google.auto.value.AutoValue.Builder",
 ]
 
 [boilerplate]

@@ -2,6 +2,10 @@
 name = "grpc"
 
 [roots]
+entry_annotations = [
+    "net.devh.boot.grpc.server.service.GrpcService",
+    "org.springframework.grpc.server.service.GrpcService",
+]
 entry_supertypes = [
     "io.grpc.BindableService",
     "io.grpc.ServerInterceptor",

@@ -29,7 +29,7 @@ final class LibraryModelsTest {
                 "junit-mockito", "kora", "logging", "mapstruct", "messaging-cache",
                 "micronaut", "mybatis", "observability", "picocli", "quarkus",
                 "reactive", "retrofit", "spring", "spring-data", "spring-web",
-                "static-analysis"
+                "static-analysis", "vaadin"
         );
         assertThat(models.reflection().payloadParamAnnotations())
                 .contains("feign.QueryMap", "io.koraframework.json.common.annotation.Json");
@@ -334,6 +334,91 @@ final class LibraryModelsTest {
         assertThat(Analyzer.analyze(model, projCfg, rules, null, Map.of(), Set.of()).report().findings())
                 .singleElement()
                 .satisfies(f -> assertThat(f.key()).isEqualTo("demo.Payload#token"));
+    }
+
+    @Test
+    void positiveAllowlistFlagsUnknownAnnotationsWithModelHintsAndRespectsOverrides(@TempDir Path tempDir)
+            throws IOException {
+        var src = tempDir.resolve("src/main/java/demo");
+        Files.createDirectories(src);
+        Files.writeString(src.resolve("App.java"), """
+                package demo;
+                import java.lang.annotation.*;
+
+                @Retention(RetentionPolicy.RUNTIME)
+                @interface InternalEndpoint {}
+
+                @Retention(RetentionPolicy.RUNTIME)
+                @interface CustomBind {}
+
+                @Retention(RetentionPolicy.RUNTIME)
+                @interface Nullable {}
+
+                @InternalEndpoint
+                class CustomService {
+                    void serve() {}
+                }
+
+                @Deprecated
+                @Nullable
+                class TrulyDead {}
+
+                class UnreferencedWithBind {
+                    @CustomBind
+                    private String unused;
+                }
+
+                class LiveBean {
+                    @CustomBind
+                    private String bound;
+
+                    LiveBean(String bound) {
+                        this.bound = bound;
+                    }
+                }
+
+                public class App {
+                    public static void main(String[] args) {
+                        System.out.println(new LiveBean("x").getClass().getName());
+                    }
+                }
+                """);
+
+        var model = TestModels.singleUnitModel(tempDir);
+        var rules = Set.of("unwired-code", "write-only-state");
+
+        // Without custom model: unknown @InternalEndpoint and @CustomBind are NOT blindly rooted,
+        // and diagnostics tell the user/agent exact jakiri.toml model keys to add.
+        var defaultReport = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of()).report();
+        assertThat(defaultReport.findings())
+                .filteredOn(f -> f.key().equals("demo.CustomService"))
+                .singleElement()
+                .satisfies(f -> assertThat(f.legitIf())
+                        .contains("demo.InternalEndpoint")
+                        .contains("[models.roots] entry_annotations"));
+        assertThat(defaultReport.findings())
+                .filteredOn(f -> f.key().equals("demo.LiveBean#bound"))
+                .singleElement()
+                .satisfies(f -> assertThat(f.legitIf())
+                        .contains("demo.CustomBind")
+                        .contains("[models.roots] binding_annotations"));
+        assertThat(defaultReport.findings())
+                .filteredOn(f -> f.key().equals("demo.TrulyDead"))
+                .singleElement()
+                .satisfies(f -> assertThat(f.legitIf()).doesNotContain("jakiri.toml"));
+
+        // Registering @InternalEndpoint as entry_annotations and @CustomBind as binding_annotations:
+        // CustomService and LiveBean#bound become clean, while UnreferencedWithBind and TrulyDead stay flagged.
+        var configured = TomlParser.parse("""
+                [models.roots]
+                entry_annotations = ["demo.InternalEndpoint"]
+                binding_annotations = ["demo.CustomBind"]
+                """, "jakiri.toml");
+        var configuredReport = Analyzer.analyze(model, configured, rules, null, Map.of(), Set.of()).report();
+        assertThat(configuredReport.findings())
+                .extracting(f -> f.rule().name() + ":" + f.key())
+                .contains("unwired-code:demo.TrulyDead", "unwired-code:demo.UnreferencedWithBind")
+                .doesNotContain("unwired-code:demo.CustomService", "write-only-state:demo.LiveBean#bound");
     }
 
     @Test

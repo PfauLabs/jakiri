@@ -45,7 +45,7 @@ public final class WriteOnlyStateRule {
                     d.pos(),
                     List.of(summary.writes() + " write/mutation site(s) and 0 reads across all modules and tests"),
                     "delete field `" + d.name() + "` and its dead writes, or read the stored value where intended",
-                    "read reflectively by a serializer, ORM, or debugger/JMX tool — suppress with `" + rule.suppression() + "`",
+                    legitIf(program, d, rule),
                     autofix
             ));
         }
@@ -121,7 +121,7 @@ public final class WriteOnlyStateRule {
                 || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
                 || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
                 || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
-                || hasNonInertAnnotation(program, d)
+                || program.hasFrameworkBindingAnnotation(d)
                 || (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey()))
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
     }
@@ -161,25 +161,24 @@ public final class WriteOnlyStateRule {
 
     private static boolean hasAnySerializationHint(Program program, DeclFact field) {
         if (field.ownerKey() == null) return false;
-        DeclEntry owner = program.declsByKey.get(field.ownerKey());
+        var owner = program.declsByKey.get(field.ownerKey());
         if (owner == null) return false;
-        for (String sup : owner.decl().supertypes()) {
+        var od = owner.decl();
+        for (var sup : od.supertypes()) {
             if (sup.equals("java.io.Serializable")) return true;
         }
-        return !owner.decl().annotations().isEmpty();
+        return program.hasMatchingAnnotation(od, program.models.reflection().serializerTypeAnnotations())
+                || program.hasMatchingAnnotation(od, program.models.boilerplate().entityAnnotations())
+                || program.hasMatchingAnnotation(od, program.models.roots().entryAnnotations());
     }
 
-    private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
-        var inert = program.models.roots().inertAnnotations();
-        var entries = program.models.roots().entryAnnotations();
-        for (AnnotationFact a : d.annotations()) {
-            if (program.annotationMatchesAny(a, entries)) {
-                return true;
-            }
-            if (!inert.matches(a.fqName()) && !inert.matches(a.simpleName())) {
-                return true;
-            }
+    private static String legitIf(Program program, DeclFact d, Rules.Rule rule) {
+        var customAnnos = program.customAnnotations(d);
+        if (!customAnnos.isEmpty()) {
+            var quoted = String.join(", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
+            return "read reflectively via custom annotation (" + quoted + ") — add it to `[models.roots] "
+                    + "binding_annotations` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
         }
-        return false;
+        return "read reflectively by a serializer, ORM, or debugger/JMX tool — suppress with `" + rule.suppression() + "`";
     }
 }

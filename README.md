@@ -217,22 +217,24 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (31 presets in cli/src/main/resources/.../models/)
+# Extend built-in Library Models (32 presets in cli/src/main/resources/.../models/)
 [models]
 files = ["config/jakiri-models/*.toml"]
+
+[models.roots]
+entry_annotations = ["com.company.rpc.RpcEndpoint"]
+binding_annotations = ["com.company.rpc.RpcField"]
+entry_supertypes = ["com.company.plugin.Extension"]
 
 [models.reflection]
 payload_param_annotations = ["com.company.rpc.QueryDto"]
 instantiated_supertypes = ["com.company.spi.CustomCodec"]
 
-[models.roots]
-entry_supertypes = ["com.company.plugin.Extension"]
-
 [models.async]
 blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
 
-Built-in presets cover JDK, Spring/Web/Data, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli, Joda-Time, AWS SDK, JUnit/Mockito/JMH/Testcontainers, Gradle/Android, and static-analysis annotations. Exact FQCN rules apply whenever a preset is enabled; unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
+Built-in presets cover JDK, Spring/Web/Data/AI, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `binding_annotations`, `entry_supertypes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
 
 </details>
 

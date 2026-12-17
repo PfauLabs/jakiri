@@ -42,11 +42,10 @@ public final class LibraryModels {
     private static final String INDEX_RESOURCE = MODELS_RESOURCE_PREFIX + "index.txt";
 
     private static final Map<String, Set<String>> KNOWN_LIST_KEYS = Map.of(
-            "roots", Set.of(
-                    "inert_annotations", "entry_annotations", "non_root_annotations",
-                    "di_non_root_annotations", "entry_supertypes"
+            "roots", Set.of("entry_annotations", "binding_annotations", "entry_supertypes"),
+            "reflection", Set.of(
+                    "payload_param_annotations", "instantiated_supertypes", "serializer_type_annotations"
             ),
-            "reflection", Set.of("payload_param_annotations", "instantiated_supertypes"),
             "config", Set.of(
                     "annotations", "field_annotations", "named_component_annotations",
                     "property_ref_annotations"
@@ -133,10 +132,8 @@ public final class LibraryModels {
     }
 
     public record Roots(
-            FqMatcher inertAnnotations,
-            Set<String> entryAnnotations,
-            Set<String> nonRootAnnotations,
-            Set<String> diNonRootAnnotations,
+            FqMatcher entryAnnotations,
+            FqMatcher bindingAnnotations,
             FqMatcher entrySupertypes,
             List<ArtifactRule> diContainerRules
     ) {}
@@ -144,6 +141,7 @@ public final class LibraryModels {
     public record Reflection(
             Set<String> payloadParamAnnotations,
             Set<String> instantiatedSupertypes,
+            FqMatcher serializerTypeAnnotations,
             List<ArtifactRule> reflectiveSerializerRules
     ) {}
 
@@ -495,16 +493,15 @@ public final class LibraryModels {
 
         LibraryModels build(MetaAnnotationMode mode, Set<String> activePacks) {
             var roots = new Roots(
-                    FqMatcher.compile(get("roots", "inert_annotations")),
-                    Set.copyOf(get("roots", "entry_annotations")),
-                    Set.copyOf(get("roots", "non_root_annotations")),
-                    Set.copyOf(get("roots", "di_non_root_annotations")),
+                    FqMatcher.compile(get("roots", "entry_annotations")),
+                    FqMatcher.compile(get("roots", "binding_annotations")),
                     FqMatcher.compile(get("roots", "entry_supertypes")),
                     List.copyOf(diContainerRules)
             );
             var reflection = new Reflection(
                     Set.copyOf(get("reflection", "payload_param_annotations")),
                     Set.copyOf(get("reflection", "instantiated_supertypes")),
+                    FqMatcher.compile(get("reflection", "serializer_type_annotations")),
                     List.copyOf(reflectiveSerializerRules)
             );
             var config = new ConfigSection(

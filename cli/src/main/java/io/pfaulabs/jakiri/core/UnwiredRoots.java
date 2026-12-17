@@ -31,8 +31,12 @@ final class UnwiredRoots {
     );
 
 
+    private static final Set<String> DI_SCOPE_ANNOTATIONS = Set.of(
+            "javax.inject.Singleton",
+            "jakarta.inject.Singleton"
+    );
+
     private record DeclMetadata(
-            Set<String> inertProjectAnnotations,
             Set<String> paddingOwnerKeys,
             Set<String> junitMethodRefs
     ) {}
@@ -64,18 +68,14 @@ final class UnwiredRoots {
     }
 
     /**
-     * Single fused scan collecting: (1) project-local inert annotations, (2) classes with >= 4
-     * primitive JVM cache-line padding fields, and (3) JUnit reflective member references.
+     * Single fused scan collecting: (1) classes with >= 4 primitive JVM cache-line padding fields,
+     * and (2) JUnit reflective member references.
      */
     private static DeclMetadata scanDeclMetadata(Program program) {
-        var inertProjectAnnotations = new HashSet<String>();
         var paddingCounts = new HashMap<String, Integer>();
         var junitMethodRefs = new HashSet<String>();
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
-            if (d.kind() == DeclKind.ANNOTATION && isProjectAnnotationInert(program, d)) {
-                inertProjectAnnotations.add(d.fqName());
-            }
             if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
                 paddingCounts.merge(d.ownerKey(), 1, Integer::sum);
             }
@@ -89,19 +89,7 @@ final class UnwiredRoots {
                 paddingOwnerKeys.add(e.getKey());
             }
         }
-        return new DeclMetadata(inertProjectAnnotations, paddingOwnerKeys, junitMethodRefs);
-    }
-
-    private static boolean isProjectAnnotationInert(Program program, DeclFact d) {
-        var roots = program.models.roots();
-        for (var a : d.annotations()) {
-            if (a.fqName().equals("java.lang.annotation.Retention")
-                    || program.annotationMatchesAny(a, roots.entryAnnotations())
-                    || !roots.inertAnnotations().matches(a.fqName())) {
-                return false;
-            }
-        }
-        return true;
+        return new DeclMetadata(paddingOwnerKeys, junitMethodRefs);
     }
 
     private static void classifyRoot(
@@ -140,8 +128,8 @@ final class UnwiredRoots {
             return;
         }
 
-        // 6. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, JUnit extensions, JPA, JAX-RS, etc.)
-        if (hasFrameworkRootAnnotation(program, u, d, meta.inertProjectAnnotations())) {
+        // 6. Framework annotations (Spring, Jakarta EE, Quarkus, Micronaut, Kora, JUnit, JPA, JAX-RS, etc.)
+        if (hasFrameworkRootAnnotation(program, u, d)) {
             roots.add(d.key());
             if (Program.isTypeDecl(d.kind())) {
                 rootTypeAndPublicMembers(program, d.key(), roots);
@@ -210,27 +198,19 @@ final class UnwiredRoots {
         }
     }
 
-    private static boolean hasFrameworkRootAnnotation(
-            Program program, UnitFacts u, DeclFact d, Set<String> inertProjectAnnotations
-    ) {
-        var roots = program.models.roots();
+    private static boolean hasFrameworkRootAnnotation(Program program, UnitFacts u, DeclFact d) {
+        var entries = program.models.roots().entryAnnotations();
+        if (entries.isEmpty() || d.annotations().isEmpty()) {
+            return false;
+        }
+        var daggerOrGuice = program.hasDaggerOrGuice(u);
         for (var a : d.annotations()) {
-            if (program.annotationMatchesAny(a, roots.entryAnnotations())) {
+            if (daggerOrGuice && DI_SCOPE_ANNOTATIONS.contains(a.fqName())) {
+                continue;
+            }
+            if (program.annotationMatchesAny(a, entries)) {
                 return true;
             }
-            var fq = a.fqName();
-            if (roots.inertAnnotations().matches(fq) || inertProjectAnnotations.contains(fq)) {
-                continue;
-            }
-            // Dagger/Guice @Inject on a class/constructor/field does not root an unreferenced class
-            if (program.hasDaggerOrGuice(u) && roots.diNonRootAnnotations().contains(fq)) {
-                continue;
-            }
-            // Pure codec annotations on classes without supertypes don't root an unused DTO
-            if (Program.isTypeDecl(d.kind()) && d.supertypes().isEmpty() && roots.nonRootAnnotations().contains(fq)) {
-                continue;
-            }
-            return true;
         }
         return false;
     }

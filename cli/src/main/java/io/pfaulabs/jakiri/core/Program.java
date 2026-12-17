@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
@@ -172,6 +174,26 @@ public final class Program {
         return diUnitCache.computeIfAbsent(unit.unitId(), k -> models.hasDaggerOrGuice(unit));
     }
 
+    private static final FqMatcher DIAGNOSTIC_IGNORED_ANNOTATIONS = FqMatcher.compile(Set.of(
+            "java.lang.*",
+            "javax.annotation.Nullable",
+            "javax.annotation.Nonnull",
+            "javax.annotation.CheckForNull",
+            "jakarta.annotation.Nullable",
+            "jakarta.annotation.Nonnull",
+            "org.jspecify.annotations.*",
+            "org.jetbrains.annotations.*",
+            "edu.umd.cs.findbugs.annotations.*",
+            "org.checkerframework.*",
+            "com.google.errorprone.annotations.*",
+            "lombok.*"
+    ));
+
+    private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
+            "Override", "Deprecated", "SuppressWarnings", "SafeVarargs", "FunctionalInterface",
+            "Nullable", "NonNull", "Nonnull", "NotNull", "CheckForNull", "VisibleForTesting", "Beta"
+    );
+
     public boolean hasMatchingAnnotation(DeclFact d, Set<String> targets) {
         if (targets.isEmpty() || d.annotations().isEmpty()) {
             return false;
@@ -184,8 +206,24 @@ public final class Program {
         return false;
     }
 
+    public boolean hasMatchingAnnotation(DeclFact d, FqMatcher matcher) {
+        if (matcher.isEmpty() || d.annotations().isEmpty()) {
+            return false;
+        }
+        for (var a : d.annotations()) {
+            if (annotationMatchesAny(a, matcher)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean annotationMatchesAny(AnnotationFact a, Set<String> targets) {
-        return targets.contains(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), targets);
+        return targets.contains(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), targets::contains);
+    }
+
+    boolean annotationMatchesAny(AnnotationFact a, FqMatcher matcher) {
+        return matcher.matches(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), matcher::matches);
     }
 
     public boolean hasMatchingParamAnnotation(ParamFact p, Set<String> targets) {
@@ -197,15 +235,31 @@ public final class Program {
                 return true;
             }
         }
-        return matchesMeta(p.annotationFqNames(), p.metaAnnotationFqNames(), targets);
+        return matchesMeta(p.annotationFqNames(), p.metaAnnotationFqNames(), targets::contains);
     }
 
-    private boolean matchesMeta(List<String> directFqs, List<String> metaFqs, Set<String> targets) {
+    public List<String> customAnnotations(DeclFact d) {
+        if (d.annotations().isEmpty()) {
+            return List.of();
+        }
+        var found = new TreeSet<String>();
+        for (var a : d.annotations()) {
+            var fq = a.fqName();
+            if (fq != null && !fq.isEmpty()
+                    && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
+                    && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))) {
+                found.add(fq);
+            }
+        }
+        return List.copyOf(found);
+    }
+
+    private boolean matchesMeta(List<String> directFqs, List<String> metaFqs, Predicate<String> matcher) {
         return switch (models.metaAnnotationMode()) {
             case OFF -> false;
             case ALL -> {
                 for (var meta : metaFqs) {
-                    if (targets.contains(meta)) {
+                    if (matcher.test(meta)) {
                         yield true;
                     }
                 }
@@ -214,7 +268,7 @@ public final class Program {
             case PROJECT -> {
                 for (var fq : directFqs) {
                     for (var resolved : projectMetaClosure(fq)) {
-                        if (targets.contains(resolved)) {
+                        if (matcher.test(resolved)) {
                             yield true;
                         }
                     }
@@ -453,6 +507,7 @@ public final class Program {
             if ((shouldKeepTypeMemberLive(
                     d, md, isConfigHolder, hasFrameworkAnnotatedField,
                     hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
+                    || hasFrameworkBindingAnnotation(md)
                     || (!allGraphqlFields.isEmpty() && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
                     && liveKeys.add(md.key())) {
                 queue.add(md.key());
@@ -542,18 +597,10 @@ public final class Program {
         return false;
     }
 
-    private boolean hasFrameworkBindingAnnotation(DeclFact field) {
-        var inert = models.roots().inertAnnotations();
-        var entries = models.roots().entryAnnotations();
-        for (var a : field.annotations()) {
-            if (annotationMatchesAny(a, entries)) {
-                return true;
-            }
-            if (!inert.matches(a.fqName())) {
-                return true;
-            }
-        }
-        return false;
+    public boolean hasFrameworkBindingAnnotation(DeclFact member) {
+        var roots = models.roots();
+        return hasMatchingAnnotation(member, roots.bindingAnnotations())
+                || hasMatchingAnnotation(member, roots.entryAnnotations());
     }
 
     private static boolean shouldKeepTypeMemberLive(

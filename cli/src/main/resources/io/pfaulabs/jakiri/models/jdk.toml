@@ -2,36 +2,15 @@
 name = "jdk"
 
 [roots]
-inert_annotations = [
-    "Override",
-    "Deprecated",
-    "SuppressWarnings",
-    "FunctionalInterface",
-    "SafeVarargs",
-    "Nullable",
-    "NonNull",
-    "NotNull",
-    "java.lang",
-    "java.lang.*",
-    "javax.annotation",
-    "javax.annotation.*",
-    "jakarta.annotation",
-    "jakarta.annotation.*",
-]
-entry_annotations = [
-    "jakarta.annotation.PostConstruct",
-    "jakarta.annotation.PreDestroy",
-    "jakarta.annotation.Resource",
-    "javax.annotation.PostConstruct",
-    "javax.annotation.PreDestroy",
-    "javax.annotation.Resource",
+entry_supertypes = [
+    "javax.annotation.processing.Processor",
+    "java.sql.Driver",
+    "java.nio.file.spi.FileSystemProvider",
+    "java.lang.instrument.ClassFileTransformer",
+    "java.security.Provider",
 ]
 
 [boilerplate]
-field_di_annotations = [
-    "javax.annotation.Resource",
-    "jakarta.annotation.Resource",
-]
 resource_types = [
     "java.util.concurrent.Semaphore",
     "java.util.concurrent.CountDownLatch",

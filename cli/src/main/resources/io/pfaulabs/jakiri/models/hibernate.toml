@@ -6,6 +6,22 @@ artifacts = [
 ]
 jar_prefixes = ["hibernate-core"]
 
+[roots]
+binding_annotations = [
+    "org.hibernate.annotations.Formula",
+    "org.hibernate.annotations.NaturalId",
+    "org.hibernate.annotations.CreationTimestamp",
+    "org.hibernate.annotations.UpdateTimestamp",
+    "org.hibernate.annotations.TenantId",
+    "org.hibernate.annotations.Type",
+    "org.hibernate.annotations.JdbcTypeCode",
+    "org.hibernate.annotations.UuidGenerator",
+]
+entry_supertypes = [
+    "org.hibernate.usertype.UserType",
+    "org.hibernate.usertype.CompositeUserType",
+]
+
 [reflection]
 reflective_serializer = true
 instantiated_supertypes = [

@@ -48,6 +48,10 @@ public record SemanticModels(
             return new FqMatcher(Set.copyOf(exact), List.copyOf(prefixes));
         }
 
+        public boolean isEmpty() {
+            return exact.isEmpty() && prefixes.isEmpty();
+        }
+
         public boolean matches(String fq) {
             if (fq == null || fq.isEmpty()) {
                 return false;

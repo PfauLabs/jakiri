@@ -11,13 +11,29 @@ jar_prefixes = [
 
 [roots]
 di_container = true
-di_non_root_annotations = [
-    "javax.inject.Inject",
-    "jakarta.inject.Inject",
-    "javax.inject.Singleton",
-    "jakarta.inject.Singleton",
-    "dagger.hilt.android.lifecycle.HiltViewModel",
+entry_annotations = [
+    "dagger.Module",
+    "dagger.Component",
+    "dagger.Subcomponent",
     "dagger.hilt.android.AndroidEntryPoint",
+    "dagger.hilt.android.HiltAndroidApp",
+    "dagger.hilt.android.lifecycle.HiltViewModel",
+    "dagger.hilt.InstallIn",
+    "dagger.hilt.EntryPoint",
+]
+binding_annotations = [
+    "dagger.Provides",
+    "dagger.Binds",
+    "dagger.BindsInstance",
+    "dagger.BindsOptionalOf",
+    "dagger.multibindings.*",
+    "dagger.hilt.android.testing.BindValue",
+    "com.google.inject.Provides",
+    "com.google.inject.Inject",
+]
+entry_supertypes = [
+    "com.google.inject.Module",
+    "com.google.inject.AbstractModule",
 ]
 
 [boilerplate]

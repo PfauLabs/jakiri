@@ -1,6 +1,11 @@
 [library]
 name = "retrofit"
 
+[roots]
+binding_annotations = [
+    "retrofit2.http.*",
+]
+
 [reflection]
 payload_param_annotations = [
     "retrofit2.http.Body",

@@ -2,6 +2,12 @@
 name = "database"
 
 [roots]
+binding_annotations = [
+    "org.bson.codecs.pojo.annotations.BsonProperty",
+    "org.bson.codecs.pojo.annotations.BsonId",
+    "org.bson.codecs.pojo.annotations.BsonCreator",
+    "org.bson.codecs.pojo.annotations.BsonDiscriminator",
+]
 entry_supertypes = [
     "org.flywaydb.core.api.migration.JavaMigration",
     "liquibase.change.custom.CustomTaskChange",

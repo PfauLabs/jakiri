@@ -9,6 +9,14 @@ jar_prefixes = [
     "moshi-",
 ]
 
+[roots]
+binding_annotations = [
+    "com.google.gson.annotations.SerializedName",
+    "com.google.gson.annotations.Expose",
+    "com.google.gson.annotations.JsonAdapter",
+    "com.squareup.moshi.Json",
+]
+
 [reflection]
 reflective_serializer = true
 instantiated_supertypes = [
@@ -16,4 +24,8 @@ instantiated_supertypes = [
     "com.google.gson.JsonSerializer",
     "com.google.gson.JsonDeserializer",
     "com.squareup.moshi.JsonAdapter",
+]
+serializer_type_annotations = [
+    "com.google.gson.annotations.JsonAdapter",
+    "com.squareup.moshi.JsonClass",
 ]

@@ -63,7 +63,7 @@ public final class SingleImplAbstractionRule {
                 && !program.isExternalApi(entry)
                 && !(d.kind() == DeclKind.INTERFACE && isFunctionalOrLambdaUsed(program, d))
                 && !program.mockedTypeFqNames.contains(d.fqName())
-                && !hasNonInertAnnotation(d)
+                && !hasFrameworkAbstractionAnnotation(program, d)
                 && !program.facts.externalRefs().serviceProviders().contains(d.fqName())
                 && !program.facts.externalRefs().resourceFqNames().contains(d.fqName())
                 && !extendsExternalFrameworkInterface(program, d);
@@ -108,14 +108,11 @@ public final class SingleImplAbstractionRule {
         return abstractMethods == 1 && d.supertypes().isEmpty();
     }
 
-    private static boolean hasNonInertAnnotation(DeclFact d) {
-        for (var a : d.annotations()) {
-            String s = a.simpleName();
-            if (!s.equals("Deprecated") && !s.equals("SuppressWarnings") && !s.equals("Nullable") && !s.equals("NonNull")) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean hasFrameworkAbstractionAnnotation(Program program, DeclFact d) {
+        return program.hasMatchingAnnotation(d, program.models.roots().entryAnnotations())
+                || program.hasMatchingAnnotation(d, program.models.reflection().serializerTypeAnnotations())
+                || program.hasMatchingAnnotation(d, program.models.boilerplate().entityAnnotations())
+                || program.hasMatchingAnnotation(d, program.models.boilerplate().beanAnnotations());
     }
 
     private static boolean extendsExternalFrameworkInterface(Program program, DeclFact d) {
