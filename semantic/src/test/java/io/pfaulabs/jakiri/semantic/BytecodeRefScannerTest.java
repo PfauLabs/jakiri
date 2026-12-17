@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.semantic;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.pfaulabs.deslop.jvm.bytecode.BytecodeRefScanner;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

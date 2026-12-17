@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
-import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.FixEdits.DraftResult;
@@ -81,7 +80,7 @@ final class Fix {
             requireCleanTree(projectRoot);
         }
 
-        var models = LibraryModels.resolve(projectRoot, config);
+        var models = Config.resolveModels(projectRoot, config);
         var session = JavacExtractor.openSession(model, models.semanticModels());
         var initial = Analyzer.analyzeFacts(
                 session.initialFacts(), models, config, selectedRules, baselineFingerprints

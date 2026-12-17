@@ -5,6 +5,8 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.pfaulabs.deslop.jvm.model.SemanticModels;
+import io.pfaulabs.deslop.jvm.scan.ExternalResourceScanner;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -665,7 +667,7 @@ final class AstExtractor {
         @Override
         public Void visitLiteral(LiteralTree node, Void p) {
             if (node.getKind() == Tree.Kind.STRING_LITERAL && node.getValue() instanceof String s) {
-                ExternalScanner.extractFqNamesFromLiteral(s, out.stringLiteralFqNames);
+                ExternalResourceScanner.scanTextForFqNames(s, out.stringLiteralFqNames);
             }
             return super.visitLiteral(node, p);
         }

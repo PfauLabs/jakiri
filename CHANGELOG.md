@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Adopted the shared zero-dependency `io.pfaulabs:deslop-jvm-core:0.1.0` library for declarative JVM/Kotlin library model packs (42 built-in packs), `TomlReader`, JVM bytecode reference scanning, and external resource/GraphQL scanning, removing the duplicated implementations from `:semantic` and `:engine`.
 - Extracted the whole-program analysis engine (`:engine`) out of `:cli`; `:cli` is now a thin argument-parsing entrypoint and `:jakiri-gradle-plugin` bundles `:engine`, `:semantic`, and `:engine-api` directly with zero dependency on `:cli`.
 
 ### Fixed

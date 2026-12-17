@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.semantic;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.io.IOException;

@@ -1,8 +1,8 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.deslop.jvm.model.LibraryModels;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
-import io.pfaulabs.jakiri.core.LibraryModels;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
@@ -34,7 +34,7 @@ public final class Analyzer {
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
     ) {
-        var models = LibraryModels.resolve(model.rootDir(), config);
+        var models = Config.resolveModels(model.rootDir(), config);
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles, models.semanticModels());
         return analyzeFacts(facts, models, config, selectedRules, baselineFingerprints);
     }

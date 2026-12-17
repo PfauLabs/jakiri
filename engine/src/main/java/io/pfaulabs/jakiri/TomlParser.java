@@ -1,8 +1,9 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.deslop.jvm.model.LibraryModels;
+import io.pfaulabs.deslop.jvm.toml.TomlParseException;
+import io.pfaulabs.deslop.jvm.toml.TomlReader;
 import io.pfaulabs.jakiri.api.Configuration;
-import io.pfaulabs.jakiri.core.LibraryModels;
-import io.pfaulabs.jakiri.core.TomlReader;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +17,14 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 final class TomlParser {
     Configuration parse(String text, String source) {
+        try {
+            return parseEntries(text, source);
+        } catch (TomlParseException e) {
+            throw new ToolError(e.getMessage(), e);
+        }
+    }
+
+    private static Configuration parseEntries(String text, String source) {
         String profile = null;
         var ignoreProfiles = List.<String>of();
         var only = List.<String>of();

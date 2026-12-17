@@ -1,7 +1,8 @@
 package io.pfaulabs.jakiri.core;
 
+import io.pfaulabs.deslop.jvm.model.FqMatcher;
+import io.pfaulabs.deslop.jvm.model.LibraryModels;
 import io.pfaulabs.jakiri.semantic.Facts.*;
-import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -174,11 +175,17 @@ public final class Program {
     }
 
     public boolean hasReflectiveSerializer(UnitFacts unit) {
-        return reflectiveUnitCache.computeIfAbsent(unit.unitId(), k -> models.hasReflectiveSerializer(unit));
+        return reflectiveUnitCache.computeIfAbsent(
+                unit.unitId(),
+                k -> models.hasReflectiveSerializer(unit.externalArtifacts(), unit.classpathJarNames())
+        );
     }
 
     boolean hasDaggerOrGuice(UnitFacts unit) {
-        return diUnitCache.computeIfAbsent(unit.unitId(), k -> models.hasDaggerOrGuice(unit));
+        return diUnitCache.computeIfAbsent(
+                unit.unitId(),
+                k -> models.hasDiContainer(unit.externalArtifacts(), unit.classpathJarNames())
+        );
     }
 
     private static final FqMatcher DIAGNOSTIC_IGNORED_ANNOTATIONS = FqMatcher.compile(Set.of(

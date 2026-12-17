@@ -6,31 +6,11 @@ plugins {
 dependencies {
     api(projects.engineApi)
     implementation(projects.semantic)
+    implementation(libs.deslop.jvm.core)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     testRuntimeOnly(libs.junit.launcher)
-}
-
-val modelIndex = tasks.register("generateModelIndex") {
-    val modelsDir = layout.projectDirectory.dir("src/main/resources/io/pfaulabs/jakiri/models")
-    val outDir = layout.buildDirectory.dir("generated-resources/models")
-    inputs.dir(modelsDir)
-    outputs.dir(outDir)
-    doLast {
-        val names = modelsDir.asFile.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".toml") }
-            ?.map { it.name }
-            ?.sorted()
-            ?: emptyList()
-        val indexFile = outDir.get().file("io/pfaulabs/jakiri/models/index.txt").asFile
-        indexFile.parentFile.mkdirs()
-        indexFile.writeText(names.joinToString("\n") + if (names.isNotEmpty()) "\n" else "")
-    }
-}
-
-sourceSets.named("main") {
-    resources.srcDir(modelIndex)
 }
 
 tasks.processResources {

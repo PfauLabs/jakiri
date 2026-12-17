@@ -1,8 +1,8 @@
 package io.pfaulabs.jakiri.core;
 
+import io.pfaulabs.deslop.jvm.model.FqMatcher;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
-import io.pfaulabs.jakiri.semantic.SemanticModels.FqMatcher;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only

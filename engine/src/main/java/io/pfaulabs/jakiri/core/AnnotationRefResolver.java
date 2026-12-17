@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.core;
 
+import io.pfaulabs.deslop.jvm.model.MetaAnnotationMode;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
@@ -130,10 +131,10 @@ final class AnnotationRefResolver {
         if (bySimple != null) {
             return bySimple;
         }
-        if (program.models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.OFF) {
+        if (program.models.metaAnnotationMode() == MetaAnnotationMode.OFF) {
             return Set.of();
         }
-        var metas = program.models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.ALL
+        var metas = program.models.metaAnnotationMode() == MetaAnnotationMode.ALL
                 ? a.metaAnnotationFqNames()
                 : program.projectMetaClosure(a.fqName());
         for (var meta : metas) {
