@@ -121,6 +121,7 @@ final class UnitFactsCodec {
         w.writeStr(u.sourceSet());
         w.out.writeBoolean(u.isTest());
         w.out.writeBoolean(u.isLibrary());
+        writeList(w, u.dependencies(), BodyWriter::writeStr);
         writeList(w, u.externalArtifacts(), BodyWriter::writeStr);
         writeList(w, u.classpathJarNames(), BodyWriter::writeStr);
         w.out.writeBoolean(u.hasLombok());
@@ -148,6 +149,7 @@ final class UnitFactsCodec {
                 r.readRequiredStr(),
                 r.in.readBoolean(),
                 r.in.readBoolean(),
+                readList(r, BodyReader::readStr),
                 readList(r, BodyReader::readStr),
                 readList(r, BodyReader::readStr),
                 r.in.readBoolean(),

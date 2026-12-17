@@ -74,6 +74,7 @@ public final class Facts {
             String sourceSet,
             boolean isTest,
             boolean isLibrary,
+            List<String> dependencies,
             List<String> externalArtifacts,
             List<String> classpathJarNames,
             boolean hasLombok,
@@ -94,6 +95,7 @@ public final class Facts {
             List<ClassStructureFact> classStructures
     ) {
         public UnitFacts {
+            dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
             externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
             classpathJarNames = classpathJarNames == null ? List.of() : List.copyOf(classpathJarNames);
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
