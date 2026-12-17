@@ -142,7 +142,9 @@ def findSourceGenTaskDeps = { Project project ->
             } catch (Throwable ignored) {
             }
         }
-        def suffix = ss.name == 'main' ? '' : ss.name.capitalize()
+        def suffix = ss.name == 'main' || ss.name.isEmpty()
+            ? ''
+            : Character.toUpperCase(ss.name.charAt(0)).toString() + ss.name.substring(1)
         ['Kotlin', 'Groovy', 'Scala'].each { lang ->
             def langTask = project.tasks.findByName("compile${suffix}${lang}")
             if (langTask != null) {
@@ -353,7 +355,9 @@ def writeModel = { Map spec, File out ->
 }
 
 def modelFile = { String projectPath ->
-    def safe = projectPath == ':' ? 'root' : projectPath.substring(1).replace(':', '_')
+    def safe = projectPath == ':'
+        ? '_root'
+        : projectPath.substring(1).replace('_', '__').replace(':', '_-')
     new File(new File(modelDir.toString()), safe + '.json')
 }
 
@@ -361,7 +365,7 @@ def registerProject = { Project project ->
     project.tasks.register('jakiriModel') { Task task ->
         task.group = 'verification'
         task.description = 'Writes the jakiri build model for this project.'
-        task.inputs.property('jakiriVersion', jakiriVersion.toString())
+        task.inputs.property('jakiriVersion', (jakiriVersion ?: '').toString())
         task.inputs.property('skipArtifacts', skipArtifacts)
         task.outputs.upToDateWhen { false }
         def outFile = modelFile(project.path)

@@ -161,7 +161,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
                     tree.include(
                             "**/*.java", "**/*.kt", "**/*.groovy", "**/*.scala",
-                            "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml"
+                            "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml", "**/jakiri-models/**/*.toml"
                     );
                     if (dslConfig != null) {
                         for (var mf : dslConfig.modelFiles()) {

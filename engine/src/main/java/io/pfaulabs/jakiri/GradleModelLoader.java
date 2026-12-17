@@ -185,13 +185,13 @@ final class GradleModelLoader {
 
         var skipArtifacts = excludedProjects.isEmpty();
         var run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, false);
-        if (run.exitCode() != 0) {
+        if (run.exitCode() != 0 && isConfigCacheFailure(run.output())) {
             deleteMatchingFiles(modelDir, ".json");
             run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, true);
-            if (run.exitCode() != 0) {
-                throw new ToolError("Gradle model task failed (exit " + run.exitCode()
-                        + "):\n" + run.output().trim());
-            }
+        }
+        if (run.exitCode() != 0) {
+            throw new ToolError("Gradle model task failed (exit " + run.exitCode()
+                    + "):\n" + run.output().trim());
         }
 
         var loaded = loadModelDirInternal(buildRoot, modelDir, excludedProjects, false);
@@ -237,6 +237,10 @@ final class GradleModelLoader {
         updateDigest(md, "version=" + Version.CURRENT);
         updateDigest(md, "init=" + loadInitScript().shortHash());
         updateDigest(md, "java=" + Runtime.version().feature());
+        var javaHome = System.getenv("JAVA_HOME");
+        if (javaHome != null && !javaHome.isBlank()) {
+            updateDigest(md, "javaHome=" + javaHome);
+        }
         for (var ex : new TreeSet<>(excludedProjects)) {
             updateDigest(md, "exclude=" + ex);
         }
@@ -515,7 +519,7 @@ final class GradleModelLoader {
         }
         for (var s : uo.stringList("directClasspath")) {
             var p = Path.of(s).toAbsolutePath().normalize();
-            if (isUnderAny(p, analyzedBuildDirs) && p.toString().contains("/classes/java/")) {
+            if (isUnderAny(p, analyzedBuildDirs) && p.toString().replace('\\', '/').contains("/classes/java/")) {
                 continue;
             }
             if (seenCp.add(p) && Files.exists(p)) {
@@ -637,13 +641,28 @@ final class GradleModelLoader {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(buildRoot.toFile());
         pb.redirectErrorStream(true);
-        // Never leak jakiri's own env vars into child Gradle processes.
-        pb.environment().keySet().removeIf(k -> k.startsWith("JAKIRI_"));
+        // Never leak jakiri's own env vars into child Gradle processes (case-insensitive for Windows).
+        pb.environment().keySet().removeIf(k -> k.toUpperCase(Locale.ROOT).startsWith("JAKIRI_"));
 
         Process proc = pb.start();
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int code = proc.waitFor();
-        return new GradleRunResult(code, output);
+        try {
+            String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int code = proc.waitFor();
+            return new GradleRunResult(code, output);
+        } catch (InterruptedException e) {
+            proc.destroyForcibly();
+            throw e;
+        }
+    }
+
+    private static boolean isConfigCacheFailure(String output) {
+        if (output == null || output.isEmpty()) {
+            return false;
+        }
+        var lower = output.toLowerCase(Locale.ROOT);
+        return lower.contains("configuration cache")
+                || lower.contains("isolated projects")
+                || lower.contains("configurationcache");
     }
 
     private static InitScript loadInitScript() {
@@ -733,7 +752,8 @@ final class GradleModelLoader {
                 || name.endsWith(".versions.toml")) {
             return true;
         }
-        if (rel.startsWith("buildSrc/") || rel.contains("/buildSrc/")) {
+        if (rel.startsWith("buildSrc/") || rel.contains("/buildSrc/")
+                || rel.startsWith("build-logic/") || rel.contains("/build-logic/")) {
             return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy");
         }
         return false;
@@ -746,6 +766,12 @@ final class GradleModelLoader {
     }
 
     private static Path tempBaseDir() {
+        if (!isWindows()) {
+            var tmpDir = System.getenv("TMPDIR");
+            if (tmpDir != null && !tmpDir.isBlank()) {
+                return Path.of(tmpDir);
+            }
+        }
         return Path.of(System.getProperty("java.io.tmpdir"));
     }
 
