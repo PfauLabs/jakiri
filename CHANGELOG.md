@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-17
+
 ### Fixed
 
 - Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.2` and scan only `JAVA_SIBLING_EXTENSIONS` (`.kt`, `.kts`, `.groovy`, `.scala`) inside `otherSourceDirs`, so Java modules applying the Kotlin Gradle plugin with its default `src/main/java` source-dir overlap no longer treat Java files as cross-language references to themselves (#43).

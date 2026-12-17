@@ -28,7 +28,7 @@ Add the settings plugin to `settings.gradle.kts`:
 
 ```kotlin
 plugins {
-    id("io.pfaulabs.jakiri") version "0.5.0"
+    id("io.pfaulabs.jakiri") version "0.5.1"
 }
 ```
 
