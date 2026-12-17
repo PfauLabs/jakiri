@@ -1,0 +1,47 @@
+[library]
+name = "reactive"
+
+[async]
+blocking_calls = [
+    "reactor.core.publisher.Mono#block*",
+    "reactor.core.publisher.Flux#block*",
+    "io.reactivex.Single#blockingGet",
+    "io.reactivex.Maybe#blockingGet",
+    "io.reactivex.Observable#blocking*",
+    "io.reactivex.Flowable#blocking*",
+    "io.reactivex.Completable#blockingAwait",
+    "io.reactivex.rxjava3.core.Single#blockingGet",
+    "io.reactivex.rxjava3.core.Maybe#blockingGet",
+    "io.reactivex.rxjava3.core.Observable#blocking*",
+    "io.reactivex.rxjava3.core.Flowable#blocking*",
+    "io.reactivex.rxjava3.core.Completable#blockingAwait",
+    "io.smallrye.mutiny.groups.UniAwait#indefinitely",
+    "io.smallrye.mutiny.groups.UniAwait#atMost",
+]
+reactive_types = [
+    "reactor.core.publisher.Mono",
+    "reactor.core.publisher.Flux",
+    "io.reactivex.*",
+    "io.smallrye.mutiny.*",
+]
+async_callback_owners = [
+    "io.vertx.core.*",
+]
+async_handler_supertypes = [
+    "io.netty.channel.*",
+]
+offload_methods = [
+    "executeBlocking",
+]
+scheduler_methods = [
+    "subscribeOn",
+    "publishOn",
+    "observeOn",
+    "emitOn",
+    "runSubscriptionOn",
+]
+blocking_schedulers = [
+    "boundedElastic",
+    "Schedulers.io",
+    "Infrastructure.getDefaultWorkerPool",
+]

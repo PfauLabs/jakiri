@@ -469,16 +469,29 @@ final class JavacOptions {
         return false;
     }
 
+    private static final Set<String> FM_MUTATING_FLAGS = Set.of(
+            "--patch-module",
+            "--module-path",
+            "--upgrade-module-path",
+            "--system",
+            "--processor-module-path",
+            "--source-path",
+            "--module-source-path",
+            "--release",
+            "-p",
+            "-sourcepath",
+            "-bootclasspath",
+            "-endorseddirs",
+            "-extdirs",
+            "-d",
+            "-s",
+            "-h"
+    );
+
     private static boolean isFileManagerMutatingArg(String arg) {
-        return arg.startsWith("--patch-module")
-                || arg.equals("--module-path")
-                || arg.equals("-p")
-                || arg.equals("--upgrade-module-path")
-                || arg.equals("--system")
-                || arg.equals("--processor-module-path")
-                || arg.equals("-sourcepath")
-                || arg.equals("--source-path")
-                || arg.equals("--release");
+        var eq = arg.indexOf('=');
+        var flag = eq >= 0 && arg.startsWith("--") ? arg.substring(0, eq) : arg;
+        return FM_MUTATING_FLAGS.contains(flag);
     }
 
     private static boolean isMetadataOnlyProcessor(String fqName) {

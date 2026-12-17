@@ -1,0 +1,16 @@
+[library]
+name = "vaadin"
+
+[roots]
+entry_annotations = [
+    "com.vaadin.flow.router.Route",
+    "com.vaadin.flow.router.RouteAlias",
+    "com.vaadin.flow.router.Layout",
+    "com.vaadin.flow.component.Tag",
+]
+entry_supertypes = [
+    "com.vaadin.flow.component.page.AppShellConfigurator",
+    "com.vaadin.flow.router.HasErrorParameter",
+    "com.vaadin.flow.server.VaadinServiceInitListener",
+    "com.vaadin.flow.component.WebComponentExporter",
+]

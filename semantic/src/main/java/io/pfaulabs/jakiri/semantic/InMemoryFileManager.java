@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,6 +37,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     private final List<UnitIndex> upstream;
     private final boolean closeDelegate;
     private final Map<String, MemoryClassFile> outputClasses = new TreeMap<>();
+    private final Map<String, MemorySourceFile> outputSources = new TreeMap<>();
+    private final Map<String, MemoryResourceFile> outputResources = new TreeMap<>();
 
     InMemoryFileManager(
             StandardJavaFileManager delegate,
@@ -118,9 +121,32 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             return file;
         }
         if (location == StandardLocation.SOURCE_OUTPUT && kind == JavaFileObject.Kind.SOURCE) {
-            return new MemorySourceFile(className);
+            var file = new MemorySourceFile(className);
+            outputSources.put(className, file);
+            return file;
         }
         return super.getJavaFileForOutput(location, className, kind, sibling);
+    }
+
+    @Override
+    public JavaFileObject getJavaFileForInput(
+            Location location,
+            String className,
+            JavaFileObject.Kind kind
+    ) throws IOException {
+        if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
+            var file = outputClasses.get(className);
+            if (file != null) {
+                return file;
+            }
+        }
+        if (location == StandardLocation.SOURCE_OUTPUT && kind == JavaFileObject.Kind.SOURCE) {
+            var file = outputSources.get(className);
+            if (file != null) {
+                return file;
+            }
+        }
+        return super.getJavaFileForInput(location, className, kind);
     }
 
     @Override
@@ -130,8 +156,50 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             String relativeName,
             FileObject sibling
     ) {
-        var path = packageName.isEmpty() ? relativeName : packageName.replace('.', '/') + "/" + relativeName;
-        return new MemoryResourceFile(path);
+        var path = resourcePath(packageName, relativeName);
+        var file = new MemoryResourceFile(path);
+        outputResources.put(resourceKey(location, packageName, relativeName), file);
+        return file;
+    }
+
+    @Override
+    public FileObject getFileForInput(
+            Location location,
+            String packageName,
+            String relativeName
+    ) throws IOException {
+        var res = outputResources.get(resourceKey(location, packageName, relativeName));
+        if (res != null) {
+            return res;
+        }
+        if (location == StandardLocation.CLASS_OUTPUT && relativeName.endsWith(JavaFileObject.Kind.CLASS.extension)) {
+            var className = toClassName(packageName, relativeName, JavaFileObject.Kind.CLASS.extension);
+            var cls = outputClasses.get(className);
+            if (cls != null) {
+                return cls;
+            }
+        }
+        if (location == StandardLocation.SOURCE_OUTPUT && relativeName.endsWith(JavaFileObject.Kind.SOURCE.extension)) {
+            var className = toClassName(packageName, relativeName, JavaFileObject.Kind.SOURCE.extension);
+            var src = outputSources.get(className);
+            if (src != null) {
+                return src;
+            }
+        }
+        return super.getFileForInput(location, packageName, relativeName);
+    }
+
+    private static String resourcePath(String packageName, String relativeName) {
+        return packageName.isEmpty() ? relativeName : packageName.replace('.', '/') + "/" + relativeName;
+    }
+
+    private static String resourceKey(Location location, String packageName, String relativeName) {
+        return (location == null ? "" : location.getName()) + ":" + resourcePath(packageName, relativeName);
+    }
+
+    private static String toClassName(String packageName, String relativeName, String ext) {
+        var stem = relativeName.substring(0, relativeName.length() - ext.length()).replace('/', '.');
+        return packageName.isEmpty() ? stem : packageName + "." + stem;
     }
 
     @Override
@@ -202,6 +270,9 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         if (file instanceof MemoryClassFile m) {
             return m.binaryName;
         }
+        if (file instanceof MemorySourceFile s) {
+            return s.className;
+        }
         return super.inferBinaryName(location, file);
     }
 
@@ -232,16 +303,20 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static URI fakeFileUri(String bucket, String path) {
-        String clean = path.indexOf('\\') >= 0 ? path.replace('\\', '/') : path;
-        int start = 0;
-        int len = clean.length();
+        var clean = path.indexOf('\\') >= 0 ? path.replace('\\', '/') : path;
+        var start = 0;
+        var len = clean.length();
         while (start < len && clean.charAt(start) == '/') {
             start++;
         }
         if (start > 0) {
             clean = clean.substring(start);
         }
-        return URI.create("file:///jakiri-mem/" + bucket + "/" + clean);
+        try {
+            return new URI("file", "", "/jakiri-mem/" + bucket + "/" + clean, null, null);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid in-memory file path: " + path, e);
+        }
     }
 
     private static final class MemoryClassFile extends SimpleJavaFileObject {
@@ -286,16 +361,23 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class MemorySourceFile extends SimpleJavaFileObject {
+        private final String className;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         MemorySourceFile(String className) {
             super(fakeFileUri("generated", className.replace('.', '/') + Kind.SOURCE.extension), Kind.SOURCE);
+            this.className = className;
         }
 
         @Override
         public OutputStream openOutputStream() {
             out.reset();
             return out;
+        }
+
+        @Override
+        public InputStream openInputStream() {
+            return new ByteArrayInputStream(out.toByteArray());
         }
 
         @Override
@@ -321,6 +403,12 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         public OutputStream openOutputStream() {
             out.reset();
             return out;
+        }
+
+        @Override
+        public Writer openWriter() {
+            out.reset();
+            return new OutputStreamWriter(out, StandardCharsets.UTF_8);
         }
 
         @Override

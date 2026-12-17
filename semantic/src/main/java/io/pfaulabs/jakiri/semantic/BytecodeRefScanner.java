@@ -102,6 +102,7 @@ class BytecodeRefScanner {
 
     private void extractConstantPoolRefs(JvmClassFile cf, String thisFq, String thisPkg, Accumulator acc) {
         var cp = cf.constantPool();
+        var hasLambdaMetafactory = hasLambdaMetafactory(cp);
         for (var i = 1; i < cp.size(); i++) {
             switch (cp.tag(i)) {
                 case ConstantPool.TAG_CLASS -> {
@@ -131,7 +132,7 @@ class BytecodeRefScanner {
                     }
                 }
                 case ConstantPool.TAG_INVOKE_DYNAMIC ->
-                        recordInvokeDynamic(cp.dynamicNameAndType(i), thisFq, thisPkg, acc);
+                        recordInvokeDynamic(cp.dynamicNameAndType(i), hasLambdaMetafactory, thisFq, thisPkg, acc);
                 case ConstantPool.TAG_DYNAMIC -> {
                     var nat = cp.dynamicNameAndType(i);
                     if (nat != null) {
@@ -144,7 +145,30 @@ class BytecodeRefScanner {
         }
     }
 
-    private void recordInvokeDynamic(JvmClassFile.NameAndType nat, String thisFq, String thisPkg, Accumulator acc) {
+    private boolean hasLambdaMetafactory(ConstantPool cp) {
+        for (var i = 1; i < cp.size(); i++) {
+            if (cp.tag(i) == ConstantPool.TAG_CLASS
+                    && "java/lang/invoke/LambdaMetafactory".equals(cp.className(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isNonLambdaDynamicName(String name) {
+        // StringConcatFactory names and Groovy 4+ invokedynamic call-site prefixes (e.g. pogo:, mop:, indy:).
+        return name.equals("makeConcatWithConstants")
+                || name.equals("makeConcat")
+                || name.indexOf(':') >= 0;
+    }
+
+    private void recordInvokeDynamic(
+            JvmClassFile.NameAndType nat,
+            boolean hasLambdaMetafactory,
+            String thisFq,
+            String thisPkg,
+            Accumulator acc
+    ) {
         if (nat == null) {
             return;
         }
@@ -154,8 +178,9 @@ class BytecodeRefScanner {
         }
         acc.recordTypes(parsed.referencedInternals(), thisPkg);
         var ret = parsed.returnInternal();
-        if (ret != null
-                && !"makeConcatWithConstants".equals(nat.name())
+        if (hasLambdaMetafactory
+                && ret != null
+                && !isNonLambdaDynamicName(nat.name())
                 && !"java/lang/String".equals(ret)
                 && !IGNORED_SUPER_INTERNALS.contains(ret)) {
             acc.implementorsBySuperFq

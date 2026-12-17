@@ -1,0 +1,16 @@
+[library]
+name = "joda-time"
+
+[time_in_test]
+clocks = [
+    "org.joda.time.DateTime",
+    "org.joda.time.Instant",
+    "org.joda.time.LocalDateTime",
+    "org.joda.time.LocalDate",
+    "org.joda.time.LocalTime",
+    "org.joda.time.DateTime#<init>",
+    "org.joda.time.Instant#<init>",
+    "org.joda.time.LocalDateTime#<init>",
+    "org.joda.time.LocalDate#<init>",
+    "org.joda.time.LocalTime#<init>",
+]

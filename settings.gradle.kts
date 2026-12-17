@@ -9,5 +9,5 @@ dependencyResolutionManagement {
     }
 }
 
-include(":engine-api", ":semantic", ":cli", ":jakiri-gradle-plugin")
+include(":engine-api", ":semantic", ":engine", ":cli", ":jakiri-gradle-plugin")
 project(":jakiri-gradle-plugin").projectDir = file("gradle-plugin")

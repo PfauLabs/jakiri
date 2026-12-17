@@ -38,7 +38,7 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 7;
+    static final int CACHE_FORMAT_VERSION = 9;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final Path cacheDir; // null when disabled
@@ -67,19 +67,23 @@ final class UnitCache {
     }
 
     private static Path resolveDefaultCacheDir() {
-        String explicit = System.getenv("JAKIRI_CACHE_DIR");
-        if (explicit != null && !explicit.isBlank()) {
-            return Path.of(explicit.trim());
+        var prop = System.getProperty("jakiri.cacheDir");
+        if (prop != null && !prop.isBlank()) {
+            return Path.of(prop.trim(), "units-v1");
         }
-        String xdg = System.getenv("XDG_CACHE_HOME");
+        var explicit = System.getenv("JAKIRI_CACHE_DIR");
+        if (explicit != null && !explicit.isBlank()) {
+            return Path.of(explicit.trim(), "units-v1");
+        }
+        var xdg = System.getenv("XDG_CACHE_HOME");
         if (xdg != null && !xdg.isBlank()) {
             return Path.of(xdg.trim(), "jakiri", "units-v1");
         }
-        String home = System.getProperty("user.home");
+        var home = System.getProperty("user.home");
         if (home != null && !home.isBlank()) {
             return Path.of(home, ".cache", "jakiri", "units-v1");
         }
-        String tmp = System.getProperty("java.io.tmpdir", "/tmp");
+        var tmp = System.getProperty("java.io.tmpdir", "/tmp");
         return Path.of(tmp, "jakiri-units-v1");
     }
 

@@ -1,0 +1,50 @@
+[library]
+name = "spring-web"
+
+[roots]
+entry_annotations = [
+    "org.springframework.web.bind.annotation.RestController",
+    "org.springframework.web.bind.annotation.ControllerAdvice",
+    "org.springframework.web.bind.annotation.RestControllerAdvice",
+    "org.springframework.web.bind.annotation.RequestMapping",
+    "org.springframework.web.bind.annotation.GetMapping",
+    "org.springframework.web.bind.annotation.PostMapping",
+    "org.springframework.web.bind.annotation.PutMapping",
+    "org.springframework.web.bind.annotation.DeleteMapping",
+    "org.springframework.web.bind.annotation.PatchMapping",
+    "org.springframework.web.bind.annotation.ExceptionHandler",
+    "org.springframework.web.bind.annotation.InitBinder",
+    "org.springframework.web.bind.annotation.ModelAttribute",
+    "org.springframework.web.service.annotation.HttpExchange",
+    "org.springframework.web.service.annotation.GetExchange",
+    "org.springframework.web.service.annotation.PostExchange",
+    "org.springframework.web.service.annotation.PutExchange",
+    "org.springframework.web.service.annotation.DeleteExchange",
+    "org.springframework.web.service.annotation.PatchExchange",
+]
+entry_supertypes = [
+    "org.springframework.web.filter.OncePerRequestFilter",
+    "org.springframework.web.servlet.HandlerInterceptor",
+    "org.springframework.web.servlet.config.annotation.WebMvcConfigurer",
+    "org.springframework.web.reactive.config.WebFluxConfigurer",
+]
+
+[reflection]
+payload_param_annotations = [
+    "org.springframework.web.bind.annotation.RequestBody",
+    "org.springframework.web.bind.annotation.ModelAttribute",
+    "org.springframework.web.bind.annotation.RequestPart",
+]
+
+[boilerplate]
+resource_types = [
+    "org.springframework.web.client.RestTemplate",
+    "org.springframework.web.client.RestClient",
+    "org.springframework.web.reactive.function.client.WebClient",
+]
+
+[async]
+blocking_calls = [
+    "org.springframework.web.client.RestTemplate#*",
+    "org.springframework.web.client.RestClient.ResponseSpec#*",
+]

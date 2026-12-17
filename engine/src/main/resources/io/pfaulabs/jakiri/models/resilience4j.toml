@@ -1,0 +1,13 @@
+[library]
+name = "resilience4j"
+
+[roots]
+member_ref_attributes = [
+    "io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker#fallbackMethod",
+    "io.github.resilience4j.retry.annotation.Retry#fallbackMethod",
+    "io.github.resilience4j.ratelimiter.annotation.RateLimiter#fallbackMethod",
+    "io.github.resilience4j.bulkhead.annotation.Bulkhead#fallbackMethod",
+    "io.github.resilience4j.timelimiter.annotation.TimeLimiter#fallbackMethod",
+    "com.netflix.hystrix.contrib.javanica.annotation.HystrixCommand#fallbackMethod",
+    "org.eclipse.microprofile.faulttolerance.Fallback#fallbackMethod",
+]

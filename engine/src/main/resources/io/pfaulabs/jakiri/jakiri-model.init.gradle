@@ -1,0 +1,391 @@
+// Written by jakiri and passed with --init-script, or applied by the jakiri Gradle plugin;
+// never copied into the project.
+//
+// Registers a `jakiriModel` task in every project that writes the build model jakiri
+// analyzes (Java source sets, their sources, classpath, annotation processors and compiler
+// options) as JSON into the directory given by jakiri.modelDir. It changes no other task,
+// compiles no Java itself (so -Werror never interferes), and only depends on tasks that
+// generate Java sources (or compile non-Java sibling languages in the same source set).
+import groovy.json.JsonOutput
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.tasks.compile.JavaCompile
+
+def extra = gradle.extensions.extraProperties
+def setting = { String name -> extra.has(name) ? extra.get(name) : gradle.startParameter.projectProperties.get(name) }
+def modelDir = setting('jakiri.modelDir')
+def jakiriVersion = setting('jakiri.version')
+def skipArtifacts = setting('jakiri.skipArtifacts')?.toString() == 'true'
+if (modelDir == null || extra.has('jakiri.modelRegistered')) {
+    return
+}
+extra.set('jakiri.modelRegistered', true)
+
+def libraryPlugins = [
+    'maven-publish',
+    'java-gradle-plugin',
+    'com.vanniktech.maven.publish',
+    'com.gradle.plugin-publish',
+]
+def androidPlugins = [
+    'com.android.application',
+    'com.android.library',
+    'com.android.dynamic-feature',
+    'com.android.test',
+]
+
+def isBuildProject = { id -> id instanceof ProjectComponentIdentifier && id.build.buildPath == ':' }
+def unitPath = { String projectPath, String sourceSet -> projectPath + '/' + sourceSet }
+
+def manifestNames = { File manifest, String namespace ->
+    if (!manifest.isFile()) {
+        return []
+    }
+    def text = manifest.text
+    def pkg = namespace ?: ((text =~ /\bpackage\s*=\s*["']([^"']+)["']/).with { it.find() ? it.group(1) : '' })
+    def names = []
+    def attribute = /android:(name|backupAgent|targetActivity|manageSpaceActivity|parentActivityName|appComponentFactory)\s*=\s*["']([^"']+)["']/
+    (text =~ attribute).each { all, key, value ->
+        if (value.startsWith('.')) {
+            if (!pkg.isEmpty()) {
+                names << pkg + value
+            }
+        } else if (!value.contains('.')) {
+            if (!pkg.isEmpty()) {
+                names << pkg + '.' + value
+            }
+        } else {
+            names << value
+        }
+    }
+    names
+}
+
+def classpathSpec = { Project project, configuration, sourceSet, compileTask, String ownSourceSet ->
+    def external = configuration.incoming.artifactView { view ->
+        view.lenient(false)
+        view.componentFilter { id -> !isBuildProject(id) }
+    }.files
+    [
+        projectPath   : project.path,
+        ownSourceSet  : ownSourceSet,
+        external      : external,
+        graph         : configuration.incoming.resolutionResult.rootComponent,
+        javaClasspath : (compileTask instanceof JavaCompile) ? compileTask.classpath : sourceSet?.compileClasspath,
+        outputs       : sourceSet == null ? [:] :
+            project.extensions.getByName('sourceSets').collectEntries { [(it.name): it.output] },
+    ]
+}
+
+def resolveClasspath = { Map spec, Closure<String> canon ->
+    def classpath = spec.external.files.collect { canon(it) }
+    def dependencies = new TreeSet()
+    def externalArtifacts = new TreeSet()
+    def projectVariants = []
+    def seen = new HashSet()
+    def pending = [spec.graph.get()]
+    while (!pending.isEmpty()) {
+        def component = pending.remove(pending.size() - 1)
+        if (!seen.add(component.id)) {
+            continue
+        }
+        def id = component.id
+        if (isBuildProject(id) && id.projectPath != spec.projectPath) {
+            component.variants.each { v -> projectVariants << [project: id.projectPath, variant: v.displayName] }
+            component.variants.each { v ->
+                def fixtures = v.capabilities.any { c -> c.name.endsWith('-test-fixtures') }
+                dependencies << (id.projectPath + '/' + (fixtures ? 'testFixtures' : 'main'))
+            }
+        } else if (id instanceof ModuleComponentIdentifier) {
+            externalArtifacts << "${id.group}:${id.module}:${id.version}".toString()
+        }
+        component.dependencies.each { if (it instanceof ResolvedDependencyResult) pending << it.selected }
+    }
+    projectVariants.sort { a, b -> (a.project <=> b.project) ?: (a.variant <=> b.variant) }
+    def direct = []
+    if (spec.javaClasspath != null) {
+        def outputsOf = [:]
+        spec.outputs.each { name, output -> output.files.each { outputsOf[canon(it)] = name } }
+        def known = classpath as TreeSet
+        spec.javaClasspath.files.each { file ->
+            def path = canon(file)
+            def ssName = outputsOf[path]
+            def isJavaClassesDir = path.replace('\\', '/').contains('/classes/java/')
+            if (ssName != null && isJavaClassesDir) {
+                if (ssName != spec.ownSourceSet) {
+                    dependencies << unitPath(spec.projectPath, ssName)
+                }
+            } else if (!known.contains(path)) {
+                direct << path
+                known << path
+            }
+        }
+    }
+    [classpath, direct, dependencies.sort(false), projectVariants, externalArtifacts.toList()]
+}
+
+def findSourceGenTaskDeps = { Project project ->
+    if (!project.pluginManager.hasPlugin('java')) {
+        return []
+    }
+    def deps = []
+    project.extensions.getByName('sourceSets').each { ss ->
+        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+        if (compileTask instanceof JavaCompile) {
+            try {
+                compileTask.source.buildDependencies.getDependencies(compileTask).each { Task dep ->
+                    if (!(dep instanceof JavaCompile)) {
+                        deps << dep
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        def suffix = ss.name == 'main' || ss.name.isEmpty()
+            ? ''
+            : Character.toUpperCase(ss.name.charAt(0)).toString() + ss.name.substring(1)
+        ['Kotlin', 'Groovy', 'Scala'].each { lang ->
+            def langTask = project.tasks.findByName("compile${suffix}${lang}")
+            if (langTask != null) {
+                deps << langTask
+            }
+        }
+    }
+    deps
+}
+
+def isSafeCompilerArg = { String arg ->
+    arg == '--enable-preview' ||
+        arg == '-parameters' ||
+        arg.startsWith('-A') ||
+        arg.startsWith('--add-exports') ||
+        arg.startsWith('--add-opens') ||
+        arg.startsWith('--add-reads') ||
+        arg.startsWith('--add-modules') ||
+        arg.startsWith('--patch-module')
+}
+
+def newCanon = {
+    def cache = new HashMap<File, String>()
+    return { File f -> cache.computeIfAbsent(f) { it.canonicalPath } }
+}
+
+def modelSpec = { Project project ->
+    def canon = newCanon()
+    def model = new TreeMap()
+    model.formatVersion = 2
+    model.jakiriVersion = jakiriVersion
+    model.projectPath = project.path
+    model.buildDir = canon(project.layout.buildDirectory.get().asFile)
+    model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    model.hasSourceGenTaskDeps = !findSourceGenTaskDeps(project).isEmpty()
+
+    def mainClasses = new TreeSet()
+    try {
+        def application = project.extensions.findByName('application')
+        if (application != null && application.mainClass.orNull != null) {
+            mainClasses << application.mainClass.get()
+        }
+    } catch (Throwable ignored) {
+    }
+    try {
+        def springBoot = project.extensions.findByName('springBoot')
+        if (springBoot != null && springBoot.mainClass.orNull != null) {
+            mainClasses << springBoot.mainClass.get()
+        }
+    } catch (Throwable ignored) {
+    }
+    try {
+        def jarTask = project.tasks.findByName('jar')
+        def mc = jarTask?.manifest?.attributes?.get('Main-Class')
+        if (mc != null && !mc.toString().isBlank()) {
+            mainClasses << mc.toString()
+        }
+    } catch (Throwable ignored) {
+    }
+    model.mainClasses = mainClasses.toList()
+
+    def manifestClassNames = new TreeSet()
+    def isAndroid = androidPlugins.any { project.pluginManager.hasPlugin(it) }
+    if (isAndroid) {
+        try {
+            def androidExt = project.extensions.findByName('android')
+            def ns = androidExt?.hasProperty('namespace') ? androidExt.namespace : null
+            def mFile = project.file('src/main/AndroidManifest.xml')
+            manifestClassNames.addAll(manifestNames(mFile, ns))
+        } catch (Throwable ignored) {
+        }
+    }
+    model.manifestClasses = manifestClassNames.toList()
+
+    def spec = [model: model, units: []]
+    spec.artifacts = skipArtifacts
+        ? [:]
+        : project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
+            .collectEntries { [(it.name): it.outgoing.artifacts.files] }
+
+    if (!project.pluginManager.hasPlugin('java')) {
+        return spec
+    }
+
+    def buildDirPath = model.buildDir
+    def sourceSets = project.extensions.getByName('sourceSets')
+    sourceSets.each { ss ->
+        def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
+        def javaDirs = new TreeSet()
+        def generatedDirs = new TreeSet()
+        ss.java.srcDirs.each { File d ->
+            def p = canon(d)
+            if (p.startsWith(buildDirPath + File.separator) || p == buildDirPath) {
+                generatedDirs << p
+            } else {
+                javaDirs << p
+            }
+        }
+        def otherSourceDirs = new TreeSet()
+        ['kotlin', 'groovy', 'scala'].each { lang ->
+            try {
+                def ext = ss.extensions.findByName(lang)
+                if (ext != null && ext.hasProperty('srcDirs')) {
+                    ext.srcDirs.each { File d -> otherSourceDirs << canon(d) }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        def unit = new TreeMap()
+        unit.sourceSet = ss.name
+        unit.javaDirs = javaDirs.toList()
+        unit.generatedDirs = generatedDirs.toList()
+        unit.otherSourceDirs = otherSourceDirs.toList()
+        unit.resourceDirs = ss.resources.srcDirs.collect { canon(it) }.sort(false)
+
+        if (compileTask instanceof JavaCompile) {
+            def rel = compileTask.options.release.orNull
+            unit.release = rel != null ? rel.intValue() : null
+            unit.sourceCompatibility = compileTask.sourceCompatibility
+            unit.targetCompatibility = compileTask.targetCompatibility
+            unit.encoding = compileTask.options.encoding ?: 'UTF-8'
+            def args = []
+            def rawArgs = compileTask.options.allCompilerArgs ?: []
+            for (int i = 0; i < rawArgs.size(); i++) {
+                def a = rawArgs[i].toString()
+                if (isSafeCompilerArg(a)) {
+                    args << a
+                    if ((a == '--add-exports' || a == '--add-opens' || a == '--add-reads'
+                            || a == '--add-modules' || a == '--patch-module') && i + 1 < rawArgs.size()) {
+                        args << rawArgs[++i].toString()
+                    }
+                }
+            }
+            unit.compilerArgs = args
+        } else {
+            unit.release = null
+            unit.sourceCompatibility = null
+            unit.targetCompatibility = null
+            unit.encoding = 'UTF-8'
+            unit.compilerArgs = []
+        }
+
+        def apFiles = null
+        if (compileTask instanceof JavaCompile && compileTask.options.annotationProcessorPath != null) {
+            apFiles = compileTask.options.annotationProcessorPath
+        } else {
+            apFiles = ss.annotationProcessorPath
+        }
+
+        spec.units << [
+            fixed      : unit,
+            apFiles    : apFiles,
+            classesDirs: ss.output.classesDirs,
+            classpath  : classpathSpec(project, project.configurations.getByName(ss.compileClasspathConfigurationName), ss, compileTask, ss.name),
+        ]
+    }
+    spec
+}
+
+def writeModel = { Map spec, File out ->
+    def canon = newCanon()
+    def model = new TreeMap(spec.model)
+    def units = []
+    spec.units.each { u ->
+        def unit = new TreeMap(u.fixed)
+        def (classpath, direct, dependencies, projectVariants, externalArtifacts) = resolveClasspath(u.classpath, canon)
+        unit.classpath = classpath
+        unit.directClasspath = direct
+        unit.dependencies = dependencies
+        unit.projectVariants = projectVariants
+        unit.externalArtifacts = externalArtifacts
+        def apPath = []
+        if (u.apFiles != null) {
+            try {
+                apPath = u.apFiles.files.collect { canon(it) }
+            } catch (Throwable ignored) {
+            }
+        }
+        unit.annotationProcessorPath = apPath
+        def otherClassesDirs = new TreeSet()
+        if (u.classesDirs != null) {
+            try {
+                u.classesDirs.files.each { File d ->
+                    def p = canon(d)
+                    if (!p.replace('\\', '/').contains('/classes/java/')) {
+                        otherClassesDirs << p
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        unit.otherClassesDirs = otherClassesDirs.toList()
+        units << unit
+    }
+    model.units = units
+    def artifacts = new TreeMap()
+    spec.artifacts.each { name, files ->
+        try {
+            artifacts[name] = files.files.collect { canon(it) }.sort(false)
+        } catch (Throwable ignored) {
+            artifacts[name] = []
+        }
+    }
+    model.artifacts = artifacts
+    out.parentFile.mkdirs()
+    out.setText(JsonOutput.toJson(model) + '\n', 'UTF-8')
+}
+
+def modelFile = { String projectPath ->
+    def safe = projectPath == ':'
+        ? '_root'
+        : projectPath.substring(1).replace('_', '__').replace(':', '_-')
+    new File(new File(modelDir.toString()), safe + '.json')
+}
+
+def registerProject = { Project project ->
+    project.tasks.register('jakiriModel') { Task task ->
+        task.group = 'verification'
+        task.description = 'Writes the jakiri build model for this project.'
+        task.inputs.property('jakiriVersion', (jakiriVersion ?: '').toString())
+        task.inputs.property('skipArtifacts', skipArtifacts)
+        task.outputs.upToDateWhen { false }
+        def outFile = modelFile(project.path)
+        task.outputs.file(outFile)
+
+        // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
+        // in mixed Java+Kotlin modules) without compiling Java itself.
+        task.dependsOn(project.provider { findSourceGenTaskDeps(project) })
+
+        // Captured when configuration cache stores the task, resolved at execution time.
+        def spec = project.provider { modelSpec(project) }
+        task.doLast {
+            writeModel(spec.get(), outFile)
+        }
+    }
+}
+
+if (gradle.metaClass.respondsTo(gradle, 'getLifecycle')) {
+    def isolatedActionClass = Class.forName('org.gradle.api.IsolatedAction')
+    gradle.lifecycle.beforeProject(registerProject.asType(isolatedActionClass))
+} else {
+    gradle.allprojects(registerProject)
+}

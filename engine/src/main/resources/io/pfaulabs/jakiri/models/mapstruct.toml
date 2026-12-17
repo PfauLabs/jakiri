@@ -1,0 +1,25 @@
+[library]
+name = "mapstruct"
+
+[roots]
+entry_annotations = [
+    "org.mapstruct.Mapper",
+    "org.mapstruct.MapperConfig",
+]
+binding_annotations = [
+    "org.mapstruct.BeforeMapping",
+    "org.mapstruct.AfterMapping",
+    "org.mapstruct.ObjectFactory",
+    "org.mapstruct.Named",
+]
+member_ref_attributes = [
+    "org.mapstruct.Mapping#qualifiedByName",
+    "org.mapstruct.BeanMapping#qualifiedByName",
+    "org.mapstruct.IterableMapping#qualifiedByName",
+    "org.mapstruct.MapMapping#qualifiedByName",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.mapstruct.Mapper",
+]

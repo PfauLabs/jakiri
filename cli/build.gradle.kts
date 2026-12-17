@@ -4,8 +4,7 @@ plugins {
 }
 
 dependencies {
-    implementation(projects.engineApi)
-    implementation(projects.semantic)
+    implementation(projects.engine)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
@@ -15,35 +14,6 @@ dependencies {
 application {
     mainClass.set("io.pfaulabs.jakiri.Main")
     applicationName = "jakiri"
-}
-
-val modelIndex = tasks.register("generateModelIndex") {
-    val modelsDir = layout.projectDirectory.dir("src/main/resources/io/pfaulabs/jakiri/models")
-    val outDir = layout.buildDirectory.dir("generated-resources/models")
-    inputs.dir(modelsDir)
-    outputs.dir(outDir)
-    doLast {
-        val names = modelsDir.asFile.listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".toml") }
-            ?.map { it.name }
-            ?.sorted()
-            ?: emptyList()
-        val indexFile = outDir.get().file("io/pfaulabs/jakiri/models/index.txt").asFile
-        indexFile.parentFile.mkdirs()
-        indexFile.writeText(names.joinToString("\n") + if (names.isNotEmpty()) "\n" else "")
-    }
-}
-
-sourceSets.named("main") {
-    resources.srcDir(modelIndex)
-}
-
-tasks.processResources {
-    val ver = project.version.toString()
-    inputs.property("version", ver)
-    filesMatching("**/jakiri.properties") {
-        expand("version" to ver)
-    }
 }
 
 val runtimeFiles = configurations.runtimeClasspath.flatMap { it.elements }
@@ -104,26 +74,3 @@ tasks.named<Tar>("distTar") {
     compression = Compression.GZIP
     archiveExtension.set("tar.gz")
 }
-
-class LombokJarArgProvider(
-    @get:Input
-    val jarPath: Provider<String>,
-) : CommandLineArgumentProvider {
-    override fun asArguments(): Iterable<String> = listOf("-Djakiri.lombokJar=${jarPath.get()}")
-}
-
-tasks.test {
-    maxHeapSize = "2g"
-    systemProperty("jakiri.repoRoot", isolated.rootProject.projectDirectory.asFile.absolutePath)
-    val lombokJar = configurations.named("annotationProcessor").flatMap { cfg ->
-        cfg.elements.map { elems ->
-            elems.map { it.asFile }.first { it.name.startsWith("lombok-") && it.name.endsWith(".jar") }.absolutePath
-        }
-    }
-    jvmArgumentProviders.add(LombokJarArgProvider(lombokJar))
-}
-
-val installation = configurations.consumable("installation") {
-    attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named("jakiri-installation"))
-}
-artifacts.add(installation.name, tasks.installDist.map { it.destinationDir }) { builtBy(tasks.installDist) }

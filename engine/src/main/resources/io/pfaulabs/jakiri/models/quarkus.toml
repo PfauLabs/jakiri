@@ -1,0 +1,66 @@
+[library]
+name = "quarkus"
+
+[roots]
+entry_annotations = [
+    "io.quarkus.runtime.annotations.QuarkusMain",
+    "io.quarkus.scheduler.Scheduled",
+    "io.quarkus.runtime.Startup",
+    "io.quarkus.runtime.Shutdown",
+    "io.quarkus.vertx.ConsumeEvent",
+    "io.quarkus.arc.Unremovable",
+    "io.quarkus.runtime.annotations.ConfigRoot",
+    "io.quarkus.runtime.annotations.RegisterForReflection",
+    "io.quarkus.runtime.annotations.StaticInitSafe",
+    "io.quarkus.runtime.annotations.Recorder",
+    "io.quarkus.runtime.annotations.Record",
+    "io.quarkus.deployment.annotations.BuildStep",
+    "io.quarkus.grpc.GrpcService",
+    "io.quarkus.picocli.runtime.annotations.TopCommand",
+    "io.quarkus.vertx.web.Route",
+    "io.quarkus.vertx.web.RouteBase",
+    "io.quarkus.vertx.web.RouteFilter",
+    "io.quarkus.rest.client.reactive.ClientExceptionMapper",
+    "io.quarkus.test.junit.QuarkusTest",
+    "io.quarkus.test.common.QuarkusTestResource",
+    "io.quarkus.test.common.WithTestResource",
+    "io.smallrye.config.ConfigMapping",
+    "org.jboss.resteasy.reactive.server.ServerExceptionMapper",
+    "org.jboss.resteasy.reactive.server.ServerRequestFilter",
+    "org.jboss.resteasy.reactive.server.ServerResponseFilter",
+]
+binding_annotations = [
+    "org.eclipse.microprofile.rest.client.inject.RestClient",
+]
+entry_supertypes = [
+    "io.quarkus.hibernate.orm.panache.PanacheEntity",
+    "io.quarkus.hibernate.orm.panache.PanacheEntityBase",
+    "io.quarkus.hibernate.orm.panache.PanacheRepository",
+    "io.quarkus.hibernate.orm.panache.PanacheRepositoryBase",
+    "io.quarkus.hibernate.reactive.panache.PanacheEntity",
+    "io.quarkus.hibernate.reactive.panache.PanacheEntityBase",
+    "io.quarkus.hibernate.reactive.panache.PanacheRepository",
+    "io.quarkus.hibernate.reactive.panache.PanacheRepositoryBase",
+]
+
+[config]
+annotations = [
+    "io.smallrye.config.ConfigMapping",
+    "io.quarkus.runtime.annotations.ConfigRoot",
+]
+
+[boilerplate]
+bean_annotations = [
+    "io.quarkus.runtime.annotations.ConfigRoot",
+    "io.quarkus.arc.Unremovable",
+]
+field_di_annotations = [
+    "org.eclipse.microprofile.rest.client.inject.RestClient",
+]
+
+[test]
+mock_annotations = [
+    "io.quarkus.test.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectMock",
+    "io.quarkus.test.junit.mockito.InjectSpy",
+]

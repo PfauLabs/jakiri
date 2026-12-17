@@ -1,0 +1,82 @@
+[library]
+name = "junit-mockito"
+
+[roots]
+entry_annotations = [
+    "org.junit.jupiter.api.Test",
+    "org.junit.jupiter.api.RepeatedTest",
+    "org.junit.jupiter.api.TestFactory",
+    "org.junit.jupiter.api.TestTemplate",
+    "org.junit.jupiter.api.BeforeEach",
+    "org.junit.jupiter.api.AfterEach",
+    "org.junit.jupiter.api.BeforeAll",
+    "org.junit.jupiter.api.AfterAll",
+    "org.junit.jupiter.api.Nested",
+    "org.junit.jupiter.params.ParameterizedTest",
+    "org.junit.Test",
+    "org.junit.Before",
+    "org.junit.After",
+    "org.junit.BeforeClass",
+    "org.junit.AfterClass",
+    "org.junit.runners.Parameterized.Parameters",
+    "org.testng.annotations.Test",
+    "org.testng.annotations.BeforeMethod",
+    "org.testng.annotations.AfterMethod",
+    "org.testng.annotations.BeforeClass",
+    "org.testng.annotations.AfterClass",
+    "org.testng.annotations.BeforeSuite",
+    "org.testng.annotations.AfterSuite",
+    "org.testng.annotations.BeforeTest",
+    "org.testng.annotations.AfterTest",
+    "org.testng.annotations.BeforeGroups",
+    "org.testng.annotations.AfterGroups",
+    "org.testng.annotations.DataProvider",
+    "org.testng.annotations.Factory",
+    "org.openjdk.jmh.annotations.Benchmark",
+    "org.openjdk.jmh.annotations.Setup",
+    "org.openjdk.jmh.annotations.TearDown",
+    "org.openjdk.jmh.annotations.State",
+    "com.tngtech.archunit.junit.ArchTest",
+    "io.cucumber.java.*",
+]
+binding_annotations = [
+    "org.mockito.Mock",
+    "org.mockito.Spy",
+    "org.mockito.Captor",
+    "org.mockito.InjectMocks",
+    "org.junit.jupiter.api.io.TempDir",
+    "org.junit.jupiter.api.extension.RegisterExtension",
+    "org.junit.Rule",
+    "org.junit.ClassRule",
+    "org.testcontainers.junit.jupiter.Container",
+    "org.openjdk.jmh.annotations.Param",
+]
+entry_supertypes = [
+    "org.junit.jupiter.api.extension.*",
+    "org.junit.jupiter.params.provider.ArgumentsProvider",
+    "org.junit.rules.TestRule",
+    "org.junit.runner.Runner",
+    "org.testng.ITestListener",
+    "org.testng.IAnnotationTransformer",
+]
+member_ref_attributes = [
+    "org.junit.jupiter.params.provider.MethodSource#value",
+    "org.junit.jupiter.params.provider.FieldSource#value",
+    "org.junit.jupiter.api.condition.EnabledIf#value",
+    "org.junit.jupiter.api.condition.DisabledIf#value",
+    "org.testng.annotations.Test#dataProvider",
+]
+
+[boilerplate]
+bean_annotations = [
+    "org.openjdk.jmh.annotations.State",
+]
+resource_types = [
+    "org.testcontainers.containers.GenericContainer",
+]
+
+[test]
+mock_annotations = [
+    "org.mockito.Mock",
+    "org.mockito.Spy",
+]

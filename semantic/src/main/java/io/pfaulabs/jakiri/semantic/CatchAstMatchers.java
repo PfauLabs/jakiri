@@ -379,13 +379,16 @@ final class CatchAstMatchers {
                 }
                 cur = recv;
             } else if (cur instanceof MethodInvocationTree innerCall) {
-                if (innerCall.getMethodSelect() instanceof MemberSelectTree innerMs) {
-                    var m = innerMs.getIdentifier().toString().toLowerCase(Locale.ROOT);
-                    if (FLUENT_LOG_METHODS.contains(m)) {
-                        return true;
-                    }
+                var sel = innerCall.getMethodSelect();
+                var m = switch (sel) {
+                    case MemberSelectTree innerMs -> innerMs.getIdentifier().toString().toLowerCase(Locale.ROOT);
+                    case IdentifierTree innerId -> innerId.getName().toString().toLowerCase(Locale.ROOT);
+                    default -> "";
+                };
+                if (FLUENT_LOG_METHODS.contains(m) || m.equals("getlogger") || m.equals("getlog")) {
+                    return true;
                 }
-                cur = innerCall.getMethodSelect();
+                cur = sel;
             } else {
                 break;
             }
@@ -409,14 +412,26 @@ final class CatchAstMatchers {
 
     static boolean isThreadInterruptCall(ExpressionTree expr) {
         return expr instanceof MethodInvocationTree mi
+                && mi.getArguments().isEmpty()
                 && mi.getMethodSelect() instanceof MemberSelectTree ms
                 && ms.getIdentifier().contentEquals("interrupt")
                 && ms.getExpression() instanceof MethodInvocationTree curThread
                 && curThread.getArguments().isEmpty()
                 && curThread.getMethodSelect() instanceof MemberSelectTree ctMs
                 && ctMs.getIdentifier().contentEquals("currentThread")
-                && ctMs.getExpression() instanceof IdentifierTree id
-                && id.getName().contentEquals("Thread");
+                && isThreadTypeExpr(ctMs.getExpression());
+    }
+
+    private static boolean isThreadTypeExpr(ExpressionTree expr) {
+        if (expr instanceof IdentifierTree id) {
+            return id.getName().contentEquals("Thread");
+        }
+        return expr instanceof MemberSelectTree ms
+                && ms.getIdentifier().contentEquals("Thread")
+                && ms.getExpression() instanceof MemberSelectTree langMs
+                && langMs.getIdentifier().contentEquals("lang")
+                && langMs.getExpression() instanceof IdentifierTree javaId
+                && javaId.getName().contentEquals("java");
     }
 
     private static boolean containsThreadInterrupt(StatementTree st) {

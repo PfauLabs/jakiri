@@ -1,0 +1,115 @@
+[library]
+name = "micronaut"
+
+[roots]
+entry_annotations = [
+    "io.micronaut.http.annotation.Controller",
+    "io.micronaut.http.annotation.Filter",
+    "io.micronaut.http.annotation.ServerFilter",
+    "io.micronaut.http.annotation.ClientFilter",
+    "io.micronaut.http.annotation.RequestFilter",
+    "io.micronaut.http.annotation.ResponseFilter",
+    "io.micronaut.http.annotation.Get",
+    "io.micronaut.http.annotation.Post",
+    "io.micronaut.http.annotation.Put",
+    "io.micronaut.http.annotation.Delete",
+    "io.micronaut.http.annotation.Patch",
+    "io.micronaut.http.annotation.Head",
+    "io.micronaut.http.annotation.Options",
+    "io.micronaut.http.annotation.Error",
+    "io.micronaut.http.client.annotation.Client",
+    "io.micronaut.websocket.annotation.ServerWebSocket",
+    "io.micronaut.websocket.annotation.ClientWebSocket",
+    "io.micronaut.websocket.annotation.OnOpen",
+    "io.micronaut.websocket.annotation.OnMessage",
+    "io.micronaut.websocket.annotation.OnClose",
+    "io.micronaut.websocket.annotation.OnError",
+    "io.micronaut.context.annotation.Bean",
+    "io.micronaut.context.annotation.Factory",
+    "io.micronaut.context.annotation.Context",
+    "io.micronaut.context.annotation.Prototype",
+    "io.micronaut.context.annotation.Infrastructure",
+    "io.micronaut.context.annotation.EachBean",
+    "io.micronaut.context.annotation.EachProperty",
+    "io.micronaut.context.annotation.ConfigurationProperties",
+    "io.micronaut.context.annotation.ConfigurationBuilder",
+    "io.micronaut.context.annotation.Executable",
+    "io.micronaut.context.annotation.Replaces",
+    "io.micronaut.retry.annotation.Fallback",
+    "io.micronaut.aop.InterceptorBean",
+    "io.micronaut.aop.Introduction",
+    "io.micronaut.scheduling.annotation.Scheduled",
+    "io.micronaut.runtime.event.annotation.EventListener",
+    "io.micronaut.core.annotation.ReflectiveAccess",
+    "io.micronaut.core.annotation.Introspected",
+    "io.micronaut.serde.annotation.Serdeable",
+    "io.micronaut.data.annotation.MappedEntity",
+    "io.micronaut.data.annotation.Repository",
+    "io.micronaut.data.jdbc.annotation.JdbcRepository",
+    "io.micronaut.data.mongodb.annotation.MongoRepository",
+    "io.micronaut.data.r2dbc.annotation.R2dbcRepository",
+    "io.micronaut.configuration.kafka.annotation.KafkaListener",
+    "io.micronaut.configuration.kafka.annotation.KafkaClient",
+    "io.micronaut.configuration.kafka.annotation.Topic",
+    "io.micronaut.rabbitmq.annotation.RabbitListener",
+    "io.micronaut.rabbitmq.annotation.RabbitClient",
+    "io.micronaut.rabbitmq.annotation.Queue",
+    "io.micronaut.grpc.annotation.GrpcService",
+    "io.micronaut.test.extensions.junit5.annotation.MicronautTest",
+    "io.micronaut.test.annotation.MockBean",
+]
+binding_annotations = [
+    "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property",
+    "io.micronaut.data.annotation.MappedProperty",
+    "io.micronaut.data.annotation.Id",
+    "io.micronaut.data.annotation.GeneratedValue",
+    "io.micronaut.data.annotation.Relation",
+    "io.micronaut.data.annotation.DateCreated",
+    "io.micronaut.data.annotation.DateUpdated",
+    "io.micronaut.data.annotation.Version",
+]
+
+[reflection]
+payload_param_annotations = [
+    "io.micronaut.http.annotation.Body",
+    "io.micronaut.http.annotation.Part",
+]
+serializer_type_annotations = [
+    "io.micronaut.serde.annotation.Serdeable",
+    "io.micronaut.core.annotation.Introspected",
+]
+
+[config]
+annotations = [
+    "io.micronaut.context.annotation.ConfigurationProperties",
+    "io.micronaut.context.annotation.EachProperty",
+]
+field_annotations = [
+    "io.micronaut.context.annotation.Value",
+]
+property_ref_annotations = [
+    "io.micronaut.context.annotation.Requires",
+    "io.micronaut.context.annotation.Value",
+    "io.micronaut.context.annotation.Property",
+    "io.micronaut.scheduling.annotation.Scheduled",
+]
+
+[boilerplate]
+entity_annotations = [
+    "io.micronaut.data.annotation.MappedEntity",
+]
+bean_annotations = [
+    "io.micronaut.http.annotation.Controller",
+    "io.micronaut.context.annotation.Bean",
+    "io.micronaut.context.annotation.Factory",
+    "io.micronaut.context.annotation.ConfigurationProperties",
+]
+field_di_annotations = [
+    "io.micronaut.context.annotation.Value",
+]
+
+[test]
+mock_annotations = [
+    "io.micronaut.test.annotation.MockBean",
+]

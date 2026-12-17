@@ -184,6 +184,7 @@ jakiri {
     modelsFiles.add("config/jakiri-models.toml")     // custom library/internal framework models
     disableModels.add("hibernate")                   // disable a built-in library model pack
     metaAnnotations.set("all")                       // all (default), project, or off
+    maxHeapSize.set("4g")                            // isolated worker heap (default: 2g)
     rules {
         register("overwide-visibility") { enabled.set(true) }
     }
@@ -217,7 +218,7 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (32 presets in cli/src/main/resources/.../models/)
+# Extend built-in Library Models (34 presets in engine/src/main/resources/.../models/)
 [models]
 files = ["config/jakiri-models/*.toml"]
 
@@ -225,6 +226,7 @@ files = ["config/jakiri-models/*.toml"]
 entry_annotations = ["com.company.rpc.RpcEndpoint"]
 binding_annotations = ["com.company.rpc.RpcField"]
 entry_supertypes = ["com.company.plugin.Extension"]
+member_ref_attributes = ["com.company.resilience.Guarded#fallbackMethod"]
 
 [models.reflection]
 payload_param_annotations = ["com.company.rpc.QueryDto"]
@@ -234,7 +236,7 @@ instantiated_supertypes = ["com.company.spi.CustomCodec"]
 blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
 
-Built-in presets cover JDK, Spring/Web/Data/AI, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `binding_annotations`, `entry_supertypes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
+Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `binding_annotations`, `entry_supertypes`, `member_ref_attributes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
 
 </details>
 

@@ -219,10 +219,10 @@ final class DirectiveScanner {
                 directives.add(parsed);
             }
         }
+    }
 
-        private static boolean isTripleQuote(String line, int i, int len) {
-            return i + 2 < len && line.charAt(i) == '"' && line.charAt(i + 1) == '"' && line.charAt(i + 2) == '"';
-        }
+    private static boolean isTripleQuote(String line, int i, int len) {
+        return i + 2 < len && line.charAt(i) == '"' && line.charAt(i + 1) == '"' && line.charAt(i + 2) == '"';
     }
 
     private static DirectiveFact tryParseComment(
@@ -340,26 +340,74 @@ final class DirectiveScanner {
         var startLine = idx + 1;
         // Walk down through stacked annotations (including multi-line annotation arguments) to the declaration line.
         var parenDepth = 0;
+        var inBlockComment = false;
+        var inTextBlock = false;
         while (idx < lines.length) {
             var t = lines[idx].trim();
-            if (t.isEmpty() || t.startsWith("//")) {
-                idx++;
-                continue;
-            }
-            if (parenDepth > 0 || t.startsWith("@")) {
-                var startedWithAt = t.startsWith("@");
-                for (var i = 0; i < t.length(); i++) {
-                    var c = t.charAt(i);
-                    if (c == '(') parenDepth++;
-                    else if (c == ')') parenDepth = Math.max(0, parenDepth - 1);
+            if (!inBlockComment && !inTextBlock && parenDepth == 0) {
+                if (t.isEmpty() || t.startsWith("//")) {
+                    idx++;
+                    continue;
                 }
-                if (parenDepth == 0 && startedWithAt && hasCodeAfterAnnotation(t)) {
+                if (!t.startsWith("@")) {
                     break;
                 }
-                idx++;
-                continue;
             }
-            break;
+            var startedWithAt = !inBlockComment && !inTextBlock && parenDepth == 0 && t.startsWith("@");
+            var inStr = false;
+            var inChar = false;
+            var len = t.length();
+            for (var i = 0; i < len; i++) {
+                var c = t.charAt(i);
+                var next = i + 1 < len ? t.charAt(i + 1) : '\0';
+                if (inBlockComment) {
+                    if (c == '*' && next == '/') {
+                        inBlockComment = false;
+                        i++;
+                    }
+                    continue;
+                }
+                if (inTextBlock) {
+                    if (c == '\\' && i + 1 < len) {
+                        i++;
+                    } else if (isTripleQuote(t, i, len)) {
+                        inTextBlock = false;
+                        i += 2;
+                    }
+                    continue;
+                }
+                if (inStr || inChar) {
+                    if (c == '\\' && i + 1 < len) {
+                        i++;
+                    } else if ((inStr && c == '"') || (inChar && c == '\'')) {
+                        inStr = false;
+                        inChar = false;
+                    }
+                    continue;
+                }
+                if (c == '/' && next == '/') {
+                    break;
+                }
+                if (c == '/' && next == '*') {
+                    inBlockComment = true;
+                    i++;
+                } else if (isTripleQuote(t, i, len)) {
+                    inTextBlock = true;
+                    i += 2;
+                } else if (c == '"') {
+                    inStr = true;
+                } else if (c == '\'') {
+                    inChar = true;
+                } else if (c == '(') {
+                    parenDepth++;
+                } else if (c == ')') {
+                    parenDepth = Math.max(0, parenDepth - 1);
+                }
+            }
+            if (parenDepth == 0 && !inBlockComment && !inTextBlock && startedWithAt && hasCodeAfterAnnotation(t)) {
+                break;
+            }
+            idx++;
         }
         var endLine = Math.min(idx + 1, lines.length);
         return new LineSpan(startLine, Math.max(startLine, endLine));
@@ -390,46 +438,13 @@ final class DirectiveScanner {
     }
 
     private static boolean hasCodeAfterAnnotation(String trimmed) {
-        int i = 1;
-        int n = trimmed.length();
-        while (i < n && (Character.isJavaIdentifierPart(trimmed.charAt(i)) || trimmed.charAt(i) == '.')) {
-            i++;
+        var n = trimmed.length();
+        var i = 0;
+        while (i < n && trimmed.charAt(i) == '@') {
+            i = SourceLocator.skipAnnotationHeader(trimmed, i, n);
+            i = SourceLocator.skipSpacesAndComments(trimmed, i, n);
         }
-        while (i < n && Character.isWhitespace(trimmed.charAt(i))) {
-            i++;
-        }
-        if (i < n && trimmed.charAt(i) == '(') {
-            int depth = 0;
-            boolean inStr = false;
-            while (i < n) {
-                char c = trimmed.charAt(i++);
-                if (inStr) {
-                    if (c == '\\' && i < n) i++;
-                    else if (c == '"') inStr = false;
-                } else {
-                    if (c == '"') inStr = true;
-                    else if (c == '(') depth++;
-                    else if (c == ')') {
-                        depth--;
-                        if (depth == 0) break;
-                    }
-                }
-            }
-        }
-        while (i < n && Character.isWhitespace(trimmed.charAt(i))) {
-            i++;
-        }
-        if (i >= n) {
-            return false;
-        }
-        String rest = trimmed.substring(i);
-        if (rest.startsWith("//") || rest.startsWith("/*")) {
-            return false;
-        }
-        if (rest.startsWith("@")) {
-            return hasCodeAfterAnnotation(rest);
-        }
-        return true;
+        return i < n;
     }
 
     /**
@@ -461,15 +476,24 @@ final class DirectiveScanner {
     }
 
     private static int findLineCommentStart(String line) {
-        boolean inStr = false;
-        for (int i = 0; i < line.length() - 1; i++) {
-            char c = line.charAt(i);
-            if (inStr) {
-                if (c == '\\') i++;
-                else if (c == '"') inStr = false;
-            } else {
-                if (c == '"') inStr = true;
-                else if (c == '/' && line.charAt(i + 1) == '/') return i;
+        var inStr = false;
+        var inChar = false;
+        var len = line.length();
+        for (var i = 0; i < len - 1; i++) {
+            var c = line.charAt(i);
+            if (inStr || inChar) {
+                if (c == '\\') {
+                    i++;
+                } else if ((inStr && c == '"') || (inChar && c == '\'')) {
+                    inStr = false;
+                    inChar = false;
+                }
+            } else if (c == '"') {
+                inStr = true;
+            } else if (c == '\'') {
+                inChar = true;
+            } else if (c == '/' && line.charAt(i + 1) == '/') {
+                return i;
             }
         }
         return -1;
