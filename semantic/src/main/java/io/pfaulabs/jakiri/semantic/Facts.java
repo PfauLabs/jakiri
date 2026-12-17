@@ -367,6 +367,7 @@ public final class Facts {
     ) {
         public CatchFact {
             caughtTypes = List.copyOf(caughtTypes);
+            varName = (varName == null || varName.isEmpty()) ? "_" : varName;
         }
     }
 

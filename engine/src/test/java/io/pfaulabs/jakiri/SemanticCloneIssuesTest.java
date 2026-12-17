@@ -1,13 +1,15 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
+import static io.pfaulabs.jakiri.TestModels.lombokJar;
+import static io.pfaulabs.jakiri.TestModels.unit;
+import static io.pfaulabs.jakiri.TestModels.writeSources;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -17,24 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class SemanticCloneIssuesTest {
-
-    private static Path lombokJar() {
-        var raw = System.getProperty("jakiri.lombokJar");
-        assertThat(raw).as("jakiri.lombokJar system property").isNotBlank();
-        var p = Path.of(raw);
-        assertThat(p).isRegularFile();
-        return p;
-    }
-
-    private static Path writeSources(Path base, Map<String, String> files) throws IOException {
-        Files.createDirectories(base);
-        for (var e : files.entrySet()) {
-            var p = base.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
-        return base;
-    }
 
     private static Finding.Report analyzeUnits(Path root, List<BuildModel.UnitModel> units) {
         var model = new BuildModel(root, units, Set.of(), List.of(), List.of());
@@ -369,20 +353,10 @@ final class SemanticCloneIssuesTest {
                         """
         ));
 
-        var shimOld = new BuildModel.UnitModel(
-                ":shim-old/main", ":shim-old", "main",
-                false, false, List.of(oldSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(),
-                List.of("org.apache.commons:commons-lang3:3.12.0"),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var shimNew = new BuildModel.UnitModel(
-                ":shim-new/main", ":shim-new", "main",
-                false, false, List.of(newSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(),
-                List.of("org.apache.commons:commons-lang3:3.17.0"),
-                21, "21", "21", "UTF-8", List.of()
-        );
+        var shimOld = unit(":shim-old/main", ":shim-old", "main", false, oldSrc, List.of(),
+                List.of("org.apache.commons:commons-lang3:3.12.0"));
+        var shimNew = unit(":shim-new/main", ":shim-new", "main", false, newSrc, List.of(),
+                List.of("org.apache.commons:commons-lang3:3.17.0"));
 
         var report = analyzeUnits(dir, List.of(shimOld, shimNew));
         assertThat(report.findings()).isEmpty();
@@ -480,30 +454,10 @@ final class SemanticCloneIssuesTest {
                         """
         ));
 
-        var client = new BuildModel.UnitModel(
-                ":client/main", ":client", "main",
-                false, false, List.of(clientSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var server = new BuildModel.UnitModel(
-                ":server/main", ":server", "main",
-                false, false, List.of(serverSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var core = new BuildModel.UnitModel(
-                ":core/main", ":core", "main",
-                false, false, List.of(coreSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var app = new BuildModel.UnitModel(
-                ":app/main", ":app", "main",
-                false, false, List.of(appSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(":core/main"), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
+        var client = unit(":client/main", ":client", "main", false, clientSrc, List.of());
+        var server = unit(":server/main", ":server", "main", false, serverSrc, List.of());
+        var core = unit(":core/main", ":core", "main", false, coreSrc, List.of());
+        var app = unit(":app/main", ":app", "main", false, appSrc, List.of(":core/main"));
 
         var report = analyzeUnits(dir, List.of(client, server, core, app));
         assertThat(report.findings()).hasSize(3);

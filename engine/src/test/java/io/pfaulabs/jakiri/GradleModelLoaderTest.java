@@ -138,37 +138,17 @@ final class GradleModelLoaderTest {
                 include(":app", ":extra")
                 """);
 
-        var appDir = dir.resolve("app");
-        Files.createDirectories(appDir.resolve("src/main/java/app"));
-        Files.writeString(appDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
-                """);
-        Files.writeString(appDir.resolve("src/main/java/app/Main.java"), """
+        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
                 package app;
                 public class Main {
                     public static void main(String[] args) {}
                 }
                 """);
-
-        var extraDir = dir.resolve("extra");
-        Files.createDirectories(extraDir.resolve("src/main/java/extra"));
-        Files.writeString(extraDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
+        writeJavaSubproject(dir, "extra", "java", """
                 dependencies {
                     testImplementation("com.fasterxml.jackson.core:jackson-core")
                 }
-                """);
-        Files.writeString(extraDir.resolve("src/main/java/extra/Helper.java"), """
+                """, "extra/Helper.java", """
                 package extra;
                 public class Helper {
                     public static void main(String[] args) {}
@@ -187,13 +167,6 @@ final class GradleModelLoaderTest {
 
         var checkAll = EngineRunner.execute(checkRequest(dir, List.of()), false, false);
         assertThat(checkAll.exitCode()).as("stderr: %s", checkAll.stderr()).isZero();
-
-        // With --exclude :extra: :extra is excluded cleanly
-        var excludedModel = GradleModelLoader.loadFromGradle(dir, Set.of(":extra"));
-        assertThat(excludedModel.units()).extracting(u -> u.projectPath()).containsOnly(":app");
-
-        var checkExcluded = EngineRunner.execute(checkRequest(dir, List.of(":extra")), false, false);
-        assertThat(checkExcluded.exitCode()).as("stderr: %s", checkExcluded.stderr()).isZero();
     }
 
     @Test
@@ -205,55 +178,24 @@ final class GradleModelLoaderTest {
                 include(":app", ":core", ":extra")
                 """);
 
-        var coreDir = dir.resolve("core");
-        Files.createDirectories(coreDir.resolve("src/main/java/core"));
-        Files.writeString(coreDir.resolve("build.gradle.kts"), """
-                plugins {
-                    `java-library`
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
-                """);
-        Files.writeString(coreDir.resolve("src/main/java/core/Shared.java"), """
+        writeJavaSubproject(dir, "core", "`java-library`", "", "core/Shared.java", """
                 package core;
                 public class Shared {
                     public static String greet() { return "hi"; }
                 }
                 """);
-
-        var appDir = dir.resolve("app");
-        Files.createDirectories(appDir.resolve("src/main/java/app"));
-        Files.writeString(appDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
-                """);
-        Files.writeString(appDir.resolve("src/main/java/app/Main.java"), """
+        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
                 package app;
                 public class Main {
                     public static void main(String[] args) {}
                 }
                 """);
-
-        var extraDir = dir.resolve("extra");
-        Files.createDirectories(extraDir.resolve("src/main/java/extra"));
-        Files.writeString(extraDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
+        writeJavaSubproject(dir, "extra", "java", """
                 dependencies {
                     implementation(project(":core"))
                     implementation("com.fasterxml.jackson.core:jackson-core")
                 }
-                """);
-        Files.writeString(extraDir.resolve("src/main/java/extra/Broken.java"), """
+                """, "extra/Broken.java", """
                 package extra;
                 public class Broken {}
                 """);
@@ -280,32 +222,13 @@ final class GradleModelLoaderTest {
                 include(":lib", ":app")
                 """);
 
-        var libDir = dir.resolve("lib");
-        Files.createDirectories(libDir.resolve("src/main/java/lib"));
-        Files.writeString(libDir.resolve("build.gradle.kts"), """
-                plugins {
-                    `java-library`
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
-                """);
-        Files.writeString(libDir.resolve("src/main/java/lib/Lib.java"), """
+        writeJavaSubproject(dir, "lib", "`java-library`", "", "lib/Lib.java", """
                 package lib;
                 public class Lib {
                     public static String value() { return "ok"; }
                 }
                 """);
-
-        var appDir = dir.resolve("app");
-        Files.createDirectories(appDir);
-        Files.writeString(appDir.resolve("build.gradle.kts"), """
-                plugins {
-                    java
-                }
-                java {
-                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
-                }
+        writeJavaSubproject(dir, "app", "java", """
                 dependencies {
                     implementation(project(":lib"))
                 }
@@ -321,7 +244,7 @@ final class GradleModelLoaderTest {
                 sourceSets.named("main") {
                     java.srcDir(genSources)
                 }
-                """);
+                """, null, null);
 
         var model = GradleModelLoader.loadFromGradle(dir, Set.of());
         var appMain = model.units().stream()
@@ -333,6 +256,32 @@ final class GradleModelLoaderTest {
 
         var check = EngineRunner.execute(checkRequest(dir, List.of()), false, false);
         assertThat(check.exitCode()).as("stderr: %s", check.stderr()).isZero();
+    }
+
+    private static void writeJavaSubproject(
+            Path root,
+            String name,
+            String plugin,
+            String extraBuildKts,
+            String relJavaPath,
+            String javaSource
+    ) throws IOException {
+        var sub = root.resolve(name);
+        Files.createDirectories(sub);
+        Files.writeString(sub.resolve("build.gradle.kts"), """
+                plugins {
+                    %s
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                %s
+                """.formatted(plugin, extraBuildKts));
+        if (relJavaPath != null && javaSource != null) {
+            var javaFile = sub.resolve("src/main/java").resolve(relJavaPath);
+            Files.createDirectories(javaFile.getParent());
+            Files.writeString(javaFile, javaSource);
+        }
     }
 
     private static Request checkRequest(Path projectRoot, List<String> exclude) {

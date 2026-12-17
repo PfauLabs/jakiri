@@ -47,6 +47,7 @@ public final class Program {
     public final Set<String> rootKeys = new LinkedHashSet<>();
     private final Map<String, Boolean> externalApiCache = new HashMap<>();
     private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
+    private final Map<String, String> topLevelOwnerCache = new HashMap<>();
     private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
     private final Map<String, Boolean> diUnitCache = new HashMap<>();
     private final Map<String, Set<String>> projectMetaCache = new HashMap<>();
@@ -492,71 +493,14 @@ public final class Program {
             for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
                 enqueueIfPresent(r.targetKey(), queue);
                 enqueueIfPresent(r.targetOwnerFqName(), queue);
-                var isTypeQuery = r.kind() == RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY;
-                if ((isTypeQuery || r.kind() == RefKind.REFLECTIVE_ANNOTATION_QUERY)
-                        && isProjectAnnotation(r.targetKey())
-                        && (isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(r.targetKey())) {
-                    if (declsByAnnotation == null) declsByAnnotation = buildDeclsByAnnotation();
-                    activateReflectiveDecls(r.targetKey(), isTypeQuery, declsByAnnotation, queue);
-                }
+                declsByAnnotation = AnnotationRefResolver.activateReflectiveQuery(
+                        this, r, queriedMemberAnnos, queriedTypeAnnos, declsByAnnotation, queue);
             }
 
             // Follow reflective member & expression references declared in annotation attributes
             if (!d.annotations().isEmpty()) {
                 AnnotationRefResolver.enqueueMemberRefs(this, d, queue);
                 beanTargetsByName = AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
-            }
-        }
-    }
-
-    private boolean isProjectAnnotation(String key) {
-        var entry = key != null ? declsByKey.get(key) : null;
-        return entry != null && entry.decl().kind() == DeclKind.ANNOTATION;
-    }
-
-    private Map<String, List<DeclEntry>> buildDeclsByAnnotation() {
-        var byAnn = new HashMap<String, List<DeclEntry>>();
-        var mode = models.metaAnnotationMode();
-        for (var entry : declsByKey.values()) {
-            var annos = entry.decl().annotations();
-            if (annos.isEmpty()) continue;
-            var seen = new HashSet<String>();
-            for (var a : annos) {
-                if (a.fqName() != null && !a.fqName().isEmpty() && seen.add(a.fqName())) {
-                    byAnn.computeIfAbsent(a.fqName(), k -> new ArrayList<>()).add(entry);
-                }
-                var metas = switch (mode) {
-                    case OFF -> List.<String>of();
-                    case ALL -> a.metaAnnotationFqNames();
-                    case PROJECT -> projectMetaClosure(a.fqName());
-                };
-                for (var meta : metas) {
-                    if (!meta.isEmpty() && seen.add(meta)) {
-                        byAnn.computeIfAbsent(meta, k -> new ArrayList<>()).add(entry);
-                    }
-                }
-            }
-        }
-        return byAnn;
-    }
-
-    private void activateReflectiveDecls(
-            String annFq, boolean forTypes, Map<String, List<DeclEntry>> byAnn, Deque<String> queue) {
-        for (var entry : byAnn.getOrDefault(annFq, List.of())) {
-            var d = entry.decl();
-            if (forTypes) {
-                if (!isTypeDecl(d.kind())) continue;
-                rootKeys.add(d.key());
-                enqueueIfPresent(d.key(), queue);
-                for (var m : declsByOwner.getOrDefault(d.key(), List.of())) {
-                    if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
-                        rootKeys.add(m.decl().key());
-                        enqueueIfPresent(m.decl().key(), queue);
-                    }
-                }
-            } else if (!isTypeDecl(d.kind()) && d.ownerKey() != null && liveKeys.contains(d.ownerKey())) {
-                rootKeys.add(d.key());
-                enqueueIfPresent(d.key(), queue);
             }
         }
     }
@@ -578,7 +522,7 @@ public final class Program {
         }
     }
 
-    private void enqueueIfPresent(String key, Deque<String> queue) {
+    void enqueueIfPresent(String key, Deque<String> queue) {
         if (key != null && declsByKey.containsKey(key) && liveKeys.add(key)) {
             queue.add(key);
         }
@@ -816,6 +760,28 @@ public final class Program {
         Set<String> result = Collections.unmodifiableSet(visited);
         supertypeClosureCache.put(startKey, result);
         return result;
+    }
+
+    public String topLevelOwner(String declKey) {
+        var cached = topLevelOwnerCache.get(declKey);
+        if (cached != null) {
+            return cached;
+        }
+        var cur = declKey;
+        while (true) {
+            var de = declsByKey.get(cur);
+            if (de == null || de.decl().ownerKey() == null) {
+                topLevelOwnerCache.put(declKey, cur);
+                return cur;
+            }
+            var next = de.decl().ownerKey();
+            var nextCached = topLevelOwnerCache.get(next);
+            if (nextCached != null) {
+                topLevelOwnerCache.put(declKey, nextCached);
+                return nextCached;
+            }
+            cur = next;
+        }
     }
 
     public static boolean isTypeDecl(DeclKind kind) {

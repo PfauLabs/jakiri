@@ -1,9 +1,12 @@
 package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.deslop.jvm.model.MetaAnnotationMode;
+import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap; // determinism: lookup only
@@ -281,6 +284,73 @@ final class AnnotationRefResolver {
             }
         }
         return true;
+    }
+
+    static Map<String, List<DeclEntry>> activateReflectiveQuery(
+            Program program,
+            RefFact r,
+            Set<String> queriedMemberAnnos,
+            Set<String> queriedTypeAnnos,
+            Map<String, List<DeclEntry>> declsByAnnotation,
+            Deque<String> queue
+    ) {
+        var isTypeQuery = r.kind() == RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY;
+        if (!isTypeQuery && r.kind() != RefKind.REFLECTIVE_ANNOTATION_QUERY) {
+            return declsByAnnotation;
+        }
+        var targetKey = r.targetKey();
+        var targetEntry = targetKey != null ? program.declsByKey.get(targetKey) : null;
+        if (targetEntry == null || targetEntry.decl().kind() != DeclKind.ANNOTATION
+                || !(isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(targetKey)) {
+            return declsByAnnotation;
+        }
+        if (declsByAnnotation == null) {
+            declsByAnnotation = buildDeclsByAnnotation(program);
+        }
+        for (var entry : declsByAnnotation.getOrDefault(targetKey, List.of())) {
+            var d = entry.decl();
+            if (isTypeQuery) {
+                if (!Program.isTypeDecl(d.kind())) continue;
+                program.rootKeys.add(d.key());
+                program.enqueueIfPresent(d.key(), queue);
+                for (var m : program.declsByOwner.getOrDefault(d.key(), List.of())) {
+                    if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
+                        program.rootKeys.add(m.decl().key());
+                        program.enqueueIfPresent(m.decl().key(), queue);
+                    }
+                }
+            } else if (!Program.isTypeDecl(d.kind()) && d.ownerKey() != null && program.isLive(d.ownerKey())) {
+                program.rootKeys.add(d.key());
+                program.enqueueIfPresent(d.key(), queue);
+            }
+        }
+        return declsByAnnotation;
+    }
+
+    private static Map<String, List<DeclEntry>> buildDeclsByAnnotation(Program program) {
+        var byAnn = new HashMap<String, List<DeclEntry>>();
+        var mode = program.models.metaAnnotationMode();
+        for (var entry : program.declsByKey.values()) {
+            var annos = entry.decl().annotations();
+            if (annos.isEmpty()) continue;
+            var seen = new HashSet<String>();
+            for (var a : annos) {
+                if (a.fqName() != null && !a.fqName().isEmpty() && seen.add(a.fqName())) {
+                    byAnn.computeIfAbsent(a.fqName(), k -> new ArrayList<>()).add(entry);
+                }
+                var metas = switch (mode) {
+                    case OFF -> List.<String>of();
+                    case ALL -> a.metaAnnotationFqNames();
+                    case PROJECT -> program.projectMetaClosure(a.fqName());
+                };
+                for (var meta : metas) {
+                    if (!meta.isEmpty() && seen.add(meta)) {
+                        byAnn.computeIfAbsent(meta, k -> new ArrayList<>()).add(entry);
+                    }
+                }
+            }
+        }
+        return byAnn;
     }
 
     private static String decapitalizeBeanName(String name) {

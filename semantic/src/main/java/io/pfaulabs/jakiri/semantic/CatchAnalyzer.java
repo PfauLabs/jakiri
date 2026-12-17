@@ -419,11 +419,11 @@ final class CatchAnalyzer {
                 return false;
             }
             if (trees.getElement(miPath) instanceof ExecutableElement ee
-                    && ee.getEnclosingElement() instanceof TypeElement owner
-                    && CatchAstMatchers.isPureJdkMethod(owner.getQualifiedName().toString(), methodName)) {
-                return false;
-            }
-            if (CatchAstMatchers.isPureStaticFactoryCall(mi)) {
+                    && ee.getEnclosingElement() instanceof TypeElement owner) {
+                if (CatchAstMatchers.isPureJdkMethod(owner.getQualifiedName().toString(), methodName)) {
+                    return false;
+                }
+            } else if (CatchAstMatchers.isPureStaticFactoryCall(mi)) {
                 return false;
             }
             if (methodSelect instanceof IdentifierTree) {

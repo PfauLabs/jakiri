@@ -493,23 +493,11 @@ final class CatchAstMatchers {
     }
 
     static boolean isPureJdkMethod(String ownerFqName, String methodName) {
-        if (ALWAYS_PURE_METHODS.contains(methodName)) {
-            return true;
-        }
         if (PURE_JDK_IMMUTABLE_OWNERS.contains(ownerFqName)) {
             return true;
         }
-        return switch (ownerFqName) {
-            case "java.util.Collections" -> PURE_COLLECTIONS_METHODS.contains(methodName)
-                    || methodName.startsWith("unmodifiable");
-            case "java.util.List", "java.util.Set", "java.util.Map" ->
-                    PURE_COLLECTION_FACTORY_METHODS.contains(methodName);
-            case "java.util.Optional", "java.util.OptionalInt",
-                    "java.util.OptionalLong", "java.util.OptionalDouble" ->
-                    PURE_OPTIONAL_METHODS.contains(methodName);
-            case "java.util.Objects" -> PURE_OBJECTS_METHODS.contains(methodName);
-            default -> false;
-        };
+        return ownerFqName.startsWith("java.util.")
+                && isPureUtilFactoryMethod(ownerFqName.substring("java.util.".length()), methodName);
     }
 
     static boolean isPureStaticFactoryCall(MethodInvocationTree mi) {
@@ -526,12 +514,21 @@ final class CatchAstMatchers {
             case MemberSelectTree recvMs -> recvMs.getIdentifier().toString();
             default -> "";
         };
-        return switch (owner) {
-            case "Collections" -> PURE_COLLECTIONS_METHODS.contains(m) || m.startsWith("unmodifiable");
-            case "List", "Set", "Map" -> PURE_COLLECTION_FACTORY_METHODS.contains(m);
-            case "Optional", "OptionalInt", "OptionalLong", "OptionalDouble" -> PURE_OPTIONAL_METHODS.contains(m);
-            case "Objects" -> PURE_OBJECTS_METHODS.contains(m);
-            case "String" -> m.equals("valueOf") || m.equals("format") || m.equals("copyValueOf") || m.equals("join");
+        if (isPureUtilFactoryMethod(owner, m)) {
+            return true;
+        }
+        return owner.equals("String")
+                && (m.equals("valueOf") || m.equals("format") || m.equals("copyValueOf") || m.equals("join"));
+    }
+
+    private static boolean isPureUtilFactoryMethod(String simpleName, String methodName) {
+        return switch (simpleName) {
+            case "Collections" -> PURE_COLLECTIONS_METHODS.contains(methodName)
+                    || methodName.startsWith("unmodifiable");
+            case "List", "Set", "Map" -> PURE_COLLECTION_FACTORY_METHODS.contains(methodName);
+            case "Optional", "OptionalInt", "OptionalLong", "OptionalDouble" ->
+                    PURE_OPTIONAL_METHODS.contains(methodName);
+            case "Objects" -> PURE_OBJECTS_METHODS.contains(methodName);
             default -> false;
         };
     }

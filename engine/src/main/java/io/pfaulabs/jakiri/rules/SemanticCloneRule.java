@@ -45,13 +45,22 @@ public final class SemanticCloneRule {
             byHash.computeIfAbsent(cf.hash(), k -> new ArrayList<>()).add(entry);
         }
 
+        var duplicateGroups = new ArrayList<List<DeclEntry>>();
+        for (var group : byHash.values()) {
+            if (group.size() >= 2) {
+                duplicateGroups.add(group);
+            }
+        }
+        if (duplicateGroups.isEmpty()) {
+            return List.of();
+        }
+
         var transDeps = computeTransitiveUnitDeps(program.facts.units());
         var transDependentCounts = computeTransitiveDependentCounts(transDeps);
         var unitArtifacts = indexUnitArtifacts(program.facts.units());
 
         var findings = new ArrayList<Finding.Item>();
-        for (var group : byHash.values()) {
-            if (group.size() < 2) continue;
+        for (var group : duplicateGroups) {
             group.sort(Comparator
                     .comparing((DeclEntry e) -> !program.isExternalApi(e))
                     .thenComparingInt(e -> -Program.visibilityRank(e.decl().visibility()))
@@ -246,22 +255,9 @@ public final class SemanticCloneRule {
     }
 
     private static boolean sameTopLevelType(Program program, String typeKeyA, String typeKeyB) {
-        if (typeKeyA == null || typeKeyB == null) {
-            return false;
-        }
-        return topLevelTypeKey(program, typeKeyA).equals(topLevelTypeKey(program, typeKeyB));
-    }
-
-    private static String topLevelTypeKey(Program program, String typeKey) {
-        var cur = typeKey;
-        while (cur != null) {
-            var entry = program.declsByKey.get(cur);
-            if (entry == null || entry.decl().ownerKey() == null) {
-                return cur;
-            }
-            cur = entry.decl().ownerKey();
-        }
-        return typeKey;
+        return typeKeyA != null
+                && typeKeyB != null
+                && program.topLevelOwner(typeKeyA).equals(program.topLevelOwner(typeKeyB));
     }
 
     private static Map<String, Set<String>> computeTransitiveUnitDeps(List<UnitFacts> units) {

@@ -1,5 +1,7 @@
 package io.pfaulabs.jakiri;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
@@ -14,6 +16,51 @@ import java.util.TreeSet;
 
 final class TestModels {
     private TestModels() {}
+
+    static Path lombokJar() {
+        var raw = System.getProperty("jakiri.lombokJar");
+        assertThat(raw).as("jakiri.lombokJar system property").isNotBlank();
+        var p = Path.of(raw);
+        assertThat(p).isRegularFile();
+        return p;
+    }
+
+    static Path writeSources(Path base, Map<String, String> files) throws IOException {
+        Files.createDirectories(base);
+        for (var e : files.entrySet()) {
+            var p = base.resolve(e.getKey());
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, e.getValue());
+        }
+        return base;
+    }
+
+    static BuildModel.UnitModel unit(
+            String unitId,
+            String projectPath,
+            String sourceSet,
+            boolean isTest,
+            Path srcDir,
+            List<String> deps
+    ) {
+        return unit(unitId, projectPath, sourceSet, isTest, srcDir, deps, List.of());
+    }
+
+    static BuildModel.UnitModel unit(
+            String unitId,
+            String projectPath,
+            String sourceSet,
+            boolean isTest,
+            Path srcDir,
+            List<String> deps,
+            List<String> externalArtifacts
+    ) {
+        return new BuildModel.UnitModel(
+                unitId, projectPath, sourceSet,
+                isTest, false, List.of(srcDir), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), deps, externalArtifacts, 21, "21", "21", "UTF-8", List.of()
+        );
+    }
 
     static BuildModel singleUnitModel(Path dir) {
         var unit = new BuildModel.UnitModel(
@@ -47,12 +94,7 @@ final class TestModels {
         var mainSrc = dir.resolve("src/main/java");
         var testSrc = dir.resolve("src/test/java");
         var relStr = Integer.toString(release);
-        Files.createDirectories(mainSrc);
-        for (var e : mainFiles.entrySet()) {
-            var p = mainSrc.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
+        writeSources(mainSrc, mainFiles);
         var units = new ArrayList<BuildModel.UnitModel>();
         units.add(new BuildModel.UnitModel(
                 ":/main", ":", "main",
@@ -60,12 +102,7 @@ final class TestModels {
                 classpath, annotationProcessorPath, List.of(), release, relStr, relStr, "UTF-8", List.of()
         ));
         if (!testFiles.isEmpty()) {
-            Files.createDirectories(testSrc);
-            for (var e : testFiles.entrySet()) {
-                var p = testSrc.resolve(e.getKey());
-                Files.createDirectories(p.getParent());
-                Files.writeString(p, e.getValue());
-            }
+            writeSources(testSrc, testFiles);
             units.add(new BuildModel.UnitModel(
                     ":/test", ":", "test",
                     true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),

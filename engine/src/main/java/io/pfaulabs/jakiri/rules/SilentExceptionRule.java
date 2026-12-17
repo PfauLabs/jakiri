@@ -52,7 +52,6 @@ public final class SilentExceptionRule {
             return null;
         }
         var caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
-        var varName = displayVarName(c);
         var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
         if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
@@ -60,7 +59,7 @@ public final class SilentExceptionRule {
             return new Finding.Item(
                     rule,
                     baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "`catch (" + caughtLabel + " " + varName + ")` drops the thread interrupt status",
+                    "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
                     c.pos(),
                     List.of("catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
                     "call `Thread.currentThread().interrupt()` before returning, or rethrow the exception",
@@ -83,7 +82,7 @@ public final class SilentExceptionRule {
             return new Finding.Item(
                     rule,
                     baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "empty `catch (" + caughtLabel + " " + varName + ")` silently swallows the failure",
+                    "empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure",
                     c.pos(),
                     List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"),
                     "propagate the exception, wrap it in a domain error, or handle the failure explicitly",
@@ -100,7 +99,7 @@ public final class SilentExceptionRule {
             return new Finding.Item(
                     rule,
                     baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "`catch (" + caughtLabel + " " + varName + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
+                    "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
                     c.pos(),
                     List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText() + "` without propagating or logging"),
                     "let the exception propagate, return an explicit error result, or log the failure before falling back",
@@ -122,31 +121,25 @@ public final class SilentExceptionRule {
         return ownerDecl != null && "clone".equals(ownerDecl.decl().name());
     }
 
-    private static String displayVarName(CatchFact c) {
-        return c.varName() == null || c.varName().isEmpty() ? "_" : c.varName();
-    }
-
     private static boolean isExplicitlyIgnored(CatchFact c) {
         // Respect explicit `ignored` / `ignore` / `_` (and Java 22+ unnamed catch variable) ONLY when not InterruptedException
         var name = c.varName();
         return !c.isInterruptedException()
-                && (name == null || name.isEmpty()
-                || name.equals("ignored") || name.equals("ignore") || name.equals("_"));
+                && (name.equals("ignored") || name.equals("ignore") || name.equals("_"));
     }
 
     private static Finding.Item logSwallowFinding(
             Rules.Rule rule, CatchFact c, String owner, String caughtLabel, Map<String, Integer> occurrences
     ) {
-        var varName = displayVarName(c);
         var msg = c.printsToConsole()
-                ? "`catch (" + caughtLabel + " " + varName + ")` only prints to stdout/stderr and swallows the exception"
-                : "`catch (" + caughtLabel + " " + varName + ")` swallows the exception and logs without passing `" + varName + "` (stack trace lost)";
+                ? "`catch (" + caughtLabel + " " + c.varName() + ")` only prints to stdout/stderr and swallows the exception"
+                : "`catch (" + caughtLabel + " " + c.varName() + ")` swallows the exception and logs without passing `" + c.varName() + "` (stack trace lost)";
         var evidence = c.printsToConsole()
                 ? "catch block only calls `printStackTrace()` / `System.err` / `System.out` and continues normally"
-                : "catch block swallows `" + caughtLabel + "` and logs without passing `" + varName + "` as a throwable argument";
+                : "catch block swallows `" + caughtLabel + "` and logs without passing `" + c.varName() + "` as a throwable argument";
         var fix = c.printsToConsole()
                 ? "rethrow or handle the failure with a structured logger instead of printing to stderr/stdout"
-                : "rethrow the failure, or pass `" + varName + "` to the logger so the stack trace is preserved";
+                : "rethrow the failure, or pass `" + c.varName() + "` to the logger so the stack trace is preserved";
         var baseKey = owner + "#log-swallow:" + caughtLabel;
         return new Finding.Item(
                 rule,

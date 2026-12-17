@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
+import static io.pfaulabs.jakiri.TestModels.unit;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
@@ -561,20 +562,5 @@ final class RulesIssuesTest {
                 unit(":/main", ":", "main", false, mainSrc, List.of()),
                 unit(":/test", ":", "test", true, testSrc, List.of(":/main"))
         ), Set.of(), List.of(), List.of());
-    }
-
-    private static BuildModel.UnitModel unit(
-            String unitId,
-            String projectPath,
-            String sourceSet,
-            boolean isTest,
-            Path srcDir,
-            List<String> deps
-    ) {
-        return new BuildModel.UnitModel(
-                unitId, projectPath, sourceSet,
-                isTest, false, List.of(srcDir), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of()
-        );
     }
 }

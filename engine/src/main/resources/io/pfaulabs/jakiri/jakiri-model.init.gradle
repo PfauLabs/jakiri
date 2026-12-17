@@ -242,7 +242,7 @@ def declaredProjectDependencies = { Project project ->
     deps.toList()
 }
 
-def excludedModelSpec = { Project project ->
+def modelSpec = { Project project, boolean excluded ->
     def canon = newCanon()
     def model = new TreeMap()
     model.formatVersion = 2
@@ -250,9 +250,6 @@ def excludedModelSpec = { Project project ->
     model.projectPath = project.path
     model.buildDir = canon(project.layout.buildDirectory.get().asFile)
     model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
-    model.hasSourceGenTaskDeps = false
-    model.mainClasses = []
-    model.manifestClasses = []
     model.projectDependencies = declaredProjectDependencies(project)
 
     def spec = [model: model, units: []]
@@ -260,17 +257,14 @@ def excludedModelSpec = { Project project ->
         ? [:]
         : project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
             .collectEntries { [(it.name): it.outgoing.artifacts.files] }
-    spec
-}
 
-def modelSpec = { Project project ->
-    def canon = newCanon()
-    def model = new TreeMap()
-    model.formatVersion = 2
-    model.jakiriVersion = jakiriVersion
-    model.projectPath = project.path
-    model.buildDir = canon(project.layout.buildDirectory.get().asFile)
-    model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    if (excluded) {
+        model.hasSourceGenTaskDeps = false
+        model.mainClasses = []
+        model.manifestClasses = []
+        return spec
+    }
+
     model.hasSourceGenTaskDeps = !findSourceGenTaskDeps(project).isEmpty()
 
     def mainClasses = new TreeSet()
@@ -310,13 +304,6 @@ def modelSpec = { Project project ->
         }
     }
     model.manifestClasses = manifestClassNames.toList()
-    model.projectDependencies = declaredProjectDependencies(project)
-
-    def spec = [model: model, units: []]
-    spec.artifacts = skipArtifacts
-        ? [:]
-        : project.configurations.toList().findAll { it.canBeConsumed && !it.canBeResolved }
-            .collectEntries { [(it.name): it.outgoing.artifacts.files] }
 
     if (!project.pluginManager.hasPlugin('java')) {
         return spec
@@ -494,20 +481,14 @@ def registerProject = { Project project ->
         def outFile = modelFile(project.path)
         task.outputs.file(outFile)
 
-        if (excluded) {
-            def spec = project.provider { excludedModelSpec(project) }
-            task.doLast {
-                writeModel(spec.get(), outFile)
-            }
-            return
+        if (!excluded) {
+            // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
+            // in mixed Java+Kotlin modules) without compiling Java itself.
+            task.dependsOn(project.provider { findSourceGenTaskDeps(project) })
         }
 
-        // Depend on source-generating tasks and sibling non-Java compile tasks (e.g. compileKotlin
-        // in mixed Java+Kotlin modules) without compiling Java itself.
-        task.dependsOn(project.provider { findSourceGenTaskDeps(project) })
-
         // Captured when configuration cache stores the task, resolved at execution time.
-        def spec = project.provider { modelSpec(project) }
+        def spec = project.provider { modelSpec(project, excluded) }
         task.doLast {
             writeModel(spec.get(), outFile)
         }

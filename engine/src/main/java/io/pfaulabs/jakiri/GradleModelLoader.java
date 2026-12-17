@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -184,11 +185,10 @@ final class GradleModelLoader {
         Files.createDirectories(modelDir);
         deleteMatchingFiles(modelDir, ".json");
 
-        var skipArtifacts = excludedProjects.isEmpty();
-        var run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, excludedProjects, false);
+        var run = runGradleModel(buildRoot, initScript, modelDir, excludedProjects, false);
         if (run.exitCode() != 0 && isConfigCacheFailure(run.output())) {
             deleteMatchingFiles(modelDir, ".json");
-            run = runGradleModel(buildRoot, initScript, modelDir, skipArtifacts, excludedProjects, true);
+            run = runGradleModel(buildRoot, initScript, modelDir, excludedProjects, true);
         }
         if (run.exitCode() != 0) {
             throw new ToolError("Gradle model task failed (exit " + run.exitCode()
@@ -611,7 +611,6 @@ final class GradleModelLoader {
             Path buildRoot,
             Path initScript,
             Path modelDir,
-            boolean skipArtifacts,
             Set<String> excludedProjects,
             boolean disableConfigCache
     ) throws IOException, InterruptedException {
@@ -626,17 +625,15 @@ final class GradleModelLoader {
         cmd.add(initScript.toString());
         cmd.add("-Pjakiri.modelDir=" + modelDir);
         cmd.add("-Pjakiri.version=" + Version.CURRENT);
-        if (skipArtifacts) {
-            cmd.add("-Pjakiri.skipArtifacts=true");
-        }
         var excludedCsv = excludedProjects.stream()
                 .filter(ex -> ex != null && !ex.isBlank())
                 .map(String::trim)
                 .sorted()
                 .distinct()
-                .reduce((a, b) -> a + "," + b)
-                .orElse("");
-        if (!excludedCsv.isEmpty()) {
+                .collect(Collectors.joining(","));
+        if (excludedCsv.isEmpty()) {
+            cmd.add("-Pjakiri.skipArtifacts=true");
+        } else {
             cmd.add("-PjakiriExcluded=" + excludedCsv);
         }
         cmd.add("--parallel");
