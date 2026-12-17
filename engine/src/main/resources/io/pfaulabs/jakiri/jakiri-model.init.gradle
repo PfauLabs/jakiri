@@ -131,16 +131,10 @@ def findSourceGenTaskDeps = { Project project ->
     }
     def deps = []
     project.extensions.getByName('sourceSets').each { ss ->
+        deps << ss.java.buildDependencies
         def compileTask = project.tasks.findByName(ss.compileJavaTaskName)
         if (compileTask instanceof JavaCompile) {
-            try {
-                compileTask.source.buildDependencies.getDependencies(compileTask).each { Task dep ->
-                    if (!(dep instanceof JavaCompile)) {
-                        deps << dep
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
+            deps << compileTask.source.buildDependencies
         }
         def suffix = ss.name == 'main' || ss.name.isEmpty()
             ? ''
