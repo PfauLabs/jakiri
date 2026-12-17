@@ -344,7 +344,6 @@ final class UnitFactsCodec {
         writeList(w, d.annotations(), (bw, a) -> {
             bw.writeStr(a.fqName());
             bw.writeStr(a.simpleName());
-            writeList(bw, a.stringArgs(), BodyWriter::writeStr);
             writeList(bw, a.metaAnnotationFqNames(), BodyWriter::writeStr);
             bw.out.writeInt(a.attrStrings().size());
             for (var e : a.attrStrings().entrySet()) {
@@ -390,14 +389,13 @@ final class UnitFactsCodec {
                 readList(r, br -> {
                     var fq = br.readStr();
                     var simple = br.readStr();
-                    var stringArgs = readList(br, BodyReader::readStr);
                     var meta = readList(br, BodyReader::readStr);
                     var attrCount = br.in.readInt();
                     var attrs = new TreeMap<String, List<String>>();
                     for (var i = 0; i < attrCount; i++) {
                         attrs.put(br.readStr(), readList(br, BodyReader::readStr));
                     }
-                    return new AnnotationFact(fq, simple, stringArgs, meta, attrs);
+                    return new AnnotationFact(fq, simple, meta, attrs);
                 }),
                 readList(r, BodyReader::readStr),
                 readList(r, BodyReader::readStr),

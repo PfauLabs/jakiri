@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 
@@ -479,29 +480,8 @@ final class AsyncAndTimeAnalyzer {
     }
 
     boolean hasDownstreamBlockingSchedulerInReceiver(MethodInvocationTree node) {
-        if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
-            return false;
-        }
-        ExpressionTree cur = ms.getExpression();
-        while (cur != null) {
-            if (cur instanceof ParenthesizedTree pt) {
-                cur = pt.getExpression();
-                continue;
-            }
-            if (!(cur instanceof MethodInvocationTree call)) {
-                break;
-            }
-            var callName = extractSimpleCallName(call);
-            if (DOWNSTREAM_SCHEDULER_METHODS.contains(callName)) {
-                return argsSpecifyBlockingScheduler(call.getArguments());
-            }
-            if (call.getMethodSelect() instanceof MemberSelectTree callMs) {
-                cur = callMs.getExpression();
-            } else {
-                break;
-            }
-        }
-        return false;
+        var call = findReceiverCall(node, DOWNSTREAM_SCHEDULER_METHODS::contains);
+        return call != null && argsSpecifyBlockingScheduler(call.getArguments());
     }
 
     private boolean argsSpecifyBlockingScheduler(List<? extends ExpressionTree> args) {
@@ -548,7 +528,7 @@ final class AsyncAndTimeAnalyzer {
             return true;
         }
         return (methodName.equals("start") || methodName.equals("unstarted"))
-                && receiverChainContainsCall(node, "ofVirtual");
+                && findReceiverCall(node, "ofVirtual"::equals) != null;
     }
 
     boolean isVirtualThreadExecutorFactory(String ownerFq, String methodName) {
@@ -556,9 +536,9 @@ final class AsyncAndTimeAnalyzer {
                 && methodName.equals("newVirtualThreadPerTaskExecutor");
     }
 
-    private static boolean receiverChainContainsCall(MethodInvocationTree node, String targetMethodName) {
+    private static MethodInvocationTree findReceiverCall(MethodInvocationTree node, Predicate<String> nameMatcher) {
         if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
-            return false;
+            return null;
         }
         ExpressionTree cur = ms.getExpression();
         while (cur != null) {
@@ -569,8 +549,8 @@ final class AsyncAndTimeAnalyzer {
             if (!(cur instanceof MethodInvocationTree call)) {
                 break;
             }
-            if (extractSimpleCallName(call).equals(targetMethodName)) {
-                return true;
+            if (nameMatcher.test(extractSimpleCallName(call))) {
+                return call;
             }
             if (call.getMethodSelect() instanceof MemberSelectTree callMs) {
                 cur = callMs.getExpression();
@@ -578,6 +558,6 @@ final class AsyncAndTimeAnalyzer {
                 break;
             }
         }
-        return false;
+        return null;
     }
 }

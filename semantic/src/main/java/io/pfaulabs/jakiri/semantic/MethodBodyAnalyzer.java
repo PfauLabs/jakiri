@@ -399,68 +399,25 @@ final class MethodBodyAnalyzer {
             var c = text.charAt(i);
             var next = i + 1 < len ? text.charAt(i + 1) : '\0';
             if (c == '/' && next == '/') {
-                var start = i + 2;
-                i = start;
-                while (i < len && text.charAt(i) != '\n') {
-                    i++;
-                }
-                if (hasTodoKeyword(text.substring(start, i))) {
+                var end = SourceLocator.skipLineComment(text, i + 2, len);
+                if (hasTodoKeyword(text.substring(i + 2, end))) {
                     return true;
                 }
+                i = end;
             } else if (c == '/' && next == '*') {
-                var start = i + 2;
-                var end = text.indexOf("*/", start);
-                var commentEnd = end >= 0 ? end : len;
-                if (hasTodoKeyword(text.substring(start, commentEnd))) {
+                var end = SourceLocator.skipBlockComment(text, i + 2, len);
+                if (hasTodoKeyword(text.substring(i + 2, end))) {
                     return true;
                 }
-                i = end >= 0 ? end + 2 : len;
-            } else if (c == '"' && i + 2 < len && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
-                var start = i + 3;
-                i = start;
-                while (i < len) {
-                    if (text.charAt(i) == '\\' && i + 1 < len) {
-                        i += 2;
-                    } else if (i + 2 < len && text.charAt(i) == '"' && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
-                        break;
-                    } else {
-                        i++;
-                    }
-                }
-                if (hasTodoKeyword(text.substring(start, Math.min(i, len)))) {
-                    return true;
-                }
-                i = Math.min(len, i + 3);
+                i = end;
             } else if (c == '"') {
-                var start = i + 1;
-                i = start;
-                while (i < len) {
-                    var ch = text.charAt(i);
-                    if (ch == '\\' && i + 1 < len) {
-                        i += 2;
-                    } else if (ch == '"') {
-                        break;
-                    } else {
-                        i++;
-                    }
-                }
-                if (hasTodoKeyword(text.substring(start, Math.min(i, len)))) {
+                var end = SourceLocator.skipQuotedLiteral(text, i, len);
+                if (hasTodoKeyword(text.substring(i, end))) {
                     return true;
                 }
-                i = Math.min(len, i + 1);
+                i = end;
             } else if (c == '\'') {
-                i++;
-                while (i < len) {
-                    var ch = text.charAt(i);
-                    if (ch == '\\' && i + 1 < len) {
-                        i += 2;
-                    } else {
-                        i++;
-                        if (ch == '\'') {
-                            break;
-                        }
-                    }
-                }
+                i = SourceLocator.skipQuotedLiteral(text, i, len);
             } else {
                 i++;
             }

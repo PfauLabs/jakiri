@@ -6,7 +6,6 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -63,39 +62,17 @@ public final class InertConfigFieldRule {
 
     private static List<DeclEntry> collectCandidateConfigFields(Program program) {
         var candidates = new ArrayList<DeclEntry>();
-        var seenKeys = new HashSet<String>();
-        for (var cfgFq : program.configClassFqNames) {
-            var members = program.declsByOwner.get(cfgFq);
-            if (members == null) {
-                continue;
-            }
-            for (var entry : members) {
-                if (!program.isProductionDecl(entry)) {
-                    continue;
-                }
-                var d = entry.decl();
-                if ((d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT)
-                        || d.isStatic()
-                        || d.ownerFqName() == null
-                        || !entry.equals(program.declsByKey.get(d.key()))
-                        || !seenKeys.add(d.key())) {
-                    continue;
-                }
-                candidates.add(entry);
-            }
-        }
         for (var entry : program.prodDecls) {
             var d = entry.decl();
             if ((d.kind() != DeclKind.FIELD && d.kind() != DeclKind.RECORD_COMPONENT)
                     || d.isStatic()
-                    || d.ownerFqName() == null
-                    || !program.hasConfigFieldAnnotation(d)
-                    || !seenKeys.add(d.key())) {
+                    || d.ownerFqName() == null) {
                 continue;
             }
-            candidates.add(entry);
+            if (program.configClassFqNames.contains(d.ownerFqName()) || program.hasConfigFieldAnnotation(d)) {
+                candidates.add(entry);
+            }
         }
-        candidates.sort(Comparator.comparing(e -> e.decl().key()));
         return candidates;
     }
 

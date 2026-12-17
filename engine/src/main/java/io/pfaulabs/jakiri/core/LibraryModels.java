@@ -168,8 +168,7 @@ public final class LibraryModels {
     ) {}
 
     public record TestSection(
-            Set<String> mockAnnotations,
-            Set<String> memberRefAnnotations
+            Set<String> mockAnnotations
     ) {}
 
     private record ParsedPack(
@@ -540,11 +539,13 @@ public final class LibraryModels {
         }
 
         LibraryModels build(MetaAnnotationMode mode, Set<String> activePacks) {
+            var memberRefSpecs = new TreeSet<>(get("roots", "member_ref_attributes"));
+            memberRefSpecs.addAll(get("test", "member_ref_annotations"));
             var roots = new Roots(
                     FqMatcher.compile(get("roots", "entry_annotations")),
                     FqMatcher.compile(get("roots", "binding_annotations")),
                     FqMatcher.compile(get("roots", "entry_supertypes")),
-                    compileMemberRefAttributes(get("roots", "member_ref_attributes")),
+                    compileMemberRefAttributes(memberRefSpecs),
                     List.copyOf(diContainerRules)
             );
             var reflection = new Reflection(
@@ -566,8 +567,7 @@ public final class LibraryModels {
                     FqMatcher.compile(get("boilerplate", "resource_types"))
             );
             var test = new TestSection(
-                    Set.copyOf(get("test", "mock_annotations")),
-                    Set.copyOf(get("test", "member_ref_annotations"))
+                    Set.copyOf(get("test", "mock_annotations"))
             );
             var semantic = new SemanticModels(
                     get("async", "blocking_calls"),

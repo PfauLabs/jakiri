@@ -438,91 +438,13 @@ final class DirectiveScanner {
     }
 
     private static boolean hasCodeAfterAnnotation(String trimmed) {
-        int i = 1;
-        int n = trimmed.length();
-        while (i < n && (Character.isJavaIdentifierPart(trimmed.charAt(i)) || trimmed.charAt(i) == '.')) {
-            i++;
+        var n = trimmed.length();
+        var i = 0;
+        while (i < n && trimmed.charAt(i) == '@') {
+            i = SourceLocator.skipAnnotationHeader(trimmed, i, n);
+            i = SourceLocator.skipSpacesAndComments(trimmed, i, n);
         }
-        while (i < n && Character.isWhitespace(trimmed.charAt(i))) {
-            i++;
-        }
-        if (i < n && trimmed.charAt(i) == '(') {
-            var depth = 0;
-            var inStr = false;
-            var inChar = false;
-            var inTextBlock = false;
-            var inBlockComment = false;
-            while (i < n) {
-                var c = trimmed.charAt(i);
-                var next = i + 1 < n ? trimmed.charAt(i + 1) : '\0';
-                if (inBlockComment) {
-                    if (c == '*' && next == '/') {
-                        inBlockComment = false;
-                        i += 2;
-                    } else {
-                        i++;
-                    }
-                } else if (inTextBlock) {
-                    if (c == '\\' && i + 1 < n) {
-                        i += 2;
-                    } else if (isTripleQuote(trimmed, i, n)) {
-                        inTextBlock = false;
-                        i += 3;
-                    } else {
-                        i++;
-                    }
-                } else if (inStr || inChar) {
-                    if (c == '\\' && i + 1 < n) {
-                        i += 2;
-                    } else if ((inStr && c == '"') || (inChar && c == '\'')) {
-                        inStr = false;
-                        inChar = false;
-                        i++;
-                    } else {
-                        i++;
-                    }
-                } else if (c == '/' && next == '/') {
-                    i = n;
-                } else if (c == '/' && next == '*') {
-                    inBlockComment = true;
-                    i += 2;
-                } else if (isTripleQuote(trimmed, i, n)) {
-                    inTextBlock = true;
-                    i += 3;
-                } else if (c == '"') {
-                    inStr = true;
-                    i++;
-                } else if (c == '\'') {
-                    inChar = true;
-                    i++;
-                } else if (c == '(') {
-                    depth++;
-                    i++;
-                } else if (c == ')') {
-                    depth--;
-                    i++;
-                    if (depth == 0) {
-                        break;
-                    }
-                } else {
-                    i++;
-                }
-            }
-        }
-        while (i < n && Character.isWhitespace(trimmed.charAt(i))) {
-            i++;
-        }
-        if (i >= n) {
-            return false;
-        }
-        String rest = trimmed.substring(i);
-        if (rest.startsWith("//") || rest.startsWith("/*")) {
-            return false;
-        }
-        if (rest.startsWith("@")) {
-            return hasCodeAfterAnnotation(rest);
-        }
-        return true;
+        return i < n;
     }
 
     /**

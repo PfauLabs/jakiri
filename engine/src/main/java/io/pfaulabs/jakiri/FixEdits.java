@@ -31,10 +31,6 @@ final class FixEdits {
     }
 
     record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf, boolean hasCode, Charset charset) {
-        static SourceFile read(Path projectRoot, String relPath) throws IOException {
-            return read(projectRoot, relPath, StandardCharsets.UTF_8);
-        }
-
         static SourceFile read(Path projectRoot, String relPath, Charset charset) throws IOException {
             var cs = charset != null ? charset : StandardCharsets.UTF_8;
             Path abs = projectRoot.resolve(relPath).toAbsolutePath().normalize();

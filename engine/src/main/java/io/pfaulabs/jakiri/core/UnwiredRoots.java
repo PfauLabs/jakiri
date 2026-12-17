@@ -36,19 +36,14 @@ final class UnwiredRoots {
             "jakarta.inject.Singleton"
     );
 
-    private record DeclMetadata(
-            Set<String> paddingOwnerKeys,
-            Set<String> junitMethodRefs
-    ) {}
-
     static Set<String> computeRoots(Program program) {
         var roots = new LinkedHashSet<String>();
         var namedRootClasses = collectNamedRootClasses(program.facts);
-        var meta = scanDeclMetadata(program);
+        var paddingOwnerKeys = scanPaddingOwners(program);
         var unusedSuppressSpans = buildUnusedSuppressSpans(program);
 
         for (var entry : program.declsByKey.values()) {
-            classifyRoot(program, entry, namedRootClasses, meta, unusedSuppressSpans, roots);
+            classifyRoot(program, entry, namedRootClasses, paddingOwnerKeys, unusedSuppressSpans, roots);
         }
         return roots;
     }
@@ -67,20 +62,13 @@ final class UnwiredRoots {
         return named;
     }
 
-    /**
-     * Single fused scan collecting: (1) classes with >= 4 primitive JVM cache-line padding fields,
-     * and (2) JUnit reflective member references.
-     */
-    private static DeclMetadata scanDeclMetadata(Program program) {
+    /** Collects classes with >= 4 primitive JVM cache-line padding fields. */
+    private static Set<String> scanPaddingOwners(Program program) {
         var paddingCounts = new HashMap<String, Integer>();
-        var junitMethodRefs = new HashSet<String>();
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
             if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
                 paddingCounts.merge(d.ownerKey(), 1, Integer::sum);
-            }
-            if (!d.annotations().isEmpty()) {
-                collectJunitReflectiveMemberRefs(program, d, junitMethodRefs);
             }
         }
         var paddingOwnerKeys = new HashSet<String>();
@@ -89,14 +77,14 @@ final class UnwiredRoots {
                 paddingOwnerKeys.add(e.getKey());
             }
         }
-        return new DeclMetadata(paddingOwnerKeys, junitMethodRefs);
+        return paddingOwnerKeys;
     }
 
     private static void classifyRoot(
             Program program,
             DeclEntry entry,
             Set<String> namedRootClasses,
-            DeclMetadata meta,
+            Set<String> paddingOwnerKeys,
             Map<String, List<Pos>> unusedSuppressSpans,
             Set<String> roots
     ) {
@@ -154,10 +142,9 @@ final class UnwiredRoots {
             return;
         }
 
-        // 8. Standard @SuppressWarnings("unused"), JVM cache-line padding fields, and JUnit reflective refs
+        // 8. Standard @SuppressWarnings("unused") and JVM cache-line padding fields
         if (hasSuppressUnused(unusedSuppressSpans, d)
-                || isCacheLinePaddingField(d, meta.paddingOwnerKeys())
-                || isJunitReflectiveMember(d, meta.junitMethodRefs())) {
+                || isCacheLinePaddingField(d, paddingOwnerKeys)) {
             roots.add(d.key());
         }
     }
@@ -266,72 +253,6 @@ final class UnwiredRoots {
             return false;
         }
         return PADDING_FIELD_NAME.matcher(d.name()).matches();
-    }
-
-    private static void collectJunitReflectiveMemberRefs(Program program, DeclFact d, Set<String> refs) {
-        var ownerFq = Program.isTypeDecl(d.kind()) ? d.fqName() : d.ownerFqName();
-        if (ownerFq == null || ownerFq.isEmpty()) return;
-        var memberRefAnnos = program.models.test().memberRefAnnotations();
-        if (memberRefAnnos.isEmpty()) {
-            return;
-        }
-        for (var a : d.annotations()) {
-            var sn = a.simpleName();
-            if (!memberRefAnnos.contains(sn) && !memberRefAnnos.contains(a.fqName())) {
-                continue;
-            }
-            if (a.stringArgs().isEmpty() && (sn.equals("MethodSource") || sn.equals("FieldSource"))) {
-                addJunitRefForOwnerAndEnclosing(program, ownerFq, d.name(), refs);
-                continue;
-            }
-            for (var raw : a.stringArgs()) {
-                var cleaned = raw.trim();
-                var paren = cleaned.indexOf('(');
-                if (paren >= 0) cleaned = cleaned.substring(0, paren);
-                if (cleaned.isEmpty()) continue;
-                var hash = cleaned.indexOf('#');
-                if (hash >= 0) {
-                    var targetClass = cleaned.substring(0, hash).replace('$', '.');
-                    var targetMember = cleaned.substring(hash + 1);
-                    if (!targetMember.isEmpty()) {
-                        addJunitRefForHierarchy(program, targetClass, targetMember, refs);
-                    }
-                } else {
-                    addJunitRefForOwnerAndEnclosing(program, ownerFq, cleaned, refs);
-                }
-            }
-        }
-    }
-
-    private static void addJunitRefForOwnerAndEnclosing(
-            Program program,
-            String startFq,
-            String memberName,
-            Set<String> refs
-    ) {
-        var curFq = startFq;
-        var seenOwners = new HashSet<String>();
-        while (curFq != null && !curFq.isEmpty() && seenOwners.add(curFq)) {
-            addJunitRefForHierarchy(program, curFq, memberName, refs);
-            var ownerEntry = program.declsByKey.get(curFq);
-            if (ownerEntry == null) {
-                break;
-            }
-            curFq = ownerEntry.decl().ownerFqName();
-        }
-    }
-
-    private static void addJunitRefForHierarchy(Program program, String startFq, String memberName, Set<String> refs) {
-        for (var cur : program.supertypeClosure(startFq)) {
-            refs.add(cur + "#" + memberName);
-        }
-    }
-
-    private static boolean isJunitReflectiveMember(DeclFact d, Set<String> junitMethodRefs) {
-        if (junitMethodRefs.isEmpty() || (d.kind() != DeclKind.METHOD && d.kind() != DeclKind.FIELD)) {
-            return false;
-        }
-        return d.ownerFqName() != null && junitMethodRefs.contains(d.ownerFqName() + "#" + d.name());
     }
 
     private static Map<String, List<Pos>> buildUnusedSuppressSpans(Program program) {

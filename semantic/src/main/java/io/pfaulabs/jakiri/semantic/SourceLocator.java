@@ -118,7 +118,7 @@ final class SourceLocator {
         var e = (int) Math.min(end, sourceText.length());
         var classIdx = findIdentifierInRange(s, e, "class", true, false);
         if (classIdx < 0) return false;
-        var afterClass = skipSpacesAndComments(classIdx + "class".length(), e);
+        var afterClass = skipSpacesAndComments(sourceText, classIdx + "class".length(), e);
         if (!sourceText.startsWith(name, afterClass)) return false;
         var afterName = afterClass + name.length();
         return afterName >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(afterName));
@@ -135,13 +135,13 @@ final class SourceLocator {
             var c = sourceText.charAt(i);
             var next = i + 1 < n ? sourceText.charAt(i + 1) : '\0';
             if (c == '/' && next == '/') {
-                i = skipLineComment(i + 2, n);
+                i = skipLineComment(sourceText, i + 2, n);
             } else if (c == '/' && next == '*') {
-                i = skipBlockComment(i + 2, n);
+                i = skipBlockComment(sourceText, i + 2, n);
             } else if (c == '"' || c == '\'') {
-                i = skipQuotedLiteral(i, n);
+                i = skipQuotedLiteral(sourceText, i, n);
             } else if (c == '@') {
-                i = skipAnnotationHeader(i, n);
+                i = skipAnnotationHeader(sourceText, i, n);
             } else if (stopAtBodyOrSemi && (c == '{' || c == ';')) {
                 return -1;
             } else if (c == firstChar && matchesIdentifierAt(i, n, name, requireOpenParen)) {
@@ -166,32 +166,32 @@ final class SourceLocator {
         if (!requireOpenParen) {
             return true;
         }
-        var nextNonWs = skipSpacesAndComments(after, n);
+        var nextNonWs = skipSpacesAndComments(sourceText, after, n);
         return nextNonWs < n && sourceText.charAt(nextNonWs) == '(';
     }
 
-    private int skipLineComment(int i, int n) {
-        while (i < n && sourceText.charAt(i) != '\n') {
+    static int skipLineComment(String text, int i, int n) {
+        while (i < n && text.charAt(i) != '\n') {
             i++;
         }
         return i < n ? i + 1 : n;
     }
 
-    private int skipBlockComment(int i, int n) {
-        while (i + 1 < n && !(sourceText.charAt(i) == '*' && sourceText.charAt(i + 1) == '/')) {
+    static int skipBlockComment(String text, int i, int n) {
+        while (i + 1 < n && !(text.charAt(i) == '*' && text.charAt(i + 1) == '/')) {
             i++;
         }
         return Math.min(n, i + 2);
     }
 
-    private int skipQuotedLiteral(int i, int n) {
-        var quote = sourceText.charAt(i);
-        if (quote == '"' && i + 2 < n && sourceText.charAt(i + 1) == '"' && sourceText.charAt(i + 2) == '"') {
-            return skipTextBlock(i + 3, n);
+    static int skipQuotedLiteral(String text, int i, int n) {
+        var quote = text.charAt(i);
+        if (quote == '"' && i + 2 < n && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
+            return skipTextBlock(text, i + 3, n);
         }
         i++;
         while (i < n) {
-            var c = sourceText.charAt(i);
+            var c = text.charAt(i);
             if (c == '\\') {
                 i += 2;
             } else {
@@ -204,12 +204,12 @@ final class SourceLocator {
         return n;
     }
 
-    private int skipTextBlock(int i, int n) {
+    private static int skipTextBlock(String text, int i, int n) {
         while (i < n) {
-            var c = sourceText.charAt(i);
+            var c = text.charAt(i);
             if (c == '\\') {
                 i += 2;
-            } else if (c == '"' && i + 2 < n && sourceText.charAt(i + 1) == '"' && sourceText.charAt(i + 2) == '"') {
+            } else if (c == '"' && i + 2 < n && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
                 return i + 3;
             } else {
                 i++;
@@ -218,15 +218,15 @@ final class SourceLocator {
         return n;
     }
 
-    private int skipSpacesAndComments(int i, int n) {
+    static int skipSpacesAndComments(String text, int i, int n) {
         while (i < n) {
-            var c = sourceText.charAt(i);
+            var c = text.charAt(i);
             if (Character.isWhitespace(c)) {
                 i++;
-            } else if (c == '/' && i + 1 < n && sourceText.charAt(i + 1) == '/') {
-                i = skipLineComment(i + 2, n);
-            } else if (c == '/' && i + 1 < n && sourceText.charAt(i + 1) == '*') {
-                i = skipBlockComment(i + 2, n);
+            } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '/') {
+                i = skipLineComment(text, i + 2, n);
+            } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '*') {
+                i = skipBlockComment(text, i + 2, n);
             } else {
                 break;
             }
@@ -234,24 +234,24 @@ final class SourceLocator {
         return i;
     }
 
-    private int skipAnnotationHeader(int i, int n) {
-        i = skipSpacesAndComments(i + 1, n);
-        while (i < n && (Character.isJavaIdentifierPart(sourceText.charAt(i)) || sourceText.charAt(i) == '.')) {
+    static int skipAnnotationHeader(String text, int i, int n) {
+        i = skipSpacesAndComments(text, i + 1, n);
+        while (i < n && (Character.isJavaIdentifierPart(text.charAt(i)) || text.charAt(i) == '.')) {
             i++;
         }
-        var nextNonWs = skipSpacesAndComments(i, n);
-        if (nextNonWs < n && sourceText.charAt(nextNonWs) == '(') {
+        var nextNonWs = skipSpacesAndComments(text, i, n);
+        if (nextNonWs < n && text.charAt(nextNonWs) == '(') {
             var depth = 1;
             i = nextNonWs + 1;
             while (i < n && depth > 0) {
-                var ch = sourceText.charAt(i);
-                var next = i + 1 < n ? sourceText.charAt(i + 1) : '\0';
+                var ch = text.charAt(i);
+                var next = i + 1 < n ? text.charAt(i + 1) : '\0';
                 if (ch == '/' && next == '/') {
-                    i = skipLineComment(i + 2, n);
+                    i = skipLineComment(text, i + 2, n);
                 } else if (ch == '/' && next == '*') {
-                    i = skipBlockComment(i + 2, n);
+                    i = skipBlockComment(text, i + 2, n);
                 } else if (ch == '"' || ch == '\'') {
-                    i = skipQuotedLiteral(i, n);
+                    i = skipQuotedLiteral(text, i, n);
                 } else if (ch == '(') {
                     depth++;
                     i++;

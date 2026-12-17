@@ -309,16 +309,22 @@ final class Fix {
             Pos pos = n.pos();
             String label = pos.file() + ":" + pos.line() + ":" + pos.column() + ": unused suppression";
             try {
-                SourceFile sf = FixEdits.loadCached(
-                        projectRoot, fileCache, pos.file(),
-                        fileCharsets.getOrDefault(pos.file(), StandardCharsets.UTF_8)
-                );
+                SourceFile sf = loadSource(projectRoot, fileCharsets, fileCache, pos.file());
                 Span sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
                 planned.add(new Candidate("unused-suppression", label, true, List.of(sp)));
             } catch (IOException e) {
                 unmatched.add(label);
             }
         }
+    }
+
+    private static SourceFile loadSource(
+            Path projectRoot,
+            Map<String, Charset> fileCharsets,
+            Map<String, SourceFile> fileCache,
+            String rel
+    ) throws IOException {
+        return FixEdits.loadCached(projectRoot, fileCache, rel, fileCharsets.getOrDefault(rel, StandardCharsets.UTF_8));
     }
 
     private static List<Span> buildSpansForFinding(
@@ -333,9 +339,7 @@ final class Fix {
                 DeclEntry de = program.declsByKey.get(del.declKey());
                 if (de == null) yield List.of();
                 String rel = de.decl().declPos().file();
-                SourceFile sf = FixEdits.loadCached(
-                        projectRoot, fileCache, rel, fileCharsets.getOrDefault(rel, StandardCharsets.UTF_8)
-                );
+                SourceFile sf = loadSource(projectRoot, fileCharsets, fileCache, rel);
                 yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
@@ -343,31 +347,22 @@ final class Fix {
                 if (de == null) yield List.of();
                 List<Span> spans = new ArrayList<>();
                 String fieldFile = de.decl().declPos().file();
-                SourceFile fieldSf = FixEdits.loadCached(
-                        projectRoot, fileCache, fieldFile, fileCharsets.getOrDefault(fieldFile, StandardCharsets.UTF_8)
-                );
+                SourceFile fieldSf = loadSource(projectRoot, fileCharsets, fileCache, fieldFile);
                 spans.add(FixEdits.expandDeclarationDelete(fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
                 for (Pos wp : dwo.writeStatementPositions()) {
-                    SourceFile wsf = FixEdits.loadCached(
-                            projectRoot, fileCache, wp.file(),
-                            fileCharsets.getOrDefault(wp.file(), StandardCharsets.UTF_8)
-                    );
+                    SourceFile wsf = loadSource(projectRoot, fileCharsets, fileCache, wp.file());
                     spans.add(FixEdits.expandDeclarationDelete(wp.file(), wsf.lfText(), wp, false));
                 }
                 yield spans;
             }
             case Finding.StripNullable sn -> {
                 Pos p = sn.nullableAnnotationPos();
-                SourceFile sf = FixEdits.loadCached(
-                        projectRoot, fileCache, p.file(), fileCharsets.getOrDefault(p.file(), StandardCharsets.UTF_8)
-                );
+                SourceFile sf = loadSource(projectRoot, fileCharsets, fileCache, p.file());
                 yield List.of(FixEdits.stripAnnotation(p.file(), sf.lfText(), p));
             }
             case Finding.NarrowVisibility nv -> {
                 Pos p = nv.declPos();
-                SourceFile sf = FixEdits.loadCached(
-                        projectRoot, fileCache, p.file(), fileCharsets.getOrDefault(p.file(), StandardCharsets.UTF_8)
-                );
+                SourceFile sf = loadSource(projectRoot, fileCharsets, fileCache, p.file());
                 Span sp = FixEdits.narrowVisibility(p.file(), sf.lfText(), p, nv.targetVisibility());
                 yield sp != null ? List.of(sp) : List.of();
             }

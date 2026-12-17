@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -179,12 +180,10 @@ public final class Facts {
     public record AnnotationFact(
             String fqName,
             String simpleName,
-            List<String> stringArgs,
             List<String> metaAnnotationFqNames,
             Map<String, List<String>> attrStrings
     ) {
         public AnnotationFact {
-            stringArgs = List.copyOf(stringArgs);
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
             if (attrStrings == null || attrStrings.isEmpty()) {
                 attrStrings = Map.of();
@@ -195,6 +194,17 @@ public final class Facts {
                 }
                 attrStrings = Collections.unmodifiableMap(sorted);
             }
+        }
+
+        public List<String> stringArgs() {
+            if (attrStrings.isEmpty()) {
+                return List.of();
+            }
+            var flat = new ArrayList<String>();
+            for (var vals : attrStrings.values()) {
+                flat.addAll(vals);
+            }
+            return List.copyOf(flat);
         }
     }
 

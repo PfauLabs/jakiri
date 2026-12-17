@@ -328,11 +328,7 @@ final class SymbolKeys {
                 meta = extractMetaAnnotations(te);
             }
             var attrStrings = extractAnnotationAttrStrings(at);
-            var flatArgs = new ArrayList<String>();
-            for (var vals : attrStrings.values()) {
-                flatArgs.addAll(vals);
-            }
-            result.add(new AnnotationFact(fq, simple, flatArgs, meta, attrStrings));
+            result.add(new AnnotationFact(fq, simple, meta, attrStrings));
         }
         return result;
     }
@@ -429,18 +425,13 @@ final class SymbolKeys {
     }
 
     static List<String> extractAnnotationStringArgs(AnnotationTree at) {
+        var attrStrings = extractAnnotationAttrStrings(at);
+        if (attrStrings.isEmpty()) {
+            return List.of();
+        }
         var vals = new ArrayList<String>();
-        for (var arg : at.getArguments()) {
-            ExpressionTree rhs = arg instanceof AssignmentTree assign ? assign.getExpression() : arg;
-            if (rhs instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                vals.add(s);
-            } else if (rhs instanceof NewArrayTree nat && nat.getInitializers() != null) {
-                for (var init : nat.getInitializers()) {
-                    if (init instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                        vals.add(s);
-                    }
-                }
-            }
+        for (var list : attrStrings.values()) {
+            vals.addAll(list);
         }
         return vals;
     }

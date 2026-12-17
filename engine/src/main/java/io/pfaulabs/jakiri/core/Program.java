@@ -502,6 +502,10 @@ public final class Program {
                     }
                 }
             }
+            if (resolvedNames.isEmpty() && a.attrStrings().isEmpty()
+                    && (a.simpleName().equals("MethodSource") || a.simpleName().equals("FieldSource"))) {
+                resolvedNames.add(d.name());
+            }
             for (var raw : resolvedNames) {
                 enqueueMemberRefTarget(d, raw, queue);
             }
@@ -512,6 +516,10 @@ public final class Program {
         var direct = memberRefAttrs.get(a.fqName());
         if (direct != null) {
             return direct;
+        }
+        var bySimple = memberRefAttrs.get(a.simpleName());
+        if (bySimple != null) {
+            return bySimple;
         }
         if (models.metaAnnotationMode() == LibraryModels.MetaAnnotationMode.OFF) {
             return Set.of();
@@ -544,9 +552,10 @@ public final class Program {
             enqueueMatchingMembers(targetOwner, memberName, queue);
             return;
         }
-        // Check enclosing type (and outer types for @Nested) plus returned bean type (e.g. @Bean(initMethod = ...))
-        var ownerKey = source.ownerKey();
-        while (ownerKey != null) {
+        // Check declaring/enclosing type (and outer types for @Nested) plus returned bean type (e.g. @Bean(initMethod = ...))
+        var ownerKey = isTypeDecl(source.kind()) ? source.key() : source.ownerKey();
+        var seenOwners = new HashSet<String>();
+        while (ownerKey != null && seenOwners.add(ownerKey)) {
             enqueueMatchingMembers(ownerKey, cleaned, queue);
             var ownerEntry = declsByKey.get(ownerKey);
             ownerKey = ownerEntry != null ? ownerEntry.decl().ownerKey() : null;
@@ -560,10 +569,15 @@ public final class Program {
         if (ownerKey == null || memberName.isEmpty()) {
             return;
         }
-        for (var member : declsByOwner.getOrDefault(ownerKey, List.of())) {
-            var md = member.decl();
-            if ((md.kind() == DeclKind.METHOD || md.kind() == DeclKind.FIELD) && md.name().equals(memberName)) {
-                enqueueIfPresent(md.key(), queue);
+        for (var cur : supertypeClosure(ownerKey)) {
+            for (var member : declsByOwner.getOrDefault(cur, List.of())) {
+                var md = member.decl();
+                if ((md.kind() == DeclKind.METHOD || md.kind() == DeclKind.FIELD)
+                        && md.name().equals(memberName)
+                        && declsByKey.containsKey(md.key())) {
+                    rootKeys.add(md.key());
+                    enqueueIfPresent(md.key(), queue);
+                }
             }
         }
     }
@@ -774,13 +788,6 @@ public final class Program {
     public boolean isProductionFile(String path) {
         var fe = filesByPath.get(path);
         return fe == null || isProductionFile(fe);
-    }
-
-    public boolean isProductionDecl(DeclEntry entry) {
-        if (entry.unit().isTest() || !isProductionFile(entry.decl().pos().file())) {
-            return false;
-        }
-        return !entry.decl().isGenerated() && !entry.decl().isSynthetic();
     }
 
     public Set<String> supertypeClosure(String startKey) {

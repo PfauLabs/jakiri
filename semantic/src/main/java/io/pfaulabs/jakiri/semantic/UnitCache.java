@@ -38,7 +38,7 @@ import lombok.RequiredArgsConstructor;
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 8;
+    static final int CACHE_FORMAT_VERSION = 9;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final Path cacheDir; // null when disabled

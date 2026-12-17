@@ -80,9 +80,3 @@ mock_annotations = [
     "org.mockito.Mock",
     "org.mockito.Spy",
 ]
-member_ref_annotations = [
-    "MethodSource",
-    "FieldSource",
-    "EnabledIf",
-    "DisabledIf",
-]
