@@ -16,7 +16,7 @@ import lombok.experimental.UtilityClass;
  * {@code = evidence:}, {@code = fix:}, {@code = legit if:}, notes, and summary hints.
  */
 @UtilityClass
-public final class TextRenderer {
+final class TextRenderer {
     private static final int TAB_WIDTH = 4;
     private static final int MAX_SNIPPET_WIDTH = 120;
 
@@ -30,7 +30,7 @@ public final class TextRenderer {
 
     private record SnippetWindow(String display, int caretOffset, int underlineLen) {}
 
-    public static String render(Finding.Report report, Path projectRoot, boolean color, boolean fromPlugin) {
+    static String render(Finding.Report report, Path projectRoot, boolean color, boolean fromPlugin) {
         var sb = new StringBuilder();
         var fileCache = new TreeMap<String, String[]>();
 

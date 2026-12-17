@@ -21,10 +21,10 @@ import lombok.experimental.UtilityClass;
  * {@code @SuppressWarnings("jakiri:<rule>")} annotations with mandatory reasons.
  */
 @UtilityClass
-public final class Suppressions {
+final class Suppressions {
     private static final String ANNOTATION_PREFIX = "jakiri:";
 
-    public record Result(List<Finding.Item> active, List<Finding.Note> notes, int suppressedCount) {}
+    record Result(List<Finding.Item> active, List<Finding.Note> notes, int suppressedCount) {}
 
     @RequiredArgsConstructor
     private static final class Entry {
@@ -75,7 +75,7 @@ public final class Suppressions {
         }
     }
 
-    public static Result apply(
+    static Result apply(
             Program program,
             Predicate<String> isPathExcluded,
             Set<String> selectedRules,

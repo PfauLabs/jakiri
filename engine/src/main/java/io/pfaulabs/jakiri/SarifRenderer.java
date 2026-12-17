@@ -12,10 +12,10 @@ import lombok.experimental.UtilityClass;
  * Renders SARIF 2.1.0 output with {@code utf16CodeUnits} columns and {@code jakiri/v1} fingerprints.
  */
 @UtilityClass
-public final class SarifRenderer {
+final class SarifRenderer {
     private static final String REPO_URL = "https://github.com/PfauLabs/jakiri";
 
-    public static String render(Finding.Report report) {
+    static String render(Finding.Report report) {
         var ruleIndex = new TreeMap<String, Integer>();
         var rulesArr = buildRulesArray(ruleIndex);
         var resultsArr = Json.arr();

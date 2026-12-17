@@ -362,9 +362,36 @@ final class GradleModelLoaderTest {
         Files.createDirectories(mainFile.getParent());
         Files.writeString(mainFile, """
                 package demo;
+                import demo.util.Labels;
                 public final class Main {
                     private Main() {}
-                    public static void main(String[] args) {}
+                    public static void main(String[] args) {
+                        System.out.println(Labels.format(args.length > 0 ? args[0] : "ok"));
+                    }
+                }
+                """);
+        Files.writeString(dir.resolve("src/main/java/demo/Leftover.java"), """
+                package demo;
+                final class Leftover {
+                    private Leftover() {}
+                    static String dead() { return "dead"; }
+                }
+                """);
+        var labelsFile = dir.resolve("src/main/java/demo/util/Labels.java");
+        Files.createDirectories(labelsFile.getParent());
+        Files.writeString(labelsFile, """
+                package demo.util;
+                public final class Labels {
+                    private Labels() {}
+                    public static String format(String text) {
+                        return trim(text);
+                    }
+                    public static String trim(String text) {
+                        return text.trim();
+                    }
+                    static String shout(String text) {
+                        return text.toUpperCase();
+                    }
                 }
                 """);
 
@@ -387,6 +414,13 @@ final class GradleModelLoaderTest {
                 .findFirst()
                 .orElseThrow();
         assertThat(testUnit.classpath()).isEmpty();
+
+        // Issue #43: Java files under src/main/java must not count as Kotlin references to themselves.
+        var check = EngineRunner.execute(checkRequest(dir, List.of(), List.of()), false, false);
+        assertThat(check.exitCode()).as("stdout: %s\nstderr: %s", check.stdout(), check.stderr()).isEqualTo(1);
+        assertThat(check.stdout())
+                .contains("unwired-code", "demo.Leftover", "demo.util.Labels.shout")
+                .contains("overwide-visibility", "demo.util.Labels.trim");
     }
 
     private static void writeJavaSubproject(
