@@ -41,6 +41,10 @@ final class AstExtractor {
     private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of(
             "submit", "execute", "invokeAll", "invokeAny"
     );
+    private static final Set<String> REFLECTIVE_ANNOTATION_QUERY_METHODS = Set.of(
+            "isAnnotationPresent", "getAnnotation", "getDeclaredAnnotation",
+            "getAnnotationsByType", "getDeclaredAnnotationsByType"
+    );
 
     private final Trees trees;
     private final SourcePositions positions;
@@ -250,7 +254,16 @@ final class AstExtractor {
                 return super.visitMethod(node, p);
             }
             var ownerFq = owner.getQualifiedName().toString();
-            if (ownerFq.isEmpty()) return super.visitMethod(node, p);
+            if (ownerFq.isEmpty()) {
+                var pos = locator.treePos(node);
+                for (var supKey : symbols.collectOverriddenKeys(ee)) {
+                    var hash = supKey.indexOf('#');
+                    if (hash > 0) {
+                        out.references.add(new RefFact(currentDeclKey(), supKey, supKey.substring(0, hash), RefKind.OVERRIDE, pos, null, false));
+                    }
+                }
+                return super.visitMethod(node, p);
+            }
 
             var key = symbols.symbolKey(ee);
             var isCtor = ee.getKind() == ElementKind.CONSTRUCTOR;
@@ -502,6 +515,7 @@ final class AstExtractor {
                 recordPackageDep(ownerFq, pos.line());
             }
             recordCollectionMutationIfApplicable(node, methodName, pos);
+            recordReflectiveAnnotationQueryIfApplicable(node, ee, ownerFq, methodName, pos);
 
             var args = node.getArguments();
             var mockedType = AstWriteAndMockHelper.detectMockedType(ownerFq, methodName, args, getCurrentPath(), trees, symbols);
@@ -541,6 +555,43 @@ final class AstExtractor {
                         SourceLocator.areAllArgsPure(node.getArguments())
                 ));
             }
+        }
+
+        private void recordReflectiveAnnotationQueryIfApplicable(
+                MethodInvocationTree node, ExecutableElement ee, String ownerFq, String methodName, Pos pos) {
+            var args = node.getArguments();
+            if (args.size() != 1 || !REFLECTIVE_ANNOTATION_QUERY_METHODS.contains(methodName)
+                    || !(ee.getEnclosingElement() instanceof TypeElement ownerTe)
+                    || !symbols.isSubtypeOf(ownerTe.asType(), "java.lang.reflect.AnnotatedElement")) return;
+            var annFq = resolveRuntimeAnnotationArgFq(args.get(0));
+            if (annFq == null) return;
+            var recvFq = node.getMethodSelect() instanceof MemberSelectTree ms
+                    ? symbols.erasedTypeName(trees.getTypeMirror(new TreePath(new TreePath(getCurrentPath(), ms), ms.getExpression())))
+                    : "";
+            var kind = "java.lang.Class".equals(recvFq.isEmpty() ? ownerFq : recvFq)
+                    ? RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY : RefKind.REFLECTIVE_ANNOTATION_QUERY;
+            out.references.add(new RefFact(currentDeclKey(), annFq, annFq, kind, pos, null, false));
+        }
+
+        private String resolveRuntimeAnnotationArgFq(ExpressionTree arg) {
+            if (!(trees.getTypeMirror(new TreePath(getCurrentPath(), arg)) instanceof DeclaredType dt)
+                    || !(dt.asElement() instanceof TypeElement clsTe)
+                    || !clsTe.getQualifiedName().contentEquals("java.lang.Class")
+                    || dt.getTypeArguments().size() != 1
+                    || !(dt.getTypeArguments().get(0) instanceof DeclaredType adt)
+                    || !(adt.asElement() instanceof TypeElement annTe)
+                    || annTe.getKind() != ElementKind.ANNOTATION_TYPE) return null;
+            var fq = annTe.getQualifiedName().toString();
+            if (fq.isEmpty()) return null;
+            for (var m : annTe.getAnnotationMirrors()) {
+                if (m.getAnnotationType().asElement() instanceof TypeElement mte
+                        && mte.getQualifiedName().contentEquals("java.lang.annotation.Retention")
+                        && m.getElementValues().values().stream().anyMatch(
+                                v -> v.getValue() instanceof VariableElement ve && ve.getSimpleName().contentEquals("RUNTIME"))) {
+                    return fq;
+                }
+            }
+            return null;
         }
 
         @Override

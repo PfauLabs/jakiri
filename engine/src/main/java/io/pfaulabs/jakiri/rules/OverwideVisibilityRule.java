@@ -14,10 +14,8 @@ import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import lombok.experimental.UtilityClass;
@@ -34,7 +32,6 @@ public final class OverwideVisibilityRule {
         var rule = Rules.require("overwide-visibility");
         var findings = new ArrayList<Finding.Item>();
         var crossPackageTypes = collectTypesExposedCrossPackage(program);
-        var topLevelOwnerCache = new HashMap<String, String>();
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
@@ -56,9 +53,9 @@ public final class OverwideVisibilityRule {
             }
 
             var ownerTop = (d.ownerKey() != null && (isType || crossPkgDerived.isEmpty()))
-                    ? topLevelOwner(program, d.ownerKey(), topLevelOwnerCache)
+                    ? program.topLevelOwner(d.ownerKey())
                     : null;
-            var scope = inspectSamePackageRefs(program, d, isType, ownerTop, topLevelOwnerCache);
+            var scope = inspectSamePackageRefs(program, d, isType, ownerTop);
             if (scope != null) {
                 findings.add(buildFinding(
                         rule, d, scope.allWithinTopLevel() ? "private" : "", scope.firstRef(), scope.refCount()));
@@ -75,8 +72,7 @@ public final class OverwideVisibilityRule {
             Program program,
             DeclFact d,
             boolean isType,
-            String ownerTop,
-            Map<String, String> topLevelOwnerCache
+            String ownerTop
     ) {
         Set<String> subtree = null;
         List<String> targetKeys;
@@ -114,7 +110,7 @@ public final class OverwideVisibilityRule {
                 }
                 refCount++;
                 if (allWithinTopLevel
-                        && (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache)))) {
+                        && (from == null || !ownerTop.equals(program.topLevelOwner(from)))) {
                     allWithinTopLevel = false;
                 }
             }
@@ -258,26 +254,6 @@ public final class OverwideVisibilityRule {
             }
         }
         return false;
-    }
-
-    private static String topLevelOwner(Program program, String declKey, Map<String, String> cache) {
-        var cached = cache.get(declKey);
-        if (cached != null) return cached;
-        var cur = declKey;
-        while (true) {
-            var de = program.declsByKey.get(cur);
-            if (de == null || de.decl().ownerKey() == null) {
-                cache.put(declKey, cur);
-                return cur;
-            }
-            var next = de.decl().ownerKey();
-            var nextCached = cache.get(next);
-            if (nextCached != null) {
-                cache.put(declKey, nextCached);
-                return nextCached;
-            }
-            cur = next;
-        }
     }
 
     /**

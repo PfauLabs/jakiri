@@ -733,7 +733,7 @@ final class JavacOptions {
         ClasspathTraits t = detectTraits(unit, runCaches);
         return new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                unit.externalArtifacts(), t.classpathJarNames(), t.hasLombok(), t.effectiveLanguageLevel(),
+                unit.dependencies(), unit.externalArtifacts(), t.classpathJarNames(), t.hasLombok(), t.effectiveLanguageLevel(),
                 false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
         );

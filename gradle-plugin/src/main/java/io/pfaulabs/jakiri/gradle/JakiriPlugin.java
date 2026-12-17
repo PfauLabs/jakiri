@@ -63,13 +63,27 @@ public final class JakiriPlugin implements Plugin<Settings> {
                         new File(gradle.getGradleUserHomeDir(), "jakiri/" + version).getAbsolutePath()
                 )
         ).get();
-        gradle.apply(spec -> spec.from(new File(runtimeDir, "jakiri-model.init.gradle")));
 
         gradle.settingsEvaluated(evaluated -> {
             var modelTasks = new ArrayList<String>();
             collectModelTasks(evaluated.getRootProject(), modelTasks);
             var config = extension.toApiConfiguration();
             var maxHeapSize = extension.getMaxHeapSize().getOrNull();
+            if (config != null && !config.exclude().isEmpty()) {
+                var excluded = new TreeSet<String>();
+                addCsvEntries(gradle.getStartParameter().getProjectProperties().get("jakiriExcluded"), excluded);
+                if (extra.has("jakiriExcluded")) {
+                    var existing = extra.get("jakiriExcluded");
+                    addCsvEntries(existing != null ? existing.toString() : null, excluded);
+                }
+                for (var ex : config.exclude()) {
+                    addCsvEntries(ex, excluded);
+                }
+                if (!excluded.isEmpty()) {
+                    extra.set("jakiriExcluded", String.join(",", excluded));
+                }
+            }
+            gradle.apply(spec -> spec.from(new File(runtimeDir, "jakiri-model.init.gradle")));
             gradle.getLifecycle().beforeProject(new AddTasks(
                     buildRoot.getAbsolutePath(),
                     modelDir.getAbsolutePath(),
@@ -79,6 +93,18 @@ public final class JakiriPlugin implements Plugin<Settings> {
                     maxHeapSize
             ));
         });
+    }
+
+    private static void addCsvEntries(String raw, TreeSet<String> out) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        for (var part : raw.split(",")) {
+            var trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                out.add(trimmed);
+            }
+        }
     }
 
     private static void collectModelTasks(ProjectDescriptor descriptor, List<String> out) {

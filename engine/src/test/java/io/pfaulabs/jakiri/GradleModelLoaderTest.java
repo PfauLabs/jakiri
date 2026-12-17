@@ -2,11 +2,15 @@ package io.pfaulabs.jakiri;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.pfaulabs.jakiri.api.Fixing;
+import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -124,5 +128,190 @@ final class GradleModelLoaderTest {
         GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp);
 
         assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
+    }
+
+    @Test
+    void skipsUnresolvableTestClasspathForEmptyTestSourceSetAndSupportsExclude(@TempDir Path dir) throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "issue39"
+                include(":app", ":extra")
+                """);
+
+        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
+                package app;
+                public class Main {
+                    public static void main(String[] args) {}
+                }
+                """);
+        writeJavaSubproject(dir, "extra", "java", """
+                dependencies {
+                    testImplementation("com.fasterxml.jackson.core:jackson-core")
+                }
+                """, "extra/Helper.java", """
+                package extra;
+                public class Helper {
+                    public static void main(String[] args) {}
+                }
+                """);
+
+        // Without --exclude: :extra has no test sources, so :extra:testCompileClasspath is never resolved
+        var model = GradleModelLoader.loadFromGradle(dir, Set.of());
+        assertThat(model.units()).extracting(u -> u.unitId())
+                .contains(":app/main", ":extra/main", ":extra/test");
+        var extraTest = model.units().stream()
+                .filter(u -> u.unitId().equals(":extra/test"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(extraTest.classpath()).isEmpty();
+
+        var checkAll = EngineRunner.execute(checkRequest(dir, List.of()), false, false);
+        assertThat(checkAll.exitCode()).as("stderr: %s", checkAll.stderr()).isZero();
+    }
+
+    @Test
+    void excludeSkipsModuleWithUnresolvableCompileClasspathAndPreservesUsedByExcluded(@TempDir Path dir)
+            throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "issue39-broken-excluded"
+                include(":app", ":core", ":extra")
+                """);
+
+        writeJavaSubproject(dir, "core", "`java-library`", "", "core/Shared.java", """
+                package core;
+                public class Shared {
+                    public static String greet() { return "hi"; }
+                }
+                """);
+        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
+                package app;
+                public class Main {
+                    public static void main(String[] args) {}
+                }
+                """);
+        writeJavaSubproject(dir, "extra", "java", """
+                dependencies {
+                    implementation(project(":core"))
+                    implementation("com.fasterxml.jackson.core:jackson-core")
+                }
+                """, "extra/Broken.java", """
+                package extra;
+                public class Broken {}
+                """);
+
+        // Sanity check: without --exclude, :extra's broken compileClasspath fails model extraction
+        assertThatThrownBy(() -> GradleModelLoader.loadFromGradle(dir, Set.of()))
+                .isInstanceOf(ToolError.class)
+                .hasMessageContaining("Gradle model task failed");
+
+        // With --exclude :extra: :extra's configurations are never resolved, and :core stays marked usedByExcluded
+        var model = GradleModelLoader.loadFromGradle(dir, Set.of(":extra"));
+        assertThat(model.units()).extracting(u -> u.projectPath()).containsOnly(":app", ":core");
+        assertThat(model.usedByExcluded()).containsExactly(":core");
+
+        var checkExcluded = EngineRunner.execute(checkRequest(dir, List.of(":extra")), false, false);
+        assertThat(checkExcluded.exitCode()).as("stderr: %s", checkExcluded.stderr()).isZero();
+    }
+
+    @Test
+    void generatedSourcesInPreviouslyEmptySourceSetStillResolveClasspath(@TempDir Path dir) throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "issue39-codegen"
+                include(":lib", ":app")
+                """);
+
+        writeJavaSubproject(dir, "lib", "`java-library`", "", "lib/Lib.java", """
+                package lib;
+                public class Lib {
+                    public static String value() { return "ok"; }
+                }
+                """);
+        writeJavaSubproject(dir, "app", "java", """
+                dependencies {
+                    implementation(project(":lib"))
+                }
+                val genOut = layout.buildDirectory.dir("generated/sources/demo/java")
+                val genSources = tasks.register("genSources") {
+                    outputs.dir(genOut)
+                    doLast {
+                        val f = genOut.get().file("app/GeneratedMain.java").asFile
+                        f.parentFile.mkdirs()
+                        f.writeText("package app; public class GeneratedMain { public static void main(String[] args) { System.out.println(lib.Lib.value()); } }\\n")
+                    }
+                }
+                sourceSets.named("main") {
+                    java.srcDir(genSources)
+                }
+                """, null, null);
+
+        var model = GradleModelLoader.loadFromGradle(dir, Set.of());
+        var appMain = model.units().stream()
+                .filter(u -> u.unitId().equals(":app/main"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(appMain.dependencies()).contains(":lib/main");
+        assertThat(appMain.generatedDirs()).isNotEmpty();
+
+        var check = EngineRunner.execute(checkRequest(dir, List.of()), false, false);
+        assertThat(check.exitCode()).as("stderr: %s", check.stderr()).isZero();
+    }
+
+    private static void writeJavaSubproject(
+            Path root,
+            String name,
+            String plugin,
+            String extraBuildKts,
+            String relJavaPath,
+            String javaSource
+    ) throws IOException {
+        var sub = root.resolve(name);
+        Files.createDirectories(sub);
+        Files.writeString(sub.resolve("build.gradle.kts"), """
+                plugins {
+                    %s
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                %s
+                """.formatted(plugin, extraBuildKts));
+        if (relJavaPath != null && javaSource != null) {
+            var javaFile = sub.resolve("src/main/java").resolve(relJavaPath);
+            Files.createDirectories(javaFile.getParent());
+            Files.writeString(javaFile, javaSource);
+        }
+    }
+
+    private static Request checkRequest(Path projectRoot, List<String> exclude) {
+        return new Request(
+                projectRoot.toString(),
+                null,
+                "text",
+                null,
+                List.of(),
+                List.of("unwired-code"),
+                List.of(),
+                exclude,
+                null,
+                null,
+                null,
+                new Fixing(false, false, false)
+        );
+    }
+
+    private static void copyGradleWrapper(Path targetDir) throws IOException {
+        var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
+        for (var rel : List.of("gradlew", "gradlew.bat",
+                "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties")) {
+            var src = repoRoot.resolve(rel);
+            var dst = targetDir.resolve(rel);
+            Files.createDirectories(dst.getParent());
+            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
+            if (rel.equals("gradlew")) {
+                dst.toFile().setExecutable(true);
+            }
+        }
     }
 }

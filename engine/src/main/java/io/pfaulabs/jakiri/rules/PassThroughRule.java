@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -60,7 +61,8 @@ public final class PassThroughRule {
         var d = entry.decl();
         if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()
                 || !program.isLive(d.key()) || program.isExternalApi(entry)
-                || program.hasFrameworkBindingAnnotation(d)) {
+                || program.hasFrameworkBindingAnnotation(d)
+                || !program.overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()) {
             return false;
         }
         var targetKey = d.body().passThroughTargetKey();

@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import static io.pfaulabs.jakiri.TestModels.lombokJar;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
@@ -51,14 +52,6 @@ final class RecordAndLombokRulesTest {
                 }
             }
             """;
-
-    private static Path lombokJar() {
-        var raw = System.getProperty("jakiri.lombokJar");
-        assertThat(raw).as("jakiri.lombokJar system property").isNotBlank();
-        var p = Path.of(raw);
-        assertThat(p).isRegularFile();
-        return p;
-    }
 
     private static Finding.Report analyze(
             Path dir,

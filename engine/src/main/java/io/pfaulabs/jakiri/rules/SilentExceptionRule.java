@@ -68,6 +68,9 @@ public final class SilentExceptionRule {
                     null
             );
         }
+        if (c.restoresInterrupt()) {
+            return null;
+        }
         if (isExplicitlyIgnored(c)) {
             return null;
         }
@@ -119,9 +122,10 @@ public final class SilentExceptionRule {
     }
 
     private static boolean isExplicitlyIgnored(CatchFact c) {
-        // Respect explicit `ignored` / `ignore` / `_` naming ONLY when not InterruptedException
+        // Respect explicit `ignored` / `ignore` / `_` (and Java 22+ unnamed catch variable) ONLY when not InterruptedException
+        var name = c.varName();
         return !c.isInterruptedException()
-                && (c.varName().equals("ignored") || c.varName().equals("ignore") || c.varName().equals("_"));
+                && (name.equals("ignored") || name.equals("ignore") || name.equals("_"));
     }
 
     private static Finding.Item logSwallowFinding(

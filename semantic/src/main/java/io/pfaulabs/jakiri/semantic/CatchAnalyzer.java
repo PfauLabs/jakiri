@@ -12,7 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.PackageElement;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
@@ -66,7 +70,11 @@ final class CatchAnalyzer {
             if (param == null || block == null) {
                 continue;
             }
-            new CatchMessageMatchScanner(param.getName().toString(), locator, pending)
+            var catchVar = param.getName().toString();
+            if (catchVar.isEmpty() || catchVar.equals("_")) {
+                continue;
+            }
+            new CatchMessageMatchScanner(catchVar, locator, pending)
                     .scan(new TreePath(new TreePath(tryPath, ct), block), null);
         }
         if (pending.isEmpty()) {
@@ -221,9 +229,10 @@ final class CatchAnalyzer {
         if (param == null || block == null) {
             return null;
         }
-        var varName = param.getName().toString();
+        var rawVarName = param.getName().toString();
+        var varName = rawVarName.isEmpty() ? "_" : rawVarName;
         var caught = resolveCaughtTypes(param, catchPath);
-        var state = new CatchBlockState(varName, block, catchPath, caught.allUnchecked(), locator);
+        var state = new CatchBlockState(varName, rawVarName.isEmpty(), block, catchPath, caught.allUnchecked(), locator);
         for (var st : block.getStatements()) {
             state.inspect(st);
         }
@@ -257,6 +266,7 @@ final class CatchAnalyzer {
 
     private final class CatchBlockState {
         private final String varName;
+        private final boolean unnamedVar;
         private final BlockTree block;
         private final TreePath catchPath;
         private final boolean allUnchecked;
@@ -264,6 +274,7 @@ final class CatchAnalyzer {
         private final boolean isEmpty;
         private final boolean emptyHasIntentComment;
         private final Set<String> causeVars = new TreeSet<>();
+        private final Set<String> pureLocalVars = new TreeSet<>();
 
         private boolean restoresInterrupt;
         private boolean rethrows;
@@ -281,12 +292,14 @@ final class CatchAnalyzer {
 
         CatchBlockState(
                 String varName,
+                boolean unnamedVar,
                 BlockTree block,
                 TreePath catchPath,
                 boolean allUnchecked,
                 SourceLocator locator
         ) {
             this.varName = varName;
+            this.unnamedVar = unnamedVar;
             this.block = block;
             this.catchPath = catchPath;
             this.allUnchecked = allUnchecked;
@@ -294,20 +307,42 @@ final class CatchAnalyzer {
             this.isEmpty = block.getStatements().isEmpty();
             this.onlyLogs = !this.isEmpty;
             this.emptyHasIntentComment = this.isEmpty && hasNonTodoComment(block, locator);
-            this.causeVars.add(varName);
+            if (!unnamedVar) {
+                this.causeVars.add(varName);
+            }
         }
 
         void inspect(StatementTree st) {
-            if (st instanceof VariableTree vt && vt.getInitializer() != null
-                    && CatchAstMatchers.referencesIdent(vt.getInitializer(), varName)) {
-                causeVars.add(vt.getName().toString());
-            }
             switch (st) {
+                case VariableTree vt -> {
+                    onlyLogs = false;
+                    recordLocalVariable(vt);
+                }
                 case ThrowTree tt -> inspectThrow(tt, new TreePath(new TreePath(catchPath, block), tt));
                 case ReturnTree rt -> inspectReturn(rt);
-                case ExpressionStatementTree est -> inspectExpressionStatement(est);
+                case ExpressionStatementTree est -> inspectExpressionStatement(
+                        est, new TreePath(new TreePath(catchPath, block), est)
+                );
                 default -> inspectNestedStatement(st);
             }
+        }
+
+        private void recordLocalVariable(VariableTree vt) {
+            var init = vt.getInitializer();
+            var localName = vt.getName().toString();
+            if (init == null || localName.isEmpty()) {
+                return;
+            }
+            if (referencesCaughtVar(init)) {
+                causeVars.add(localName);
+            }
+            if (CatchAstMatchers.isPureLocalInitializer(init)) {
+                pureLocalVars.add(localName);
+            }
+        }
+
+        private boolean referencesCaughtVar(Tree tree) {
+            return !unnamedVar && CatchAstMatchers.referencesIdent(tree, varName);
         }
 
         private void inspectThrow(ThrowTree tt, TreePath throwPath) {
@@ -319,12 +354,13 @@ final class CatchAnalyzer {
             }
             var thrownPath = new TreePath(throwPath, expr);
             var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
-            if (!passesVar && !nc.getArguments().isEmpty() && !CatchAstMatchers.containsInitCause(block, varName)) {
+            if (!passesVar && !nc.getArguments().isEmpty()
+                    && (unnamedVar || !CatchAstMatchers.containsInitCause(block, varName))) {
                 var thrownTm = trees.getTypeMirror(thrownPath);
                 if (symbols.hasThrowableCauseConstructor(thrownTm)) {
                     erasedThrowPos = locator.treePos(tt);
                     erasedThrownType = symbols.erasedTypeName(thrownTm);
-                    erasedUsesMessage = CatchAstMatchers.argsUseExceptionText(nc.getArguments(), varName);
+                    erasedUsesMessage = !unnamedVar && CatchAstMatchers.argsUseExceptionText(nc.getArguments(), varName);
                 }
             } else if (passesVar && allUnchecked && nc.getArguments().size() == 1
                     && nc.getArguments().get(0) instanceof IdentifierTree) {
@@ -345,7 +381,7 @@ final class CatchAnalyzer {
             }
         }
 
-        private void inspectExpressionStatement(ExpressionStatementTree est) {
+        private void inspectExpressionStatement(ExpressionStatementTree est, TreePath estPath) {
             var expr = est.getExpression();
             if (CatchAstMatchers.isThreadInterruptCall(expr)) {
                 restoresInterrupt = true;
@@ -359,10 +395,99 @@ final class CatchAnalyzer {
                 }
             } else {
                 onlyLogs = false;
-                if (CatchAstMatchers.referencesIdent(expr, varName)) {
+                if (isObservableErrorHandlingExpr(expr, new TreePath(estPath, expr))) {
                     hasErrorHandlerCall = true;
                 }
             }
+        }
+
+        private boolean isObservableErrorHandlingExpr(ExpressionTree expr, TreePath exprPath) {
+            if (expr instanceof MethodInvocationTree mi) {
+                return isObservableMethodCall(mi, exprPath);
+            }
+            return referencesCaughtVar(expr);
+        }
+
+        private boolean isObservableMethodCall(MethodInvocationTree mi, TreePath miPath) {
+            var methodSelect = mi.getMethodSelect();
+            var methodName = switch (methodSelect) {
+                case MemberSelectTree ms -> ms.getIdentifier().toString();
+                case IdentifierTree id -> id.getName().toString();
+                default -> "";
+            };
+            if (CatchAstMatchers.isAlwaysPureMethodName(methodName)) {
+                return false;
+            }
+            if (trees.getElement(miPath) instanceof ExecutableElement ee
+                    && ee.getEnclosingElement() instanceof TypeElement owner) {
+                if (CatchAstMatchers.isPureJdkMethod(owner.getQualifiedName().toString(), methodName)) {
+                    return false;
+                }
+            } else if (CatchAstMatchers.isPureStaticFactoryCall(mi)) {
+                return false;
+            }
+            if (methodSelect instanceof IdentifierTree) {
+                return true;
+            }
+            if (!(methodSelect instanceof MemberSelectTree ms)) {
+                return false;
+            }
+            return hasObservableReceiver(ms.getExpression(), new TreePath(new TreePath(miPath, ms), ms.getExpression()));
+        }
+
+        private boolean hasObservableReceiver(ExpressionTree cur, TreePath curPath) {
+            while (true) {
+                if (cur instanceof ParenthesizedTree pt) {
+                    cur = pt.getExpression();
+                    curPath = new TreePath(curPath, cur);
+                } else if (cur instanceof MethodInvocationTree innerMi) {
+                    var innerSel = innerMi.getMethodSelect();
+                    if (innerSel instanceof IdentifierTree) {
+                        return true;
+                    }
+                    if (innerSel instanceof MemberSelectTree innerMs) {
+                        cur = innerMs.getExpression();
+                        curPath = new TreePath(new TreePath(curPath, innerMs), cur);
+                    } else {
+                        return false;
+                    }
+                } else if (cur instanceof MemberSelectTree innerMs) {
+                    if (trees.getElement(curPath) instanceof TypeElement) {
+                        return true;
+                    }
+                    cur = innerMs.getExpression();
+                    curPath = new TreePath(curPath, cur);
+                } else {
+                    break;
+                }
+            }
+            if (cur instanceof IdentifierTree id) {
+                var name = id.getName().toString();
+                if (name.equals("this") || name.equals("super")) {
+                    return true;
+                }
+                if (!unnamedVar && name.equals(varName)) {
+                    return false;
+                }
+                var el = trees.getElement(curPath);
+                if (el instanceof TypeElement || el instanceof PackageElement) {
+                    return true;
+                }
+                if (el instanceof VariableElement ve) {
+                    if (ve.getKind() == ElementKind.EXCEPTION_PARAMETER) {
+                        return false;
+                    }
+                    if (ve.getKind() == ElementKind.LOCAL_VARIABLE) {
+                        return !pureLocalVars.contains(name);
+                    }
+                    return true;
+                }
+                return !pureLocalVars.contains(name);
+            }
+            if (cur instanceof NewClassTree nc) {
+                return !CatchAstMatchers.isPureLocalNewClass(nc);
+            }
+            return cur instanceof ArrayAccessTree;
         }
 
         private void inspectNestedStatement(StatementTree st) {
@@ -403,11 +528,32 @@ final class CatchAnalyzer {
 
                 @Override
                 public Void visitVariable(VariableTree vt, Void p) {
-                    if (nestedScopeDepth == 0 && vt.getInitializer() != null
-                            && CatchAstMatchers.referencesIdent(vt.getInitializer(), varName)) {
-                        causeVars.add(vt.getName().toString());
+                    if (nestedScopeDepth == 0) {
+                        recordLocalVariable(vt);
                     }
                     return super.visitVariable(vt, p);
+                }
+
+                @Override
+                public Void visitExpressionStatement(ExpressionStatementTree node, Void p) {
+                    var expr = node.getExpression();
+                    if (CatchAstMatchers.isConsolePrintCall(expr)) {
+                        printsToConsole = true;
+                        return null;
+                    }
+                    if (nestedScopeDepth == 0 && !hasErrorHandlerCall) {
+                        if (CatchAstMatchers.isStructuredLogCall(expr)) {
+                            hasLoggingCall = true;
+                            if (CatchAstMatchers.passesExceptionObjectToCall(expr, causeVars)) {
+                                logsExceptionObject = true;
+                            }
+                            return super.visitExpressionStatement(node, p);
+                        }
+                        if (isObservableErrorHandlingExpr(expr, new TreePath(getCurrentPath(), expr))) {
+                            hasErrorHandlerCall = true;
+                        }
+                    }
+                    return super.visitExpressionStatement(node, p);
                 }
 
                 @Override
@@ -430,7 +576,7 @@ final class CatchAnalyzer {
 
                 @Override
                 public Void visitIdentifier(IdentifierTree node, Void p) {
-                    if (!hasErrorHandlerCall && node.getName().contentEquals(varName)) {
+                    if (!unnamedVar && !hasErrorHandlerCall && node.getName().contentEquals(varName)) {
                         hasErrorHandlerCall = true;
                     }
                     return null;

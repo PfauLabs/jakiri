@@ -199,6 +199,85 @@ final class JakiriPluginFunctionalTest {
         assertThat(result.getOutput()).contains("jakiri: no findings");
     }
 
+    @Test
+    void emptyTestSourceSetAndExcludedBrokenModuleWorkWithConfigurationCacheAndIsolatedProjects(@TempDir Path projectDir)
+            throws IOException {
+        Files.writeString(projectDir.resolve("settings.gradle.kts"), """
+                plugins {
+                    id("io.pfaulabs.jakiri")
+                }
+                rootProject.name = "issue39-plugin"
+                include(":app", ":extra", ":excluded")
+                jakiri {
+                    only.set(listOf("unwired-code"))
+                    exclude.add(":excluded")
+                }
+                """);
+
+        var appDir = projectDir.resolve("app");
+        Files.createDirectories(appDir.resolve("src/main/java/app"));
+        Files.writeString(appDir.resolve("build.gradle.kts"), """
+                plugins {
+                    java
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                """);
+        Files.writeString(appDir.resolve("src/main/java/app/Main.java"), """
+                package app;
+                public class Main {
+                    public static void main(String[] args) {}
+                }
+                """);
+
+        var extraDir = projectDir.resolve("extra");
+        Files.createDirectories(extraDir.resolve("src/main/java/extra"));
+        Files.writeString(extraDir.resolve("build.gradle.kts"), """
+                plugins {
+                    java
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                dependencies {
+                    testImplementation("com.fasterxml.jackson.core:jackson-core")
+                }
+                """);
+        Files.writeString(extraDir.resolve("src/main/java/extra/Extra.java"), """
+                package extra;
+                public class Extra {
+                    public static void main(String[] args) {}
+                }
+                """);
+
+        var excludedDir = projectDir.resolve("excluded");
+        Files.createDirectories(excludedDir.resolve("src/main/java/excluded"));
+        Files.writeString(excludedDir.resolve("build.gradle.kts"), """
+                plugins {
+                    java
+                }
+                java {
+                    toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }
+                }
+                dependencies {
+                    implementation("com.fasterxml.jackson.core:jackson-core")
+                }
+                """);
+        Files.writeString(excludedDir.resolve("src/main/java/excluded/Broken.java"), """
+                package excluded;
+                public class Broken {}
+                """);
+
+        var run1 = runner(projectDir, CHECK_ARGS).build();
+        assertThat(run1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(run1.getOutput()).contains("jakiri: no findings");
+
+        var run2 = runner(projectDir, CHECK_ARGS).build();
+        assertThat(run2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+        assertThat(run2.getOutput()).contains("Reusing configuration cache");
+    }
+
     private static GradleRunner runner(Path projectDir, String... args) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

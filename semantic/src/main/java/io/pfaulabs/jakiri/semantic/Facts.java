@@ -74,6 +74,7 @@ public final class Facts {
             String sourceSet,
             boolean isTest,
             boolean isLibrary,
+            List<String> dependencies,
             List<String> externalArtifacts,
             List<String> classpathJarNames,
             boolean hasLombok,
@@ -94,6 +95,7 @@ public final class Facts {
             List<ClassStructureFact> classStructures
     ) {
         public UnitFacts {
+            dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
             externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
             classpathJarNames = classpathJarNames == null ? List.of() : List.copyOf(classpathJarNames);
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
@@ -307,7 +309,10 @@ public final class Facts {
         ANNOTATION,
         SUPER,
         ANONYMOUS_IMPL,
-        CLASS_LITERAL
+        CLASS_LITERAL,
+        OVERRIDE,
+        REFLECTIVE_ANNOTATION_QUERY,
+        REFLECTIVE_TYPE_ANNOTATION_QUERY
     }
 
     public record RefFact(
@@ -362,6 +367,7 @@ public final class Facts {
     ) {
         public CatchFact {
             caughtTypes = List.copyOf(caughtTypes);
+            varName = (varName == null || varName.isEmpty()) ? "_" : varName;
         }
     }
 

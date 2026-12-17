@@ -682,7 +682,7 @@ final class JavacBatchRunner {
         var traits = JavacOptions.detectTraits(unit, req.runCaches());
         var uf = new UnitFacts(
                 unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                unit.externalArtifacts(), traits.classpathJarNames(),
+                unit.dependencies(), unit.externalArtifacts(), traits.classpathJarNames(),
                 traits.hasLombok(), traits.effectiveLanguageLevel(),
                 collector.hasModuleInfo, collector.jpmsExportedPackages, collector.jpmsServiceProviders,
                 collector.files, collector.declarations, collector.references, collector.calls,
