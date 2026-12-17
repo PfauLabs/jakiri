@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-17
+
 ### Changed
 
 - Speed up `jakiri fix` by 10x–50x on large codebases with compilation-breaking candidates via error-guided suspect peeling (identifying broken candidates directly from `javac` diagnostics before falling back to binary search), incremental `Session` bytecode checkpointing across modules (`diagnoseAndCommit`), and skipping redundant retry passes for candidates not unblocked by later kept edits.
