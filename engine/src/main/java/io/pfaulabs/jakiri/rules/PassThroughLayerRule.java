@@ -43,6 +43,7 @@ public final class PassThroughLayerRule {
                 || !d.supertypes().isEmpty()
                 || program.hasFrameworkBindingAnnotation(d)
                 || program.hasMatchingAnnotation(d, program.models.roots().instantiatedAnnotations())
+                || program.hasMatchingAnnotation(d, program.models.reflection().proxyTypeAnnotations())
                 || !program.customAnnotations(d).isEmpty()) {
             return null;
         }

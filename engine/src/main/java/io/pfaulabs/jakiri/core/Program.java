@@ -203,13 +203,7 @@ public final class Program {
             "io.opentelemetry.instrumentation.annotations.*",
             "org.springframework.transaction.annotation.*",
             "org.springframework.cache.annotation.*",
-            "org.springframework.security.access.*",
-            "org.springframework.scheduling.annotation.Async",
-            "org.springframework.validation.annotation.Validated",
-            "jakarta.transaction.Transactional",
-            "javax.transaction.Transactional",
-            "jakarta.annotation.security.RolesAllowed",
-            "javax.annotation.security.RolesAllowed"
+            "org.springframework.security.access.*"
     ));
 
     private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
@@ -267,6 +261,7 @@ public final class Program {
         }
         var entryAnnotations = models.roots().entryAnnotations();
         var instantiatedAnnotations = models.roots().instantiatedAnnotations();
+        var proxyAnnotations = models.reflection().proxyTypeAnnotations();
         var found = new TreeSet<String>();
         for (var a : d.annotations()) {
             var fq = a.fqName();
@@ -274,7 +269,8 @@ public final class Program {
                     && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
                     && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))
                     && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))
-                    && (instantiatedAnnotations.isEmpty() || !annotationMatchesAny(a, instantiatedAnnotations))) {
+                    && (instantiatedAnnotations.isEmpty() || !annotationMatchesAny(a, instantiatedAnnotations))
+                    && (proxyAnnotations.isEmpty() || !annotationMatchesAny(a, proxyAnnotations))) {
                 found.add(fq);
             }
         }
@@ -489,12 +485,7 @@ public final class Program {
             // Follow reflective member & expression references declared in annotation attributes
             if (!d.annotations().isEmpty()) {
                 AnnotationRefResolver.enqueueMemberRefs(this, d, queue);
-                if (!models.roots().exprRefAttributes().isEmpty()) {
-                    if (beanTargetsByName == null) {
-                        beanTargetsByName = AnnotationRefResolver.buildBeanTargetsByName(this);
-                    }
-                    AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
-                }
+                beanTargetsByName = AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
             }
         }
     }

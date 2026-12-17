@@ -100,58 +100,29 @@ final class UnwiredRoots {
                 || d.isGenerated()) {
             roots.add(d.key());
             if (!u.isTest() && Program.isTypeDecl(d.kind())) {
-                if (namedRootClasses.contains(d.fqName())
-                        || hasFrameworkRootAnnotation(program, u, d)
-                        || implementsFrameworkEntrySupertype(program, d)) {
-                    rootTypeAndPublicMembers(program, d.key(), roots);
-                } else if (hasFrameworkInstantiatedAnnotation(program, u, d)) {
-                    rootTypeAndConstructors(program, d.key(), roots);
-                }
+                rootFrameworkType(program, u, d, namedRootClasses, roots);
             }
             return;
         }
 
-        // 4. Named by mainClass, AndroidManifest, META-INF/services, resources, string literals, JPMS provides
-        if (Program.isTypeDecl(d.kind()) && namedRootClasses.contains(d.fqName())) {
-            rootTypeAndPublicMembers(program, d.key(), roots);
-            return;
-        }
-
-        // 5. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
+        // 4. Cross-language references (compiled Kotlin/Groovy/Scala bytecode and source identifiers)
         if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
                 || ext.bytecodeMethods().contains(d.key())
                 || ext.bytecodeFields().contains(d.key())
                 || (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name()))) {
             roots.add(d.key());
             if (Program.isTypeDecl(d.kind())) {
-                if (hasFrameworkRootAnnotation(program, u, d)
-                        || implementsFrameworkEntrySupertype(program, d)) {
-                    rootTypeAndPublicMembers(program, d.key(), roots);
-                } else if (hasFrameworkInstantiatedAnnotation(program, u, d)) {
-                    rootTypeAndConstructors(program, d.key(), roots);
-                }
+                rootFrameworkType(program, u, d, namedRootClasses, roots);
             }
             return;
         }
 
-        // 6. Framework entry annotations (controllers, configs, endpoints, entities, listeners, etc.)
+        // 5-7: named root classes, framework entry/instantiated annotations, and entry supertypes
+        if (Program.isTypeDecl(d.kind()) && rootFrameworkType(program, u, d, namedRootClasses, roots)) {
+            return;
+        }
         if (hasFrameworkRootAnnotation(program, u, d)) {
             roots.add(d.key());
-            if (Program.isTypeDecl(d.kind())) {
-                rootTypeAndPublicMembers(program, d.key(), roots);
-            }
-            return;
-        }
-
-        // 7. Classes implementing ServiceLoader/Gradle Plugin/Servlet/Spring interfaces from external libs
-        if (Program.isTypeDecl(d.kind()) && implementsFrameworkEntrySupertype(program, d)) {
-            rootTypeAndPublicMembers(program, d.key(), roots);
-            return;
-        }
-
-        // 7b. DI-instantiated component annotations (type + constructors live; unreferenced plain methods stay checkable)
-        if (Program.isTypeDecl(d.kind()) && hasFrameworkInstantiatedAnnotation(program, u, d)) {
-            rootTypeAndConstructors(program, d.key(), roots);
             return;
         }
 
@@ -160,6 +131,22 @@ final class UnwiredRoots {
                 || isCacheLinePaddingField(d, paddingOwnerKeys)) {
             roots.add(d.key());
         }
+    }
+
+    private static boolean rootFrameworkType(
+            Program program, UnitFacts u, DeclFact d, Set<String> namedRootClasses, Set<String> roots
+    ) {
+        if (namedRootClasses.contains(d.fqName())
+                || hasFrameworkRootAnnotation(program, u, d)
+                || implementsFrameworkEntrySupertype(program, d)) {
+            rootTypeAndPublicMembers(program, d.key(), roots);
+            return true;
+        }
+        if (hasFrameworkInstantiatedAnnotation(program, u, d)) {
+            rootTypeAndConstructors(program, d.key(), roots);
+            return true;
+        }
+        return false;
     }
 
     static boolean isPublishedApi(Program program, DeclEntry entry) {

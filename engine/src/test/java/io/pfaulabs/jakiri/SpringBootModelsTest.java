@@ -524,23 +524,12 @@ final class SpringBootModelsTest {
                     }
                 }
                 """);
-        for (var e : files.entrySet()) {
-            var p = src.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
+        writeSources(src, files);
 
         // Simulate Jackson on the classpath (reflective_serializer = true)
-        var unit = new UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(),
-                List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"),
-                21, "21", "21", "UTF-8", List.of()
+        var report = analyzeWithArtifacts(
+                dir, src, List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), "write-only-state"
         );
-        var model = new BuildModel(dir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("write-only-state"), null, Map.of(), Set.of())
-                .report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -573,43 +562,41 @@ final class SpringBootModelsTest {
                     public static void main(String[] args) {}
                 }
                 """);
-        for (var e : files.entrySet()) {
-            var p = src.resolve(e.getKey());
-            Files.createDirectories(p.getParent());
-            Files.writeString(p, e.getValue());
-        }
+        writeSources(src, files);
 
         // Without Dagger/Guice: @Singleton type is rooted, only its deadMethod() is flagged
-        var micronautUnit = new UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var micronautReport = Analyzer.analyze(
-                new BuildModel(dir, List.of(micronautUnit), Set.of(), List.of("demo.App"), List.of()),
-                Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()
-        ).report();
+        var micronautReport = analyzeWithArtifacts(dir, src, List.of(), "unwired-code");
         assertThat(micronautReport.findings())
                 .extracting(Finding.Item::key)
                 .containsExactly("demo.DeadSingleton#deadMethod()");
 
         // With Dagger on classpath: @Singleton is NOT a root -> whole DeadSingleton class is flagged
-        var daggerUnit = new UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(),
-                List.of("com.google.dagger:dagger:2.51"),
-                21, "21", "21", "UTF-8", List.of()
-        );
-        var daggerReport = Analyzer.analyze(
-                new BuildModel(dir, List.of(daggerUnit), Set.of(), List.of("demo.App"), List.of()),
-                Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()
-        ).report();
+        var daggerReport = analyzeWithArtifacts(dir, src, List.of("com.google.dagger:dagger:2.51"), "unwired-code");
         assertThat(daggerReport.findings())
                 .filteredOn(f -> f.key().startsWith("demo."))
                 .extracting(Finding.Item::key)
                 .containsExactly("demo.DeadSingleton");
+    }
+
+    private static void writeSources(Path src, Map<String, String> files) throws IOException {
+        for (var e : files.entrySet()) {
+            var p = src.resolve(e.getKey());
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, e.getValue());
+        }
+    }
+
+    private static Finding.Report analyzeWithArtifacts(
+            Path dir, Path src, List<String> externalArtifacts, String rule
+    ) {
+        var unit = new UnitModel(
+                ":/main", ":", "main", false, false,
+                List.of(src), List.of(), List.of(), List.of(), List.of(),
+                List.of(), List.of(), List.of(), externalArtifacts,
+                21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(dir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
+        return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
     }
 
     private static void addSpringCoreStubs(Map<String, String> files) {
