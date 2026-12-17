@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
 
 - Declarative `[models.roots] instantiated_annotations` (separating DI-instantiated beans like Spring `@Service`/`@Component`/`@Repository` and Jakarta `@Singleton`/`@ApplicationScoped` from full-member `entry_annotations`, so dead `public` methods, overwide visibility, and write-only fields inside DI beans are now caught while keeping types, constructors, `@Override`, and framework-annotated members live), `[models.roots] expr_ref_attributes` (resolving SpEL `@bean.member(...)`, `#root.target.*`/`#this.*`, and `T(pkg.Type).*` references in `@PreAuthorize`/`@PostAuthorize`/`@Cacheable`/`@EventListener`/`@Value`/`@Scheduled`), and `[models.reflection] proxy_type_annotations` (protecting `public` methods on class-level `@Transactional`/`@Validated`/`@CacheConfig`/`@Secured` beans from `overwide-visibility`).
