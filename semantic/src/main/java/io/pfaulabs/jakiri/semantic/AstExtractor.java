@@ -259,7 +259,7 @@ final class AstExtractor {
 
             var start = locator.startOffset(node);
             var end = locator.endOffset(node);
-            var headerIdx = findMethodHeaderIndex(start, end, displayName);
+            var headerIdx = locator.findHeaderIndex(start, end, displayName);
             var synthetic = isSyntheticMethod(ee, annos, start, end, headerIdx);
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
             var overridden = symbols.collectOverriddenKeys(ee);
@@ -297,13 +297,6 @@ final class AstExtractor {
                 if (methodAsync != null) asyncStack.pop();
                 declKeyStack.pop();
             }
-        }
-
-        private int findMethodHeaderIndex(long start, long end, String displayName) {
-            if (start < 0 || displayName.isEmpty() || displayName.equals("<init>")) return -1;
-            var s = (int) Math.min(start, locator.sourceLength());
-            var e = (int) Math.min(Math.max(end, start), locator.sourceLength());
-            return locator.findIdentifierInHeader(s, Math.min(e, s + 600), displayName);
         }
 
         private boolean isSyntheticMethod(

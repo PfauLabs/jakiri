@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
-import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;

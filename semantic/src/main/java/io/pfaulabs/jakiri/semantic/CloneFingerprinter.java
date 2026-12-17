@@ -119,9 +119,9 @@ final class CloneFingerprinter {
 
         private void appendNodeSpecifics(Tree tree, TreePath path) {
             switch (tree) {
-                case VariableTree vt -> appendResolvedRef(path);
+                case VariableTree vt -> appendResolvedRef(path, null, null);
                 case IdentifierTree id -> appendIdentifier(id, path);
-                case MemberSelectTree ms -> appendMemberSelect(ms, path);
+                case MemberSelectTree ms -> appendResolvedRef(path, "=SEL:", ms.getIdentifier());
                 case MethodInvocationTree mi -> appendResolvedElement(path, "=CALL:");
                 case NewClassTree nc -> appendResolvedElement(path, "=NEW:");
                 case MemberReferenceTree mr -> appendMemberReference(mr, path);
@@ -141,10 +141,12 @@ final class CloneFingerprinter {
             }
         }
 
-        private void appendResolvedRef(TreePath path) {
+        private void appendResolvedRef(TreePath path, String fallbackPrefix, CharSequence fallbackName) {
             var el = trees.getElement(path);
             if (el != null) {
                 tokens.append('=').append(encodeRef(el, locals));
+            } else if (fallbackPrefix != null) {
+                tokens.append(fallbackPrefix).append(fallbackName);
             }
         }
 
@@ -154,21 +156,7 @@ final class CloneFingerprinter {
                 tokens.append('=').append(raw);
                 return;
             }
-            var el = trees.getElement(path);
-            if (el != null) {
-                tokens.append('=').append(encodeRef(el, locals));
-            } else {
-                tokens.append("=RAW:").append(raw);
-            }
-        }
-
-        private void appendMemberSelect(MemberSelectTree ms, TreePath path) {
-            var el = trees.getElement(path);
-            if (el != null) {
-                tokens.append('=').append(encodeRef(el, locals));
-            } else {
-                tokens.append("=SEL:").append(ms.getIdentifier());
-            }
+            appendResolvedRef(path, "=RAW:", raw);
         }
 
         private void appendResolvedElement(TreePath path, String prefix) {

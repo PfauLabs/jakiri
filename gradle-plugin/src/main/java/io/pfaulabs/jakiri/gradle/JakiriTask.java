@@ -181,7 +181,7 @@ public abstract class JakiriTask extends DefaultTask {
         }
     }
 
-    protected static void printStreams(Outcome out, String outputFile) {
+    private static void printStreams(Outcome out, String outputFile) {
         if (outputFile != null && !outputFile.isBlank() && !out.stdout().isEmpty()) {
             writeTextFile(Path.of(outputFile), out.stdout(), "report");
         } else if (!out.stdout().isEmpty()) {
@@ -192,7 +192,7 @@ public abstract class JakiriTask extends DefaultTask {
         }
     }
 
-    protected static void writeTextFile(Path path, String content, String label) {
+    private static void writeTextFile(Path path, String content, String label) {
         try {
             if (path.getParent() != null) {
                 Files.createDirectories(path.getParent());

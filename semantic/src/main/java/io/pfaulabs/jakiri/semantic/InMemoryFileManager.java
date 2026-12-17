@@ -197,10 +197,10 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     @Override
     public String inferBinaryName(Location location, JavaFileObject file) {
         if (file instanceof ReadOnlyClassFile r) {
-            return r.binaryName();
+            return r.binaryName;
         }
         if (file instanceof MemoryClassFile m) {
-            return m.binaryName();
+            return m.binaryName;
         }
         return super.inferBinaryName(location, file);
     }
@@ -245,8 +245,6 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class MemoryClassFile extends SimpleJavaFileObject {
-        @Getter(AccessLevel.PACKAGE)
-        @Accessors(fluent = true)
         private final String binaryName;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
@@ -272,8 +270,6 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class ReadOnlyClassFile extends SimpleJavaFileObject {
-        @Getter(AccessLevel.PACKAGE)
-        @Accessors(fluent = true)
         private final String binaryName;
         private final byte[] bytes;
 

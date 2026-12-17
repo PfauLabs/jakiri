@@ -27,10 +27,6 @@ final class SourceLocator {
     private final String sourceText;
     private final LineTable lineTable;
 
-    int sourceLength() {
-        return sourceText.length();
-    }
-
     long startOffset(Tree tree) {
         return positions.getStartPosition(cu, tree);
     }
@@ -59,13 +55,16 @@ final class SourceLocator {
         if (start < 0) {
             return new Pos(relPath, 0, 0, 1, 1, 1, 1);
         }
-        var headerIdx = -1;
-        if (name != null && !name.isEmpty() && !name.equals("<init>")) {
-            var s = (int) Math.min(start, sourceText.length());
-            var e = (int) Math.min(Math.max(end, start), sourceText.length());
-            headerIdx = findIdentifierInHeader(s, Math.min(e, s + 600), name);
+        return namePosFromIndex(start, end, name, findHeaderIndex(start, end, name));
+    }
+
+    int findHeaderIndex(long start, long end, String name) {
+        if (start < 0 || name == null || name.isEmpty() || name.equals("<init>")) {
+            return -1;
         }
-        return namePosFromIndex(start, end, name, headerIdx);
+        var s = (int) Math.min(start, sourceText.length());
+        var e = (int) Math.min(Math.max(end, start), sourceText.length());
+        return findIdentifierInRange(s, Math.min(e, s + 600), name, true, false);
     }
 
     Pos namePosFromIndex(long start, long end, String name, int headerIdx) {
@@ -96,10 +95,6 @@ final class SourceLocator {
             }
         }
         return null;
-    }
-
-    int findIdentifierInHeader(int start, int limit, String name) {
-        return findIdentifierInRange(start, limit, name, true, false);
     }
 
     boolean hasMethodOrCtorHeader(long start, long end, String name) {
@@ -230,11 +225,7 @@ final class SourceLocator {
             while (i < n && depth > 0) {
                 var ch = sourceText.charAt(i++);
                 if (ch == '"') {
-                    while (i < n) {
-                        var sc = sourceText.charAt(i++);
-                        if (sc == '\\' && i < n) i++;
-                        else if (sc == '"') break;
-                    }
+                    i = skipQuotedLiteral(i, n, '"');
                 } else if (ch == '(') depth++;
                 else if (ch == ')') depth--;
             }

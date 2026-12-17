@@ -2,11 +2,9 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
-import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
-import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.CompilationException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,23 +33,17 @@ public final class Main {
         System.exit(outcome.exitCode());
     }
 
-    private record ParsedCli(Outcome immediateOutcome, Request request, boolean useColor) {}
-
     static Outcome execute(String[] args, String prebuiltModelDir) {
         try {
-            var parsed = parseCliArgs(args, prebuiltModelDir);
-            if (parsed.immediateOutcome() != null) {
-                return parsed.immediateOutcome();
-            }
-            return execute(parsed.request(), parsed.useColor(), false);
+            return parseAndExecute(args, prebuiltModelDir);
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         }
     }
 
-    private static ParsedCli parseCliArgs(String[] args, String prebuiltModelDir) {
+    private static Outcome parseAndExecute(String[] args, String prebuiltModelDir) {
         if (args.length == 0 || args[0].equals("help")) {
-            return new ParsedCli(new Outcome(EXIT_CLEAN, helpText(), ""), null, false);
+            return new Outcome(EXIT_CLEAN, helpText(), "");
         }
 
         var showHelp = false;
@@ -124,10 +116,10 @@ public final class Main {
         }
 
         if (showHelp) {
-            return new ParsedCli(new Outcome(EXIT_CLEAN, helpText(), ""), null, false);
+            return new Outcome(EXIT_CLEAN, helpText(), "");
         }
         if (showVersion) {
-            return new ParsedCli(new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", ""), null, false);
+            return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
         }
         if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
@@ -138,7 +130,7 @@ public final class Main {
                 only, ignore, exclude, baseline, writeBaseline, null,
                 new Fixing(isFix, dryRun, allowDirty)
         );
-        return new ParsedCli(null, request, resolveColor(color));
+        return execute(request, resolveColor(color), false);
     }
 
     static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
