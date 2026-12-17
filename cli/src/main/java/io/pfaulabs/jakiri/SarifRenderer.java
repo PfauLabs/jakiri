@@ -17,6 +17,36 @@ public final class SarifRenderer {
 
     public static String render(Finding.Report report) {
         var ruleIndex = new TreeMap<String, Integer>();
+        var rulesArr = buildRulesArray(ruleIndex);
+        var resultsArr = Json.arr();
+        for (var f : report.findings()) {
+            resultsArr.add(buildResultObject(f, ruleIndex));
+        }
+
+        var driver = Json.obj()
+                .put("name", "jakiri")
+                .put("version", Version.CURRENT)
+                .put("semanticVersion", Version.CURRENT)
+                .put("informationUri", REPO_URL)
+                .put("rules", rulesArr)
+                .build();
+
+        var run = Json.obj()
+                .put("columnKind", "utf16CodeUnits")
+                .put("tool", Json.obj().put("driver", driver).build())
+                .put("results", resultsArr.build())
+                .build();
+
+        var root = Json.obj()
+                .put("$schema", "https://json.schemastore.org/sarif-2.1.0.json")
+                .put("version", "2.1.0")
+                .put("runs", Json.arr().add(run).build())
+                .build();
+
+        return Json.stringifyPretty(root);
+    }
+
+    private static Json.Arr buildRulesArray(TreeMap<String, Integer> ruleIndex) {
         var rulesArr = Json.arr();
         for (var i = 0; i < Rules.ALL.size(); i++) {
             var r = Rules.ALL.get(i);
@@ -33,57 +63,37 @@ public final class SarifRenderer {
                     .put("properties", Json.obj().putStrings("tags", List.of(r.category(), r.profile().id())).build())
                     .build());
         }
+        return rulesArr.build();
+    }
 
-        var resultsArr = Json.arr();
-        for (var f : report.findings()) {
-            var msgText = new StringBuilder(f.message());
-            for (var ev : f.evidence()) msgText.append("\nevidence: ").append(ev);
-            msgText.append("\nfix: ").append(f.fix());
-            msgText.append("\nlegit if: ").append(f.legitIf());
-
-            var pos = f.pos() != null ? f.pos() : new Pos("build.gradle.kts", 0, 0, 1, 1, 1, 1);
-            var region = Json.obj()
-                    .put("startLine", Math.max(1, pos.line()))
-                    .put("startColumn", Math.max(1, pos.column()))
-                    .put("endLine", Math.max(1, pos.endLine()))
-                    .put("endColumn", Math.max(pos.column() + 1, pos.endColumn()))
-                    .build();
-
-            var phys = Json.obj()
-                    .put("artifactLocation", Json.obj().put("uri", pos.file()).put("uriBaseId", "%SRCROOT%").build())
-                    .put("region", region)
-                    .build();
-
-            resultsArr.add(Json.obj()
-                    .put("ruleId", f.rule().name())
-                    .put("ruleIndex", ruleIndex.getOrDefault(f.rule().name(), 0))
-                    .put("level", f.rule().severity().sarifLevel())
-                    .put("message", Json.obj().put("text", msgText.toString()).build())
-                    .put("locations", Json.arr().add(Json.obj().put("physicalLocation", phys).build()).build())
-                    .put("partialFingerprints", Json.obj().put("jakiri/v1", f.fingerprint()).build())
-                    .build());
+    private static Json.Obj buildResultObject(Finding.Item f, TreeMap<String, Integer> ruleIndex) {
+        var msgText = new StringBuilder(f.message());
+        for (var ev : f.evidence()) {
+            msgText.append("\nevidence: ").append(ev);
         }
+        msgText.append("\nfix: ").append(f.fix());
+        msgText.append("\nlegit if: ").append(f.legitIf());
 
-        var driver = Json.obj()
-                .put("name", "jakiri")
-                .put("version", Version.CURRENT)
-                .put("semanticVersion", Version.CURRENT)
-                .put("informationUri", REPO_URL)
-                .put("rules", rulesArr.build())
+        var pos = f.pos() != null ? f.pos() : new Pos("build.gradle.kts", 0, 0, 1, 1, 1, 1);
+        var region = Json.obj()
+                .put("startLine", Math.max(1, pos.line()))
+                .put("startColumn", Math.max(1, pos.column()))
+                .put("endLine", Math.max(1, pos.endLine()))
+                .put("endColumn", Math.max(pos.column() + 1, pos.endColumn()))
                 .build();
 
-        var run = Json.obj()
-                .put("columnKind", "utf16CodeUnits")
-                .put("tool", Json.obj().put("driver", driver).build())
-                .put("results", resultsArr.build())
+        var phys = Json.obj()
+                .put("artifactLocation", Json.obj().put("uri", pos.file()).put("uriBaseId", "%SRCROOT%").build())
+                .put("region", region)
                 .build();
 
-        var root = Json.obj()
-                .put("$schema", "https://json.schemastore.org/sarif-2.1.0.json")
-                .put("version", "2.1.0")
-                .put("runs", Json.arr().add(run).build())
+        return Json.obj()
+                .put("ruleId", f.rule().name())
+                .put("ruleIndex", ruleIndex.getOrDefault(f.rule().name(), 0))
+                .put("level", f.rule().severity().sarifLevel())
+                .put("message", Json.obj().put("text", msgText.toString()).build())
+                .put("locations", Json.arr().add(Json.obj().put("physicalLocation", phys).build()).build())
+                .put("partialFingerprints", Json.obj().put("jakiri/v1", f.fingerprint()).build())
                 .build();
-
-        return Json.stringifyPretty(root);
     }
 }

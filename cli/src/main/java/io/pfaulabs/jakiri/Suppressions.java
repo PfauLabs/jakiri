@@ -65,12 +65,45 @@ public final class Suppressions {
             List<Finding.Item> rawFindings
     ) {
         var notes = new ArrayList<Finding.Note>();
-        var valid = new ArrayList<Entry>();
+        var valid = collectValidEntries(program, isPathExcluded, notes);
 
+        var byFile = new HashMap<String, List<Entry>>();
+        var fileWideEntries = new ArrayList<Entry>();
+        for (var e : valid) {
+            byFile.computeIfAbsent(e.file, k -> new ArrayList<>()).add(e);
+            if (e.fileWide) {
+                fileWideEntries.add(e);
+            }
+        }
+
+        var active = new ArrayList<Finding.Item>();
+        var suppressed = 0;
+        for (var f : rawFindings) {
+            var candidates = f.rule().name().equals("wide-directory")
+                    ? fileWideEntries
+                    : (f.pos() != null ? byFile.getOrDefault(f.pos().file(), List.of()) : List.<Entry>of());
+            if (markFirstMatching(candidates, f)) {
+                suppressed++;
+            } else {
+                active.add(f);
+            }
+        }
+
+        reportUnusedEntries(valid, selectedRules, notes);
+        return new Result(active, deduplicateAndSortNotes(notes), suppressed);
+    }
+
+    private static List<Entry> collectValidEntries(
+            Program program,
+            Predicate<String> isPathExcluded,
+            List<Finding.Note> notes
+    ) {
+        var valid = new ArrayList<Entry>();
         for (var fe : program.filesByPath.values()) {
             var path = fe.file().path();
-            if (fe.file().isGenerated() || isPathExcluded.test(path)) continue;
-
+            if (fe.file().isGenerated() || isPathExcluded.test(path)) {
+                continue;
+            }
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {
                     notes.add(new Finding.Note(d.malformedNote(), d.pos()));
@@ -78,22 +111,26 @@ public final class Suppressions {
                 }
                 var tag = d.kind() == DirectiveKind.FILE ? "jakiri-ignore-file" : "jakiri-ignore";
                 var label = tag + "[" + String.join(", ", d.rules()) + "]";
-                if (noteIfUnknownRule(d.rules(), label, d.pos(), notes)) continue;
+                if (noteIfUnknownRule(d.rules(), label, d.pos(), notes)) {
+                    continue;
+                }
                 valid.add(Entry.of(
                         path, d.kind() == DirectiveKind.FILE, false, d.pos(),
                         d.coversStartLine(), d.coversEndLine(), d.rules(), label
                 ));
             }
-
             for (var sa : fe.file().suppressAnnotations()) {
                 var jakiriRules = sa.values().stream()
                         .filter(v -> v.startsWith(ANNOTATION_PREFIX))
                         .map(v -> v.substring(ANNOTATION_PREFIX.length()).trim())
                         .toList();
-                if (jakiriRules.isEmpty()) continue;
-
+                if (jakiriRules.isEmpty()) {
+                    continue;
+                }
                 var label = "@SuppressWarnings(\"jakiri:" + String.join("\", \"jakiri:", jakiriRules) + "\")";
-                if (noteIfUnknownRule(jakiriRules, label, sa.pos(), notes)) continue;
+                if (noteIfUnknownRule(jakiriRules, label, sa.pos(), notes)) {
+                    continue;
+                }
                 if (sa.adjacentReason() == null || sa.adjacentReason().isBlank()) {
                     notes.add(new Finding.Note(
                             label + " has no reason comment and is ignored; add a `// <why>` comment above or beside it",
@@ -108,34 +145,28 @@ public final class Suppressions {
                 ));
             }
         }
+        return valid;
+    }
 
-        var byFile = new HashMap<String, List<Entry>>();
-        var fileWideEntries = new ArrayList<Entry>();
-        for (var e : valid) {
-            byFile.computeIfAbsent(e.file, k -> new ArrayList<>()).add(e);
-            if (e.fileWide) fileWideEntries.add(e);
-        }
-
-        var active = new ArrayList<Finding.Item>();
-        var suppressed = 0;
-        for (var f : rawFindings) {
-            var candidates = f.rule().name().equals("wide-directory")
-                    ? fileWideEntries
-                    : (f.pos() != null ? byFile.getOrDefault(f.pos().file(), List.of()) : List.<Entry>of());
-            var matched = false;
-            for (var e : candidates) {
-                if (e.matches(f)) {
-                    e.used = true;
-                    matched = true;
-                    break;
-                }
+    private static boolean markFirstMatching(List<Entry> candidates, Finding.Item f) {
+        for (var e : candidates) {
+            if (e.matches(f)) {
+                e.used = true;
+                return true;
             }
-            if (matched) suppressed++;
-            else active.add(f);
         }
+        return false;
+    }
 
+    private static void reportUnusedEntries(
+            List<Entry> valid,
+            Set<String> selectedRules,
+            List<Finding.Note> notes
+    ) {
         for (var e : valid) {
-            if (e.used) continue;
+            if (e.used) {
+                continue;
+            }
             var anyRan = e.rules.stream().anyMatch(selectedRules::contains);
             var allRan = e.rules.stream().allMatch(selectedRules::contains);
             if (anyRan) {
@@ -146,19 +177,22 @@ public final class Suppressions {
                 ));
             }
         }
+    }
 
+    private static List<Finding.Note> deduplicateAndSortNotes(List<Finding.Note> notes) {
         var seenNotes = new HashSet<String>();
         var uniqueNotes = new ArrayList<Finding.Note>();
         for (var n : notes) {
             var key = (n.pos() == null ? "" : n.pos().file() + ":" + n.pos().line() + ":" + n.pos().column())
                     + "|" + n.message();
-            if (seenNotes.add(key)) uniqueNotes.add(n);
+            if (seenNotes.add(key)) {
+                uniqueNotes.add(n);
+            }
         }
         uniqueNotes.sort(Comparator
                 .comparing(Finding.Note::pos, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(Finding.Note::message));
-
-        return new Result(active, uniqueNotes, suppressed);
+        return uniqueNotes;
     }
 
     private static boolean noteIfUnknownRule(List<String> rules, String label, Pos pos, List<Finding.Note> notes) {

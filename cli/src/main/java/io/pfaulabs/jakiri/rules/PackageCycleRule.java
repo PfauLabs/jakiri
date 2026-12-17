@@ -5,7 +5,6 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.PackageDepFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,23 +27,42 @@ import lombok.experimental.UtilityClass;
 public final class PackageCycleRule {
 
     public static List<Finding.Item> check(Program program) {
-        Rules.Rule rule = Rules.require("package-cycle");
-        Set<String> ownPackages = program.allProdPackages;
+        var rule = Rules.require("package-cycle");
+        var ownPackages = program.allProdPackages;
         if (ownPackages.size() < 2) {
             return List.of();
         }
 
-        Map<String, Set<String>> graph = new TreeMap<>();
-        Map<String, PackageDepFact> edgeEvidence = new HashMap<>();
-        for (String pkg : ownPackages) {
+        var edgeEvidence = new HashMap<String, PackageDepFact>();
+        var graph = buildPackageGraph(program, ownPackages, edgeEvidence);
+        var findings = new ArrayList<Finding.Item>();
+
+        for (var scc : tarjanScc(graph)) {
+            if (scc.size() < 2) {
+                continue;
+            }
+            var item = buildCycleFinding(rule, scc, graph, edgeEvidence);
+            if (item != null) {
+                findings.add(item);
+            }
+        }
+        return findings;
+    }
+
+    private static Map<String, Set<String>> buildPackageGraph(
+            Program program,
+            Set<String> ownPackages,
+            Map<String, PackageDepFact> edgeEvidence
+    ) {
+        var graph = new TreeMap<String, Set<String>>();
+        for (var pkg : ownPackages) {
             graph.put(pkg, new TreeSet<>());
         }
-
-        for (UnitFacts u : program.facts.units()) {
+        for (var u : program.facts.units()) {
             if (u.isTest()) {
                 continue;
             }
-            for (PackageDepFact dep : u.packageDeps()) {
+            for (var dep : u.packageDeps()) {
                 if (ownPackages.contains(dep.fromPackage())
                         && ownPackages.contains(dep.toPackage())
                         && !dep.fromPackage().equals(dep.toPackage())) {
@@ -53,52 +71,51 @@ public final class PackageCycleRule {
                 }
             }
         }
+        return graph;
+    }
 
-        List<List<String>> sccs = tarjanScc(graph);
-        List<Finding.Item> findings = new ArrayList<>();
+    private static Finding.Item buildCycleFinding(
+            Rules.Rule rule,
+            List<String> scc,
+            Map<String, Set<String>> graph,
+            Map<String, PackageDepFact> edgeEvidence
+    ) {
+        Collections.sort(scc);
+        var memberSet = new HashSet<>(scc);
+        var evidence = new ArrayList<String>();
+        Pos anchor = null;
 
-        for (List<String> scc : sccs) {
-            if (scc.size() < 2) {
-                continue;
-            }
-            Collections.sort(scc);
-            Set<String> memberSet = new HashSet<>(scc);
-
-            List<String> evidence = new ArrayList<>();
-            Pos anchor = null;
-            for (String from : scc) {
-                for (String to : graph.getOrDefault(from, Set.of())) {
-                    if (memberSet.contains(to)) {
-                        PackageDepFact edge = edgeEvidence.get(from + "->" + to);
-                        if (edge != null) {
-                            if (anchor == null) {
-                                anchor = new Pos(edge.file(), 0, 0, edge.line(), 1, edge.line(), 1);
-                            }
-                            if (evidence.size() < 8) {
-                                evidence.add("`" + from + "` -> `" + to + "` (" + edge.file() + ":" + edge.line() + ")");
-                            }
-                        }
-                    }
+        for (var from : scc) {
+            for (var to : graph.getOrDefault(from, Set.of())) {
+                if (!memberSet.contains(to)) {
+                    continue;
+                }
+                var edge = edgeEvidence.get(from + "->" + to);
+                if (edge == null) {
+                    continue;
+                }
+                if (anchor == null) {
+                    anchor = new Pos(edge.file(), 0, 0, edge.line(), 1, edge.line(), 1);
+                }
+                if (evidence.size() < 8) {
+                    evidence.add("`" + from + "` -> `" + to + "` (" + edge.file() + ":" + edge.line() + ")");
                 }
             }
-            if (anchor == null) {
-                continue;
-            }
-
-            String key = String.join(" <-> ", scc);
-            findings.add(new Finding.Item(
-                    rule,
-                    key,
-                    "package cycle across " + scc.size() + " packages: " + key,
-                    anchor,
-                    evidence,
-                    "break the cycle by moving shared types into a lower-level package or inverting one dependency",
-                    "these packages are intentionally mutually recursive — suppress with `" + rule.suppression() + "`",
-                    null
-            ));
         }
-
-        return findings;
+        if (anchor == null) {
+            return null;
+        }
+        var key = String.join(" <-> ", scc);
+        return new Finding.Item(
+                rule,
+                key,
+                "package cycle across " + scc.size() + " packages: " + key,
+                anchor,
+                evidence,
+                "break the cycle by moving shared types into a lower-level package or inverting one dependency",
+                "these packages are intentionally mutually recursive — suppress with `" + rule.suppression() + "`",
+                null
+        );
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)

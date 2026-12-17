@@ -73,66 +73,80 @@ public final class Program {
     }
 
     public static Program build(ProgramFacts facts) {
-        int fileEstimate = 0;
-        int declEstimate = 0;
-        for (UnitFacts u : facts.units()) {
+        var fileEstimate = 0;
+        var declEstimate = 0;
+        for (var u : facts.units()) {
             fileEstimate += u.files().size();
             declEstimate += u.declarations().size();
         }
-        Map<String, FileEntry> tempFiles = HashMap.newHashMap(fileEstimate);
-        Map<String, DeclEntry> tempDecls = HashMap.newHashMap(declEstimate);
-        Set<String> prodPackages = new TreeSet<>();
-        Map<String, List<DeclEntry>> declsByOwner = new HashMap<>();
-        Map<String, List<RefFact>> refsByTarget = new HashMap<>();
-        Map<String, List<CallFact>> callsByTarget = new HashMap<>();
-        Map<String, Set<String>> implementorsBySuperFq = new HashMap<>();
-        Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
-        Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
-        Set<String> instantiatedTypeFqNames = new HashSet<>();
-        Set<String> mockedTypeFqNames = new HashSet<>();
-        Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
+        var acc = new IndexAccumulator(fileEstimate, declEstimate);
+        for (var u : facts.units()) {
+            acc.indexUnit(u);
+        }
+        for (var e : facts.externalRefs().bytecodeImplementorsBySuperFq().entrySet()) {
+            acc.implementorsBySuperFq.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
+        }
 
-        for (UnitFacts u : facts.units()) {
-            for (FileFact f : u.files()) {
+        var filesByPath = sortToLinkedMap(acc.tempFiles);
+        var declsByKey = sortToLinkedMap(acc.tempDecls);
+        var prod = collectProductionDecls(declsByKey, filesByPath);
+
+        var p = new Program(
+                facts,
+                filesByPath,
+                declsByKey,
+                Collections.unmodifiableList(prod),
+                acc.declsByOwner,
+                acc.refsByTarget,
+                acc.callsByTarget,
+                acc.implementorsBySuperFq,
+                acc.overridesBySuperKey,
+                acc.classStructuresByKey,
+                acc.instantiatedTypeFqNames,
+                acc.mockedTypeFqNames,
+                acc.prodPackages
+        );
+
+        // Compute liveness from closed-world entry roots
+        p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
+        p.computeLiveness(acc.refsBySourceDecl);
+        return p;
+    }
+
+    private static final class IndexAccumulator {
+        final Map<String, FileEntry> tempFiles;
+        final Map<String, DeclEntry> tempDecls;
+        final Set<String> prodPackages = new TreeSet<>();
+        final Map<String, List<DeclEntry>> declsByOwner = new HashMap<>();
+        final Map<String, List<RefFact>> refsByTarget = new HashMap<>();
+        final Map<String, List<CallFact>> callsByTarget = new HashMap<>();
+        final Map<String, Set<String>> implementorsBySuperFq = new HashMap<>();
+        final Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
+        final Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
+        final Set<String> instantiatedTypeFqNames = new HashSet<>();
+        final Set<String> mockedTypeFqNames = new HashSet<>();
+        final Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
+
+        IndexAccumulator(int fileEstimate, int declEstimate) {
+            this.tempFiles = HashMap.newHashMap(fileEstimate);
+            this.tempDecls = HashMap.newHashMap(declEstimate);
+        }
+
+        void indexUnit(UnitFacts u) {
+            for (var f : u.files()) {
                 var fe = new FileEntry(u, f);
                 tempFiles.put(f.path(), fe);
                 if (isProductionFile(fe) && !f.packageName().isEmpty()) {
                     prodPackages.add(f.packageName());
                 }
             }
-            for (DeclFact d : u.declarations()) {
-                DeclEntry entry = new DeclEntry(u, d);
-                tempDecls.putIfAbsent(d.key(), entry);
-                if (d.ownerKey() != null) {
-                    declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
-                }
-                if (isTypeDecl(d.kind())) {
-                    for (String sup : d.supertypes()) {
-                        implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
-                    }
-                }
-                for (String ov : d.overriddenKeys()) {
-                    overridesBySuperKey.computeIfAbsent(ov, k -> new TreeSet<>()).add(d.key());
-                }
+            for (var d : u.declarations()) {
+                indexDecl(u, d);
             }
-            for (RefFact r : u.references()) {
-                if (r.targetKey() != null) {
-                    refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
-                    if (r.kind() == RefKind.ANONYMOUS_IMPL) {
-                        var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
-                        implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
-                    }
-                    if ((r.kind() == RefKind.NEW
-                            || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
-                            && r.targetOwnerFqName() != null && !r.targetOwnerFqName().isEmpty()) {
-                        instantiatedTypeFqNames.add(r.targetOwnerFqName());
-                    }
-                }
-                if (r.fromDeclKey() != null) {
-                    refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(r);
-                }
+            for (var r : u.references()) {
+                indexRef(r);
             }
-            for (CallFact c : u.calls()) {
+            for (var c : u.calls()) {
                 if (c.targetKey() != null) {
                     callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(c);
                 }
@@ -140,30 +154,62 @@ public final class Program {
                     mockedTypeFqNames.add(c.mockedTypeFqName());
                 }
             }
-            for (ClassStructureFact cs : u.classStructures()) {
+            for (var cs : u.classStructures()) {
                 classStructuresByKey.putIfAbsent(cs.classKey(), cs);
             }
         }
 
-        // Merge non-Java bytecode implementors (Kotlin/Groovy/Scala subclasses & SAM lambdas)
-        for (var e : facts.externalRefs().bytecodeImplementorsBySuperFq().entrySet()) {
-            implementorsBySuperFq.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
+        private void indexDecl(UnitFacts u, DeclFact d) {
+            var entry = new DeclEntry(u, d);
+            tempDecls.putIfAbsent(d.key(), entry);
+            if (d.ownerKey() != null) {
+                declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
+            }
+            if (isTypeDecl(d.kind())) {
+                for (var sup : d.supertypes()) {
+                    implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
+                }
+            }
+            for (var ov : d.overriddenKeys()) {
+                overridesBySuperKey.computeIfAbsent(ov, k -> new TreeSet<>()).add(d.key());
+            }
         }
 
-        List<Map.Entry<String, FileEntry>> sortedFiles = new ArrayList<>(tempFiles.entrySet());
-        sortedFiles.sort(Map.Entry.comparingByKey());
-        Map<String, FileEntry> filesByPath = LinkedHashMap.newLinkedHashMap(sortedFiles.size());
-        for (var e : sortedFiles) {
-            filesByPath.put(e.getKey(), e.getValue());
+        private void indexRef(RefFact r) {
+            if (r.targetKey() != null) {
+                refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
+                if (r.kind() == RefKind.ANONYMOUS_IMPL) {
+                    var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
+                    implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
+                }
+                if ((r.kind() == RefKind.NEW
+                        || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
+                        && r.targetOwnerFqName() != null && !r.targetOwnerFqName().isEmpty()) {
+                    instantiatedTypeFqNames.add(r.targetOwnerFqName());
+                }
+            }
+            if (r.fromDeclKey() != null) {
+                refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(r);
+            }
         }
+    }
 
-        List<Map.Entry<String, DeclEntry>> sortedDecls = new ArrayList<>(tempDecls.entrySet());
-        sortedDecls.sort(Map.Entry.comparingByKey());
-        Map<String, DeclEntry> declsByKey = LinkedHashMap.newLinkedHashMap(sortedDecls.size());
-        List<DeclEntry> prod = new ArrayList<>(sortedDecls.size());
-        for (var e : sortedDecls) {
-            DeclEntry entry = e.getValue();
-            declsByKey.put(e.getKey(), entry);
+    private static <V> Map<String, V> sortToLinkedMap(Map<String, V> unsorted) {
+        var entries = new ArrayList<>(unsorted.entrySet());
+        entries.sort(Map.Entry.comparingByKey());
+        var sorted = LinkedHashMap.<String, V>newLinkedHashMap(entries.size());
+        for (var e : entries) {
+            sorted.put(e.getKey(), e.getValue());
+        }
+        return sorted;
+    }
+
+    private static List<DeclEntry> collectProductionDecls(
+            Map<String, DeclEntry> declsByKey,
+            Map<String, FileEntry> filesByPath
+    ) {
+        var prod = new ArrayList<DeclEntry>(declsByKey.size());
+        for (var entry : declsByKey.values()) {
             if (!entry.unit().isTest()
                     && !entry.decl().isGenerated()
                     && !entry.decl().isSynthetic()) {
@@ -173,27 +219,7 @@ public final class Program {
                 }
             }
         }
-
-        Program p = new Program(
-                facts,
-                filesByPath,
-                declsByKey,
-                Collections.unmodifiableList(prod),
-                declsByOwner,
-                refsByTarget,
-                callsByTarget,
-                implementorsBySuperFq,
-                overridesBySuperKey,
-                classStructuresByKey,
-                instantiatedTypeFqNames,
-                mockedTypeFqNames,
-                prodPackages
-        );
-
-        // Compute liveness from closed-world entry roots
-        p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
-        p.computeLiveness(refsBySourceDecl);
-        return p;
+        return prod;
     }
 
     private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
@@ -201,98 +227,105 @@ public final class Program {
         liveKeys.addAll(rootKeys);
 
         while (!queue.isEmpty()) {
-            String cur = queue.poll();
-            DeclEntry entry = declsByKey.get(cur);
-            if (entry != null) {
-                DeclFact d = entry.decl();
+            var cur = queue.poll();
+            var entry = declsByKey.get(cur);
+            if (entry == null) {
+                continue;
+            }
+            var d = entry.decl();
 
-                // If a member is live, its enclosing owner type is live
-                if (d.ownerKey() != null && liveKeys.add(d.ownerKey())) {
-                    queue.add(d.ownerKey());
-                }
+            // If a member is live, its enclosing owner type is live
+            enqueueIfPresent(d.ownerKey(), queue);
+            if (isTypeDecl(d.kind())) {
+                enqueueLiveTypeMembers(cur, entry, queue);
+            }
 
-                // If a type is live, keep its constructors used by reflective frameworks or record components,
-                // plus any override implementations of its methods and its supertypes.
-                if (isTypeDecl(d.kind())) {
-                    for (String sup : d.supertypes()) {
-                        if (declsByKey.containsKey(sup) && liveKeys.add(sup)) {
-                            queue.add(sup);
-                        }
-                    }
-                    var members = declsByOwner.getOrDefault(cur, List.of());
-                    // If a live type has fields annotated with framework binding annotations (e.g. Picocli @Option,
-                    // JPA @Column, Jackson @JsonProperty, Micronaut @Bindable), keep its no-arg constructor alive.
-                    boolean hasFrameworkAnnotatedField = false;
-                    boolean hasNativeMethod = false;
-                    for (DeclEntry member : members) {
-                        DeclFact md = member.decl();
-                        if (md.isNative()) {
-                            hasNativeMethod = true;
-                        }
-                        if (!hasFrameworkAnnotatedField && md.kind() == DeclKind.FIELD && !md.annotations().isEmpty()) {
-                            for (AnnotationFact a : md.annotations()) {
-                                if (!a.fqName().startsWith("java.lang.")
-                                        && !a.fqName().startsWith("org.jspecify.")
-                                        && !a.fqName().startsWith("org.jetbrains.")
-                                        && !a.fqName().startsWith("javax.annotation.")
-                                        && !a.fqName().startsWith("jakarta.annotation.")
-                                        && !a.fqName().startsWith("lombok.")) {
-                                    hasFrameworkAnnotatedField = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    boolean isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
-                    boolean hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
-                    // If a live type has annotations, reflective serialization, or JNI native methods, keep its relevant members alive
-                    for (DeclEntry member : members) {
-                        DeclFact md = member.decl();
-                        boolean keepMember = md.isOverride()
-                                || md.kind() == DeclKind.RECORD_COMPONENT
-                                || md.kind() == DeclKind.ENUM_CONSTANT
-                                || (d.kind() == DeclKind.ANNOTATION && md.kind() == DeclKind.METHOD)
-                                || (isConfigHolder && md.visibility() == Visibility.PUBLIC
-                                        && ((md.kind() == DeclKind.METHOD && md.name().startsWith("set") && md.params().size() == 1)
-                                        || (md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty())))
-                                || (hasFrameworkAnnotatedField && md.kind() == DeclKind.CONSTRUCTOR && md.params().isEmpty())
-                                || isStandardObjectOrSerializationMethod(md)
-                                || (hasReflectiveSerializer && (md.kind() == DeclKind.FIELD || md.kind() == DeclKind.CONSTRUCTOR))
-                                || (hasNativeMethod && md.kind() == DeclKind.FIELD);
-                        if (keepMember && liveKeys.add(md.key())) {
-                            queue.add(md.key());
-                        }
-                    }
-                }
-
-                // If an interface/superclass method is live, all overrides on live or subclass types are live
-                for (String ovKey : overridesBySuperKey.getOrDefault(cur, Set.of())) {
-                    if (liveKeys.add(ovKey)) {
-                        queue.add(ovKey);
-                    }
-                }
-
-                // If an override method is live, its super method is live
-                for (String supKey : d.overriddenKeys()) {
-                    if (declsByKey.containsKey(supKey) && liveKeys.add(supKey)) {
-                        queue.add(supKey);
-                    }
-                }
-
-                // If a supertype is live and has subtypes that are framework/root-created, keep those links;
-                // also follow all outgoing references from this declaration
-                for (RefFact r : refsBySourceDecl.getOrDefault(cur, List.of())) {
-                    String tk = r.targetKey();
-                    if (tk != null && declsByKey.containsKey(tk) && liveKeys.add(tk)) {
-                        queue.add(tk);
-                    }
-                    String ownerFq = r.targetOwnerFqName();
-                    if (ownerFq != null && declsByKey.containsKey(ownerFq) && liveKeys.add(ownerFq)) {
-                        queue.add(ownerFq);
-                    }
+            // Bidirectional override propagation
+            for (var ovKey : overridesBySuperKey.getOrDefault(cur, Set.of())) {
+                if (liveKeys.add(ovKey)) {
+                    queue.add(ovKey);
                 }
             }
+            for (var supKey : d.overriddenKeys()) {
+                enqueueIfPresent(supKey, queue);
+            }
+
+            // Follow all outgoing references from this declaration
+            for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
+                enqueueIfPresent(r.targetKey(), queue);
+                enqueueIfPresent(r.targetOwnerFqName(), queue);
+            }
         }
+    }
+
+    private void enqueueIfPresent(String key, Deque<String> queue) {
+        if (key != null && declsByKey.containsKey(key) && liveKeys.add(key)) {
+            queue.add(key);
+        }
+    }
+
+    private void enqueueLiveTypeMembers(String typeKey, DeclEntry entry, Deque<String> queue) {
+        var d = entry.decl();
+        for (var sup : d.supertypes()) {
+            enqueueIfPresent(sup, queue);
+        }
+        var members = declsByOwner.getOrDefault(typeKey, List.of());
+        var hasFrameworkAnnotatedField = false;
+        var hasNativeMethod = false;
+        for (var member : members) {
+            var md = member.decl();
+            if (md.isNative()) {
+                hasNativeMethod = true;
+            }
+            if (!hasFrameworkAnnotatedField && md.kind() == DeclKind.FIELD && hasFrameworkBindingAnnotation(md)) {
+                hasFrameworkAnnotatedField = true;
+            }
+        }
+        var isConfigHolder = d.isConfigClass() || isNestedInConfigClass(d);
+        var hasReflectiveSerializer = entry.unit().hasReflectiveSerializer();
+        for (var member : members) {
+            var md = member.decl();
+            if (shouldKeepTypeMemberLive(d, md, isConfigHolder, hasFrameworkAnnotatedField, hasReflectiveSerializer, hasNativeMethod)
+                    && liveKeys.add(md.key())) {
+                queue.add(md.key());
+            }
+        }
+    }
+
+    private static boolean hasFrameworkBindingAnnotation(DeclFact field) {
+        for (var a : field.annotations()) {
+            var fq = a.fqName();
+            if (!fq.startsWith("java.lang.")
+                    && !fq.startsWith("org.jspecify.")
+                    && !fq.startsWith("org.jetbrains.")
+                    && !fq.startsWith("javax.annotation.")
+                    && !fq.startsWith("jakarta.annotation.")
+                    && !fq.startsWith("lombok.")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean shouldKeepTypeMemberLive(
+            DeclFact owner,
+            DeclFact member,
+            boolean isConfigHolder,
+            boolean hasFrameworkAnnotatedField,
+            boolean hasReflectiveSerializer,
+            boolean hasNativeMethod
+    ) {
+        return member.isOverride()
+                || member.kind() == DeclKind.RECORD_COMPONENT
+                || member.kind() == DeclKind.ENUM_CONSTANT
+                || (owner.kind() == DeclKind.ANNOTATION && member.kind() == DeclKind.METHOD)
+                || (isConfigHolder && member.visibility() == Visibility.PUBLIC
+                        && ((member.kind() == DeclKind.METHOD && member.name().startsWith("set") && member.params().size() == 1)
+                        || (member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())))
+                || (hasFrameworkAnnotatedField && member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())
+                || isStandardObjectOrSerializationMethod(member)
+                || (hasReflectiveSerializer && (member.kind() == DeclKind.FIELD || member.kind() == DeclKind.CONSTRUCTOR))
+                || (hasNativeMethod && member.kind() == DeclKind.FIELD);
     }
 
     public boolean isLive(String declKey) {

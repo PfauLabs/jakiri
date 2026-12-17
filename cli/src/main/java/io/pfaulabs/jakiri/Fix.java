@@ -73,66 +73,82 @@ final class Fix {
             requireCleanTree(projectRoot);
         }
 
-        JavacExtractor.Session session = JavacExtractor.openSession(model);
-        Analyzer.AnalysisResult initial = Analyzer.analyzeFacts(
+        var session = JavacExtractor.openSession(model);
+        var initial = Analyzer.analyzeFacts(
                 session.initialFacts(), config, selectedRules, baselineFingerprints
         );
 
-        Map<String, SourceFile> fileCache = new TreeMap<>();
-        List<Candidate> planned = new ArrayList<>();
-        List<String> unmatched = new ArrayList<>();
-
+        var fileCache = new TreeMap<String, SourceFile>();
+        var planned = new ArrayList<Candidate>();
+        var unmatched = new ArrayList<String>();
         planCandidates(projectRoot, initial.program(), initial.report(), fileCache, planned, unmatched);
 
-        // Conflict resolution: drop candidates contained inside an earlier deletion, move partial overlaps to unmatched
-        List<Candidate> chosen = new ArrayList<>();
-        Map<String, List<Span>> takenByFile = new HashMap<>();
-        for (Candidate c : planned) {
-            int status = checkConflict(c.spans(), takenByFile);
-            if (status == 0) {
-                chosen.add(c);
-                for (Span sp : c.spans()) {
-                    takenByFile.computeIfAbsent(sp.relPath(), k -> new ArrayList<>()).add(sp);
-                }
-            } else if (status == 2) {
-                unmatched.add(c.label());
-            }
-            // status == 1 means completely contained inside an earlier deletion -> silently dropped
-        }
-
-        // Verify with javac in memory and bisect if anything breaks compilation
-        List<BrokenCandidate> broken = new ArrayList<>();
-        List<Candidate> kept = new ArrayList<>();
+        var chosen = resolveConflicts(planned, unmatched);
+        var broken = new ArrayList<BrokenCandidate>();
+        var kept = new ArrayList<Candidate>();
         if (!chosen.isEmpty()) {
             bisectKeep(projectRoot, session, fileCache, chosen, List.of(), null, kept, broken);
         }
-
         if (kept.isEmpty()) {
             return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report());
         }
 
-        DraftResult finalDraft;
-        try {
-            List<Span> keptSpans = kept.stream().flatMap(c -> c.spans().stream()).toList();
-            finalDraft = FixEdits.applyEdits(projectRoot, fileCache, keptSpans);
-        } catch (IOException e) {
-            throw new ToolError("failed to apply fix edits: " + e.getMessage(), e);
-        }
-
+        var finalDraft = applyKeptEdits(projectRoot, fileCache, kept);
         if (!dryRun) {
             writeDraftToDisk(finalDraft);
         }
 
         // Re-analyze final state via incremental session (overrides + deletedFiles match disk after writing)
-        Analyzer.AnalysisResult after = Analyzer.analyzeFacts(
+        var after = Analyzer.analyzeFacts(
                 session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
                 config, selectedRules, baselineFingerprints
         );
+        return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report());
+    }
 
-        Map<String, Integer> fixedByRule = new TreeMap<>();
-        int fixedCount = 0;
-        int removedSup = 0;
-        for (Candidate c : kept) {
+    private static List<Candidate> resolveConflicts(List<Candidate> planned, List<String> unmatched) {
+        // Drop candidates contained inside an earlier deletion; move partial overlaps to unmatched.
+        var chosen = new ArrayList<Candidate>();
+        var takenByFile = new HashMap<String, List<Span>>();
+        for (var c : planned) {
+            var status = checkConflict(c.spans(), takenByFile);
+            if (status == 0) {
+                chosen.add(c);
+                for (var sp : c.spans()) {
+                    takenByFile.computeIfAbsent(sp.relPath(), k -> new ArrayList<>()).add(sp);
+                }
+            } else if (status == 2) {
+                unmatched.add(c.label());
+            }
+        }
+        return chosen;
+    }
+
+    private static DraftResult applyKeptEdits(
+            Path projectRoot,
+            Map<String, SourceFile> fileCache,
+            List<Candidate> kept
+    ) {
+        try {
+            var keptSpans = kept.stream().flatMap(c -> c.spans().stream()).toList();
+            return FixEdits.applyEdits(projectRoot, fileCache, keptSpans);
+        } catch (IOException e) {
+            throw new ToolError("failed to apply fix edits: " + e.getMessage(), e);
+        }
+    }
+
+    private static FixSummary buildSummary(
+            boolean dryRun,
+            List<Candidate> kept,
+            DraftResult finalDraft,
+            List<BrokenCandidate> broken,
+            List<String> unmatched,
+            Finding.Report leftReport
+    ) {
+        var fixedByRule = new TreeMap<String, Integer>();
+        var fixedCount = 0;
+        var removedSup = 0;
+        for (var c : kept) {
             if (c.isSuppression()) {
                 removedSup++;
             } else {
@@ -140,9 +156,8 @@ final class Fix {
                 fixedByRule.merge(c.ruleName(), 1, Integer::sum);
             }
         }
-        int touchedFiles = finalDraft.overrides().size() + finalDraft.deletedFiles().size();
-
-        return new FixSummary(dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, after.report());
+        var touchedFiles = finalDraft.overrides().size() + finalDraft.deletedFiles().size();
+        return new FixSummary(dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, leftReport);
     }
 
     static String render(FixSummary summary) {

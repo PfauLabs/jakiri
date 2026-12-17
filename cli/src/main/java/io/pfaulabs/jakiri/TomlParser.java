@@ -30,21 +30,7 @@ final class TomlParser {
             if (line.isEmpty()) continue;
 
             if (line.startsWith("[")) {
-                if (!line.endsWith("]")) {
-                    throw new ToolError(source + ":" + i + ": malformed TOML table header `" + line + "`");
-                }
-                var header = line.substring(1, line.length() - 1).trim();
-                if (!header.startsWith("rules.")) {
-                    throw new ToolError(source + ":" + i + ": unknown table `[" + header + "]`");
-                }
-                var ruleName = header.substring("rules.".length()).trim();
-                if (ruleName.startsWith("\"") && ruleName.endsWith("\"") && ruleName.length() >= 2) {
-                    ruleName = ruleName.substring(1, ruleName.length() - 1);
-                }
-                if (ruleName.isEmpty() || ruleName.contains(".")) {
-                    throw new ToolError(source + ":" + i + ": invalid rule table `[" + header + "]`");
-                }
-                currentRuleTable = ruleName;
+                currentRuleTable = parseRuleTableHeader(line, source, i);
                 continue;
             }
 
@@ -85,6 +71,24 @@ final class TomlParser {
         }
 
         return new Configuration(profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled);
+    }
+
+    private static String parseRuleTableHeader(String line, String source, int lineNum) {
+        if (!line.endsWith("]")) {
+            throw new ToolError(source + ":" + lineNum + ": malformed TOML table header `" + line + "`");
+        }
+        var header = line.substring(1, line.length() - 1).trim();
+        if (!header.startsWith("rules.")) {
+            throw new ToolError(source + ":" + lineNum + ": unknown table `[" + header + "]`");
+        }
+        var ruleName = header.substring("rules.".length()).trim();
+        if (ruleName.startsWith("\"") && ruleName.endsWith("\"") && ruleName.length() >= 2) {
+            ruleName = ruleName.substring(1, ruleName.length() - 1);
+        }
+        if (ruleName.isEmpty() || ruleName.contains(".")) {
+            throw new ToolError(source + ":" + lineNum + ": invalid rule table `[" + header + "]`");
+        }
+        return ruleName;
     }
 
     private static String stripComment(String line) {

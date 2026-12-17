@@ -6,7 +6,6 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
-import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
@@ -23,55 +22,18 @@ import lombok.experimental.UtilityClass;
 public final class PassThroughRule {
 
     public static List<Finding.Item> check(Program program) {
-        Rules.Rule rule = Rules.require("pass-through");
-        List<Finding.Item> findings = new ArrayList<>();
-        Map<String, Integer> instanceFieldCounts = new HashMap<>();
+        var rule = Rules.require("pass-through");
+        var findings = new ArrayList<Finding.Item>();
+        var instanceFieldCounts = new HashMap<String, Integer>();
 
-        for (DeclEntry entry : program.prodDecls) {
-            DeclFact d = entry.decl();
-            if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()) {
+        for (var entry : program.prodDecls) {
+            if (!isReportablePassThrough(program, entry, instanceFieldCounts)) {
                 continue;
             }
-            if (!program.isLive(d.key())) {
-                continue;
-            }
-            if (program.isExternalApi(entry)) {
-                continue;
-            }
-            // Skip visibility-widening facades (e.g. public method exposing a private/package helper)
-            String targetKey = d.body().passThroughTargetKey();
-            DeclEntry target = targetKey != null ? program.declsByKey.get(targetKey) : null;
-            if (target != null && Program.visibilityRank(target.decl().visibility()) < Program.visibilityRank(d.visibility())) {
-                continue;
-            }
-            // Skip domain-named wrappers around external/JDK library operations (e.g. `isLive(k) -> set.contains(k)`
-            // or `cacheUpperBounds(c, i) -> multimap.put(c, i)` encapsulating private internal state).
-            if (target == null && targetKey != null && isExternalEncapsulationWrapper(d, targetKey)) {
-                continue;
-            }
-            // Skip delegating to an encapsulated private field inside a multi-field, record, or contract class
-            // (callers cannot bypass a private field; hollow single-field delegate classes are still flagged
-            // by pass-through and pass-through-layer).
-            if (isEncapsulatedPrivateFieldDelegation(program, d, instanceFieldCounts)) {
-                continue;
-            }
-            // Skip if target is in a different module and this class serves as a module facade
-            if (target != null && !target.unit().projectPath().equals(entry.unit().projectPath())) {
-                continue;
-            }
-            // Skip if method is referenced as a method reference (convenience adapter)
-            boolean usedAsMethodRef = false;
-            for (RefFact r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
-                if (r.kind() == RefKind.METHOD_REF) {
-                    usedAsMethodRef = true;
-                    break;
-                }
-            }
-            if (usedAsMethodRef) {
-                continue;
-            }
-
-            String targetLabel = d.body().passThroughTargetName() != null ? d.body().passThroughTargetName() : targetKey;
+            var d = entry.decl();
+            var targetLabel = d.body().passThroughTargetName() != null
+                    ? d.body().passThroughTargetName()
+                    : d.body().passThroughTargetKey();
             findings.add(new Finding.Item(
                     rule,
                     d.key(),
@@ -87,8 +49,38 @@ public final class PassThroughRule {
                     null
             ));
         }
-
         return findings;
+    }
+
+    private static boolean isReportablePassThrough(
+            Program program,
+            DeclEntry entry,
+            Map<String, Integer> instanceFieldCounts
+    ) {
+        var d = entry.decl();
+        if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()
+                || !program.isLive(d.key()) || program.isExternalApi(entry)) {
+            return false;
+        }
+        var targetKey = d.body().passThroughTargetKey();
+        var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
+        // Skip visibility-widening facades and cross-module facades
+        if (target != null && (Program.visibilityRank(target.decl().visibility()) < Program.visibilityRank(d.visibility())
+                || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
+            return false;
+        }
+        // Skip domain-named wrappers around external/JDK operations and encapsulated private field delegates
+        if ((target == null && targetKey != null && isExternalEncapsulationWrapper(d, targetKey))
+                || isEncapsulatedPrivateFieldDelegation(program, d, instanceFieldCounts)) {
+            return false;
+        }
+        // Skip convenience adapters referenced via method reference
+        for (var r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+            if (r.kind() == RefKind.METHOD_REF) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isEncapsulatedPrivateFieldDelegation(

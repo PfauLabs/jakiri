@@ -25,6 +25,8 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class OverwideVisibilityRule {
+    private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
+
     public static List<Finding.Item> check(Program program) {
         var rule = Rules.require("overwide-visibility");
         var findings = new ArrayList<Finding.Item>();
@@ -33,13 +35,16 @@ public final class OverwideVisibilityRule {
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
-            if (d.visibility() != Visibility.PUBLIC) continue;
-            if (!program.isLive(d.key()) || program.rootKeys.contains(d.key())) continue;
-            if (isSkippedDeclaration(program, entry, d)) continue;
-
+            if (d.visibility() != Visibility.PUBLIC
+                    || !program.isLive(d.key())
+                    || program.rootKeys.contains(d.key())
+                    || isSkippedDeclaration(program, entry, d)) {
+                continue;
+            }
             var isType = Program.isTypeDecl(d.kind());
-            if (isType && crossPackageTypes.contains(d.fqName())) continue;
-
+            if (isType && crossPackageTypes.contains(d.fqName())) {
+                continue;
+            }
             var crossPkgDerived = isType
                     ? program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())
                     : program.overridesBySuperKey.getOrDefault(d.key(), Set.of());
@@ -50,56 +55,68 @@ public final class OverwideVisibilityRule {
             var ownerTop = (d.ownerKey() != null && (isType || crossPkgDerived.isEmpty()))
                     ? topLevelOwner(program, d.ownerKey(), topLevelOwnerCache)
                     : null;
+            var scope = inspectSamePackageRefs(program, d, isType, ownerTop, topLevelOwnerCache);
+            if (scope != null) {
+                findings.add(buildFinding(
+                        rule, d, scope.allWithinTopLevel() ? "private" : "", scope.firstRef(), scope.refCount()));
+            }
+        }
+        return findings;
+    }
 
-            Pos firstRef = null;
-            int refCount = 0;
-            boolean hasCrossPkg = false;
-            boolean allWithinTopLevel = ownerTop != null;
-            String declPkg = d.packageName();
-
-            Set<String> subtree = null;
-            List<String> targetKeys;
-            if (isType) {
-                subtree = new HashSet<>();
-                collectSubtreeKeys(program, d.key(), subtree);
-                if (subtree.size() == 1) {
-                    targetKeys = List.of(d.key());
-                } else {
-                    targetKeys = new ArrayList<>(subtree);
-                    Collections.sort(targetKeys);
-                }
-            } else {
+    /**
+     * Scans all external references to {@code d} (and its nested subtree if {@code isType}).
+     * Returns {@code null} if there are zero external references or any cross-package reference.
+     */
+    private static RefScope inspectSamePackageRefs(
+            Program program,
+            DeclFact d,
+            boolean isType,
+            String ownerTop,
+            Map<String, String> topLevelOwnerCache
+    ) {
+        Set<String> subtree = null;
+        List<String> targetKeys;
+        if (isType) {
+            subtree = new HashSet<>();
+            collectSubtreeKeys(program, d.key(), subtree);
+            if (subtree.size() == 1) {
                 targetKeys = List.of(d.key());
+            } else {
+                targetKeys = new ArrayList<>(subtree);
+                Collections.sort(targetKeys);
             }
-
-            outer:
-            for (var k : targetKeys) {
-                for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
-                    var from = r.fromDeclKey();
-                    if (subtree != null ? (from != null && subtree.contains(from)) : d.key().equals(from)) {
-                        continue;
-                    }
-                    var fe = program.filesByPath.get(r.pos().file());
-                    var fromPkg = fe != null ? fe.file().packageName() : "";
-                    if (!declPkg.equals(fromPkg)) {
-                        hasCrossPkg = true;
-                        break outer;
-                    }
-                    if (firstRef == null) firstRef = r.pos();
-                    refCount++;
-                    if (allWithinTopLevel
-                            && (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache)))) {
-                        allWithinTopLevel = false;
-                    }
-                }
-            }
-
-            if (hasCrossPkg || refCount == 0) continue;
-
-            findings.add(buildFinding(rule, d, allWithinTopLevel ? "private" : "", firstRef, refCount));
+        } else {
+            targetKeys = List.of(d.key());
         }
 
-        return findings;
+        Pos firstRef = null;
+        var refCount = 0;
+        var allWithinTopLevel = ownerTop != null;
+        var declPkg = d.packageName();
+
+        for (var k : targetKeys) {
+            for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
+                var from = r.fromDeclKey();
+                if (subtree != null ? (from != null && subtree.contains(from)) : d.key().equals(from)) {
+                    continue;
+                }
+                var fe = program.filesByPath.get(r.pos().file());
+                var fromPkg = fe != null ? fe.file().packageName() : "";
+                if (!declPkg.equals(fromPkg)) {
+                    return null;
+                }
+                if (firstRef == null) {
+                    firstRef = r.pos();
+                }
+                refCount++;
+                if (allWithinTopLevel
+                        && (from == null || !ownerTop.equals(topLevelOwner(program, from, topLevelOwnerCache)))) {
+                    allWithinTopLevel = false;
+                }
+            }
+        }
+        return refCount == 0 ? null : new RefScope(firstRef, refCount, allWithinTopLevel);
     }
 
     private static Finding.Item buildFinding(Rules.Rule rule, DeclFact d, String targetVis, Pos firstRef, int refCount) {
