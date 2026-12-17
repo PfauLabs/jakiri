@@ -39,6 +39,8 @@ public abstract class JakiriExtension {
 
     public abstract Property<String> getMetaAnnotations();
 
+    public abstract Property<String> getMaxHeapSize();
+
     public NamedDomainObjectContainer<JakiriRuleConfig> getRules() {
         return rules;
     }

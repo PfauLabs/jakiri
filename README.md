@@ -217,7 +217,7 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (32 presets in cli/src/main/resources/.../models/)
+# Extend built-in Library Models (32 presets in engine/src/main/resources/.../models/)
 [models]
 files = ["config/jakiri-models/*.toml"]
 

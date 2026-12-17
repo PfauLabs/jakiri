@@ -25,6 +25,10 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+tasks.withType<ProcessResources>().configureEach {
+    exclude("**/.DS_Store")
+}
+
 tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true

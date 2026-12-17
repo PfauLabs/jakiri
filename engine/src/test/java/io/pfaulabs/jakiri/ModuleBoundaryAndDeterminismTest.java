@@ -22,24 +22,39 @@ final class ModuleBoundaryAndDeterminismTest {
 
     @Test
     void onlySemanticImportsCompilerApis() throws IOException {
-        var cliSrc = repoRoot().resolve("cli/src/main/java");
-        try (var walk = Files.walk(cliSrc)) {
-            var files = walk.filter(p -> p.toString().endsWith(".java")).sorted().toList();
-            assertThat(files).isNotEmpty();
-            for (var f : files) {
-                var text = Files.readString(f, StandardCharsets.UTF_8);
-                assertThat(text)
-                        .as("module boundary in %s", f)
-                        .doesNotContain("import com.sun.source.")
-                        .doesNotContain("import javax.tools.")
-                        .doesNotContain("import javax.lang.model.");
+        var nonSemanticModules = List.of(
+                "engine-api/src/main/java",
+                "engine/src/main/java",
+                "cli/src/main/java",
+                "gradle-plugin/src/main/java"
+        );
+        for (var module : nonSemanticModules) {
+            var dir = repoRoot().resolve(module);
+            try (var walk = Files.walk(dir)) {
+                var files = walk.filter(p -> p.toString().endsWith(".java")).sorted().toList();
+                assertThat(files).as("module %s", module).isNotEmpty();
+                for (var f : files) {
+                    var text = Files.readString(f, StandardCharsets.UTF_8);
+                    assertThat(text)
+                            .as("module boundary in %s", f)
+                            .doesNotContain("import com.sun.source.")
+                            .doesNotContain("import javax.tools.")
+                            .doesNotContain("import javax.lang.model.");
+                }
             }
         }
     }
 
     @Test
     void noUnorderedHashCollectionsInMainSources() throws IOException {
-        for (var module : List.of("semantic/src/main/java", "cli/src/main/java")) {
+        var modules = List.of(
+                "engine-api/src/main/java",
+                "semantic/src/main/java",
+                "engine/src/main/java",
+                "cli/src/main/java",
+                "gradle-plugin/src/main/java"
+        );
+        for (var module : modules) {
             var dir = repoRoot().resolve(module);
             try (var walk = Files.walk(dir)) {
                 for (var f : walk.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {

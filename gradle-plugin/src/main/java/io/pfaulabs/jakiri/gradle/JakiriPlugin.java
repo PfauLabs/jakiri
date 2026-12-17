@@ -8,11 +8,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
+import java.util.TreeSet;
 import org.gradle.api.GradleException;
 import org.gradle.api.IsolatedAction;
 import org.gradle.api.Plugin;
@@ -65,12 +69,14 @@ public final class JakiriPlugin implements Plugin<Settings> {
             var modelTasks = new ArrayList<String>();
             collectModelTasks(evaluated.getRootProject(), modelTasks);
             var config = extension.toApiConfiguration();
+            var maxHeapSize = extension.getMaxHeapSize().getOrNull();
             gradle.getLifecycle().beforeProject(new AddTasks(
                     buildRoot.getAbsolutePath(),
                     modelDir.getAbsolutePath(),
                     runtimeDir,
                     modelTasks.toArray(String[]::new),
-                    config
+                    config,
+                    maxHeapSize
             ));
         });
     }
@@ -95,31 +101,34 @@ public final class JakiriPlugin implements Plugin<Settings> {
             }
         } catch (IOException ignored) {
         }
-        return "0.1.0";
+        return "unknown";
     }
 
     // Kept as a class (not a private record): Gradle's JavaRecordCodec uses public getConstructor()
     // when deserializing Configuration Cache / Isolated Projects state.
     private static final class AddTasks implements IsolatedAction<Project>, Serializable {
-        private static final long serialVersionUID = 1L;
+        private static final long serialVersionUID = 2L;
         private final String buildRoot;
         private final String modelDir;
         private final String bundledHome;
         private final String[] modelTasks;
         private final Configuration dslConfig;
+        private final String maxHeapSize;
 
         AddTasks(
                 String buildRoot,
                 String modelDir,
                 String bundledHome,
                 String[] modelTasks,
-                Configuration dslConfig
+                Configuration dslConfig,
+                String maxHeapSize
         ) {
             this.buildRoot = buildRoot;
             this.modelDir = modelDir;
             this.bundledHome = bundledHome;
             this.modelTasks = modelTasks;
             this.dslConfig = dslConfig;
+            this.maxHeapSize = maxHeapSize;
         }
 
         @Override
@@ -150,7 +159,10 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 t.getModelDirectory().fileValue(modelDirFile);
                 var rootPath = buildRoot;
                 t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
-                    tree.include("**/*.java", "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml");
+                    tree.include(
+                            "**/*.java", "**/*.kt", "**/*.groovy", "**/*.scala",
+                            "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml"
+                    );
                     if (dslConfig != null) {
                         for (var mf : dslConfig.modelFiles()) {
                             tree.include(mf);
@@ -188,6 +200,9 @@ public final class JakiriPlugin implements Plugin<Settings> {
             if (dslConfig != null) {
                 task.getDslConfiguration().set(dslConfig);
             }
+            if (maxHeapSize != null && !maxHeapSize.isBlank()) {
+                task.getMaxHeapSize().set(maxHeapSize);
+            }
             task.dependsOn(Arrays.asList(modelTasks));
         }
     }
@@ -209,7 +224,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 var initBytes = readResource(INIT_RESOURCE);
                 var manifestBytes = readResource(ENGINE_PREFIX + "manifest.txt");
                 var manifest = new String(manifestBytes, StandardCharsets.UTF_8);
-                var expectedStamp = "init=" + initBytes.length + ":" + Arrays.hashCode(initBytes) + "\n" + manifest;
+                var expectedStamp = "init=" + sha256Hex(initBytes) + "\n" + manifest;
                 if (isReadyStampValid(dir, readyFile, expectedStamp, manifest)) {
                     return dir.getAbsolutePath();
                 }
@@ -218,12 +233,24 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 Files.createDirectories(libDir.toPath());
                 writeBytesIfChanged(initBytes, new File(dir, "jakiri-model.init.gradle"));
 
+                var expectedJars = new TreeSet<String>();
                 for (var raw : manifest.split("\n")) {
                     var jarName = parseManifestJarName(raw);
                     if (jarName != null) {
+                        expectedJars.add(jarName);
                         writeBytesIfChanged(readResource(ENGINE_PREFIX + jarName), new File(libDir, jarName));
                     }
                 }
+                var existingFiles = libDir.listFiles();
+                if (existingFiles != null) {
+                    for (var existing : existingFiles) {
+                        if (existing.isFile() && existing.getName().endsWith(".jar")
+                                && !expectedJars.contains(existing.getName())) {
+                            Files.deleteIfExists(existing.toPath());
+                        }
+                    }
+                }
+                writeBytesIfChanged(manifestBytes, new File(dir, "manifest.txt"));
                 writeAtomic(readyFile, expectedStamp.getBytes(StandardCharsets.UTF_8));
                 return dir.getAbsolutePath();
             } catch (IOException e) {
@@ -241,7 +268,9 @@ public final class JakiriPlugin implements Plugin<Settings> {
         }
 
         private static boolean isReadyStampValid(File dir, File readyFile, String expectedStamp, String manifest) {
-            if (!readyFile.isFile() || !new File(dir, "jakiri-model.init.gradle").isFile()) {
+            if (!readyFile.isFile()
+                    || !new File(dir, "jakiri-model.init.gradle").isFile()
+                    || !new File(dir, "manifest.txt").isFile()) {
                 return false;
             }
             try {
@@ -259,6 +288,14 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 return true;
             } catch (IOException ignored) {
                 return false;
+            }
+        }
+
+        private static String sha256Hex(byte[] bytes) {
+            try {
+                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
             }
         }
 

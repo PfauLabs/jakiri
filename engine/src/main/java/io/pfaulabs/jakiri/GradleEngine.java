@@ -14,22 +14,22 @@ public final class GradleEngine implements Engine {
 
     @Override
     public Outcome run(Request request) {
-        var isFix = request.fixing() != null && request.fixing().enabled();
+        var fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
         var normalized = new Request(
                 request.projectRoot(),
                 request.modelDir(),
-                isFix ? "text" : nonBlankOr(request.format(), "text"),
+                fixing.enabled() ? "text" : nonBlankOr(request.format(), "text"),
                 nonBlankOr(request.profile(), null),
                 request.ignoreProfiles() == null ? List.of() : request.ignoreProfiles(),
                 request.only() == null ? List.of() : request.only(),
                 request.ignore() == null ? List.of() : request.ignore(),
                 request.exclude() == null ? List.of() : request.exclude(),
                 nonBlankOr(request.baseline(), null),
-                isFix ? null : nonBlankOr(request.writeBaseline(), null),
+                nonBlankOr(request.writeBaseline(), null),
                 request.dslConfig(),
-                new Fixing(isFix, isFix && request.fixing().dryRun(), isFix && request.fixing().allowDirty())
+                fixing
         );
-        return Main.execute(normalized, false, true);
+        return EngineRunner.execute(normalized, false, true);
     }
 
     private static String nonBlankOr(String value, String fallback) {

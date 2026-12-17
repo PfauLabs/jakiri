@@ -1,0 +1,131 @@
+package io.pfaulabs.jakiri;
+
+import io.pfaulabs.jakiri.api.Fixing;
+import io.pfaulabs.jakiri.api.Outcome;
+import io.pfaulabs.jakiri.api.Request;
+import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.core.ToolError;
+import io.pfaulabs.jakiri.semantic.CompilationException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import lombok.experimental.UtilityClass;
+
+/**
+ * Core execution pipeline shared by the standalone CLI and the isolated Gradle plugin worker.
+ * Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
+ */
+@UtilityClass
+public final class EngineRunner {
+    public static final int EXIT_CLEAN = 0;
+    public static final int EXIT_FINDINGS = 1;
+    public static final int EXIT_ERROR = 2;
+
+    public static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
+        try {
+            var fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
+            validateRequest(request, fixing);
+
+            var startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
+            var buildRoot = GradleModelLoader.findBuildRoot(startPath);
+            var config = Config.resolve(buildRoot, request.dslConfig());
+            var selectedRules = Config.selectRules(
+                    config, request.profile(),
+                    request.ignoreProfiles() != null ? request.ignoreProfiles() : List.of(),
+                    request.only(), request.ignore()
+            );
+            var excludedProjects = Config.effectiveExcludes(config, request.exclude());
+            var baselineFps = request.baseline() != null
+                    ? Baseline.readFingerprints(resolvePath(request.baseline(), buildRoot, fromPlugin))
+                    : null;
+
+            var model = request.modelDir() != null
+                    ? GradleModelLoader.readModelDir(buildRoot, Path.of(request.modelDir()), excludedProjects)
+                    : GradleModelLoader.loadFromGradle(buildRoot, excludedProjects);
+
+            if (fixing.enabled()) {
+                var summary = Fix.run(
+                        buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
+                );
+                var code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
+                return new Outcome(code, Fix.render(summary), "");
+            }
+
+            var res = Analyzer.analyze(
+                    model, config, selectedRules, baselineFps, Map.of(), Set.of()
+            );
+
+            if (request.writeBaseline() != null) {
+                var outPath = resolvePath(request.writeBaseline(), buildRoot, fromPlugin);
+                var written = Baseline.write(outPath, res.report().findings());
+                return new Outcome(EXIT_CLEAN, "",
+                        "jakiri: recorded " + written + " finding(s) in " + outPath + "\n");
+            }
+
+            var rendered = renderReport(request.format(), res.report(), buildRoot, useColor, fromPlugin);
+            var exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
+            return new Outcome(exit, rendered, "");
+        } catch (CompilationException ce) {
+            return new Outcome(EXIT_ERROR, "", formatCompilationError(ce));
+        } catch (ToolError te) {
+            return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
+        } catch (OutOfMemoryError oom) {
+            var hint = fromPlugin
+                    ? "jakiri: out of memory; configure `jakiri { maxHeapSize.set(\"8g\") }` in settings.gradle(.kts)\n"
+                    : "jakiri: out of memory; retry with JAKIRI_OPTS=-Xmx8g\n";
+            return new Outcome(EXIT_ERROR, "", hint);
+        } catch (Throwable t) {
+            var stack = t.getStackTrace();
+            var top = stack.length > 0 ? " at " + stack[0] : "";
+            return new Outcome(EXIT_ERROR, "",
+                    "jakiri: internal error: " + t.getClass().getSimpleName() + ": " + t.getMessage() + top + "\n");
+        }
+    }
+
+    private static void validateRequest(Request request, Fixing fixing) {
+        if (fixing.enabled() && request.writeBaseline() != null) {
+            throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
+        }
+        if (request.baseline() != null && request.writeBaseline() != null) {
+            throw new ToolError("cannot combine `--baseline` and `--write-baseline`");
+        }
+        if (!fixing.enabled() && (fixing.dryRun() || fixing.allowDirty())) {
+            throw new ToolError("`--dry-run` and `--allow-dirty` are only valid with `jakiri fix`");
+        }
+    }
+
+    private static String renderReport(
+            String format,
+            Finding.Report report,
+            Path buildRoot,
+            boolean useColor,
+            boolean fromPlugin
+    ) {
+        return switch (format) {
+            case "text" -> TextRenderer.render(report, buildRoot, useColor, fromPlugin);
+            case "json" -> JsonRenderer.render(report);
+            case "sarif" -> SarifRenderer.render(report);
+            default -> throw new ToolError("unknown format `" + format + "`; expected text, json, or sarif");
+        };
+    }
+
+    private static String formatCompilationError(CompilationException ce) {
+        var err = new StringBuilder();
+        err.append("jakiri: ").append(ce.getMessage()).append('\n');
+        for (var e : ce.errors()) {
+            err.append("  ").append(e).append('\n');
+        }
+        err.append("jakiri: fix compiler errors before running jakiri (Java runtime: ")
+                .append(Runtime.version()).append(")\n");
+        return err.toString();
+    }
+
+    private static Path resolvePath(String raw, Path buildRoot, boolean fromPlugin) {
+        var p = Path.of(raw);
+        if (fromPlugin && !p.isAbsolute()) {
+            return buildRoot.resolve(p).toAbsolutePath().normalize();
+        }
+        return p.toAbsolutePath().normalize();
+    }
+}

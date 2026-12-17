@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
@@ -7,14 +8,13 @@ plugins {
     alias(libs.plugins.plugin.publish)
 }
 
-val cliInstallation = configurations.create("cliInstallation") {
+val engineRuntime = configurations.create("engineRuntime") {
     isCanBeConsumed = false
     isCanBeResolved = true
-    attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named("jakiri-installation"))
 }
 
 dependencies {
-    cliInstallation(projects.cli)
+    engineRuntime(projects.engine)
     testImplementation(gradleTestKit())
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -22,46 +22,65 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
-// Bundle the tiny zero-dependency engine JARs as opaque resources inside the plugin JAR so
-// Gradle builds work completely offline without downloading from GitHub Releases, while keeping
-// engine classes isolated behind ApiOnlyClassLoader inside the worker process.
+// Bundle the tiny zero-dependency engine JARs (:engine, :semantic, :engine-api) as opaque
+// resources inside the plugin JAR so Gradle builds work completely offline without downloading
+// from GitHub Releases, while keeping engine classes isolated behind ApiOnlyClassLoader inside
+// the worker process. Also extracts only jakiri-model.init.gradle and stamped jakiri.properties
+// from the engine JAR without pulling models/*.toml into the plugin classpath.
 val bundleEngine = tasks.register("bundleEngine") {
-    val installDir = cliInstallation.elements.map { it.single().asFile }
+    val runtimeFiles = engineRuntime.elements
     val outDir = layout.buildDirectory.dir("bundled-engine")
-    inputs.files(cliInstallation)
+    inputs.files(engineRuntime)
     outputs.dir(outDir)
     doLast {
-        val libDir = installDir.get().resolve("lib")
-        val target = outDir.get().asFile.resolve("io/pfaulabs/jakiri/engine")
-        target.deleteRecursively()
-        target.mkdirs()
-        val jars = libDir.listFiles { f -> f.isFile && f.name.endsWith(".jar") }
-            ?.sortedBy { it.name }
-            ?: error("No engine jars found in $libDir")
+        val base = outDir.get().asFile
+        base.deleteRecursively()
+        val engineTarget = base.resolve("io/pfaulabs/jakiri/engine")
+        engineTarget.mkdirs()
+
+        val jars = runtimeFiles.get()
+            .map { it.asFile }
+            .filter { it.isFile && it.name.endsWith(".jar") }
+            .sortedBy { it.name }
+        if (jars.isEmpty()) {
+            error("No engine jars resolved from engineRuntime")
+        }
+
         val sha = MessageDigest.getInstance("SHA-256")
         val lines = jars.map { jar ->
-            jar.copyTo(target.resolve(jar.name), overwrite = true)
+            jar.copyTo(engineTarget.resolve(jar.name), overwrite = true)
             sha.reset()
             val hash = sha.digest(jar.readBytes()).joinToString("") { "%02x".format(it) }
             "${jar.name}=$hash"
         }
-        target.resolve("manifest.txt").writeText(lines.joinToString("\n") + "\n")
+        engineTarget.resolve("manifest.txt").writeText(lines.joinToString("\n") + "\n")
+
+        val engineJar = jars.firstOrNull { it.name.startsWith("engine-") && !it.name.startsWith("engine-api-") }
+            ?: error("Could not locate engine-*.jar in ${jars.map { it.name }}")
+        val requiredResources = listOf(
+            "io/pfaulabs/jakiri/jakiri-model.init.gradle",
+            "io/pfaulabs/jakiri/jakiri.properties",
+        )
+        ZipFile(engineJar).use { zip ->
+            for (resPath in requiredResources) {
+                val entry = zip.getEntry(resPath)
+                    ?: error("Missing $resPath inside ${engineJar.name}")
+                val dest = base.resolve(resPath)
+                dest.parentFile.mkdirs()
+                zip.getInputStream(entry).use { input ->
+                    dest.writeBytes(input.readAllBytes())
+                }
+            }
+        }
     }
 }
 
 sourceSets {
     main {
+        // engine-api is not published standalone to Maven Central/Portal; compiling its small
+        // Serializable DTOs directly keeps the published plugin POM self-contained.
         java.srcDir(isolated.rootProject.projectDirectory.dir("engine-api/src/main/java"))
-        resources.srcDir(isolated.rootProject.projectDirectory.dir("cli/src/main/resources"))
         resources.srcDir(bundleEngine)
-    }
-}
-
-tasks.processResources {
-    val ver = project.version.toString()
-    inputs.property("version", ver)
-    filesMatching("**/jakiri.properties") {
-        expand("version" to ver)
     }
 }
 

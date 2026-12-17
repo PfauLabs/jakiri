@@ -3,6 +3,8 @@ package io.pfaulabs.jakiri;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
+import io.pfaulabs.jakiri.api.Fixing;
+import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.Json;
@@ -559,43 +561,52 @@ final class RecordAndLombokRulesTest {
                     "[]", false, lombokArray, lombokArray);
 
             // INFO-only exits 0 while still rendering text output
-            var textOut = Main.execute(
-                    new String[]{"check", dir.toString(), "--only", "lombok-builder", "--color", "always"},
-                    modelDir.toString()
+            var textOut = EngineRunner.execute(
+                    new Request(dir.toString(), modelDir.toString(), "text", null, List.of(),
+                            List.of("lombok-builder"), List.of(), List.of(), null, null, null,
+                            new Fixing(false, false, false)),
+                    true, false
             );
-            assertThat(textOut.exitCode()).isEqualTo(Main.EXIT_CLEAN);
+            assertThat(textOut.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
             assertThat(textOut.stdout())
                     .contains("info[lombok-builder]")
                     .contains("\u001B[1;36minfo[lombok-builder]");
 
             // JSON emits "severity": "info"
-            var jsonOut = Main.execute(
-                    new String[]{"check", dir.toString(), "--only", "lombok-builder", "--format", "json"},
-                    modelDir.toString()
+            var jsonOut = EngineRunner.execute(
+                    new Request(dir.toString(), modelDir.toString(), "json", null, List.of(),
+                            List.of("lombok-builder"), List.of(), List.of(), null, null, null,
+                            new Fixing(false, false, false)),
+                    false, false
             );
-            assertThat(jsonOut.exitCode()).isEqualTo(Main.EXIT_CLEAN);
+            assertThat(jsonOut.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
             var json = Json.parseObject(jsonOut.stdout());
             assertThat(json.intOr("count", -1)).isEqualTo(1);
             var f0 = (Json.Obj) json.array("findings").items().get(0);
             assertThat(f0.requireString("severity")).isEqualTo("info");
 
             // SARIF maps INFO to "note"
-            var sarifOut = Main.execute(
-                    new String[]{"check", dir.toString(), "--only", "lombok-builder", "--format", "sarif"},
-                    modelDir.toString()
+            var sarifOut = EngineRunner.execute(
+                    new Request(dir.toString(), modelDir.toString(), "sarif", null, List.of(),
+                            List.of("lombok-builder"), List.of(), List.of(), null, null, null,
+                            new Fixing(false, false, false)),
+                    false, false
             );
-            assertThat(sarifOut.exitCode()).isEqualTo(Main.EXIT_CLEAN);
+            assertThat(sarifOut.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
             var sarif = Json.parseObject(sarifOut.stdout());
             var run = (Json.Obj) sarif.array("runs").items().get(0);
             var r0 = (Json.Obj) run.array("results").items().get(0);
             assertThat(r0.requireString("level")).isEqualTo("note");
 
             // --ignore-profile lombok suppresses the finding cleanly
-            var ignored = Main.execute(
-                    new String[]{"check", dir.toString(), "--ignore-profile", "lombok,architecture,experimental"},
-                    modelDir.toString()
+            var ignored = EngineRunner.execute(
+                    new Request(dir.toString(), modelDir.toString(), "text", null,
+                            List.of("lombok", "architecture", "experimental"),
+                            List.of(), List.of(), List.of(), null, null, null,
+                            new Fixing(false, false, false)),
+                    false, false
             );
-            assertThat(ignored.exitCode()).isEqualTo(Main.EXIT_CLEAN);
+            assertThat(ignored.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
             assertThat(ignored.stdout()).doesNotContain("lombok-builder");
 
             // Mixed INFO + WARNING exits 1 (EXIT_FINDINGS)
@@ -614,11 +625,13 @@ final class RecordAndLombokRulesTest {
                         }
                     }
                     """);
-            var mixed = Main.execute(
-                    new String[]{"check", dir.toString(), "--only", "lombok-builder,lombok-utility-class"},
-                    modelDir.toString()
+            var mixed = EngineRunner.execute(
+                    new Request(dir.toString(), modelDir.toString(), "text", null, List.of(),
+                            List.of("lombok-builder", "lombok-utility-class"), List.of(), List.of(), null, null, null,
+                            new Fixing(false, false, false)),
+                    false, false
             );
-            assertThat(mixed.exitCode()).isEqualTo(Main.EXIT_FINDINGS);
+            assertThat(mixed.exitCode()).isEqualTo(EngineRunner.EXIT_FINDINGS);
             assertThat(mixed.stdout()).contains("info[lombok-builder]", "warning[lombok-utility-class]");
         }
 

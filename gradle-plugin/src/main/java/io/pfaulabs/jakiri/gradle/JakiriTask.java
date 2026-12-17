@@ -64,6 +64,10 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Input
     @Optional
+    public abstract Property<String> getMaxHeapSize();
+
+    @Input
+    @Optional
     public abstract Property<Configuration> getDslConfiguration();
 
     @Option(option = "rule-profile", description = "Rule profile: slop, architecture, lombok, experimental, or all")
@@ -129,30 +133,36 @@ public abstract class JakiriTask extends DefaultTask {
     }
 
     private static final Set<String> WORKER_ENV_KEYS = Set.of(
-            "PATH", "PATHEXT", "SYSTEMROOT", "COMSPEC",
+            "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+            "PROGRAMFILES", "PROGRAMFILES(X86)",
             "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME",
             "TMP", "TEMP", "TMPDIR"
     );
 
     protected Outcome runEngine(String format, String writeBaseline, Fixing fixing) {
         var home = new File(getJakiriHomePath().get());
-        var cpJar = new File(home, "lib/jakiri-classpath.jar");
-        if (!cpJar.isFile()) {
-            throw new GradleException("jakiri distribution not found at " + home
-                    + " (missing lib/jakiri-classpath.jar)");
+        var manifest = new File(home, "manifest.txt");
+        if (!manifest.isFile()) {
+            throw new GradleException("jakiri engine bundle not found at " + home
+                    + " (missing manifest.txt)");
         }
 
         var outcomeFile = createTempOutcomeFile();
         try {
             var req = buildRequest(format, writeBaseline, fixing);
             var workerEnv = forwardedWorkerEnvironment();
+            var heap = getMaxHeapSize().getOrElse("2g");
             var queue = getWorkerExecutor().processIsolation(spec -> spec.forkOptions(fork -> {
-                fork.jvmArgs("-Xss16m", "-XX:+UseParallelGC");
-                fork.setMaxHeapSize("2g");
-                fork.environment(workerEnv);
+                var args = new ArrayList<String>(List.of("-Xss16m", "-XX:+UseParallelGC"));
+                if (Runtime.version().feature() >= 23) {
+                    args.add("--sun-misc-unsafe-memory-access=allow");
+                }
+                fork.jvmArgs(args);
+                fork.setMaxHeapSize(heap);
+                fork.setEnvironment(workerEnv);
             }));
             queue.submit(JakiriWork.class, p -> {
-                p.getClasspathJar().set(cpJar.getAbsolutePath());
+                p.getRuntimeDir().set(home.getAbsolutePath());
                 p.getRequest().set(req);
                 p.getOutcomeFile().set(outcomeFile.getAbsolutePath());
             });
@@ -208,9 +218,11 @@ public abstract class JakiriTask extends DefaultTask {
         }
     }
 
-    private static void printStreams(Outcome out, String outputFile) {
+    protected final void printStreams(Outcome out, String outputFile) {
         if (outputFile != null && !outputFile.isBlank() && !out.stdout().isEmpty()) {
-            writeTextFile(Path.of(outputFile), out.stdout(), "report");
+            var raw = Path.of(outputFile);
+            var resolved = raw.isAbsolute() ? raw : Path.of(getProjectRootPath().get()).resolve(raw).normalize();
+            writeTextFile(resolved, out.stdout(), "report");
         } else if (!out.stdout().isEmpty()) {
             System.out.print(out.stdout());
         }
