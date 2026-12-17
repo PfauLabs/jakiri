@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Speed up `jakiri fix` by 10x–50x on large codebases with compilation-breaking candidates via error-guided suspect peeling (identifying broken candidates directly from `javac` diagnostics before falling back to binary search), incremental `Session` bytecode checkpointing across modules (`diagnoseAndCommit`), and skipping redundant retry passes for candidates not unblocked by later kept edits.
 
+### Fixed
+
+- Prune newly-unused single-type and single-static `import` statements from files edited by `jakiri fix` (preserving wildcard imports, Javadoc references, and pre-existing unused imports), allowing dead types whose last references were deleted in the same run to be removed cleanly without breaking compilation or formatter checks (#56).
+- Stop treating processor-synthesized field writes inside Lombok-generated constructors/setters (such as `@RequiredArgsConstructor`) as deletable source statements in `write-only-state`, so `jakiri fix` no longer deletes `@RequiredArgsConstructor` itself — DI-only beans now auto-fix cleanly and caller-constructed classes roll back with the real constructor signature mismatch error (#57).
+
 ## [0.5.1] - 2026-12-17
 
 ### Fixed

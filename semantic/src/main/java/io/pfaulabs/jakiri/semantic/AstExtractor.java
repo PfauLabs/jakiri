@@ -151,6 +151,7 @@ final class AstExtractor {
         private final Deque<TypeElement> typeStack = new ArrayDeque<>();
         private final Deque<AsyncContext> asyncStack = new ArrayDeque<>();
         private final Deque<Set<String>> virtualThreadExecutorVarStack = new ArrayDeque<>();
+        private int syntheticMethodDepth;
         private final Set<String> recordedPkgDeps = new HashSet<>();
         private final Set<String> emittedRecordComponents = new HashSet<>();
         private final Map<MethodTree, Boolean> methodHasAllOf = new HashMap<>();
@@ -310,9 +311,11 @@ final class AstExtractor {
             declKeyStack.push(key);
             virtualThreadExecutorVarStack.push(new HashSet<>());
             if (methodAsync != null) asyncStack.push(methodAsync);
+            if (synthetic) syntheticMethodDepth++;
             try {
                 return super.visitMethod(node, p);
             } finally {
+                if (synthetic) syntheticMethodDepth--;
                 if (methodAsync != null) asyncStack.pop();
                 virtualThreadExecutorVarStack.pop();
                 declKeyStack.pop();
@@ -796,16 +799,17 @@ final class AstExtractor {
             }
             var pos = locator.treePos(node);
             var ownerFq = ve.getEnclosingElement() instanceof TypeElement te ? te.getQualifiedName().toString() : "";
+            var stmtPos = syntheticMethodDepth > 0 ? null : locator.enclosingStatementPos(path);
             if (AstWriteAndMockHelper.isAssignmentTarget(path)) {
                 var kind = AstWriteAndMockHelper.isAliasParameterAssign(path, trees, symbols)
                         ? RefKind.ALIAS_WRITE : RefKind.WRITE;
                 out.references.add(new RefFact(
                         currentDeclKey(), key, ownerFq,
-                        kind, pos, locator.enclosingStatementPos(path),
+                        kind, pos, stmtPos,
                         AstWriteAndMockHelper.isWriteStatementPure(path)
                 ));
             } else if (AstWriteAndMockHelper.isCompoundOrUnaryWrite(path)) {
-                out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, locator.enclosingStatementPos(path), false));
+                out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.WRITE, pos, stmtPos, false));
                 out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));
             } else {
                 out.references.add(new RefFact(currentDeclKey(), key, ownerFq, RefKind.READ, pos, null, false));

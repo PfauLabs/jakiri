@@ -1,16 +1,20 @@
 package io.pfaulabs.jakiri;
 
+import static io.pfaulabs.jakiri.TestModels.lombokJar;
 import static io.pfaulabs.jakiri.TestModels.singleUnitModel;
 import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.ToolError;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -300,6 +304,165 @@ final class FixTest {
         for (var i = 1; i <= 3; i++) {
             assertThat(extra.resolve("ImportedDead" + i + ".java")).exists();
         }
+    }
+
+    @Test
+    void issue56_prunesNewlyUnusedImportsAndDeletesOrphanedTypes(@TempDir Path dir) throws IOException {
+        var jars = List.of(lombokJar());
+        var mainSrc = dir.resolve("src/main/java");
+        TestModels.writeSources(mainSrc, Map.of(
+                "demo/dto/Change.java", """
+                        package demo.dto;
+                        public record Change(String roleId) {}
+                        """,
+                "demo/dto/Diff.java", """
+                        package demo.dto;
+                        import java.util.Set;
+                        public record Diff(Set<String> grant) {}
+                        """,
+                "demo/strategy/Resolver.java", """
+                        package demo.strategy;
+                        import java.util.Set;
+                        public class Resolver {
+                            public Set<String> resolve(String id) {
+                                return Set.of(id);
+                            }
+                        }
+                        """,
+                "demo/strategy/Strategy.java", """
+                        package demo.strategy;
+
+                        import demo.dto.Change;
+                        import demo.dto.Diff;
+                        import java.util.HashSet;
+                        import lombok.RequiredArgsConstructor;
+
+                        @RequiredArgsConstructor
+                        public class Strategy {
+                            private final Resolver resolver;
+
+                            public String name() {
+                                return "strategy:" + resolver.getClass().getSimpleName();
+                            }
+
+                            public Diff compute(Change change) {
+                                return new Diff(new HashSet<>(resolver.resolve(change.roleId())));
+                            }
+                        }
+                        """,
+                "demo/Main.java", """
+                        package demo;
+                        import demo.strategy.Resolver;
+                        import demo.strategy.Strategy;
+                        public class Main {
+                            public static void main(String[] args) {
+                                System.out.println(new Strategy(new Resolver()).name());
+                            }
+                        }
+                        """
+        ));
+        var unit = new BuildModel.UnitModel(
+                ":/main", ":", "main",
+                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
+                jars, jars, List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
+
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
+        assertThat(summary.broken()).isEmpty();
+        assertThat(summary.fixedFindings()).isEqualTo(4);
+        assertThat(mainSrc.resolve("demo/dto/Change.java")).doesNotExist();
+        assertThat(mainSrc.resolve("demo/dto/Diff.java")).doesNotExist();
+        assertThat(Files.readString(mainSrc.resolve("demo/strategy/Strategy.java")))
+                .doesNotContain("import demo.dto.Change;", "import demo.dto.Diff;", "import java.util.HashSet;", "compute")
+                .contains("import lombok.RequiredArgsConstructor;", "public String name()");
+    }
+
+    @Test
+    void issue57_lombokRequiredArgsConstructorWriteOnlyFixKeepsAnnotation(@TempDir Path dir) throws IOException {
+        var jars = List.of(lombokJar());
+        var mainSrc = dir.resolve("src/main/java");
+        TestModels.writeSources(mainSrc, Map.of(
+                "org/springframework/stereotype/Service.java", """
+                        package org.springframework.stereotype;
+                        import java.lang.annotation.*;
+                        @Retention(RetentionPolicy.RUNTIME)
+                        @Target(ElementType.TYPE)
+                        public @interface Service {}
+                        """,
+                "demo/Repo.java", """
+                        package demo;
+                        public class Repo {
+                            public String fetch() { return "ok"; }
+                        }
+                        """,
+                "demo/UnusedRepo.java", """
+                        package demo;
+                        public class UnusedRepo {}
+                        """,
+                "demo/DiService.java", """
+                        package demo;
+                        import lombok.RequiredArgsConstructor;
+                        import org.springframework.stereotype.Service;
+
+                        @Service
+                        @RequiredArgsConstructor
+                        public class DiService {
+                            private final Repo repo;
+                            private final UnusedRepo unusedRepo;
+
+                            public String run() {
+                                return repo.fetch();
+                            }
+                        }
+                        """,
+                "demo/Planner.java", """
+                        package demo;
+                        import lombok.RequiredArgsConstructor;
+
+                        @RequiredArgsConstructor
+                        public class Planner {
+                            private final Repo repo;
+                            private final UnusedRepo unusedRepo;
+
+                            public String run() {
+                                return repo.fetch();
+                            }
+                        }
+                        """,
+                "demo/Main.java", """
+                        package demo;
+                        public class Main {
+                            public static void main(String[] args) {
+                                System.out.println(new Planner(new Repo(), new UnusedRepo()).run());
+                            }
+                        }
+                        """
+        ));
+        var unit = new BuildModel.UnitModel(
+                ":/main", ":", "main",
+                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
+                jars, jars, List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
+
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("write-only-state"), null, false, true);
+
+        // DI-only @Service bean: deleting unusedRepo succeeds cleanly while keeping @RequiredArgsConstructor!
+        assertThat(summary.fixedFindings()).isEqualTo(1);
+        assertThat(Files.readString(mainSrc.resolve("demo/DiService.java")))
+                .contains("@RequiredArgsConstructor", "private final Repo repo;")
+                .doesNotContain("unusedRepo");
+
+        // Caller-constructed Planner: rolls back with the REAL Lombok-generated constructor mismatch error!
+        assertThat(summary.broken()).hasSize(1);
+        assertThat(summary.broken().get(0).error())
+                .contains("constructor Planner in class demo.Planner cannot be applied to given types")
+                .contains("required: demo.Repo")
+                .doesNotContain("required: no arguments")
+                .doesNotContain("not initialized in the default constructor");
+        assertThat(Files.readString(mainSrc.resolve("demo/Planner.java")))
+                .contains("@RequiredArgsConstructor", "private final UnusedRepo unusedRepo;");
     }
 
     private static void runGit(Path dir, String... args) throws Exception {
