@@ -55,7 +55,9 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 import javax.lang.model.element.ElementKind;
@@ -123,7 +125,7 @@ final class AstExtractor {
         final List<ClassStructureFact> classStructures = new ArrayList<>();
         final Set<String> jpmsExportedPackages = new TreeSet<>();
         final Set<String> jpmsServiceProviders = new TreeSet<>();
-        final Set<String> stringLiteralFqNames = new TreeSet<>();
+        final Map<String, Set<String>> stringLiteralsByFile = new TreeMap<>();
         boolean hasModuleInfo;
     }
 
@@ -145,8 +147,19 @@ final class AstExtractor {
         }
 
         var suppressAnnotations = new ArrayList<SuppressAnnotationFact>();
-        new FileWalker(relPath, scan.lines(), locator, pkg, isTestUnit, generated, suppressAnnotations, out)
+        var fileLiterals = new TreeSet<String>();
+        new FileWalker(
+                        relPath,
+                        scan.lines(),
+                        locator,
+                        pkg,
+                        isTestUnit,
+                        generated,
+                        suppressAnnotations,
+                        fileLiterals,
+                        out)
                 .scan(new TreePath(cu), null);
+        if (!fileLiterals.isEmpty()) out.stringLiteralsByFile.put(relPath, fileLiterals);
 
         out.files.add(new FileFact(
                 relPath,
@@ -205,6 +218,7 @@ final class AstExtractor {
         private final boolean isTestUnit;
         private final boolean fileIsGenerated;
         private final List<SuppressAnnotationFact> suppressAnnotations;
+        private final Set<String> fileLiterals;
         private final Collector out;
 
         private final Deque<String> declKeyStack = new ArrayDeque<>();
@@ -584,12 +598,12 @@ final class AstExtractor {
             var mockedType = CallAndWriteClassifier.detectMockedType(
                     ownerFq, methodName, args, getCurrentPath(), trees, symbols);
             var reflectiveClass = CallAndWriteClassifier.detectReflectiveClassLiteral(ownerFq, methodName, args);
-            if (reflectiveClass != null) out.stringLiteralFqNames.add(reflectiveClass);
+            if (reflectiveClass != null) fileLiterals.add(reflectiveClass);
             var skipArgs = (args.isEmpty() && !ee.isVarArgs()) || ownerFq.startsWith("java.");
             if (!skipArgs) {
-                out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), mockedType));
+                out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), mockedType, relPath));
             } else if (mockedType != null) {
-                out.calls.add(new CallFact(targetKey, List.of(), mockedType));
+                out.calls.add(new CallFact(targetKey, List.of(), mockedType, relPath));
             }
 
             var tc = timeAnalyzer.detectTimeCall(currentDeclKey(), ownerFq, methodName, node, getCurrentPath(), pos);
@@ -613,7 +627,7 @@ final class AstExtractor {
                     }
                     var args = node.getArguments();
                     if ((!args.isEmpty() || ee.isVarArgs()) && !ownerFq.startsWith("java.")) {
-                        out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), null));
+                        out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), null, relPath));
                     }
                 }
                 var tc = timeAnalyzer.detectTimeConstructor(currentDeclKey(), ownerFq, node, getCurrentPath(), pos);
@@ -726,7 +740,7 @@ final class AstExtractor {
         @Override
         public Void visitLiteral(LiteralTree node, Void p) {
             if (node.getKind() == Tree.Kind.STRING_LITERAL && node.getValue() instanceof String s) {
-                ExternalResourceScanner.scanTextForFqNames(s, out.stringLiteralFqNames);
+                ExternalResourceScanner.scanTextForFqNames(s, fileLiterals);
             }
             return super.visitLiteral(node, null);
         }

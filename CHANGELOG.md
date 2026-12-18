@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Eliminate `jakiri fix` post-verification re-extraction recompiles and speed up multi-round peeling: merge extracted `UnitFacts` and per-file string literals in-memory after partial unit compiles (bumping unit cache format to v14), retain per-unit checkpoints for upstream units that pass when a downstream unit (such as `test`) fails, narrow annotation-processor fallback to files referenced by `generated/` outputs instead of disabling partial compiles for the whole unit, and report `units=Np/Mf` and `files=X/Y` counters in `--timings`.
+
 ## [0.5.5] - 2026-12-18
 
 ### Changed

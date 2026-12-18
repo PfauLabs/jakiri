@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.UnitCache.FileMeta;
@@ -12,17 +13,23 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.zip.ZipFile;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -537,5 +544,179 @@ final class JavacOptions {
     private static int resolveLanguageLevel(UnitModel unit) {
         var rel = effectiveRelease(unit);
         return rel != null ? rel : HOST_JAVA_FEATURE;
+    }
+
+    static boolean hasUnexpectedGenerated(@Nullable UnitFacts partial) {
+        if (partial == null) return false;
+        for (var f : partial.files()) {
+            if (f.isGenerated() && f.path().startsWith("generated/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static UnitFacts mergeUnitFacts(UnitFacts base, @Nullable UnitFacts partial, Set<String> replacedFiles) {
+        if (replacedFiles.isEmpty() && partial == null) {
+            return base;
+        }
+        var removedClassKeys = new TreeSet<String>();
+        for (var d : base.declarations()) {
+            if (replacedFiles.contains(d.pos().file())) {
+                removedClassKeys.add(d.key());
+            }
+        }
+        var files = mergeByFile(
+                base.files(),
+                partial != null ? partial.files() : List.of(),
+                replacedFiles,
+                Facts.FileFact::path,
+                Comparator.comparing(Facts.FileFact::path));
+        var declarations = mergeByFile(
+                base.declarations(),
+                partial != null ? partial.declarations() : List.of(),
+                replacedFiles,
+                d -> d.pos().file(),
+                Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos));
+        var classStructures =
+                new ArrayList<Facts.ClassStructureFact>(base.classStructures().size());
+        for (var cs : base.classStructures()) {
+            if (!removedClassKeys.contains(cs.classKey())) {
+                classStructures.add(cs);
+            }
+        }
+        if (partial != null) {
+            classStructures.addAll(partial.classStructures());
+        }
+        classStructures.sort(Comparator.comparing(Facts.ClassStructureFact::classKey));
+
+        return UnitFacts.builder()
+                .unitId(base.unitId())
+                .projectPath(base.projectPath())
+                .sourceSet(base.sourceSet())
+                .isTest(base.isTest())
+                .isLibrary(base.isLibrary())
+                .dependencies(base.dependencies())
+                .externalArtifacts(base.externalArtifacts())
+                .classpathJarNames(base.classpathJarNames())
+                .hasLombok(base.hasLombok())
+                .effectiveLanguageLevel(base.effectiveLanguageLevel())
+                .hasModuleInfo(base.hasModuleInfo())
+                .jpmsExportedPackages(base.jpmsExportedPackages())
+                .jpmsServiceProviders(base.jpmsServiceProviders())
+                .files(files)
+                .declarations(declarations)
+                .references(mergeByFile(
+                        base.references(),
+                        partial != null ? partial.references() : List.of(),
+                        replacedFiles,
+                        r -> r.pos().file(),
+                        Comparator.comparing(r -> r.pos().file())))
+                .calls(mergeByFile(
+                        base.calls(),
+                        partial != null ? partial.calls() : List.of(),
+                        replacedFiles,
+                        Facts.CallFact::file,
+                        Comparator.comparing(Facts.CallFact::file)))
+                .catches(mergeByFile(
+                        base.catches(),
+                        partial != null ? partial.catches() : List.of(),
+                        replacedFiles,
+                        c -> c.pos().file(),
+                        Comparator.comparing(c -> c.pos().file())))
+                .blockingCalls(mergeByFile(
+                        base.blockingCalls(),
+                        partial != null ? partial.blockingCalls() : List.of(),
+                        replacedFiles,
+                        b -> b.pos().file(),
+                        Comparator.comparing(b -> b.pos().file())))
+                .timeCalls(mergeByFile(
+                        base.timeCalls(),
+                        partial != null ? partial.timeCalls() : List.of(),
+                        replacedFiles,
+                        t -> t.pos().file(),
+                        Comparator.comparing(t -> t.pos().file())))
+                .packageDeps(mergeByFile(
+                        base.packageDeps(),
+                        partial != null ? partial.packageDeps() : List.of(),
+                        replacedFiles,
+                        Facts.PackageDepFact::file,
+                        Comparator.comparing(Facts.PackageDepFact::file)))
+                .throwSites(mergeByFile(
+                        base.throwSites(),
+                        partial != null ? partial.throwSites() : List.of(),
+                        replacedFiles,
+                        t -> t.pos().file(),
+                        Comparator.comparing(t -> t.pos().file())))
+                .messageMatches(mergeByFile(
+                        base.messageMatches(),
+                        partial != null ? partial.messageMatches() : List.of(),
+                        replacedFiles,
+                        m -> m.matchPos().file(),
+                        Comparator.comparing(m -> m.matchPos().file())))
+                .classStructures(classStructures)
+                .build();
+    }
+
+    static Map<String, Set<String>> mergeStringLiterals(
+            Map<String, Set<String>> base, @Nullable Map<String, Set<String>> partial, Set<String> replacedFiles) {
+        var merged = new TreeMap<>(base);
+        for (var f : replacedFiles) {
+            merged.remove(f);
+        }
+        if (partial != null) {
+            merged.putAll(partial);
+        }
+        return merged;
+    }
+
+    private static <T> List<T> mergeByFile(
+            List<T> base, List<T> partial, Set<String> replacedFiles, Function<T, String> fileOf, Comparator<T> order) {
+        var out = new ArrayList<T>(base.size() + partial.size());
+        for (var item : base) {
+            if (!replacedFiles.contains(fileOf.apply(item))) {
+                out.add(item);
+            }
+        }
+        out.addAll(partial);
+        out.sort(order);
+        return out;
+    }
+
+    static void rethrowFailure(Throwable failure) {
+        if (failure instanceof CompilationException ce) throw ce;
+        if (failure instanceof RuntimeException re) throw re;
+        if (failure instanceof Error err) throw err;
+        throw new IllegalStateException("Unit extraction failed: " + failure.getMessage(), failure);
+    }
+
+    static @Nullable String resolveExternalTypeOrigin(
+            TypeElement te,
+            Trees trees,
+            Elements elements,
+            InMemoryFileManager fm,
+            boolean hasModuleInfo,
+            @Nullable Path jpmsScratch,
+            Map<TypeElement, String> cache) {
+        var cached = cache.get(te);
+        if (cached != null) {
+            return cached.isEmpty() ? null : cached;
+        }
+        String origin = null;
+        if (trees.getPath(te) == null) {
+            var mod = elements.getModuleOf(te);
+            var modName =
+                    mod != null && !mod.isUnnamed() ? mod.getQualifiedName().toString() : "";
+            var isJdkModule =
+                    !modName.isEmpty() && (!hasModuleInfo || modName.startsWith("java.") || modName.startsWith("jdk."));
+            if (!isJdkModule) {
+                var binaryName = elements.getBinaryName(te);
+                if (binaryName != null && !binaryName.isEmpty()) {
+                    origin = fm.resolveExternalClassOrigin(binaryName.toString(), modName, hasModuleInfo, jpmsScratch);
+                }
+            }
+        }
+        cache.put(te, origin == null ? "" : origin);
+        return origin;
     }
 }

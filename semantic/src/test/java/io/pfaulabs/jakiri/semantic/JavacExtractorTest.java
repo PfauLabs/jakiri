@@ -936,8 +936,8 @@ final class JavacExtractorTest {
             assertThat(session.diagnoseAndCommit(updatedServiceA, Set.of())).isEmpty();
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
 
-            // 2. Breaking signature edit to ServiceA.forTest: main passes, incremental test verify catches ServiceATest
-            // while still compiling 4 of 17 files.
+            // 2. Breaking signature edit to ServiceA.forTest: main passes and advances its per-unit checkpoint,
+            // while incremental test verify catches ServiceATest (4 of 17 files).
             var brokenServiceA = Map.of(
                     serviceA,
                     "package demo; public class ServiceA { public int compute(int x) { return x + 2; } public int forTest() { return 0; } }\n");
@@ -945,19 +945,200 @@ final class JavacExtractorTest {
             assertThat(errors).anyMatch(e -> e.contains("ServiceATest.java") && e.contains("forTest"));
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
 
-            // 3. Edit Lonely (zero callers in main or test): compiles ONLY 1 file total, skipping test unit completely.
+            // 3. Restoring ServiceA recompiles only ServiceA + CallerA + ServiceATest + BaseTest (4 of 17 files).
+            assertThat(session.diagnoseAndCommit(updatedServiceA, Set.of())).isEmpty();
+            assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
+
+            // 4. Edit Lonely (zero callers in main or test): compiles ONLY 1 file total, skipping test unit completely.
             var updatedLonely = new TreeMap<>(updatedServiceA);
             updatedLonely.put(lonely, "package demo; public class Lonely { int v() { return 42; } }\n");
             assertThat(session.diagnoseAndCommit(updatedLonely, Set.of())).isEmpty();
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(1);
 
-            // 4. Delete unused Dead.java and verify reextract matches full extraction exactly.
+            // 5. Delete unused Dead.java and verify reextract merges facts in-memory with ZERO extra compiles
+            // and matches full extraction exactly.
             assertThat(session.diagnoseAndCommit(updatedLonely, Set.of(deadFile)))
                     .isEmpty();
             var reextracted = session.reextract(updatedLonely, Set.of(deadFile));
+            assertThat(session.reextractCompileCount()).isZero();
             var full = JavacExtractor.extractWithCache(
                     model, updatedLonely, Set.of(deadFile), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(reextracted).isEqualTo(full);
+        }
+
+        @Test
+        void perUnitCheckpointReusesMainAcrossTestFailureAndReextractsWithoutCompile(@TempDir Path root)
+                throws Exception {
+            var mainSrc = root.resolve("src/main/java");
+            var testSrc = root.resolve("src/test/java");
+            var demoMain = mainSrc.resolve("demo");
+            var demoTest = testSrc.resolve("demo");
+            Files.createDirectories(demoMain);
+            Files.createDirectories(demoTest);
+
+            var editedMain = new TreeMap<Path, String>();
+            for (var i = 1; i <= 10; i++) {
+                var p = demoMain.resolve("Svc" + i + ".java");
+                Files.writeString(
+                        p, "package demo; public class Svc" + i + " { public int v() { return " + i + "; } }\n");
+                editedMain.put(p, "package demo; class Svc" + i + " { int v() { return " + (i + 100) + "; } }\n");
+                Files.writeString(
+                        demoTest.resolve("Svc" + i + "Test.java"),
+                        "package demo; class Svc" + i + "Test { int check() { return new Svc" + i + "().v(); } }\n");
+            }
+            var vault = demoMain.resolve("Vault.java");
+            Files.writeString(vault, "package demo; public class Vault { public Vault(int a, int b) {} }\n");
+            Files.writeString(
+                    demoTest.resolve("VaultTest.java"),
+                    "package demo; class VaultTest { Vault make() { return new Vault(1, 2); } }\n");
+
+            var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
+            var testUnit = new UnitModel(
+                    ":/test",
+                    ":",
+                    "test",
+                    true,
+                    false,
+                    List.of(testSrc),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(":/main"),
+                    List.of(),
+                    21,
+                    "21",
+                    "21",
+                    "UTF-8",
+                    List.of());
+            var model = new BuildModel(root, List.of(mainUnit, testUnit), Set.of(), List.of(), List.of());
+            var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
+
+            // Round 1: all 10 Svc files + breaking Vault edit. main compiles full (11 files) and commits; test fails.
+            var round1 = new TreeMap<>(editedMain);
+            round1.put(vault, "package demo; public class Vault { public Vault(int a) {} }\n");
+            var errors = session.diagnoseAndCommit(round1, Set.of());
+            assertThat(errors).anyMatch(e -> e.contains("VaultTest.java"));
+
+            // Round 2 (peel): revert only Vault.java. Because main already committed the 10 Svc edits,
+            // main now compiles ONLY Vault.java (1 file) instead of all 11 files!
+            var round2 = new TreeMap<>(editedMain);
+            assertThat(session.diagnoseAndCommit(round2, Set.of())).isEmpty();
+            assertThat(session.diagnosePartialUnitCount()).isGreaterThanOrEqualTo(1);
+            assertThat(session.lastDiagnoseCompiledFiles()).isLessThanOrEqualTo(12);
+
+            // Final reextract reuses merged checkpoint facts with ZERO recompilations and matches full extract.
+            var reextracted = session.reextract(round2, Set.of());
+            assertThat(session.reextractCompileCount()).isZero();
+            var full =
+                    JavacExtractor.extractWithCache(model, round2, Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            assertThat(reextracted).isEqualTo(full);
+        }
+
+        @Test
+        void fileDepIndexAllowsPartialCompileWhenEditsAvoidGeneratedTriggerFiles(@TempDir Path root) throws Exception {
+            var mainSrc = root.resolve("src/main/java");
+            var demo = mainSrc.resolve("demo");
+            Files.createDirectories(demo);
+            var mapper = demo.resolve("UserMapper.java");
+            var dto = demo.resolve("UserDto.java");
+            var unrelated = demo.resolve("Unrelated.java");
+            var peer = demo.resolve("Peer.java");
+            Files.writeString(mapper, "package demo; public interface UserMapper { UserDto map(String s); }\n");
+            Files.writeString(dto, "package demo; public record UserDto(String name) {}\n");
+            Files.writeString(unrelated, "package demo; public class Unrelated { int x() { return 1; } }\n");
+            Files.writeString(peer, "package demo; public class Peer { int y() { return 2; } }\n");
+
+            var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
+            var model = new BuildModel(root, List.of(mainUnit), Set.of(), List.of(), List.of());
+            var baseline = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var baseUf = baseline.units().getFirst();
+
+            // Synthesize an AP-generated MapperImpl referencing UserMapper & UserDto (as MapStruct produces).
+            var genPos = new Facts.Pos("generated/demo/UserMapperImpl.java", 1, 1, 1, 1, 0, 1);
+            var genFile = new Facts.FileFact(
+                    "generated/demo/UserMapperImpl.java", "demo", 10, true, false, List.of(), List.of());
+            var genDecl = Facts.DeclFact.builder()
+                    .key("demo.UserMapperImpl")
+                    .kind(Facts.DeclKind.CLASS)
+                    .name("UserMapperImpl")
+                    .fqName("demo.UserMapperImpl")
+                    .ownerFqName("")
+                    .packageName("demo")
+                    .pos(genPos)
+                    .declPos(genPos)
+                    .visibility(Facts.Visibility.PUBLIC)
+                    .supertypes(List.of("demo.UserMapper"))
+                    .build();
+            var genRef = new Facts.RefFact(
+                    "demo.UserMapperImpl", "demo.UserDto", "demo.UserDto", Facts.RefKind.TYPE, genPos, null, false);
+            var filesWithGen = new java.util.ArrayList<>(baseUf.files());
+            filesWithGen.add(genFile);
+            var declsWithGen = new java.util.ArrayList<>(baseUf.declarations());
+            declsWithGen.add(genDecl);
+            var refsWithGen = new java.util.ArrayList<>(baseUf.references());
+            refsWithGen.add(genRef);
+            var ufWithGen = Facts.UnitFacts.builder()
+                    .unitId(baseUf.unitId())
+                    .projectPath(baseUf.projectPath())
+                    .sourceSet(baseUf.sourceSet())
+                    .isTest(baseUf.isTest())
+                    .isLibrary(baseUf.isLibrary())
+                    .dependencies(baseUf.dependencies())
+                    .externalArtifacts(baseUf.externalArtifacts())
+                    .classpathJarNames(baseUf.classpathJarNames())
+                    .hasLombok(baseUf.hasLombok())
+                    .effectiveLanguageLevel(baseUf.effectiveLanguageLevel())
+                    .hasModuleInfo(baseUf.hasModuleInfo())
+                    .jpmsExportedPackages(baseUf.jpmsExportedPackages())
+                    .jpmsServiceProviders(baseUf.jpmsServiceProviders())
+                    .files(filesWithGen)
+                    .declarations(declsWithGen)
+                    .references(refsWithGen)
+                    .calls(baseUf.calls())
+                    .catches(baseUf.catches())
+                    .blockingCalls(baseUf.blockingCalls())
+                    .timeCalls(baseUf.timeCalls())
+                    .packageDeps(baseUf.packageDeps())
+                    .throwSites(baseUf.throwSites())
+                    .messageMatches(baseUf.messageMatches())
+                    .classStructures(baseUf.classStructures())
+                    .build();
+
+            var sources = UnitSourceLoader.collectUnitSources(
+                    root.toAbsolutePath().normalize(), mainUnit, UnitSourceLoader.Overlay.EMPTY);
+            var graph = UnitGraph.of(model.units());
+            var depIndex = UnitGraph.FileDepIndex.build(
+                    Map.of(mainUnit.unitId(), ufWithGen), Map.of(mainUnit.unitId(), sources));
+            var normDirs =
+                    Map.of(mainUnit.unitId(), List.of(mainSrc.toAbsolutePath().normalize()));
+
+            // Editing an unrelated file stays partial!
+            var unrelatedPlan = depIndex.plan(
+                    graph,
+                    graph.fullSubgraph(),
+                    Map.of(mainUnit.unitId(), Set.of(unrelated.toAbsolutePath().normalize())),
+                    Map.of(),
+                    Set.of(),
+                    normDirs,
+                    Map.of());
+            var plan = unrelatedPlan.partialPlans().get(mainUnit.unitId());
+            assertThat(plan).isNotNull();
+            assertThat(plan.compileRelPaths()).containsExactly("src/main/java/demo/Unrelated.java");
+
+            // Editing UserDto (referenced by generated/demo/UserMapperImpl.java) safely falls back to full compile!
+            var triggerPlan = depIndex.plan(
+                    graph,
+                    graph.fullSubgraph(),
+                    Map.of(mainUnit.unitId(), Set.of(dto.toAbsolutePath().normalize())),
+                    Map.of(),
+                    Set.of(),
+                    normDirs,
+                    Map.of());
+            assertThat(triggerPlan.partialPlans()).doesNotContainKey(mainUnit.unitId());
         }
     }
 }

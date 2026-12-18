@@ -122,7 +122,8 @@ final class MainTest {
                 },
                 modelDir.toString());
         assertThat(fixTimings.exitCode()).isEqualTo(Main.EXIT_CLEAN);
-        assertThat(fixTimings.stderr()).contains("jakiri timings:", "verify=", "compiles=", "reextract=");
+        assertThat(fixTimings.stderr())
+                .contains("jakiri timings:", "verify=", "compiles=", "units=", "files=", "reextract=");
 
         // Compiler error aborts with exit 2 (no partial results)
         Files.writeString(srcDir.resolve("Main.java"), "package demo; public class Main { int x = \"bad\"; }\n");

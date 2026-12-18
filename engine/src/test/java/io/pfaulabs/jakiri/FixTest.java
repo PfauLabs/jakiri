@@ -544,9 +544,12 @@ final class FixTest {
         assertThat(vaultText).doesNotContain("deadVaultHelper");
         assertThat(vaultText).doesNotContain("public class VaultService");
 
-        // Zero bisection splits and zero wasted retries despite multiple edits in VaultService.java!
+        // Zero bisection splits, zero wasted retries, zero reextract compiles, and partial verify on Round 2!
         var timings = summary.timings();
         assertThat(timings.verifyCompiles()).isEqualTo(2);
+        assertThat(timings.reextractCompiles()).isZero();
+        assertThat(timings.verifyPartialUnits()).isGreaterThanOrEqualTo(1);
+        assertThat(timings.verifyCompiledFiles()).isLessThan(timings.verifyTotalFiles());
         assertThat(timings.verifyStats().peelRounds()).isEqualTo(1);
         assertThat(timings.verifyStats().bisectSplits()).isZero();
         assertThat(timings.verifyStats().retriedCandidates()).isZero();

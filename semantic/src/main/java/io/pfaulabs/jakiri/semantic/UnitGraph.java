@@ -227,7 +227,27 @@ record UnitGraph(
      * File-level incremental compilation plan for a single unit during {@code DIAGNOSE}.
      * When {@link #compileRelPaths()} is empty, the unit needs no {@code javac} invocation at all.
      */
-    record PartialUnitPlan(Set<String> compileRelPaths, boolean hasDeletedFiles, UnitIndex selfClasspathIndex) {}
+    record PartialUnitPlan(Set<String> compileRelPaths, Set<String> deletedRelPaths, UnitIndex selfClasspathIndex) {}
+
+    record UpstreamDelta(Set<String> changedTypes, Set<String> deletedPkgs, boolean opaque) {
+        static final UpstreamDelta EMPTY = new UpstreamDelta(Set.of(), Set.of(), false);
+
+        boolean isEmpty() {
+            return !opaque && changedTypes.isEmpty() && deletedPkgs.isEmpty();
+        }
+
+        UpstreamDelta merge(UpstreamDelta other) {
+            if (other.isEmpty()) return this;
+            if (this.isEmpty()) return other;
+            var types = new TreeSet<>(changedTypes);
+            types.addAll(other.changedTypes);
+            var pkgs = new TreeSet<>(deletedPkgs);
+            pkgs.addAll(other.deletedPkgs);
+            return new UpstreamDelta(types, pkgs, opaque || other.opaque);
+        }
+    }
+
+    record PlanResult(Map<String, PartialUnitPlan> partialPlans, Map<String, UpstreamDelta> exportedDeltas) {}
 
     /**
      * Intra-unit and cross-unit file dependency index built once from baseline {@link UnitFacts}
@@ -239,7 +259,8 @@ record UnitGraph(
         private record UnitFileGraph(
                 int totalFiles,
                 boolean hasModuleInfo,
-                boolean hasGeneratedTypes,
+                Set<String> generatedTypes,
+                Set<String> generatedTriggerFiles,
                 Map<Path, String> relPathByAbsPath,
                 Map<String, String> packageByFile,
                 Map<String, Set<String>> topLevelTypesByFile,
@@ -269,13 +290,9 @@ record UnitGraph(
                     relPathByAbs.put(se.path(), se.relPath());
                 }
 
-                var hasGenerated = false;
                 var packageByFile = new TreeMap<String, String>();
                 for (var ff : uf.files()) {
                     packageByFile.put(ff.path(), ff.packageName());
-                    if (ff.path().startsWith("generated/")) {
-                        hasGenerated = true;
-                    }
                 }
 
                 var topLevelTypes = new TreeMap<String, Set<String>>();
@@ -283,10 +300,23 @@ record UnitGraph(
                 var fileByType = new TreeMap<String, String>();
                 var refsByFile = new TreeMap<String, Set<String>>();
                 var superRefsByFile = new TreeMap<String, Set<String>>();
+                var generatedTypes = new TreeSet<String>();
+                var generatedRefs = new TreeSet<String>();
                 for (var d : uf.declarations()) {
                     var file = d.pos().file();
                     if (file.startsWith("generated/")) {
-                        hasGenerated = true;
+                        if (isTypeDecl(d.kind())) {
+                            generatedTypes.add(d.fqName());
+                            globalTypeOwnerUnit.put(d.fqName(), unitId);
+                            for (var st : d.supertypes()) addTypeName(generatedRefs, st);
+                        }
+                        if (d.returnType() != null)
+                            addTypeName(generatedRefs, d.returnType().fqName());
+                        if (d.fieldType() != null)
+                            addTypeName(generatedRefs, d.fieldType().fqName());
+                        for (var p : d.params())
+                            addTypeName(generatedRefs, p.type().fqName());
+                        for (var a : d.annotations()) addTypeName(generatedRefs, a.fqName());
                         continue;
                     }
                     if (isTypeDecl(d.kind())) {
@@ -312,18 +342,41 @@ record UnitGraph(
                 }
                 for (var r : uf.references()) {
                     var file = r.pos().file();
-                    if (file.startsWith("generated/")) continue;
-                    addRef(refsByFile, file, r.targetOwnerFqName());
-                    if (r.kind() == RefKind.TYPE
+                    var isTypeRef = r.kind() == RefKind.TYPE
                             || r.kind() == RefKind.CLASS_LITERAL
                             || r.kind() == RefKind.ANNOTATION
-                            || r.kind() == RefKind.ANONYMOUS_IMPL) {
+                            || r.kind() == RefKind.ANONYMOUS_IMPL;
+                    if (file.startsWith("generated/")) {
+                        addTypeName(generatedRefs, r.targetOwnerFqName());
+                        if (isTypeRef) addTypeName(generatedRefs, r.targetKey());
+                        continue;
+                    }
+                    addRef(refsByFile, file, r.targetOwnerFqName());
+                    if (isTypeRef) {
                         addRef(refsByFile, file, r.targetKey());
                     }
                 }
                 var wildcardsByPkg = new TreeMap<String, Set<String>>();
                 for (var se : sources) {
                     scanImports(se.relPath(), se.content(), refsByFile, wildcardsByPkg);
+                }
+                var generatedTriggerFiles = new TreeSet<String>();
+                if (!generatedTypes.isEmpty() || !generatedRefs.isEmpty()) {
+                    for (var typeFq : generatedRefs) {
+                        var known = resolveKnownType(typeFq, fileByType.keySet());
+                        if (known != null) {
+                            var srcFile = fileByType.get(known);
+                            if (srcFile != null) generatedTriggerFiles.add(srcFile);
+                        }
+                    }
+                    for (var re : refsByFile.entrySet()) {
+                        for (var typeFq : re.getValue()) {
+                            if (resolveKnownType(typeFq, generatedTypes) != null) {
+                                generatedTriggerFiles.add(re.getKey());
+                                break;
+                            }
+                        }
+                    }
                 }
 
                 var forwardDeps = new TreeMap<String, Set<String>>();
@@ -362,7 +415,8 @@ record UnitGraph(
                         new UnitFileGraph(
                                 sources.size(),
                                 uf.hasModuleInfo(),
-                                hasGenerated,
+                                generatedTypes,
+                                generatedTriggerFiles,
                                 relPathByAbs,
                                 packageByFile,
                                 topLevelTypes,
@@ -404,31 +458,40 @@ record UnitGraph(
             return new FileDepIndex(unitGraphs, crossUnitConsumers, crossUnitWildcards);
         }
 
-        Map<String, PartialUnitPlan> plan(
+        PlanResult plan(
+                UnitGraph graph,
                 Subgraph target,
-                Set<Path> changedPaths,
+                Map<String, Set<Path>> changedPathsByUnit,
+                Map<String, UpstreamDelta> pendingUpstreamByUnit,
                 Set<Path> deletedPaths,
                 Map<String, List<Path>> normalizedSourceDirs,
                 Map<String, UnitIndex> checkpointIndices) {
             var plans = new TreeMap<String, PartialUnitPlan>();
-            var upstreamChangedTypes = new TreeSet<String>();
-            var upstreamDeletedPkgs = new TreeSet<String>();
-            var upstreamOpaque = false;
+            var exportedDeltas = new TreeMap<String, UpstreamDelta>();
 
             for (var unit : target.ordered()) {
                 var id = unit.unitId();
                 var ug = units.get(id);
                 if (ug == null) {
-                    upstreamOpaque = true;
+                    exportedDeltas.put(id, new UpstreamDelta(Set.of(), Set.of(), true));
                     continue;
                 }
+
+                var unitUpstream = pendingUpstreamByUnit.getOrDefault(id, UpstreamDelta.EMPTY);
+                for (var depId : graph.transDeps().getOrDefault(id, Set.of())) {
+                    var depDelta = exportedDeltas.get(depId);
+                    if (depDelta != null) {
+                        unitUpstream = unitUpstream.merge(depDelta);
+                    }
+                }
+
                 var needBytecode =
                         !target.reverseDeps().getOrDefault(id, Set.of()).isEmpty();
                 var unitDirs = normalizedSourceDirs.getOrDefault(id, List.of());
                 var localChanged = new TreeSet<String>();
                 var localDeleted = new TreeSet<String>();
                 var hasUnknownOrDescriptor = false;
-                for (var p : changedPaths) {
+                for (var p : changedPathsByUnit.getOrDefault(id, Set.of())) {
                     var rel = ug.relPathByAbsPath.get(p);
                     if (rel != null) {
                         localChanged.add(rel);
@@ -445,38 +508,41 @@ record UnitGraph(
                     }
                 }
 
-                // Propagate changed/deleted types for downstream units even if this unit falls back to full compile.
+                var exportedTypes = new TreeSet<String>();
                 var exportedAffectedFiles = new TreeSet<>(localChanged);
                 expandReachable(localChanged, ug.directSubtypes, exportedAffectedFiles);
                 for (var f : exportedAffectedFiles) {
-                    upstreamChangedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
+                    exportedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
                 }
+                if (intersects(localChanged, ug.generatedTriggerFiles)) {
+                    exportedTypes.addAll(ug.generatedTypes);
+                }
+                var exportedDeletedPkgs = new TreeSet<String>();
                 for (var f : localDeleted) {
                     var pkg = ug.packageByFile.get(f);
                     if (pkg != null && !pkg.isEmpty()) {
-                        upstreamDeletedPkgs.add(pkg);
+                        exportedDeletedPkgs.add(pkg);
                     }
                 }
+                var exportedOpaque = unitUpstream.opaque() || hasUnknownOrDescriptor || ug.hasModuleInfo;
+                exportedDeltas.put(id, new UpstreamDelta(exportedTypes, exportedDeletedPkgs, exportedOpaque));
 
-                if (upstreamOpaque
+                if (unitUpstream.opaque()
                         || hasUnknownOrDescriptor
                         || ug.hasModuleInfo
-                        || ug.hasGeneratedTypes
-                        || ug.totalFiles < 2) {
-                    if (hasUnknownOrDescriptor || ug.hasModuleInfo) {
-                        upstreamOpaque = true;
-                    }
+                        || ug.totalFiles < 2
+                        || intersects(localChanged, ug.generatedTriggerFiles)) {
                     continue;
                 }
 
                 var seeds = new TreeSet<>(localChanged);
-                for (var typeFq : upstreamChangedTypes) {
+                for (var typeFq : unitUpstream.changedTypes()) {
                     var byUnit = crossUnitConsumers.get(typeFq);
                     if (byUnit != null) {
                         seeds.addAll(byUnit.getOrDefault(id, Set.of()));
                     }
                 }
-                for (var pkg : upstreamDeletedPkgs) {
+                for (var pkg : unitUpstream.deletedPkgs()) {
                     var byUnit = crossUnitWildcardConsumers.get(pkg);
                     if (byUnit != null) {
                         seeds.addAll(byUnit.getOrDefault(id, Set.of()));
@@ -516,14 +582,22 @@ record UnitGraph(
                     compileFiles = forwardClosed;
                 }
 
-                if (compileFiles.size() > (ug.totalFiles * 3) / 4) {
+                if (intersects(compileFiles, ug.generatedTriggerFiles)) {
+                    exportedTypes.addAll(ug.generatedTypes);
+                    exportedDeltas.put(id, new UpstreamDelta(exportedTypes, exportedDeletedPkgs, exportedOpaque));
+                    continue;
+                }
+
+                var maxFiles = baseIndex.isEmpty() ? (ug.totalFiles * 2) / 3 : (ug.totalFiles * 3) / 4;
+                if (compileFiles.size() > maxFiles) {
                     continue;
                 }
 
                 // Also propagate any types in compileFiles that downstream units might consume.
                 for (var f : compileFiles) {
-                    upstreamChangedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
+                    exportedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
                 }
+                exportedDeltas.put(id, new UpstreamDelta(exportedTypes, exportedDeletedPkgs, exportedOpaque));
 
                 var excludedTypes = new TreeSet<String>();
                 for (var f : compileFiles) {
@@ -533,9 +607,25 @@ record UnitGraph(
                     excludedTypes.addAll(ug.topLevelTypesByFile.getOrDefault(f, Set.of()));
                 }
                 var selfClasspath = baseIndex.excludingTopLevelTypes(excludedTypes);
-                plans.put(id, new PartialUnitPlan(compileFiles, !localDeleted.isEmpty(), selfClasspath));
+                plans.put(id, new PartialUnitPlan(compileFiles, localDeleted, selfClasspath));
             }
-            return plans;
+            return new PlanResult(plans, exportedDeltas);
+        }
+
+        private static boolean intersects(Set<String> a, Set<String> b) {
+            if (a.isEmpty() || b.isEmpty()) return false;
+            var smaller = a.size() <= b.size() ? a : b;
+            var larger = a.size() <= b.size() ? b : a;
+            for (var s : smaller) {
+                if (larger.contains(s)) return true;
+            }
+            return false;
+        }
+
+        private static void addTypeName(Set<String> target, @Nullable String fqName) {
+            if (fqName != null && !fqName.isEmpty() && !fqName.startsWith("java.")) {
+                target.add(fqName);
+            }
         }
 
         private static boolean isTypeDecl(DeclKind kind) {

@@ -55,8 +55,33 @@ final class Fix {
             long verifyMs,
             long reextractMs,
             int verifyCompiles,
+            int verifyPartialUnits,
+            int verifyFullUnits,
+            int verifyCompiledFiles,
+            int verifyTotalFiles,
             int reextractCompiles,
-            FixVerifier.Stats verifyStats) {}
+            FixVerifier.Stats verifyStats) {
+        static FixTimings of(
+                JavacExtractor.Session session,
+                long extractMs,
+                long analyzeMs,
+                long verifyMs,
+                long reextractMs,
+                FixVerifier.Stats verifyStats) {
+            return new FixTimings(
+                    extractMs,
+                    analyzeMs,
+                    verifyMs,
+                    reextractMs,
+                    session.diagnoseCompileCount(),
+                    session.diagnosePartialUnitCount(),
+                    session.diagnoseFullUnitCount(),
+                    session.diagnoseCompiledFileCount(),
+                    session.diagnoseTotalFileCount(),
+                    session.reextractCompileCount(),
+                    verifyStats);
+        }
+    }
 
     record FixSummary(
             boolean dryRun,
@@ -107,14 +132,7 @@ final class Fix {
                 .toList());
         var verifyStats = verification.stats();
         if (kept.isEmpty()) {
-            var timings = new FixTimings(
-                    extractMs,
-                    analyzeMs,
-                    verifyMs,
-                    0,
-                    session.diagnoseCompileCount(),
-                    session.reextractCompileCount(),
-                    verifyStats);
+            var timings = FixTimings.of(session, extractMs, analyzeMs, verifyMs, 0, verifyStats);
             return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
         }
 
@@ -139,14 +157,7 @@ final class Fix {
                 broken.add(new BrokenCandidate(r.candidate().label(), r.error()));
             }
             if (kept.isEmpty()) {
-                var timings = new FixTimings(
-                        extractMs,
-                        analyzeMs,
-                        verifyMs,
-                        0,
-                        session.diagnoseCompileCount(),
-                        session.reextractCompileCount(),
-                        verifyStats);
+                var timings = FixTimings.of(session, extractMs, analyzeMs, verifyMs, 0, verifyStats);
                 return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
             }
             finalDraft = applyKeptEdits(sourceCache, kept);
@@ -158,14 +169,7 @@ final class Fix {
         if (!dryRun) {
             writeDraftToDisk(finalDraft);
         }
-        var timings = new FixTimings(
-                extractMs,
-                analyzeMs,
-                verifyMs,
-                reextractMs,
-                session.diagnoseCompileCount(),
-                session.reextractCompileCount(),
-                verifyStats);
+        var timings = FixTimings.of(session, extractMs, analyzeMs, verifyMs, reextractMs, verifyStats);
         return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report(), timings);
     }
 

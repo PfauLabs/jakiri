@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * {@code JAKIRI_NO_CACHE=1}.
  */
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 13;
+    static final int CACHE_FORMAT_VERSION = 14;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final @Nullable Path cacheDir; // null when disabled
@@ -87,7 +87,7 @@ final class UnitCache {
 
     record CachedUnit(
             UnitFacts facts,
-            Set<String> stringLiteralFqNames,
+            Map<String, Set<String>> stringLiteralsByFile,
             List<String> notes,
             String abiHash,
             Map<String, byte[]> bytecode) {}
