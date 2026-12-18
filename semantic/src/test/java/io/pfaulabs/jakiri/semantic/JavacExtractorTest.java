@@ -252,15 +252,21 @@ final class JavacExtractorTest {
                     })
                     .anySatisfy(d -> {
                         assertThat(d.key()).contains("#alwaysOf(");
-                        assertThat(d.body().returnNullability()).isEqualTo(ReturnNullability.ALWAYS_OPTIONAL_OF);
+                        var body = d.body();
+                        assertThat(body).isNotNull();
+                        assertThat(body.returnNullability()).isEqualTo(ReturnNullability.ALWAYS_OPTIONAL_OF);
                     })
                     .anySatisfy(d -> {
                         assertThat(d.key()).contains("#maybeEmpty(");
-                        assertThat(d.body().returnNullability()).isEqualTo(ReturnNullability.MAYBE_EMPTY_OPTIONAL);
+                        var body = d.body();
+                        assertThat(body).isNotNull();
+                        assertThat(body.returnNullability()).isEqualTo(ReturnNullability.MAYBE_EMPTY_OPTIONAL);
                     })
                     .anySatisfy(d -> {
                         assertThat(d.key()).contains("#stub()");
-                        assertThat(d.body().isFakeImpl()).isTrue();
+                        var body = d.body();
+                        assertThat(body).isNotNull();
+                        assertThat(body.isFakeImpl()).isTrue();
                     });
 
             assertThat(uf.references())

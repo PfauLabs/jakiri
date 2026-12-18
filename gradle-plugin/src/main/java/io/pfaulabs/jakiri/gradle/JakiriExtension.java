@@ -9,6 +9,7 @@ import org.gradle.api.NamedDomainObjectContainer;
 import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Settings DSL extension configured as {@code jakiri { ... }} in {@code settings.gradle(.kts)}.
@@ -16,6 +17,7 @@ import org.gradle.api.provider.Property;
 public abstract class JakiriExtension {
     private final NamedDomainObjectContainer<JakiriRuleConfig> rules;
 
+    @SuppressWarnings("InjectOnConstructorOfAbstractClass")
     @Inject
     public JakiriExtension(ObjectFactory objects) {
         this.rules = objects.domainObjectContainer(JakiriRuleConfig.class);
@@ -49,7 +51,7 @@ public abstract class JakiriExtension {
         action.execute(rules);
     }
 
-    Configuration toApiConfiguration() {
+    @Nullable Configuration toApiConfiguration() {
         var ruleMap = new TreeMap<String, Boolean>();
         for (var rc : rules) {
             var enabled = rc.getEnabled().getOrNull();

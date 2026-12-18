@@ -2,19 +2,20 @@ package io.pfaulabs.jakiri.api;
 
 import java.io.Serializable;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 public record Request(
-        String projectRoot,
-        String modelDir,
+        @Nullable String projectRoot,
+        @Nullable String modelDir,
         String format,
-        String profile,
+        @Nullable String profile,
         List<String> ignoreProfiles,
         List<String> only,
         List<String> ignore,
         List<String> exclude,
-        String baseline,
-        String writeBaseline,
-        Configuration dslConfig,
+        @Nullable String baseline,
+        @Nullable String writeBaseline,
+        @Nullable Configuration dslConfig,
         Fixing fixing,
         boolean timings
 ) implements Serializable {
@@ -31,7 +32,7 @@ public record Request(
         fixing = fixing == null ? Fixing.DISABLED : fixing;
     }
 
-    private static String blankToNull(String value) {
+    private static @Nullable String blankToNull(@Nullable String value) {
         return (value == null || value.isBlank()) ? null : value;
     }
 }

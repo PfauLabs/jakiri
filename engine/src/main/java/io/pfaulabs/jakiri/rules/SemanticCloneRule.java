@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.CloneFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
@@ -17,6 +18,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports production methods whose normalized, symbol-resolved AST bodies are identical to another
@@ -27,21 +29,32 @@ public final class SemanticCloneRule {
     private static final int MIN_AST_NODES = 20;
     private static final int MIN_STATEMENTS = 3;
 
+    private record CloneCandidate(DeclEntry entry, CloneFact cloneFact) {
+        DeclFact decl() {
+            return entry.decl();
+        }
+
+        UnitFacts unit() {
+            return entry.unit();
+        }
+    }
+
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
-        var byHash = new TreeMap<String, List<DeclEntry>>();
+        var byHash = new TreeMap<String, List<CloneCandidate>>();
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
-            if (d.kind() != DeclKind.METHOD || d.body() == null || d.body().cloneFact() == null) continue;
+            var body = d.body();
+            var cf = body != null ? body.cloneFact() : null;
+            if (d.kind() != DeclKind.METHOD || cf == null) continue;
             if (!program.isLive(d.key())) continue;
             if (Program.isStandardObjectMethod(d)) continue;
 
-            var cf = d.body().cloneFact();
             if (cf.nodeCount() < MIN_AST_NODES || cf.statementCount() < MIN_STATEMENTS) continue;
-            byHash.computeIfAbsent(cf.hash(), k -> new ArrayList<>()).add(entry);
+            byHash.computeIfAbsent(cf.hash(), k -> new ArrayList<>()).add(new CloneCandidate(entry, cf));
         }
 
-        var duplicateGroups = new ArrayList<List<DeclEntry>>();
+        var duplicateGroups = new ArrayList<List<CloneCandidate>>();
         for (var group : byHash.values()) {
             if (group.size() >= 2) {
                 duplicateGroups.add(group);
@@ -57,27 +70,27 @@ public final class SemanticCloneRule {
         var findings = new ArrayList<Finding.Item>();
         for (var group : duplicateGroups) {
             group.sort(Comparator
-                    .comparing((DeclEntry e) -> !program.isExternalApi(e))
-                    .thenComparingInt(e -> -Program.visibilityRank(e.decl().visibility()))
-                    .thenComparingInt(e -> -transDependentCounts.getOrDefault(e.unit().unitId(), 0))
-                    .thenComparing(e -> e.decl().pos()));
+                    .comparing((CloneCandidate c) -> !program.isExternalApi(c.entry()))
+                    .thenComparingInt(c -> -Program.visibilityRank(c.decl().visibility()))
+                    .thenComparingInt(c -> -transDependentCounts.getOrDefault(c.unit().unitId(), 0))
+                    .thenComparing(c -> c.decl().pos()));
 
             for (var i = 1; i < group.size(); i++) {
-                var dupEntry = group.get(i);
-                var dup = dupEntry.decl();
+                var dupCandidate = group.get(i);
+                var dup = dupCandidate.decl();
                 if (restoresAnyAncestorInGroup(program, dup, group)) {
                     continue;
                 }
-                var canonEntry = findCompatibleCanonical(program, dupEntry, group, i);
-                if (canonEntry == null) {
+                var canonCandidate = findCompatibleCanonical(program, dupCandidate, group, i);
+                if (canonCandidate == null) {
                     continue;
                 }
-                var canonical = canonEntry.decl();
+                var canonical = canonCandidate.decl();
                 var sameFile = canonical.pos().file().equals(dup.pos().file());
                 var where = sameFile
                         ? "line " + canonical.pos().line()
                         : canonical.pos().location();
-                var fix = buildFixMessage(program, dupEntry, canonEntry, transDeps);
+                var fix = buildFixMessage(program, dupCandidate.entry(), canonCandidate.entry(), transDeps);
                 findings.add(new Finding.Item(
                         rule,
                         dup.key(),
@@ -85,7 +98,7 @@ public final class SemanticCloneRule {
                         dup.pos(),
                         List.of(
                                 "with locals renamed, the parameters and body match `" + canonical.fqName()
-                                        + "` at " + where + " (" + dup.body().cloneFact().statementCount() + " statements)",
+                                        + "` at " + where + " (" + dupCandidate.cloneFact().statementCount() + " statements)",
                                 "both resolve every non-local call, field, and type to the same declarations"
                         ),
                         fix,
@@ -94,13 +107,13 @@ public final class SemanticCloneRule {
                 ));
             }
         }
-        return findings;
+        return List.copyOf(findings);
     }
 
-    private static DeclEntry findCompatibleCanonical(
+    private static @Nullable CloneCandidate findCompatibleCanonical(
             Program program,
-            DeclEntry dupEntry,
-            List<DeclEntry> group,
+            CloneCandidate dupEntry,
+            List<CloneCandidate> group,
             int dupIdx
     ) {
         var dup = dupEntry.decl();
@@ -121,7 +134,7 @@ public final class SemanticCloneRule {
         return null;
     }
 
-    private static boolean restoresAnyAncestorInGroup(Program program, DeclFact dup, List<DeclEntry> group) {
+    private static boolean restoresAnyAncestorInGroup(Program program, DeclFact dup, List<CloneCandidate> group) {
         if (dup.overriddenKeys().size() < 2) {
             return false;
         }
@@ -230,7 +243,7 @@ public final class SemanticCloneRule {
             Program program,
             DeclFact caller,
             Visibility visibility,
-            String targetOwnerKey,
+            @Nullable String targetOwnerKey,
             String targetPackage
     ) {
         return switch (visibility) {
@@ -242,13 +255,13 @@ public final class SemanticCloneRule {
         };
     }
 
-    private static boolean isSubtype(Program program, String subTypeKey, String superTypeKey) {
+    private static boolean isSubtype(Program program, @Nullable String subTypeKey, @Nullable String superTypeKey) {
         return subTypeKey != null
                 && superTypeKey != null
                 && program.supertypeClosure(subTypeKey).contains(superTypeKey);
     }
 
-    private static boolean sameTopLevelType(Program program, String typeKeyA, String typeKeyB) {
+    private static boolean sameTopLevelType(Program program, @Nullable String typeKeyA, @Nullable String typeKeyB) {
         return typeKeyA != null
                 && typeKeyB != null
                 && program.topLevelOwner(typeKeyA).equals(program.topLevelOwner(typeKeyB));
@@ -302,14 +315,14 @@ public final class SemanticCloneRule {
 
     private static boolean hasConflictingExternalTypeOrigin(
             Program program,
-            DeclEntry candEntry,
-            DeclEntry dupEntry
+            CloneCandidate candEntry,
+            CloneCandidate dupEntry
     ) {
         if (candEntry.unit().unitId().equals(dupEntry.unit().unitId())) {
             return false;
         }
-        var o1 = candEntry.decl().body().cloneFact().externalTypeOrigins();
-        var o2 = dupEntry.decl().body().cloneFact().externalTypeOrigins();
+        var o1 = candEntry.cloneFact().externalTypeOrigins();
+        var o2 = dupEntry.cloneFact().externalTypeOrigins();
         if (o1.isEmpty() && o2.isEmpty()) {
             return false;
         }

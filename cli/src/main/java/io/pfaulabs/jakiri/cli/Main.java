@@ -7,10 +7,12 @@ import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
+import java.io.Console;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Thin CLI entry point for {@code jakiri} (邪切り) — parses flags and delegates execution to
@@ -34,7 +36,7 @@ public final class Main {
         System.exit(outcome.exitCode());
     }
 
-    static Outcome execute(String[] args, String prebuiltModelDir) {
+    static Outcome execute(String[] args, @Nullable String prebuiltModelDir) {
         try {
             if (args.length == 0 || args[0].equals("help")) {
                 return new Outcome(EXIT_CLEAN, helpText(), "");
@@ -45,7 +47,7 @@ public final class Main {
         }
     }
 
-    private static Outcome parseAndExecute(String[] args, String prebuiltModelDir) {
+    private static Outcome parseAndExecute(String[] args, @Nullable String prebuiltModelDir) {
         var showHelp = false;
         var showVersion = false;
         var isFix = args[0].equals("fix");
@@ -147,7 +149,7 @@ public final class Main {
     }
 
     private static void addCsv(List<String> target, String csv) {
-        for (var part : csv.split(",")) {
+        for (var part : csv.split(",", -1)) {
             var trimmed = part.trim();
             if (!trimmed.isEmpty()) {
                 target.add(trimmed);
@@ -165,9 +167,24 @@ public final class Main {
                     yield false;
                 }
                 var ttyProp = System.getProperty("jakiri.stdout.tty");
-                yield ttyProp != null ? Boolean.parseBoolean(ttyProp) : System.console() != null;
+                yield ttyProp != null ? Boolean.parseBoolean(ttyProp) : isInteractiveConsole();
             }
         };
+    }
+
+    @SuppressWarnings("SystemConsoleNull")
+    private static boolean isInteractiveConsole() {
+        var console = System.console();
+        if (console == null) {
+            return false;
+        }
+        try {
+            // JDK 22+ returns a non-null Console even when piped; check Console.isTerminal() when present.
+            return (boolean) Console.class.getMethod("isTerminal").invoke(console);
+        } catch (ReflectiveOperationException ignored) {
+            // JDK 21: System.console() != null already implies an interactive terminal.
+            return true;
+        }
     }
 
     private static String helpText() {

@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.List;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Diagnostics, notes, and mechanical autofix descriptors emitted by rules and suppressions.
@@ -35,7 +36,7 @@ public final class Finding {
             List<String> evidence,
             String fix,
             String legitIf,
-            Autofix autofix
+            @Nullable Autofix autofix
     ) {
         public Item {
             evidence = List.copyOf(evidence);
@@ -52,10 +53,10 @@ public final class Finding {
 
     public record Note(
             String message,
-            Pos pos,
-            UnusedSuppression unusedSuppression
+            @Nullable Pos pos,
+            @Nullable UnusedSuppression unusedSuppression
     ) {
-        public Note(String message, Pos pos) {
+        public Note(String message, @Nullable Pos pos) {
             this(message, pos, null);
         }
     }

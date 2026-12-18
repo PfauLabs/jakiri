@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports concrete, non-API, undecorated classes where at least 3 instance methods and at least 70%
@@ -53,7 +54,7 @@ public final class PassThroughLayerRule {
                 && program.customAnnotations(d).isEmpty();
     }
 
-    private static DelegateSummary findDominantDelegate(Program program, DeclEntry entry) {
+    private static @Nullable DelegateSummary findDominantDelegate(Program program, DeclEntry entry) {
         var d = entry.decl();
         var totalMethods = 0;
         var forwardersByField = new TreeMap<String, List<DeclFact>>();
@@ -83,7 +84,7 @@ public final class PassThroughLayerRule {
             }
         }
         var forwardCount = bestForwarders.size();
-        if (forwardCount < MIN_METHODS || forwardCount * 10 < totalMethods * 7) {
+        if (bestFieldKey == null || forwardCount < MIN_METHODS || forwardCount * 10 < totalMethods * 7) {
             return null;
         }
 
@@ -137,8 +138,9 @@ public final class PassThroughLayerRule {
         var sample = new ArrayList<String>();
         for (var i = 0; i < Math.min(4, forwarders.size()); i++) {
             var fw = forwarders.get(i);
-            var tgt = fw.body().passThroughTargetName() != null
-                    ? fw.body().passThroughTargetName()
+            var body = fw.body();
+            var tgt = body != null && body.passThroughTargetName() != null
+                    ? body.passThroughTargetName()
                     : targetSimple + "." + fw.name();
             sample.add("`" + fw.name() + "` -> `" + tgt + "`");
         }

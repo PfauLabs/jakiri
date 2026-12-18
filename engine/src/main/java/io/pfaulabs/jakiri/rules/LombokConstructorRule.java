@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports hand-written pure field-assignment or empty constructors in Lombok-enabled modules
@@ -64,7 +65,7 @@ public final class LombokConstructorRule {
         return findings;
     }
 
-    private static CtorSuggestion classifyConstructor(
+    private static @Nullable CtorSuggestion classifyConstructor(
             Program program, DeclFact d, ClassStructureFact cs, CtorStructureFact ctor, boolean hasOtherLombokCtor
     ) {
         if (!ctor.isUnannotated() || ctor.callsSuperWithArgs() || ctor.callsThis()) return null;
@@ -104,7 +105,7 @@ public final class LombokConstructorRule {
         var onlySuperDelegatingOthers = !cs.extendsObject()
                 && !hasOtherLombokCtor
                 && cs.constructors().size() > 1
-                && cs.constructors().stream().allMatch(c -> c == ctor || c.callsSuperWithArgs());
+                && cs.constructors().stream().allMatch(c -> c.equals(ctor) || c.callsSuperWithArgs());
         var isPrivateGuardOnly = ctor.visibility() == Visibility.PRIVATE
                 && cs.instanceFields().isEmpty()
                 && cs.instanceMethodCount() == 0

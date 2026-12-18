@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Normalized whole-build model passed from the Gradle loader to the JavacTask semantic extractor.
@@ -18,7 +19,7 @@ public record BuildModel(
 ) {
     public BuildModel {
         units = List.copyOf(units);
-        usedByExcluded = usedByExcluded == null || usedByExcluded.isEmpty()
+        usedByExcluded = usedByExcluded.isEmpty()
                 ? Set.of()
                 : Collections.unmodifiableSet(new TreeSet<>(usedByExcluded));
         mainClasses = List.copyOf(mainClasses);
@@ -40,10 +41,10 @@ public record BuildModel(
             List<Path> annotationProcessorPath,
             List<String> dependencies,
             List<String> externalArtifacts,
-            Integer release,
-            String sourceCompatibility,
-            String targetCompatibility,
-            String encoding,
+            @Nullable Integer release,
+            @Nullable String sourceCompatibility,
+            @Nullable String targetCompatibility,
+            @Nullable String encoding,
             List<String> compilerArgs
     ) {
         public UnitModel {
@@ -55,7 +56,7 @@ public record BuildModel(
             classpath = List.copyOf(classpath);
             annotationProcessorPath = List.copyOf(annotationProcessorPath);
             dependencies = List.copyOf(dependencies);
-            externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
+            externalArtifacts = List.copyOf(externalArtifacts);
             compilerArgs = List.copyOf(compilerArgs);
         }
     }

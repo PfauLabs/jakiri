@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Mechanical autofixer ({@code jakiri fix}) matching the OneMoreLint safety contract:
@@ -77,7 +78,7 @@ final class Fix {
             BuildModel model,
             Configuration config,
             Set<String> selectedRules,
-            Set<String> baselineFingerprints,
+            @Nullable Set<String> baselineFingerprints,
             boolean dryRun,
             boolean allowDirty
     ) {
@@ -264,7 +265,7 @@ final class Fix {
         return byFile;
     }
 
-    private static Charset parseCharset(String encoding) {
+    private static Charset parseCharset(@Nullable String encoding) {
         if (encoding == null || encoding.isBlank()) {
             return StandardCharsets.UTF_8;
         }
@@ -411,6 +412,7 @@ final class Fix {
                 try {
                     Files.writeString(orig.absPath(), orig.restoreFormatting(orig.lfText()), orig.charset());
                 } catch (IOException ignored) {
+                    // Best-effort rollback of remaining files after a write failure.
                 }
             }
             throw new ToolError("failed writing fixes to disk (rolled back): " + e.getMessage(), e);

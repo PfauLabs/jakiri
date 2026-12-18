@@ -88,7 +88,7 @@ final class MainTest {
                 """);
 
         var modelDir = dir.resolve("model");
-        writeMinimalModelJson(modelDir, dir, srcDir.getParent().getParent());
+        writeMinimalModelJson(modelDir, dir, dir.resolve("src/main/java"));
 
         // Check reports exit 1 with JSON output
         var check = Main.execute(

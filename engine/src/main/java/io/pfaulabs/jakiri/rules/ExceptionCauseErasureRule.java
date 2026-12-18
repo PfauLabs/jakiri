@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,28 +34,33 @@ public final class ExceptionCauseErasureRule {
             "java.lang.ClassNotFoundException"
     );
 
+    private record EligibleCatch(CatchFact catchFact, Pos throwPos) {}
+
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
-        var eligible = new ArrayList<CatchFact>();
+        var eligible = new ArrayList<EligibleCatch>();
 
         for (var u : program.facts.units()) {
             if (u.isTest()) {
                 continue;
             }
             for (var c : u.catches()) {
-                if (c.erasedThrowPos() == null || !program.isProductionFile(c.pos().file())) {
+                var throwPos = c.erasedThrowPos();
+                if (throwPos == null || !program.isProductionFile(c.pos().file())) {
                     continue;
                 }
                 if (!c.reWrapsUnchecked() && !c.erasedUsesMessage() && !isBroadOrInfraCatch(c)) {
                     continue;
                 }
-                eligible.add(c);
+                eligible.add(new EligibleCatch(c, throwPos));
             }
         }
-        eligible.sort(Comparator.comparing(CatchFact::erasedThrowPos).thenComparing(CatchFact::pos));
+        eligible.sort(Comparator.comparing(EligibleCatch::throwPos).thenComparing(ec -> ec.catchFact().pos()));
 
         var findings = new ArrayList<Finding.Item>(eligible.size());
         var occurrences = new OccurrenceCounter();
-        for (var c : eligible) {
+        for (var ec : eligible) {
+            var c = ec.catchFact();
+            var throwPos = ec.throwPos();
             var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
             var caughtLabel = c.caughtLabel();
 
@@ -63,7 +69,7 @@ public final class ExceptionCauseErasureRule {
                         rule,
                         occurrences.nextKey(owner + "#rewrap"),
                         "catch block needlessly wraps unchecked `" + caughtLabel + "` in `RuntimeException`",
-                        c.erasedThrowPos(),
+                        throwPos,
                         List.of("`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException(" + c.varName() + ")` adds noise with no context"),
                         "rethrow `" + c.varName() + "` directly or remove the redundant `try/catch`",
                         "a boundary specifically requires a plain `RuntimeException` wrapper — suppress with `" + rule.suppression() + "`",
@@ -75,7 +81,7 @@ public final class ExceptionCauseErasureRule {
                         rule,
                         occurrences.nextKey(owner + "#erased:" + thrown),
                         "throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName() + "` erases the stack trace",
-                        c.erasedThrowPos(),
+                        throwPos,
                         List.of(
                                 "caught `" + caughtLabel + " " + c.varName() + "` is not passed as the cause to `" + c.erasedThrownType() + "`",
                                 "`" + c.erasedThrownType() + "` has a constructor accepting a `Throwable` cause"

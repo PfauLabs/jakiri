@@ -17,6 +17,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports fields on configuration classes/records ({@code @ConfigurationProperties}, {@code @Value},
@@ -55,7 +56,7 @@ public final class InertConfigFieldRule {
                     null
             ));
         }
-        return findings;
+        return List.copyOf(findings);
     }
 
     private static List<DeclEntry> collectCandidateConfigFields(Program program) {
@@ -129,7 +130,7 @@ public final class InertConfigFieldRule {
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class PropertyAnnotationIndex {
         private final Program program;
-        private Set<String> referencedPropertyKeys;
+        private @Nullable Set<String> referencedPropertyKeys;
         private final Map<String, List<String>> ownerPrefixesCache = new HashMap<>();
 
         boolean isReferenced(DeclFact field) {

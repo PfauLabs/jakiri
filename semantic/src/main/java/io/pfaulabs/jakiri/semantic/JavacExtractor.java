@@ -29,6 +29,7 @@ import javax.tools.ToolProvider;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs javac across every unit of a {@link BuildModel} in topological order using an in-memory
@@ -194,7 +195,8 @@ public final class JavacExtractor {
                 return ce.errors();
             } catch (IllegalStateException ise) {
                 if (ise.getCause() instanceof IOException) {
-                    return List.of(ise.getMessage());
+                    var msg = ise.getMessage();
+                    return List.of(msg != null ? msg : ise.toString());
                 }
                 throw ise;
             }
@@ -293,7 +295,7 @@ public final class JavacExtractor {
         }
     }
 
-    private static ExecutionEnv buildEnv(BuildModel model, UnitCache activeCache, SemanticModels semanticModels) {
+    private static ExecutionEnv buildEnv(BuildModel model, @Nullable UnitCache activeCache, SemanticModels semanticModels) {
         var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
         return new ExecutionEnv(
                 requireCompiler(),

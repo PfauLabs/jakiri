@@ -21,6 +21,7 @@ import java.util.function.Predicate;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Classifies async contexts and blocking calls (with Java 21+ Virtual Threads, reactive scheduler,
@@ -66,7 +67,7 @@ final class AsyncBlockingAnalyzer {
         return new AsyncWalkState();
     }
 
-    private record SchedulerToken(String receiverSimpleName, String memberOrToken) {
+    private record SchedulerToken(@Nullable String receiverSimpleName, String memberOrToken) {
         static SchedulerToken parse(String raw) {
             var dot = raw.indexOf('.');
             if (dot > 0 && dot < raw.length() - 1) {
@@ -247,22 +248,23 @@ final class AsyncBlockingAnalyzer {
             blockingSchedulerDepth--;
         }
 
-        BlockingCallFact detectBlockingCall(
-                String fromDeclKey,
+        @Nullable BlockingCallFact detectBlockingCall(
+                @Nullable String fromDeclKey,
                 String ownerFq,
                 String methodName,
                 ExecutableElement ee,
                 TreePath callPath,
                 Pos pos
         ) {
-            if (asyncStack.isEmpty()
+            var activeAsync = asyncStack.peek();
+            if (activeAsync == null
                     || !isBlockingCall(ownerFq, methodName, ee)
                     || isCompletedAllOfJoin(ownerFq, methodName, callPath)) {
                 return null;
             }
             return new BlockingCallFact(
                     fromDeclKey, pos, ownerFq + "." + methodName,
-                    asyncStack.peek(), blockingSchedulerDepth > 0, virtualThreadDepth > 0
+                    activeAsync, blockingSchedulerDepth > 0, virtualThreadDepth > 0
             );
         }
 
@@ -307,7 +309,7 @@ final class AsyncBlockingAnalyzer {
         return blockingMatcher.matchesWithSubtypes(ownerFq, methodName, ee, symbols);
     }
 
-    private AsyncContext detectReactiveType(String fqName) {
+    private @Nullable AsyncContext detectReactiveType(String fqName) {
         return reactiveTypeMatcher.matches(fqName) ? classifyAsyncContext(fqName) : null;
     }
 
@@ -320,7 +322,7 @@ final class AsyncBlockingAnalyzer {
         return AsyncContext.ASYNC;
     }
 
-    private AsyncContext detectMethodAsyncContext(ExecutableElement ee, List<String> overridden) {
+    private @Nullable AsyncContext detectMethodAsyncContext(ExecutableElement ee, List<String> overridden) {
         for (var ov : overridden) {
             if (asyncHandlerMatcher.matches(ov)) {
                 return classifyAsyncContext(ov);
@@ -329,7 +331,7 @@ final class AsyncBlockingAnalyzer {
         return detectReactiveType(symbols.erasedTypeName(ee.getReturnType()));
     }
 
-    private AsyncContext detectInvocationAsyncContext(String ownerFq, String methodName, MethodInvocationTree node) {
+    private @Nullable AsyncContext detectInvocationAsyncContext(String ownerFq, String methodName, MethodInvocationTree node) {
         var reactive = detectReactiveType(ownerFq);
         if (reactive != null) return reactive;
         if (ownerFq.equals("java.util.concurrent.CompletableFuture") && node.getArguments().size() == 1) {
@@ -389,7 +391,7 @@ final class AsyncBlockingAnalyzer {
                         return markFound();
                     }
                 }
-                return super.visitMemberSelect(node, p);
+                return super.visitMemberSelect(node, null);
             }
         }.matchesAny(args);
     }
@@ -416,12 +418,12 @@ final class AsyncBlockingAnalyzer {
                         && "CompletableFuture".equals(AstTrees.simpleReceiverName(ms.getExpression()))) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, p);
+                return super.visitMethodInvocation(node, null);
             }
         }.matches(body);
     }
 
-    private static MethodInvocationTree findReceiverCall(MethodInvocationTree node, Predicate<String> nameMatcher) {
+    private static @Nullable MethodInvocationTree findReceiverCall(MethodInvocationTree node, Predicate<String> nameMatcher) {
         if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
             return null;
         }

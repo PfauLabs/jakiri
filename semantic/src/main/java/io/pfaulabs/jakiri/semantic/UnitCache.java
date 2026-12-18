@@ -20,8 +20,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Content-addressed per-unit disk cache storing {@link UnitFacts}, string literal FQ names,
@@ -32,12 +31,15 @@ import lombok.RequiredArgsConstructor;
  * {@code $TMPDIR/jakiri-units-v1}). Disabled when {@code -Djakiri.noCache=true} or
  * {@code JAKIRI_NO_CACHE=1}.
  */
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 12;
+    static final int CACHE_FORMAT_VERSION = 13;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
-    private final Path cacheDir; // null when disabled
+    private final @Nullable Path cacheDir; // null when disabled
+
+    private UnitCache(@Nullable Path cacheDir) {
+        this.cacheDir = cacheDir;
+    }
 
     static UnitCache defaultInstance() {
         if (isDisabledByEnvOrProperty()) {
@@ -46,7 +48,7 @@ final class UnitCache {
         return new UnitCache(resolveDefaultCacheDir());
     }
 
-    static UnitCache at(Path cacheDir) {
+    static UnitCache at(@Nullable Path cacheDir) {
         return new UnitCache(cacheDir);
     }
 
@@ -118,7 +120,7 @@ final class UnitCache {
      * unit cannot be soundly cached (e.g. a directory on {@code annotationProcessorPath} or an
      * unreadable/oversized classpath directory).
      */
-    String computeKey(
+    @Nullable String computeKey(
             UnitModel unit,
             List<SourceInput> sources,
             boolean needBytecode,
@@ -256,11 +258,12 @@ final class UnitCache {
         }
     }
 
-    CachedUnit get(String key) {
-        if (!isEnabled() || key == null || key.length() < 4) {
+    @Nullable CachedUnit get(String key) {
+        var dir = cacheDir;
+        if (dir == null || key.length() < 4) {
             return null;
         }
-        Path file = entryPath(key);
+        Path file = entryPath(dir, key);
         if (!Files.isRegularFile(file)) {
             return null;
         }
@@ -270,16 +273,18 @@ final class UnitCache {
             try {
                 Files.deleteIfExists(file);
             } catch (IOException ignore) {
+                // best-effort cleanup of corrupt cache file
             }
             return null;
         }
     }
 
     void put(String key, CachedUnit entry) {
-        if (!isEnabled() || key == null || key.length() < 4 || entry == null) {
+        var dir = cacheDir;
+        if (dir == null || key.length() < 4) {
             return;
         }
-        var target = entryPath(key);
+        var target = entryPath(dir, key);
         var parent = target.getParent();
         Path tmp = null;
         try {
@@ -300,12 +305,13 @@ final class UnitCache {
                 try {
                     Files.deleteIfExists(tmp);
                 } catch (IOException ignore) {
+                    // best-effort cleanup of temp file
                 }
             }
         }
     }
 
-    private Path entryPath(String key) {
-        return cacheDir.resolve(key.substring(0, 2)).resolve(key + ".jku");
+    private static Path entryPath(Path dir, String key) {
+        return dir.resolve(key.substring(0, 2)).resolve(key + ".jku");
     }
 }

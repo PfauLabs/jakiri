@@ -259,7 +259,7 @@ final class CatchAstMatchers {
                     }
                     default -> {}
                 }
-                return super.visitMethodInvocation(node, p);
+                return super.visitMethodInvocation(node, null);
             }
         }.matches(block);
     }
@@ -328,12 +328,12 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                return containsInterrupt(node.getIdentifier()) ? markFound() : super.visitMemberSelect(node, p);
+                return containsInterrupt(node.getIdentifier()) ? markFound() : super.visitMemberSelect(node, null);
             }
 
             @Override
             public Void visitVariable(VariableTree node, Void p) {
-                return containsInterrupt(node.getName()) ? markFound() : super.visitVariable(node, p);
+                return containsInterrupt(node.getName()) ? markFound() : super.visitVariable(node, null);
             }
 
             @Override
@@ -438,7 +438,7 @@ final class CatchAstMatchers {
         return new AstTrees.PredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, p);
+                return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, null);
             }
         }.matches(st);
     }
@@ -601,7 +601,7 @@ final class CatchAstMatchers {
                         return markFound();
                     }
                 }
-                return super.visitMethodInvocation(node, p);
+                return super.visitMethodInvocation(node, null);
             }
         }.matches(exprPath);
     }
@@ -617,7 +617,7 @@ final class CatchAstMatchers {
                         && identMatcher.test(new TreePath(getCurrentPath(), id), id)) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, p);
+                return super.visitMethodInvocation(node, null);
             }
         }.matches(blockPath);
     }
@@ -625,14 +625,14 @@ final class CatchAstMatchers {
     private abstract static class PathPredicateScanner extends TreePathScanner<Void, Void> {
         private boolean found;
 
-        protected final Void markFound() {
+        final Void markFound() {
             found = true;
             return null;
         }
 
         @Override
         public final Void scan(Tree tree, Void p) {
-            return found ? null : super.scan(tree, p);
+            return found ? null : super.scan(tree, null);
         }
 
         final boolean matches(TreePath root) {

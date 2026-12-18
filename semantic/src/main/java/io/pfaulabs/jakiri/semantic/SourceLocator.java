@@ -6,6 +6,7 @@ import com.sun.source.util.TreePath;
 import io.pfaulabs.jakiri.semantic.DirectiveScanner.LineTable;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Computes source positions, declaration-name spans, and statement ranges
@@ -80,7 +81,7 @@ final class SourceLocator {
         return sourceText.substring(s, e);
     }
 
-    Pos enclosingStatementPos(TreePath path) {
+    @Nullable Pos enclosingStatementPos(TreePath path) {
         for (var p = path; p != null; p = p.getParentPath()) {
             if (p.getLeaf() instanceof ExpressionStatementTree est) {
                 var parent = p.getParentPath();

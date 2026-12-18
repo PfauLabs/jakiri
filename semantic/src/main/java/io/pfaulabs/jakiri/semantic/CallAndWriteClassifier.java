@@ -12,6 +12,7 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure AST helpers for field write classification, mutable-container mutation detection,
@@ -29,7 +30,7 @@ final class CallAndWriteClassifier {
             "put", "putAll", "invalidate", "invalidateAll", "cleanUp"
     );
 
-    static VariableElement resolveUnusedContainerMutationField(
+    static @Nullable VariableElement resolveUnusedContainerMutationField(
             TreePath callPath,
             TreePath recvPath,
             String methodName,
@@ -76,7 +77,7 @@ final class CallAndWriteClassifier {
                 || symbols.isSubtypeOf(tm, "com.github.benmanes.caffeine.cache.AsyncCache");
     }
 
-    static String detectMockedType(
+    static @Nullable String detectMockedType(
             String ownerFq,
             String methodName,
             List<? extends ExpressionTree> args,
@@ -90,11 +91,11 @@ final class CallAndWriteClassifier {
             return AstTrees.classLiteralType(ms, new TreePath(callPath, ms), trees, symbols);
         }
         if (ownerFq.equals("java.lang.reflect.Proxy") && methodName.equals("newProxyInstance") && args.size() >= 2) {
-            var found = new String[1];
+            var found = new @Nullable String[1];
             new TreePathScanner<Void, Void>() {
                 @Override
                 public Void scan(Tree tree, Void p) {
-                    return found[0] != null ? null : super.scan(tree, p);
+                    return found[0] != null ? null : super.scan(tree, null);
                 }
 
                 @Override
@@ -104,7 +105,7 @@ final class CallAndWriteClassifier {
                         found[0] = fq;
                         return null;
                     }
-                    return super.visitMemberSelect(node, p);
+                    return super.visitMemberSelect(node, null);
                 }
             }.scan(new TreePath(callPath, args.get(1)), null);
             return found[0];
@@ -112,7 +113,7 @@ final class CallAndWriteClassifier {
         return null;
     }
 
-    static String resolveRuntimeAnnotationArgFq(TreePath callPath, ExpressionTree arg, Trees trees) {
+    static @Nullable String resolveRuntimeAnnotationArgFq(TreePath callPath, ExpressionTree arg, Trees trees) {
         if (!(trees.getTypeMirror(new TreePath(callPath, arg)) instanceof DeclaredType dt)
                 || !(dt.asElement() instanceof TypeElement clsTe)
                 || !clsTe.getQualifiedName().contentEquals("java.lang.Class")
@@ -137,7 +138,7 @@ final class CallAndWriteClassifier {
         return null;
     }
 
-    static String detectReflectiveClassLiteral(String ownerFq, String methodName, List<? extends ExpressionTree> args) {
+    static @Nullable String detectReflectiveClassLiteral(String ownerFq, String methodName, List<? extends ExpressionTree> args) {
         if (ownerFq.equals("java.lang.Class") && methodName.equals("forName")
                 && !args.isEmpty() && args.get(0) instanceof LiteralTree lt && lt.getValue() instanceof String s) {
             return s.replace('$', '.');

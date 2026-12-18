@@ -14,12 +14,14 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports strongly connected dependency cycles among production packages using iterative Tarjan SCC.
@@ -48,7 +50,7 @@ public final class PackageCycleRule {
                 findings.add(item);
             }
         }
-        return findings;
+        return List.copyOf(findings);
     }
 
     private static Map<String, Set<String>> buildPackageGraph(
@@ -69,7 +71,7 @@ public final class PackageCycleRule {
                         && ownPackages.contains(dep.fromPackage())
                         && ownPackages.contains(dep.toPackage())
                         && !dep.fromPackage().equals(dep.toPackage())) {
-                    graph.get(dep.fromPackage()).add(dep.toPackage());
+                    graph.computeIfAbsent(dep.fromPackage(), k -> new TreeSet<>()).add(dep.toPackage());
                     edgeEvidence.merge(
                             dep.fromPackage() + "->" + dep.toPackage(),
                             dep,
@@ -81,7 +83,7 @@ public final class PackageCycleRule {
         return graph;
     }
 
-    private static Finding.Item buildCycleFinding(
+    private static Finding.@Nullable Item buildCycleFinding(
             Rules.Rule rule,
             List<String> scc,
             Map<String, Set<String>> graph,
@@ -157,11 +159,17 @@ public final class PackageCycleRule {
                         if (!index.containsKey(w)) {
                             discover(w, callStack);
                         } else if (onStack.contains(w)) {
-                            lowlink.put(f.node, Math.min(lowlink.get(f.node), index.get(w)));
+                            lowlink.put(
+                                    f.node,
+                                    Math.min(
+                                            Objects.requireNonNull(lowlink.get(f.node)),
+                                            Objects.requireNonNull(index.get(w))
+                                    )
+                            );
                         }
                     } else {
                         callStack.pop();
-                        if (lowlink.get(f.node).equals(index.get(f.node))) {
+                        if (Objects.equals(lowlink.get(f.node), index.get(f.node))) {
                             var comp = new ArrayList<String>();
                             while (true) {
                                 var w = stack.pop();
@@ -173,7 +181,13 @@ public final class PackageCycleRule {
                         }
                         if (!callStack.isEmpty()) {
                             var parent = callStack.peek().node;
-                            lowlink.put(parent, Math.min(lowlink.get(parent), lowlink.get(f.node)));
+                            lowlink.put(
+                                    parent,
+                                    Math.min(
+                                            Objects.requireNonNull(lowlink.get(parent)),
+                                            Objects.requireNonNull(lowlink.get(f.node))
+                                    )
+                            );
                         }
                     }
                 }

@@ -22,6 +22,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Analyzes method bodies and call arguments for {@code pass-through}, {@code pass-through-layer},
@@ -83,20 +84,20 @@ final class MethodBodyAnalyzer {
             boolean isOverride,
             boolean isRecordAccessor,
             boolean isTestUnit,
-            TypeFact returnType
+            @Nullable TypeFact returnType
     ) {
         boolean isConstructor() {
             return element.getKind() == ElementKind.CONSTRUCTOR;
         }
     }
 
-    private record PassThroughInfo(String targetKey, String targetName, String receiverFieldKey) {}
+    private record PassThroughInfo(String targetKey, String targetName, @Nullable String receiverFieldKey) {}
 
     private final Trees trees;
     private final SymbolKeys symbols;
     private final CloneFingerprinter cloneFingerprinter;
 
-    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols, Function<TypeElement, String> externalOriginResolver) {
+    MethodBodyAnalyzer(Trees trees, SymbolKeys symbols, Function<TypeElement, @Nullable String> externalOriginResolver) {
         this.trees = trees;
         this.symbols = symbols;
         this.cloneFingerprinter = new CloneFingerprinter(trees, symbols, externalOriginResolver);
@@ -112,7 +113,7 @@ final class MethodBodyAnalyzer {
         var hasClockParam = ee.getParameters().stream()
                 .anyMatch(p -> symbols.erasedTypeName(p.asType()).equals("java.time.Clock"));
 
-        if (!hasBody || ctx.isConstructor() || ctx.isRecordAccessor()) {
+        if (body == null || ctx.isConstructor() || ctx.isRecordAccessor()) {
             return new BodyFact(
                     hasBody, false, null, null, null, false, null,
                     ReturnNullability.UNKNOWN, hasClockParam, isTestMethod, isMainMethod, null
@@ -138,7 +139,7 @@ final class MethodBodyAnalyzer {
         );
     }
 
-    private PassThroughInfo detectPassThrough(
+    private @Nullable PassThroughInfo detectPassThrough(
             MethodTree node,
             BlockTree body,
             TreePath methodPath,
@@ -186,7 +187,7 @@ final class MethodBodyAnalyzer {
         return new PassThroughInfo(tk, targetName, recvField != null ? symbols.symbolKey(recvField) : null);
     }
 
-    private String detectFakeImplReason(
+    private @Nullable String detectFakeImplReason(
             BlockTree body,
             TreePath methodPath,
             MethodContext ctx,
@@ -242,7 +243,7 @@ final class MethodBodyAnalyzer {
         return null;
     }
 
-    ArgNullability classifyArgNullability(ExpressionTree expr, TreePath exprPath) {
+    ArgNullability classifyArgNullability(ExpressionTree expr, @Nullable TreePath exprPath) {
         if (expr == null) return ArgNullability.UNKNOWN;
         if (expr instanceof ParenthesizedTree) {
             if (exprPath != null) {
@@ -266,7 +267,7 @@ final class MethodBodyAnalyzer {
         };
     }
 
-    private ArgNullability classifyInvocationNullability(MethodInvocationTree mi, TreePath exprPath) {
+    private ArgNullability classifyInvocationNullability(MethodInvocationTree mi, @Nullable TreePath exprPath) {
         if (isOptionalOfCall(mi, exprPath)) {
             return ArgNullability.OPTIONAL_OF;
         }
@@ -288,7 +289,7 @@ final class MethodBodyAnalyzer {
         return classifyByPath(exprPath);
     }
 
-    private ArgNullability classifyByPath(TreePath exprPath) {
+    private ArgNullability classifyByPath(@Nullable TreePath exprPath) {
         if (exprPath == null) {
             return ArgNullability.UNKNOWN;
         }
@@ -302,7 +303,7 @@ final class MethodBodyAnalyzer {
         return ArgNullability.UNKNOWN;
     }
 
-    private ReturnNullability analyzeReturnNullability(TypeFact retType, BlockTree body, TreePath methodPath) {
+    private ReturnNullability analyzeReturnNullability(@Nullable TypeFact retType, BlockTree body, TreePath methodPath) {
         if (retType == null || retType.isPrimitive() || (!retType.isNullableAnnotated() && !retType.isOptional())) {
             return ReturnNullability.UNKNOWN;
         }
@@ -370,7 +371,7 @@ final class MethodBodyAnalyzer {
         return true;
     }
 
-    private VariableElement resolveReceiverField(ExpressionTree select, TreePath callPath) {
+    private @Nullable VariableElement resolveReceiverField(ExpressionTree select, TreePath callPath) {
         if (!(select instanceof MemberSelectTree ms)) return null;
         var recv = ms.getExpression();
         var recvPath = new TreePath(new TreePath(callPath, ms), recv);
@@ -413,7 +414,7 @@ final class MethodBodyAnalyzer {
         return true;
     }
 
-    private boolean isOptionalOfCall(ExpressionTree expr, TreePath exprPath) {
+    private boolean isOptionalOfCall(ExpressionTree expr, @Nullable TreePath exprPath) {
         if (!(expr instanceof MethodInvocationTree mi)) {
             return false;
         }

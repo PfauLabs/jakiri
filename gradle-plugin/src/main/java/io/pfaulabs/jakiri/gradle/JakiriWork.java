@@ -103,6 +103,7 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
         try {
             cl.close();
         } catch (IOException ignored) {
+            // Best-effort close when evicting a replaced engine classloader.
         }
     }
 

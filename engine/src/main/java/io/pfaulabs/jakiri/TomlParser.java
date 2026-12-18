@@ -20,7 +20,7 @@ final class TomlParser {
         try {
             return parseEntries(text, source);
         } catch (TomlParseException e) {
-            throw new ToolError(e.getMessage(), e);
+            throw new ToolError(e.getMessage() != null ? e.getMessage() : "invalid TOML in " + source, e);
         }
     }
 

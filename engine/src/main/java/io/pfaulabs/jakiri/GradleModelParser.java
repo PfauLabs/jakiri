@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Parses Gradle model JSON files written by {@code jakiri-model.init.gradle} into a normalized
@@ -73,7 +74,7 @@ final class GradleModelParser {
         return new LoadedModel(model, parsed.cacheable());
     }
 
-    static BuildModel tryReadCachedModelDir(Path buildRoot, Path cacheDir, Set<String> excludedProjects) {
+    static @Nullable BuildModel tryReadCachedModelDir(Path buildRoot, Path cacheDir, Set<String> excludedProjects) {
         try {
             var loaded = readModelDir(buildRoot, cacheDir, excludedProjects);
             if (!loaded.cacheable() || !areCachedPathsValid(loaded.model())) {
@@ -345,7 +346,7 @@ final class GradleModelParser {
         return false;
     }
 
-    private static String matchVariantToSourceSet(String variant, List<Json.Obj> rawUnits) {
+    private static @Nullable String matchVariantToSourceSet(String variant, List<Json.Obj> rawUnits) {
         var lowerVariant = variant.toLowerCase(Locale.ROOT);
         String best = null;
         for (var u : rawUnits) {

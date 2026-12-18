@@ -19,6 +19,7 @@ public final class Version {
                 }
             }
         } catch (IOException ignored) {
+            // Fall back to "unknown" if the version resource cannot be read.
         }
         return "unknown";
     }

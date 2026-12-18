@@ -35,20 +35,22 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.options.Option;
 import org.gradle.work.DisableCachingByDefault;
 import org.gradle.workers.WorkerExecutor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared base task for {@code jakiriCheck} and {@code jakiriFix}.
  */
 @DisableCachingByDefault(because = "Whole-program jakiri analysis runs fresh over the full build")
 public abstract class JakiriTask extends DefaultTask {
-    private String ruleProfile;
+    private @Nullable String ruleProfile;
     private List<String> ignoreProfile = new ArrayList<>();
     private List<String> only = new ArrayList<>();
     private List<String> ignore = new ArrayList<>();
     private List<String> exclude = new ArrayList<>();
-    private String baseline;
+    private @Nullable String baseline;
     private boolean timings;
 
+    @SuppressWarnings("JavaxInjectOnAbstractMethod")
     @Inject
     protected abstract WorkerExecutor getWorkerExecutor();
 
@@ -70,13 +72,13 @@ public abstract class JakiriTask extends DefaultTask {
     public abstract Property<Configuration> getDslConfiguration();
 
     @Option(option = "rule-profile", description = "Rule profile: slop, architecture, lombok, experimental, or all")
-    public void setRuleProfile(String profile) {
+    public void setRuleProfile(@Nullable String profile) {
         this.ruleProfile = profile;
     }
 
     @Input
     @Optional
-    public String getRuleProfile() {
+    public @Nullable String getRuleProfile() {
         return ruleProfile;
     }
 
@@ -121,13 +123,13 @@ public abstract class JakiriTask extends DefaultTask {
     }
 
     @Option(option = "baseline", description = "Path to baseline file")
-    public void setBaseline(String baseline) {
+    public void setBaseline(@Nullable String baseline) {
         this.baseline = baseline;
     }
 
     @Input
     @Optional
-    public String getBaseline() {
+    public @Nullable String getBaseline() {
         return baseline;
     }
 
@@ -148,7 +150,7 @@ public abstract class JakiriTask extends DefaultTask {
             "TMP", "TEMP", "TMPDIR"
     );
 
-    protected Outcome runEngine(String format, String writeBaseline, Fixing fixing) {
+    protected Outcome runEngine(String format, @Nullable String writeBaseline, Fixing fixing) {
         var home = new File(getJakiriHomePath().get());
         var manifest = new File(home, "manifest.txt");
         if (!manifest.isFile()) {
@@ -186,11 +188,12 @@ public abstract class JakiriTask extends DefaultTask {
             try {
                 Files.deleteIfExists(outcomeFile.toPath());
             } catch (IOException ignored) {
+                // Best-effort cleanup of temporary IPC file.
             }
         }
     }
 
-    private Request buildRequest(String format, String writeBaseline, Fixing fixing) {
+    private Request buildRequest(String format, @Nullable String writeBaseline, Fixing fixing) {
         return new Request(
                 getProjectRootPath().get(),
                 getModelDirPath().get(),
@@ -231,7 +234,7 @@ public abstract class JakiriTask extends DefaultTask {
         }
     }
 
-    protected final void printStreams(Outcome out, String outputFile) {
+    protected final void printStreams(Outcome out, @Nullable String outputFile) {
         if (outputFile != null && !outputFile.isBlank() && !out.stdout().isEmpty()) {
             var raw = Path.of(outputFile);
             var resolved = raw.isAbsolute() ? raw : Path.of(getProjectRootPath().get()).resolve(raw).normalize();
@@ -269,8 +272,8 @@ public abstract class JakiriTask extends DefaultTask {
     @DisableCachingByDefault(because = "Whole-program jakiri analysis checks local build state")
     public abstract static class Check extends JakiriTask {
         private String format = "text";
-        private String writeBaseline;
-        private String output;
+        private @Nullable String writeBaseline;
+        private @Nullable String output;
 
         @InputDirectory
         @PathSensitive(PathSensitivity.RELATIVE)
@@ -299,24 +302,24 @@ public abstract class JakiriTask extends DefaultTask {
         }
 
         @Option(option = "write-baseline", description = "Write current findings to baseline file")
-        public void setWriteBaseline(String writeBaseline) {
+        public void setWriteBaseline(@Nullable String writeBaseline) {
             this.writeBaseline = writeBaseline;
         }
 
         @Input
         @Optional
-        public String getWriteBaseline() {
+        public @Nullable String getWriteBaseline() {
             return writeBaseline;
         }
 
         @Option(option = "output", description = "Write report to a file instead of console")
-        public void setOutput(String output) {
+        public void setOutput(@Nullable String output) {
             this.output = output;
         }
 
         @Input
         @Optional
-        public String getOutput() {
+        public @Nullable String getOutput() {
             return output;
         }
 
@@ -329,6 +332,7 @@ public abstract class JakiriTask extends DefaultTask {
                 try {
                     Files.deleteIfExists(stampPath);
                 } catch (IOException ignored) {
+                    // Best-effort cleanup of stale check stamp on failure.
                 }
                 throw new GradleException("jakiri check failed with exit code " + out.exitCode());
             }

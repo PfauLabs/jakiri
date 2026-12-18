@@ -16,6 +16,7 @@ import org.gradle.api.Project;
 import org.gradle.api.initialization.ProjectDescriptor;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.tasks.Delete;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Gradle Settings plugin ({@code id("io.pfaulabs.jakiri")}) applied in
@@ -102,6 +103,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 }
             }
         } catch (IOException ignored) {
+            // Fall back to "unknown" when bundled version metadata cannot be read.
         }
         return "unknown";
     }
@@ -114,16 +116,16 @@ public final class JakiriPlugin implements Plugin<Settings> {
         private final String modelDir;
         private final String bundledHome;
         private final String[] modelTasks;
-        private final Configuration dslConfig;
-        private final String maxHeapSize;
+        private final @Nullable Configuration dslConfig;
+        private final @Nullable String maxHeapSize;
 
         AddTasks(
                 String buildRoot,
                 String modelDir,
                 String bundledHome,
                 String[] modelTasks,
-                Configuration dslConfig,
-                String maxHeapSize
+                @Nullable Configuration dslConfig,
+                @Nullable String maxHeapSize
         ) {
             this.buildRoot = buildRoot;
             this.modelDir = modelDir;

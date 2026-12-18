@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.BodyFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
@@ -26,13 +27,14 @@ public final class PassThroughRule {
         var instanceFieldCounts = new HashMap<String, Integer>();
 
         for (var entry : program.prodDecls) {
-            if (!isReportablePassThrough(program, entry, instanceFieldCounts)) {
+            var d = entry.decl();
+            var body = d.body();
+            if (body == null || !isReportablePassThrough(program, entry, body, instanceFieldCounts)) {
                 continue;
             }
-            var d = entry.decl();
-            var targetLabel = d.body().passThroughTargetName() != null
-                    ? d.body().passThroughTargetName()
-                    : d.body().passThroughTargetKey();
+            var targetLabel = body.passThroughTargetName() != null
+                    ? body.passThroughTargetName()
+                    : body.passThroughTargetKey();
             findings.add(new Finding.Item(
                     rule,
                     d.key(),
@@ -54,16 +56,17 @@ public final class PassThroughRule {
     private static boolean isReportablePassThrough(
             Program program,
             DeclEntry entry,
+            BodyFact body,
             Map<String, Integer> instanceFieldCounts
     ) {
         var d = entry.decl();
-        if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isPassThrough()
+        if (d.kind() != DeclKind.METHOD || !body.isPassThrough()
                 || !program.isLive(d.key()) || program.isExternalApi(entry)
                 || program.hasFrameworkBindingAnnotation(d)
                 || !program.overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()) {
             return false;
         }
-        var targetKey = d.body().passThroughTargetKey();
+        var targetKey = body.passThroughTargetKey();
         var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
         // Skip visibility-widening facades (including narrower enclosing target types) and cross-module facades
         if (target != null && (program.hasNarrowerVisibility(target.decl(), d.visibility())
@@ -72,7 +75,7 @@ public final class PassThroughRule {
         }
         // Skip domain-named wrappers around external/JDK operations and encapsulated private field delegates
         if ((target == null && targetKey != null && isExternalEncapsulationWrapper(d, targetKey))
-                || isEncapsulatedPrivateFieldDelegation(program, d, instanceFieldCounts)) {
+                || isEncapsulatedPrivateFieldDelegation(program, d, body, instanceFieldCounts)) {
             return false;
         }
         // Skip convenience adapters referenced via method reference
@@ -82,9 +85,10 @@ public final class PassThroughRule {
     private static boolean isEncapsulatedPrivateFieldDelegation(
             Program program,
             DeclFact d,
+            BodyFact body,
             Map<String, Integer> instanceFieldCounts
     ) {
-        var fieldKey = d.body().passThroughReceiverFieldKey();
+        var fieldKey = body.passThroughReceiverFieldKey();
         if (fieldKey == null || d.ownerKey() == null) return false;
         var fieldEntry = program.declsByKey.get(fieldKey);
         if (fieldEntry == null || fieldEntry.decl().visibility() != Visibility.PRIVATE) return false;

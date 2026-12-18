@@ -4,6 +4,11 @@ junit = "6.1.3"
 assertj = "3.27.7"
 lombok-plugin = "9.8.3"
 plugin-publish = "2.2.1"
+errorprone-plugin = "5.2.0"
+nullaway-plugin = "3.3.0"
+errorprone = "2.54.0"
+nullaway = "0.14.4"
+jspecify = "1.0.1"
 
 [libraries]
 deslop-jvm-core = { module = "io.pfaulabs:deslop-jvm-core", version.ref = "deslop-jvm-core" }
@@ -12,6 +17,11 @@ junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 lombok-gradle-plugin = { module = "io.freefair.gradle:lombok-plugin", version.ref = "lombok-plugin" }
+errorprone-gradle-plugin = { module = "net.ltgt.errorprone:net.ltgt.errorprone.gradle.plugin", version.ref = "errorprone-plugin" }
+nullaway-gradle-plugin = { module = "net.ltgt.nullaway:net.ltgt.nullaway.gradle.plugin", version.ref = "nullaway-plugin" }
+errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
+nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
 
 [plugins]
 plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "plugin-publish" }

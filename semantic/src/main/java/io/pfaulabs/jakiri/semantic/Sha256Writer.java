@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Allocation-light length-prefixed SHA-256 stream writer shared by {@link UnitCache}
@@ -41,7 +42,7 @@ final class Sha256Writer {
         md.update(tmp, 0, 4);
     }
 
-    void writeNullableInt(Integer v) {
+    void writeNullableInt(@Nullable Integer v) {
         if (v == null) {
             writeByte((byte) 0);
         } else {
@@ -68,7 +69,7 @@ final class Sha256Writer {
         md.update(bytes);
     }
 
-    void writeNullableString(String s) {
+    void writeNullableString(@Nullable String s) {
         if (s == null) {
             writeInt(-1);
             return;

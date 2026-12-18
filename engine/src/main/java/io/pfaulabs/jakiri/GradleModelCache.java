@@ -24,6 +24,7 @@ import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Fingerprints Gradle build definitions and manages the external disk cache and cross-process
@@ -117,7 +118,7 @@ final class GradleModelCache {
         return tempBaseDir().resolve("jakiri-model-cache").resolve(hash);
     }
 
-    static String computeBuildFingerprint(Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
+    static @Nullable String computeBuildFingerprint(Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
         var root = canonicalize(buildRoot);
         if (!Files.isDirectory(root)) {
             return null;
@@ -149,23 +150,19 @@ final class GradleModelCache {
         return HexFormat.of().formatHex(md.digest(), 0, 16);
     }
 
-    static BuildModel tryLoadCachedModel(
+    static @Nullable BuildModel tryLoadCachedModel(
             Path buildRoot,
             Set<String> excludedProjects,
             Path cacheDir,
             String fingerprint
     ) {
-        if (cacheDir == null || fingerprint == null
-                || !Files.isRegularFile(cacheDir.resolve(fingerprint + ".meta"))) {
+        if (!Files.isRegularFile(cacheDir.resolve(fingerprint + ".meta"))) {
             return null;
         }
         return GradleModelParser.tryReadCachedModelDir(buildRoot, cacheDir, excludedProjects);
     }
 
     static void saveCachedModel(Path modelDir, Path cacheDir, String fingerprint) {
-        if (cacheDir == null || fingerprint == null) {
-            return;
-        }
         var metaFile = cacheDir.resolve(fingerprint + ".meta");
         try {
             Files.createDirectories(cacheDir);
@@ -186,6 +183,7 @@ final class GradleModelCache {
             try {
                 Files.deleteIfExists(metaFile);
             } catch (IOException ignore) {
+                // Best-effort cleanup of stale metadata after cache write failure.
             }
         }
     }
@@ -219,9 +217,11 @@ final class GradleModelCache {
                 try {
                     Files.deleteIfExists(p);
                 } catch (IOException ignored) {
+                    // Best-effort cleanup of an individual cache file.
                 }
             }
         } catch (IOException ignored) {
+            // Best-effort cache directory listing; ignore if inaccessible.
         }
     }
 
