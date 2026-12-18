@@ -195,36 +195,36 @@ public final class UnusedContractMemberRule {
 
     private static Finding.Item unusedInterfaceFinding(
             Rules.Rule rule, DeclFact iface, String implList, int memberCount) {
-        return new Finding.Item(
-                rule,
-                iface.key(),
-                "no member of `" + iface.fqName() + "` is used through `" + iface.name() + "`",
-                iface.pos(),
-                List.of(
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(iface.key())
+                .message("no member of `" + iface.fqName() + "` is used through `" + iface.name() + "`")
+                .pos(iface.pos())
+                .evidence(List.of(
                         "implemented by " + implList + ", but no code (tests included) calls any of its " + memberCount
                                 + " member(s) through `" + iface.name() + "`",
-                        "`" + iface.name() + "` is internal and not part of a published API"),
-                "remove `" + iface.name() + "` and its `implements` clauses, or use the concrete types directly",
-                "external callers or reflection invoke members through `" + iface.name() + "` — suppress with `"
-                        + rule.suppression() + "`",
-                null);
+                        "`" + iface.name() + "` is internal and not part of a published API"))
+                .fix("remove `" + iface.name() + "` and its `implements` clauses, or use the concrete types directly")
+                .legitIf("external callers or reflection invoke members through `" + iface.name()
+                        + "` — suppress with `" + rule.suppression() + "`")
+                .build();
     }
 
     private static Finding.Item unusedMemberFinding(Rules.Rule rule, DeclFact iface, DeclFact member, String implList) {
-        return new Finding.Item(
-                rule,
-                member.key(),
-                "contract member `" + iface.name() + "." + member.name() + "` is never used through `" + iface.name()
-                        + "`",
-                member.pos(),
-                List.of(
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(member.key())
+                .message("contract member `" + iface.name() + "." + member.name() + "` is never used through `"
+                        + iface.name() + "`")
+                .pos(member.pos())
+                .evidence(List.of(
                         "implemented by " + implList + ", but no call site (tests included) invokes `" + member.name()
                                 + "` through `" + iface.name() + "`",
-                        "implementations may still call `" + member.name() + "` directly on concrete classes"),
-                "remove `" + member.name() + "` from `" + iface.name()
-                        + "` (keep it on concrete classes if still needed)",
-                "external callers or reflection depend on `" + member.name() + "` on `" + iface.name()
-                        + "` — suppress with `" + rule.suppression() + "`",
-                null);
+                        "implementations may still call `" + member.name() + "` directly on concrete classes"))
+                .fix("remove `" + member.name() + "` from `" + iface.name()
+                        + "` (keep it on concrete classes if still needed)")
+                .legitIf("external callers or reflection depend on `" + member.name() + "` on `" + iface.name()
+                        + "` — suppress with `" + rule.suppression() + "`")
+                .build();
     }
 }

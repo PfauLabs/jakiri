@@ -2,8 +2,10 @@ package io.pfaulabs.jakiri.api;
 
 import java.io.Serializable;
 import java.util.List;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
+@Builder
 public record Request(
         @Nullable String projectRoot,
         @Nullable String modelDir,

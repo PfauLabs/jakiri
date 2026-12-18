@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
@@ -482,20 +481,11 @@ final class GradleModelLoaderTest {
     }
 
     private static Request checkRequest(Path projectRoot, List<String> exclude, List<String> only) {
-        return new Request(
-                projectRoot.toString(),
-                null,
-                "text",
-                null,
-                List.of(),
-                only,
-                List.of(),
-                exclude,
-                null,
-                null,
-                null,
-                new Fixing(false, false, false),
-                false);
+        return Request.builder()
+                .projectRoot(projectRoot.toString())
+                .only(only)
+                .exclude(exclude)
+                .build();
     }
 
     private static void copyGradleWrapper(Path targetDir) throws IOException {

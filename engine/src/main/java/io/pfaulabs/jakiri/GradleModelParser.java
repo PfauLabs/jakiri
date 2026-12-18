@@ -280,26 +280,31 @@ final class GradleModelParser {
         resolveProjectVariants(uo, projects, excluded, seenCp, cp, depSet);
 
         var ap = uo.stringList("annotationProcessorPath").stream().map(Path::of).toList();
-        return new UnitModel(
-                rp.projectPath() + "/" + ss,
-                rp.projectPath(),
-                ss,
-                isTestSourceSet(ss),
-                rp.isLibrary(),
-                uo.stringList("javaDirs").stream().map(Path::of).toList(),
-                uo.stringList("generatedDirs").stream().map(Path::of).toList(),
-                uo.stringList("otherSourceDirs").stream().map(Path::of).toList(),
-                uo.stringList("otherClassesDirs").stream().map(Path::of).toList(),
-                uo.stringList("resourceDirs").stream().map(Path::of).toList(),
-                cp,
-                ap,
-                List.copyOf(depSet),
-                uo.stringList("externalArtifacts"),
-                uo.intOrNull("release"),
-                uo.string("sourceCompatibility"),
-                uo.string("targetCompatibility"),
-                uo.string("encoding"),
-                uo.stringList("compilerArgs"));
+        return UnitModel.builder()
+                .unitId(rp.projectPath() + "/" + ss)
+                .projectPath(rp.projectPath())
+                .sourceSet(ss)
+                .isTest(isTestSourceSet(ss))
+                .isLibrary(rp.isLibrary())
+                .javaDirs(uo.stringList("javaDirs").stream().map(Path::of).toList())
+                .generatedDirs(
+                        uo.stringList("generatedDirs").stream().map(Path::of).toList())
+                .otherSourceDirs(
+                        uo.stringList("otherSourceDirs").stream().map(Path::of).toList())
+                .otherClassesDirs(
+                        uo.stringList("otherClassesDirs").stream().map(Path::of).toList())
+                .resourceDirs(
+                        uo.stringList("resourceDirs").stream().map(Path::of).toList())
+                .classpath(cp)
+                .annotationProcessorPath(ap)
+                .dependencies(List.copyOf(depSet))
+                .externalArtifacts(uo.stringList("externalArtifacts"))
+                .release(uo.intOrNull("release"))
+                .sourceCompatibility(uo.string("sourceCompatibility"))
+                .targetCompatibility(uo.string("targetCompatibility"))
+                .encoding(uo.string("encoding"))
+                .compilerArgs(uo.stringList("compilerArgs"))
+                .build();
     }
 
     /**

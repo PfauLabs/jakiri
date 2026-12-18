@@ -42,51 +42,33 @@ final class JavacExtractorTest {
             Set.of(),
             Set.of());
 
+    private static UnitModel.UnitModelBuilder unitBuilder(String projectPath, String sourceSet) {
+        return UnitModel.builder()
+                .unitId(projectPath + "/" + sourceSet)
+                .projectPath(projectPath)
+                .sourceSet(sourceSet)
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8");
+    }
+
     private static UnitModel unit(
             String projectPath, Path javaDir, List<Path> resourceDirs, List<Path> otherSourceDirs, List<String> deps) {
-        return new UnitModel(
-                projectPath + "/main",
-                projectPath,
-                "main",
-                false,
-                false,
-                List.of(javaDir),
-                List.of(),
-                otherSourceDirs,
-                List.of(),
-                resourceDirs,
-                List.of(),
-                List.of(),
-                deps,
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        return unitBuilder(projectPath, "main")
+                .javaDirs(List.of(javaDir))
+                .otherSourceDirs(otherSourceDirs)
+                .resourceDirs(resourceDirs)
+                .dependencies(deps)
+                .build();
     }
 
     private static UnitModel testUnit(Path testSrc) {
-        return new UnitModel(
-                ":/test",
-                ":",
-                "test",
-                true,
-                false,
-                List.of(testSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(":/main"),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        return unitBuilder(":", "test")
+                .isTest(true)
+                .javaDirs(List.of(testSrc))
+                .dependencies(List.of(":/main"))
+                .build();
     }
 
     private static BuildModel singleUnitModel(Path root, Path javaDir) {
@@ -591,14 +573,14 @@ final class JavacExtractorTest {
 
             // Committing updatedOverlay advances the checkpoint so an identical repeat does 0 compiles,
             // and a subsequent independent :tools deletion succeeds cleanly against the checkpoint.
-            var beforeCommit = session.diagnoseCompileCount();
+            var beforeCommit = session.compileStats().diagnoseCompiles();
             assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of())).isEmpty();
-            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
+            assertThat(session.compileStats().diagnoseCompiles()).isEqualTo(beforeCommit + 1);
             assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of())).isEmpty();
-            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
+            assertThat(session.compileStats().diagnoseCompiles()).isEqualTo(beforeCommit + 1);
             assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of(toolsFile)))
                     .isEmpty();
-            assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 2);
+            assertThat(session.compileStats().diagnoseCompiles()).isEqualTo(beforeCommit + 2);
         }
 
         @Test
@@ -627,26 +609,10 @@ final class JavacExtractorTest {
             Files.createDirectories(baseSrc.resolve("demo/u0"));
             Files.writeString(
                     baseSrc.resolve("demo/u0/Base.java"), "package demo.u0; public interface Base { int id(); }\n");
-            var u0 = new UnitModel(
-                    ":u0/main",
-                    ":u0",
-                    "main",
-                    false,
-                    false,
-                    List.of(baseSrc),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(emptyApJar),
-                    List.of(),
-                    List.of(),
-                    21,
-                    "21",
-                    "21",
-                    "UTF-8",
-                    List.of());
+            var u0 = unitBuilder(":u0", "main")
+                    .javaDirs(List.of(baseSrc))
+                    .annotationProcessorPath(List.of(emptyApJar))
+                    .build();
             var runCaches = new JavacOptions.RunCaches();
             // Directly assert zero-processor AP JAR resolves to -proc:none (including under forceFullAp=true)
             assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, false, new ArrayList<>())
@@ -667,26 +633,11 @@ final class JavacExtractorTest {
                         "package demo.u" + i + "; import demo.u0.Base; "
                                 + "public class Impl" + i + " implements Base { public int id() { return " + i
                                 + "; } }\n");
-                units.add(new UnitModel(
-                        ":u" + i + "/main",
-                        ":u" + i,
-                        "main",
-                        false,
-                        false,
-                        List.of(src),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(),
-                        List.of(metadataApJar),
-                        List.of(":u0/main"),
-                        List.of(),
-                        21,
-                        "21",
-                        "21",
-                        "UTF-8",
-                        List.of()));
+                units.add(unitBuilder(":u" + i, "main")
+                        .javaDirs(List.of(src))
+                        .annotationProcessorPath(List.of(metadataApJar))
+                        .dependencies(List.of(":u0/main"))
+                        .build());
             }
 
             var model = new BuildModel(root, units, Set.of(), List.of(), List.of());
@@ -766,26 +717,10 @@ final class JavacExtractorTest {
                     }
                     """);
 
-            var unit = new UnitModel(
-                    ":/main",
-                    ":",
-                    "main",
-                    false,
-                    false,
-                    List.of(src),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(apJar),
-                    List.of(),
-                    List.of(),
-                    21,
-                    "21",
-                    "21",
-                    "UTF-8",
-                    List.of());
+            var unit = unitBuilder(":", "main")
+                    .javaDirs(List.of(src))
+                    .annotationProcessorPath(List.of(apJar))
+                    .build();
             var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
 
             var facts = JavacExtractor.extractWithCache(
@@ -964,7 +899,7 @@ final class JavacExtractorTest {
             assertThat(session.diagnoseAndCommit(updatedLonely, Set.of(deadFile)))
                     .isEmpty();
             var reextracted = session.reextract(updatedLonely, Set.of(deadFile));
-            assertThat(session.reextractCompileCount()).isZero();
+            assertThat(session.compileStats().reextractCompiles()).isZero();
             var full = JavacExtractor.extractWithCache(
                     model, updatedLonely, Set.of(deadFile), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(reextracted).isEqualTo(full);
@@ -1011,12 +946,12 @@ final class JavacExtractorTest {
             // main now compiles ONLY Vault.java (1 file) instead of all 11 files!
             var round2 = new TreeMap<>(editedMain);
             assertThat(session.diagnoseAndCommit(round2, Set.of())).isEmpty();
-            assertThat(session.diagnosePartialUnitCount()).isGreaterThanOrEqualTo(1);
+            assertThat(session.compileStats().partialUnits()).isGreaterThanOrEqualTo(1);
             assertThat(session.lastDiagnoseCompiledFiles()).isLessThanOrEqualTo(12);
 
             // Final reextract reuses merged checkpoint facts with ZERO recompilations and matches full extract.
             var reextracted = session.reextract(round2, Set.of());
-            assertThat(session.reextractCompileCount()).isZero();
+            assertThat(session.compileStats().reextractCompiles()).isZero();
             var full =
                     JavacExtractor.extractWithCache(model, round2, Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(reextracted).isEqualTo(full);

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
-import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -347,26 +346,10 @@ final class LibraryModelsTest {
                 }
                 """);
 
-        var unit = new UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(tempDir.resolve("src/main/java")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(libClasses),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(tempDir.resolve("src/main/java")))
+                .classpath(List.of(libClasses))
+                .build();
         var model = new BuildModel(tempDir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
         var rules = Set.of("write-only-state");
 

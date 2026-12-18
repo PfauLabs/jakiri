@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,7 @@ public record BuildModel(
         manifestClasses = List.copyOf(manifestClasses);
     }
 
+    @Builder
     public record UnitModel(
             String unitId,
             String projectPath,
@@ -45,16 +47,20 @@ public record BuildModel(
             @Nullable String encoding,
             List<String> compilerArgs) {
         public UnitModel {
-            javaDirs = List.copyOf(javaDirs);
-            generatedDirs = List.copyOf(generatedDirs);
-            otherSourceDirs = List.copyOf(otherSourceDirs);
-            otherClassesDirs = List.copyOf(otherClassesDirs);
-            resourceDirs = List.copyOf(resourceDirs);
-            classpath = List.copyOf(classpath);
-            annotationProcessorPath = List.copyOf(annotationProcessorPath);
-            dependencies = List.copyOf(dependencies);
-            externalArtifacts = List.copyOf(externalArtifacts);
-            compilerArgs = List.copyOf(compilerArgs);
+            javaDirs = immutableList(javaDirs);
+            generatedDirs = immutableList(generatedDirs);
+            otherSourceDirs = immutableList(otherSourceDirs);
+            otherClassesDirs = immutableList(otherClassesDirs);
+            resourceDirs = immutableList(resourceDirs);
+            classpath = immutableList(classpath);
+            annotationProcessorPath = immutableList(annotationProcessorPath);
+            dependencies = immutableList(dependencies);
+            externalArtifacts = immutableList(externalArtifacts);
+            compilerArgs = immutableList(compilerArgs);
+        }
+
+        private static <T> List<T> immutableList(@Nullable List<T> items) {
+            return items == null || items.isEmpty() ? List.of() : List.copyOf(items);
         }
     }
 }

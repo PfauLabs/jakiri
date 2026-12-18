@@ -65,34 +65,36 @@ public final class ExceptionCauseErasureRule {
             var caughtLabel = c.caughtLabel();
 
             if (c.reWrapsUnchecked()) {
-                findings.add(new Finding.Item(
-                        rule,
-                        occurrences.nextKey(owner + "#rewrap"),
-                        "catch block needlessly wraps unchecked `" + caughtLabel + "` in `RuntimeException`",
-                        throwPos,
-                        List.of("`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException("
-                                + c.varName() + ")` adds noise with no context"),
-                        "rethrow `" + c.varName() + "` directly or remove the redundant `try/catch`",
-                        "a boundary specifically requires a plain `RuntimeException` wrapper — suppress with `"
-                                + rule.suppression() + "`",
-                        null));
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(occurrences.nextKey(owner + "#rewrap"))
+                        .message("catch block needlessly wraps unchecked `" + caughtLabel + "` in `RuntimeException`")
+                        .pos(throwPos)
+                        .evidence(List.of(
+                                "`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException("
+                                        + c.varName() + ")` adds noise with no context"))
+                        .fix("rethrow `" + c.varName() + "` directly or remove the redundant `try/catch`")
+                        .legitIf("a boundary specifically requires a plain `RuntimeException` wrapper — suppress with `"
+                                + rule.suppression() + "`")
+                        .build());
             } else {
                 var thrown = c.erasedThrownType() != null ? c.erasedThrownType() : "";
-                findings.add(new Finding.Item(
-                        rule,
-                        occurrences.nextKey(owner + "#erased:" + thrown),
-                        "throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName()
-                                + "` erases the stack trace",
-                        throwPos,
-                        List.of(
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(occurrences.nextKey(owner + "#erased:" + thrown))
+                        .message("throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName()
+                                + "` erases the stack trace")
+                        .pos(throwPos)
+                        .evidence(List.of(
                                 "caught `" + caughtLabel + " " + c.varName() + "` is not passed as the cause to `"
                                         + c.erasedThrownType() + "`",
-                                "`" + c.erasedThrownType() + "` has a constructor accepting a `Throwable` cause"),
-                        "pass `" + c.varName() + "` as the cause argument when constructing `" + c.erasedThrownType()
-                                + "`",
-                        "internal stack trace must deliberately be stripped at a security or API boundary — suppress with `"
-                                + rule.suppression() + "`",
-                        null));
+                                "`" + c.erasedThrownType() + "` has a constructor accepting a `Throwable` cause"))
+                        .fix("pass `" + c.varName() + "` as the cause argument when constructing `"
+                                + c.erasedThrownType() + "`")
+                        .legitIf(
+                                "internal stack trace must deliberately be stripped at a security or API boundary — suppress with `"
+                                        + rule.suppression() + "`")
+                        .build());
             }
         }
 

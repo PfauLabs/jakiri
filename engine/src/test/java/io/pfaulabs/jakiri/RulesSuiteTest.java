@@ -747,26 +747,10 @@ final class RulesSuiteTest {
             zos.closeEntry();
         }
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(fakeDaggerJar),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .classpath(List.of(fakeDaggerJar))
+                .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
                 .report();
@@ -1478,26 +1462,10 @@ final class RulesSuiteTest {
                     static void trulyDeadHelper() {}
                 }
                 """);
-        var apUnit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(apSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(apJar),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var apUnit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(apSrc))
+                .annotationProcessorPath(List.of(apJar))
+                .build();
         var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
         var apReport = Analyzer.analyze(
                         apModel,
@@ -1560,46 +1528,14 @@ final class RulesSuiteTest {
             zos.write("Manifest-Version: 1.0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        var modelUnit = new BuildModel.UnitModel(
-                ":model/main",
-                ":model",
-                "main",
-                false,
-                false,
-                List.of(modelSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
-        var appUnit = new BuildModel.UnitModel(
-                ":app/main",
-                ":app",
-                "main",
-                false,
-                false,
-                List.of(appSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(fakeSpringDataJar),
-                List.of(),
-                List.of(":model/main"),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var modelUnit = TestModels.unitBuilder(":model", "main")
+                .javaDirs(List.of(modelSrc))
+                .build();
+        var appUnit = TestModels.unitBuilder(":app", "main")
+                .javaDirs(List.of(appSrc))
+                .classpath(List.of(fakeSpringDataJar))
+                .dependencies(List.of(":model/main"))
+                .build();
         var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
         var projReport = Analyzer.analyze(
                         projModel, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
@@ -1757,26 +1693,10 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(src),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(root.resolve("src/main/resources")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(src))
+                .resourceDirs(List.of(root.resolve("src/main/resources")))
+                .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
                         model,
@@ -1859,26 +1779,10 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(src),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(root.resolve("src/main/resources")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(src))
+                .resourceDirs(List.of(root.resolve("src/main/resources")))
+                .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
                         model,

@@ -490,6 +490,7 @@ public final class Facts {
         }
     }
 
+    @Builder
     public record FieldStructureFact(
             String name,
             String key,
@@ -533,6 +534,7 @@ public final class Facts {
         }
     }
 
+    @Builder
     public record AccessorFact(
             String methodName,
             String fieldName,

@@ -59,19 +59,18 @@ public abstract class JakiriExtension {
                 ruleMap.put(rc.getName(), enabled);
             }
         }
-        var cfg = new Configuration(
-                getProfile().getOrNull(),
-                getIgnoreProfiles().getOrElse(List.of()),
-                getOnly().getOrElse(List.of()),
-                getIgnore().getOrElse(List.of()),
-                getExclude().getOrElse(List.of()),
-                getExcludePaths().getOrElse(List.of()),
-                ruleMap,
-                getDisableModels().getOrElse(List.of()),
-                getModelsFiles().getOrElse(List.of()),
-                getMetaAnnotations().getOrNull(),
-                java.util.Map.of(),
-                java.util.Map.of());
+        var cfg = Configuration.builder()
+                .profile(getProfile().getOrNull())
+                .ignoreProfiles(getIgnoreProfiles().getOrElse(List.of()))
+                .only(getOnly().getOrElse(List.of()))
+                .ignore(getIgnore().getOrElse(List.of()))
+                .exclude(getExclude().getOrElse(List.of()))
+                .excludePaths(getExcludePaths().getOrElse(List.of()))
+                .ruleEnabled(ruleMap)
+                .disableModels(getDisableModels().getOrElse(List.of()))
+                .modelFiles(getModelsFiles().getOrElse(List.of()))
+                .metaAnnotations(getMetaAnnotations().getOrNull())
+                .build();
         return cfg.isEmpty() ? null : cfg;
     }
 }

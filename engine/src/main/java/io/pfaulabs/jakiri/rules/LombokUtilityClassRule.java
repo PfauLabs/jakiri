@@ -28,19 +28,20 @@ public final class LombokUtilityClassRule {
                     : "annotate `" + d.name()
                             + "` with `@lombok.experimental.UtilityClass` and remove the hand-written private constructor";
 
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "static-only utility class `" + d.fqName() + "` can use Lombok `@UtilityClass`",
-                    d.pos(),
-                    List.of(
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("static-only utility class `" + d.fqName() + "` can use Lombok `@UtilityClass`")
+                    .pos(d.pos())
+                    .evidence(List.of(
                             cs.staticFieldCount() + " static field(s), " + cs.staticMethodCount()
                                     + " static method(s), 0 instance members, 0 subclasses",
-                            ctorEvidence),
-                    fixText,
-                    "the class needs custom instantiation, reflection, or avoids experimental Lombok annotations — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+                            ctorEvidence))
+                    .fix(fixText)
+                    .legitIf(
+                            "the class needs custom instantiation, reflection, or avoids experimental Lombok annotations — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         });
         return findings;
     }

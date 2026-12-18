@@ -204,20 +204,21 @@ public abstract class JakiriTask extends DefaultTask {
     }
 
     private Request buildRequest(String format, @Nullable String writeBaseline, Fixing fixing) {
-        return new Request(
-                getProjectRootPath().get(),
-                getModelDirPath().get(),
-                format,
-                ruleProfile,
-                splitCsv(ignoreProfile),
-                splitCsv(only),
-                splitCsv(ignore),
-                splitCsv(exclude),
-                baseline,
-                writeBaseline,
-                getDslConfiguration().getOrNull(),
-                fixing,
-                timings);
+        return Request.builder()
+                .projectRoot(getProjectRootPath().get())
+                .modelDir(getModelDirPath().get())
+                .format(format)
+                .profile(ruleProfile)
+                .ignoreProfiles(splitCsv(ignoreProfile))
+                .only(splitCsv(only))
+                .ignore(splitCsv(ignore))
+                .exclude(splitCsv(exclude))
+                .baseline(baseline)
+                .writeBaseline(writeBaseline)
+                .dslConfig(getDslConfiguration().getOrNull())
+                .fixing(fixing)
+                .timings(timings)
+                .build();
     }
 
     private static Map<String, String> forwardedWorkerEnvironment() {

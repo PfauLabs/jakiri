@@ -209,19 +209,20 @@ public final class OverwideVisibilityRule {
         var scopeLabel = isPrivate ? "its enclosing class" : "its own package `" + d.packageName() + "`";
         var targetDesc = isPrivate ? "`private`" : "package-private (remove `public`)";
         var msg = "`" + d.fqName() + "` is `public`, but only " + scopeLabel + " uses it";
-        return new Finding.Item(
-                rule,
-                d.key(),
-                msg,
-                d.pos(),
-                List.of(
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(d.key())
+                .message(msg)
+                .pos(d.pos())
+                .evidence(List.of(
                         "not part of a published API or JPMS exported package",
                         "all " + refCount + " reference(s) stay inside " + scopeLabel + " (first at "
-                                + firstRef.location() + ")"),
-                "narrow `" + d.name() + "` to " + targetDesc + ", and widen it again if another package needs it",
-                "external callers or reflection access `" + d.fqName() + "` across packages — suppress with `"
-                        + rule.suppression() + "`",
-                new Finding.NarrowVisibility(d.declPos(), targetVis));
+                                + firstRef.location() + ")"))
+                .fix("narrow `" + d.name() + "` to " + targetDesc + ", and widen it again if another package needs it")
+                .legitIf("external callers or reflection access `" + d.fqName() + "` across packages — suppress with `"
+                        + rule.suppression() + "`")
+                .autofix(new Finding.NarrowVisibility(d.declPos(), targetVis))
+                .build();
     }
 
     private static boolean isSkippedDeclaration(Program program, DeclEntry entry, DeclFact d) {

@@ -74,19 +74,20 @@ public final class LombokAccessorRule {
                     ? plan.getters().accessors().getFirst().pos()
                     : plan.setters().accessors().getFirst().pos();
 
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    totalCount + " hand-written trivial accessor(s) in `" + d.fqName()
-                            + "` can use Lombok `@Getter`/`@Setter`",
-                    pos,
-                    List.of(
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message(totalCount + " hand-written trivial accessor(s) in `" + d.fqName()
+                            + "` can use Lombok `@Getter`/`@Setter`")
+                    .pos(pos)
+                    .evidence(List.of(
                             "trivial accessor method(s): " + String.join(", ", methodNames),
-                            "Lombok is present on this unit's annotation processor path"),
-                    "replace the hand-written accessor(s) with " + String.join(" and ", suggestions),
-                    "explicit accessors are kept for Javadoc, debugging breakpoints, or non-standard visibility — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+                            "Lombok is present on this unit's annotation processor path"))
+                    .fix("replace the hand-written accessor(s) with " + String.join(" and ", suggestions))
+                    .legitIf(
+                            "explicit accessors are kept for Javadoc, debugging breakpoints, or non-standard visibility — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         });
         return findings;
     }

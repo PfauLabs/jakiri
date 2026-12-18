@@ -108,21 +108,22 @@ public final class PassThroughLayerRule {
 
     private static Finding.Item buildFinding(Rules.Rule rule, DeclFact d, DelegateSummary delegate) {
         var targetSimple = Program.simpleName(delegate.targetTypeFq());
-        return new Finding.Item(
-                rule,
-                d.key(),
-                "`" + d.fqName() + "` is a pass-through layer over `" + targetSimple + "`",
-                d.pos(),
-                List.of(
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(d.key())
+                .message("`" + d.fqName() + "` is a pass-through layer over `" + targetSimple + "`")
+                .pos(d.pos())
+                .evidence(List.of(
                         delegate.forwarders().size() + " of its " + delegate.totalMethods()
                                 + " non-private instance methods only forward to field `"
                                 + delegate.field().name() + "` (`" + delegate.targetTypeFq() + "`) unchanged",
-                        "forwards " + formatSampleForwarders(delegate.forwarders(), targetSimple)),
-                "have callers use `" + targetSimple + "` directly and delete `" + d.name()
-                        + "`, or add real behavior such as validation, caching, or error mapping",
-                "`" + d.name() + "` is an intentional architectural boundary callers must go through — suppress with `"
-                        + rule.suppression() + "`",
-                null);
+                        "forwards " + formatSampleForwarders(delegate.forwarders(), targetSimple)))
+                .fix("have callers use `" + targetSimple + "` directly and delete `" + d.name()
+                        + "`, or add real behavior such as validation, caching, or error mapping")
+                .legitIf("`" + d.name()
+                        + "` is an intentional architectural boundary callers must go through — suppress with `"
+                        + rule.suppression() + "`")
+                .build();
     }
 
     private static boolean isCountedInstanceMethod(DeclFact m) {

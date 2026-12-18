@@ -91,21 +91,22 @@ public final class SemanticCloneRule {
                         ? "line " + canonical.pos().line()
                         : canonical.pos().location();
                 var fix = buildFixMessage(program, dupCandidate.entry(), canonCandidate.entry(), transDeps);
-                findings.add(new Finding.Item(
-                        rule,
-                        dup.key(),
-                        "`" + dup.fqName() + "` repeats the logic of `" + canonical.fqName() + "` in "
-                                + canonical.pos().file(),
-                        dup.pos(),
-                        List.of(
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(dup.key())
+                        .message("`" + dup.fqName() + "` repeats the logic of `" + canonical.fqName() + "` in "
+                                + canonical.pos().file())
+                        .pos(dup.pos())
+                        .evidence(List.of(
                                 "with locals renamed, the parameters and body match `" + canonical.fqName()
                                         + "` at " + where + " ("
                                         + dupCandidate.cloneFact().statementCount()
                                         + " statements)",
-                                "both resolve every non-local call, field, and type to the same declarations"),
-                        fix,
-                        "the two copies are meant to evolve independently — suppress with `" + rule.suppression() + "`",
-                        null));
+                                "both resolve every non-local call, field, and type to the same declarations"))
+                        .fix(fix)
+                        .legitIf("the two copies are meant to evolve independently — suppress with `"
+                                + rule.suppression() + "`")
+                        .build());
             }
         }
         return List.copyOf(findings);

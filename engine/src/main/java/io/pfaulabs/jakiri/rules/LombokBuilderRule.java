@@ -23,21 +23,22 @@ public final class LombokBuilderRule {
             if (cs.builderCandidates().isEmpty() || cs.hasAnyLombok(BUILDER_ANNOS)) return;
             var d = entry.decl();
             for (var bc : cs.builderCandidates()) {
-                findings.add(new Finding.Item(
-                        rule,
-                        bc.builderClassKey(),
-                        "hand-written builder `" + d.name() + "." + bc.builderSimpleName()
-                                + "` can be replaced with Lombok `@Builder`",
-                        bc.pos(),
-                        List.of(
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(bc.builderClassKey())
+                        .message("hand-written builder `" + d.name() + "." + bc.builderSimpleName()
+                                + "` can be replaced with Lombok `@Builder`")
+                        .pos(bc.pos())
+                        .evidence(List.of(
                                 bc.matchingFieldCount() + " field(s) mirroring `" + d.name() + "`, "
                                         + bc.setterMethodCount() + " fluent mutator(s), and `build()`",
-                                "Lombok is present on this unit's annotation processor path"),
-                        "annotate `" + d.name() + "` with `@Builder` and remove nested class `" + bc.builderSimpleName()
-                                + "`",
-                        "the builder has custom validation, staged/typed builder steps, or non-standard API — suppress with `"
-                                + rule.suppression() + "`",
-                        null));
+                                "Lombok is present on this unit's annotation processor path"))
+                        .fix("annotate `" + d.name() + "` with `@Builder` and remove nested class `"
+                                + bc.builderSimpleName() + "`")
+                        .legitIf(
+                                "the builder has custom validation, staged/typed builder steps, or non-standard API — suppress with `"
+                                        + rule.suppression() + "`")
+                        .build());
             }
         });
         return findings;

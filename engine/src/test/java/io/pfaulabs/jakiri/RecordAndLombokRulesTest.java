@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
-import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
@@ -668,20 +667,13 @@ final class RecordAndLombokRulesTest {
                 List<String> only,
                 boolean useColor) {
             return EngineRunner.execute(
-                    new Request(
-                            dir.toString(),
-                            modelDir.toString(),
-                            format,
-                            null,
-                            ignoreProfiles,
-                            only,
-                            List.of(),
-                            List.of(),
-                            null,
-                            null,
-                            null,
-                            new Fixing(false, false, false),
-                            false),
+                    Request.builder()
+                            .projectRoot(dir.toString())
+                            .modelDir(modelDir.toString())
+                            .format(format)
+                            .ignoreProfiles(ignoreProfiles)
+                            .only(only)
+                            .build(),
                     useColor,
                     false);
         }

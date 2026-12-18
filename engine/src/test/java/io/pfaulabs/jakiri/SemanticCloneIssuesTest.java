@@ -365,26 +365,13 @@ final class SemanticCloneIssuesTest {
             List<Path> classpath,
             List<String> deps,
             List<String> externalArtifacts) {
-        return new BuildModel.UnitModel(
-                unitId,
-                projectPath,
-                "main",
-                false,
-                false,
-                List.of(srcDir),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                classpath,
-                List.of(),
-                deps,
-                externalArtifacts,
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        return TestModels.unitBuilder(projectPath, "main")
+                .unitId(unitId)
+                .javaDirs(List.of(srcDir))
+                .classpath(classpath)
+                .dependencies(deps)
+                .externalArtifacts(externalArtifacts)
+                .build();
     }
 
     // Issue #35 & #44: Version-shim conflict is decided per clone pair from resolved external types:

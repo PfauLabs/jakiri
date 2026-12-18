@@ -362,26 +362,11 @@ final class FixTest {
                             }
                         }
                         """));
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                jars,
-                jars,
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .classpath(jars)
+                .annotationProcessorPath(jars)
+                .build();
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
@@ -457,26 +442,11 @@ final class FixTest {
                             }
                         }
                         """));
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                jars,
-                jars,
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .classpath(jars)
+                .annotationProcessorPath(jars)
+                .build();
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("write-only-state"), null, false, true);
@@ -514,11 +484,11 @@ final class FixTest {
         // Surgical peeling: 1 initial failed compile + 1 clean compile after peeling VaultService.unusedDep.
         // Zero bisection splits, zero retries, and zero reextract compiles (reuses checkpoint facts).
         var timings = summary.timings();
-        assertThat(timings.verifyCompiles()).isEqualTo(2);
+        assertThat(timings.compileStats().diagnoseCompiles()).isEqualTo(2);
         assertThat(timings.verifyStats().peelRounds()).isEqualTo(1);
         assertThat(timings.verifyStats().bisectSplits()).isZero();
         assertThat(timings.verifyStats().retriedCandidates()).isZero();
-        assertThat(timings.reextractCompiles()).isZero();
+        assertThat(timings.compileStats().reextractCompiles()).isZero();
     }
 
     @Test
@@ -546,10 +516,11 @@ final class FixTest {
 
         // Zero bisection splits, zero wasted retries, zero reextract compiles, and partial verify on Round 2!
         var timings = summary.timings();
-        assertThat(timings.verifyCompiles()).isEqualTo(2);
-        assertThat(timings.reextractCompiles()).isZero();
-        assertThat(timings.verifyPartialUnits()).isGreaterThanOrEqualTo(1);
-        assertThat(timings.verifyCompiledFiles()).isLessThan(timings.verifyTotalFiles());
+        var compile = timings.compileStats();
+        assertThat(compile.diagnoseCompiles()).isEqualTo(2);
+        assertThat(compile.reextractCompiles()).isZero();
+        assertThat(compile.partialUnits()).isGreaterThanOrEqualTo(1);
+        assertThat(compile.compiledFiles()).isLessThan(compile.totalFiles());
         assertThat(timings.verifyStats().peelRounds()).isEqualTo(1);
         assertThat(timings.verifyStats().bisectSplits()).isZero();
         assertThat(timings.verifyStats().retriedCandidates()).isZero();
@@ -638,46 +609,18 @@ final class FixTest {
         TestModels.writeSources(mainSrc, mainFiles);
         TestModels.writeSources(testSrc, testFiles);
 
-        var mainUnit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(lombokJar),
-                List.of(lombokJar),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
-        var testUnit = new BuildModel.UnitModel(
-                ":/test",
-                ":",
-                "test",
-                true,
-                false,
-                List.of(testSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(lombokJar),
-                List.of(lombokJar),
-                List.of(":/main"),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var mainUnit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .classpath(List.of(lombokJar))
+                .annotationProcessorPath(List.of(lombokJar))
+                .build();
+        var testUnit = TestModels.unitBuilder(":", "test")
+                .isTest(true)
+                .javaDirs(List.of(testSrc))
+                .classpath(List.of(lombokJar))
+                .annotationProcessorPath(List.of(lombokJar))
+                .dependencies(List.of(":/main"))
+                .build();
         return new BuildModel(dir, List.of(mainUnit, testUnit), new TreeSet<>(), List.of("demo.App"), List.of());
     }
 

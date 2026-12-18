@@ -169,6 +169,7 @@ public final class EngineRunner {
     }
 
     private static String formatFixTimings(long modelMs, Fix.FixTimings t, long totalMs, int units) {
+        var c = t.compileStats();
         var s = t.verifyStats();
         return ("jakiri timings: model=%dms extract=%dms analyze=%dms verify=%dms "
                         + "(compiles=%d, units=%dp/%df, files=%d/%d, peels=%d, bisects=%d, retries=%d) "
@@ -178,16 +179,16 @@ public final class EngineRunner {
                         t.extractMs(),
                         t.analyzeMs(),
                         t.verifyMs(),
-                        t.verifyCompiles(),
-                        t.verifyPartialUnits(),
-                        t.verifyFullUnits(),
-                        t.verifyCompiledFiles(),
-                        t.verifyTotalFiles(),
+                        c.diagnoseCompiles(),
+                        c.partialUnits(),
+                        c.fullUnits(),
+                        c.compiledFiles(),
+                        c.totalFiles(),
                         s.peelRounds(),
                         s.bisectSplits(),
                         s.retriedCandidates(),
                         t.reextractMs(),
-                        t.reextractCompiles(),
+                        c.reextractCompiles(),
                         totalMs,
                         units);
     }

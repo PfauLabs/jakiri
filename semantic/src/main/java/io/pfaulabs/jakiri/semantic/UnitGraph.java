@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -257,6 +258,7 @@ record UnitGraph(
      */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class FileDepIndex {
+        @Builder
         private record UnitFileGraph(
                 int totalFiles,
                 boolean hasModuleInfo,
@@ -402,19 +404,20 @@ record UnitGraph(
 
                 unitGraphs.put(
                         unitId,
-                        new UnitFileGraph(
-                                sources.size(),
-                                uf.hasModuleInfo(),
-                                generatedTypes,
-                                generatedTriggerFiles,
-                                relPathByAbs,
-                                packageByFile,
-                                topLevelTypes,
-                                allTypes,
-                                forwardDeps,
-                                reverseDeps,
-                                directSubtypes,
-                                wildcardsByPkg));
+                        UnitFileGraph.builder()
+                                .totalFiles(sources.size())
+                                .hasModuleInfo(uf.hasModuleInfo())
+                                .generatedTypes(generatedTypes)
+                                .generatedTriggerFiles(generatedTriggerFiles)
+                                .relPathByAbsPath(relPathByAbs)
+                                .packageByFile(packageByFile)
+                                .topLevelTypesByFile(topLevelTypes)
+                                .allTypesByFile(allTypes)
+                                .forwardDeps(forwardDeps)
+                                .reverseDeps(reverseDeps)
+                                .directSubtypes(directSubtypes)
+                                .wildcardPkgConsumers(wildcardsByPkg)
+                                .build());
                 rawRefsByUnit.put(unitId, refsByFile);
                 rawWildcardsByUnit.put(unitId, wildcardsByPkg);
             }

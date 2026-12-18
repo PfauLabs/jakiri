@@ -33,19 +33,20 @@ public final class SingleImplAbstractionRule {
             }
             var d = entry.decl();
             var kindLabel = d.kind() == DeclKind.INTERFACE ? "interface" : "abstract class";
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    kindLabel + " `" + d.fqName() + "` has only one implementation (`" + soleImplFq + "`)",
-                    d.pos(),
-                    List.of(
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message(kindLabel + " `" + d.fqName() + "` has only one implementation (`" + soleImplFq + "`)")
+                    .pos(d.pos())
+                    .evidence(List.of(
                             "sole implementation across all modules and tests: `" + soleImplFq + "`",
-                            "not part of a published API and not mocked in tests"),
-                    "inline `" + d.name() + "` into `" + Program.simpleName(soleImplFq)
-                            + "` and depend on the concrete class directly",
-                    "this seam exists for an external plugin, JDK dynamic proxy, or planned second implementation — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+                            "not part of a published API and not mocked in tests"))
+                    .fix("inline `" + d.name() + "` into `" + Program.simpleName(soleImplFq)
+                            + "` and depend on the concrete class directly")
+                    .legitIf(
+                            "this seam exists for an external plugin, JDK dynamic proxy, or planned second implementation — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         }
         return findings;
     }

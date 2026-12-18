@@ -34,19 +34,20 @@ public final class PassThroughRule {
             }
             var targetLabel =
                     body.passThroughTargetName() != null ? body.passThroughTargetName() : body.passThroughTargetKey();
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "method `" + d.fqName() + "` only forwards its arguments unchanged to `" + targetLabel + "`",
-                    d.pos(),
-                    List.of(
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("method `" + d.fqName() + "` only forwards its arguments unchanged to `" + targetLabel
+                            + "`")
+                    .pos(d.pos())
+                    .evidence(List.of(
                             "body is a single call to `" + targetLabel
                                     + "` with identical parameter order and return type",
-                            "adds no validation, translation, synchronization, or framework annotation"),
-                    "call `" + targetLabel + "` directly at call sites and delete `" + d.name() + "`",
-                    "this wrapper is an intentional facade or future extension point — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+                            "adds no validation, translation, synchronization, or framework annotation"))
+                    .fix("call `" + targetLabel + "` directly at call sites and delete `" + d.name() + "`")
+                    .legitIf("this wrapper is an intentional facade or future extension point — suppress with `"
+                            + rule.suppression() + "`")
+                    .build());
         }
         return findings;
     }

@@ -420,26 +420,13 @@ final class SilentExceptionIssuesTest {
         var relStr = Integer.toString(release);
         var compilerArgs = feature >= 22 ? List.<String>of() : List.of("--enable-preview");
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                release,
-                relStr,
-                relStr,
-                "UTF-8",
-                compilerArgs);
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .release(release)
+                .sourceCompatibility(relStr)
+                .targetCompatibility(relStr)
+                .compilerArgs(compilerArgs)
+                .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
                         model, Configuration.EMPTY, new TreeSet<>(Set.of("silent-exception")), null, Map.of(), Set.of())

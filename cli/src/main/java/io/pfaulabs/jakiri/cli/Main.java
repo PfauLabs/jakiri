@@ -133,20 +133,20 @@ public final class Main {
         if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
         }
-        var request = new Request(
-                targetPath,
-                prebuiltModelDir,
-                format,
-                profile,
-                ignoreProfiles,
-                only,
-                ignore,
-                exclude,
-                baseline,
-                writeBaseline,
-                null,
-                new Fixing(isFix, dryRun, allowDirty),
-                timings);
+        var request = Request.builder()
+                .projectRoot(targetPath)
+                .modelDir(prebuiltModelDir)
+                .format(format)
+                .profile(profile)
+                .ignoreProfiles(ignoreProfiles)
+                .only(only)
+                .ignore(ignore)
+                .exclude(exclude)
+                .baseline(baseline)
+                .writeBaseline(writeBaseline)
+                .fixing(new Fixing(isFix, dryRun, allowDirty))
+                .timings(timings)
+                .build();
         return EngineRunner.execute(request, resolveColor(color), false);
     }
 
