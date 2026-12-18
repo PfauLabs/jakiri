@@ -62,6 +62,7 @@ public final class Main {
         String writeBaseline = null;
         var dryRun = false;
         var allowDirty = false;
+        var timings = false;
 
         for (var i = start; i < args.length; i++) {
             var arg = args[i];
@@ -84,6 +85,10 @@ public final class Main {
                 }
                 case "--allow-dirty" -> {
                     allowDirty = true;
+                    continue;
+                }
+                case "--timings" -> {
+                    timings = true;
                     continue;
                 }
                 default -> {}
@@ -128,7 +133,8 @@ public final class Main {
                 targetPath, prebuiltModelDir, format, profile,
                 ignoreProfiles, only, ignore, exclude,
                 baseline, writeBaseline, null,
-                new Fixing(isFix, dryRun, allowDirty)
+                new Fixing(isFix, dryRun, allowDirty),
+                timings
         );
         return EngineRunner.execute(request, resolveColor(color), false);
     }
@@ -192,6 +198,7 @@ public final class Main {
                   --write-baseline <file>             Record current findings to baseline and exit 0
                   --dry-run                           Preview `jakiri fix` without modifying files
                   --allow-dirty                       Allow `jakiri fix` on a dirty git tree
+                  --timings                           Print per-phase timing breakdown to stderr
                   -V, --version                       Print version
                   -h, --help                          Print this help
 

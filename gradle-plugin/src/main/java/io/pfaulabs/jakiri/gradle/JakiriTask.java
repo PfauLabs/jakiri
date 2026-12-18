@@ -47,6 +47,7 @@ public abstract class JakiriTask extends DefaultTask {
     private List<String> ignore = new ArrayList<>();
     private List<String> exclude = new ArrayList<>();
     private String baseline;
+    private boolean timings;
 
     @Inject
     protected abstract WorkerExecutor getWorkerExecutor();
@@ -130,6 +131,16 @@ public abstract class JakiriTask extends DefaultTask {
         return baseline;
     }
 
+    @Option(option = "timings", description = "Print per-phase timing breakdown to stderr")
+    public void setTimings(boolean timings) {
+        this.timings = timings;
+    }
+
+    @Input
+    public boolean isTimings() {
+        return timings;
+    }
+
     private static final Set<String> WORKER_ENV_KEYS = Set.of(
             "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
             "PROGRAMFILES", "PROGRAMFILES(X86)",
@@ -192,7 +203,8 @@ public abstract class JakiriTask extends DefaultTask {
                 baseline,
                 writeBaseline,
                 getDslConfiguration().getOrNull(),
-                fixing
+                fixing,
+                timings
         );
     }
 

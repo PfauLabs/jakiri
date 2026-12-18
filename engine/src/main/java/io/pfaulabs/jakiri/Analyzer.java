@@ -26,7 +26,7 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class Analyzer {
-    record AnalysisResult(Program program, Finding.Report report) {}
+    record AnalysisResult(Program program, Finding.Report report, long extractMs, long analyzeMs) {}
 
     @FunctionalInterface
     private interface RuleCheck {
@@ -80,8 +80,11 @@ final class Analyzer {
             Set<Path> deletedFiles
     ) {
         var models = Config.resolveModels(model.rootDir(), config);
+        var extractStart = System.nanoTime();
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles, models.semanticModels());
-        return analyzeFacts(facts, models, config, selectedRules, baselineFingerprints);
+        var extractMs = (System.nanoTime() - extractStart) / 1_000_000L;
+        var res = analyzeFacts(facts, models, config, selectedRules, baselineFingerprints);
+        return new AnalysisResult(res.program(), res.report(), extractMs, res.analyzeMs());
     }
 
     static AnalysisResult analyzeFacts(
@@ -91,6 +94,7 @@ final class Analyzer {
             Set<String> selectedRules,
             Set<String> baselineFingerprints
     ) {
+        var analyzeStart = System.nanoTime();
         var program = Program.build(facts, models);
         var raw = new ArrayList<Finding.Item>();
         for (var rule : Rules.ALL) {
@@ -130,7 +134,10 @@ final class Analyzer {
             notes.add(new Finding.Note(modelNote, null));
         }
 
-        return new AnalysisResult(program, new Finding.Report(active, notes, sup.suppressedCount(), baselined));
+        return new AnalysisResult(
+                program, new Finding.Report(active, notes, sup.suppressedCount(), baselined),
+                0, (System.nanoTime() - analyzeStart) / 1_000_000L
+        );
     }
 
     private static List<Finding.Item> runRule(Rules.Rule rule, Program program) {

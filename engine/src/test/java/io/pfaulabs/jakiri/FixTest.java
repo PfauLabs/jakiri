@@ -465,6 +465,103 @@ final class FixTest {
                 .contains("@RequiredArgsConstructor", "private final UnusedRepo unusedRepo;");
     }
 
+    @Test
+    void peelingConstructorMismatchAcrossMainAndTestAvoidsBisectionAndReextract(@TempDir Path dir) throws Exception {
+        var lombokJar = lombokJar();
+        var mainSrc = dir.resolve("src/main/java");
+        var testSrc = dir.resolve("src/test/java");
+        var mainFiles = new java.util.LinkedHashMap<String, String>();
+        // Create 8 unrelated service classes that ALSO appear as Planner constructor parameter types
+        // (so wideTokens on the javac diagnostic would falsely match all of them if strict peeling failed).
+        var params = new StringBuilder();
+        var fields = new StringBuilder();
+        var args = new StringBuilder();
+        for (var i = 1; i <= 8; i++) {
+            var cls = "DepService" + i;
+            mainFiles.put("demo/" + cls + ".java", """
+                    package demo;
+                    public class %s {
+                        public String ping() { return "%s"; }
+                        public void deadHelper%d() {}
+                    }
+                    """.formatted(cls, cls, i));
+            fields.append("    private final ").append(cls).append(" dep").append(i).append(";\n");
+            if (i > 1) {
+                args.append(", ");
+            }
+            args.append("new ").append(cls).append("()");
+            params.append(" + dep").append(i).append(".ping()");
+        }
+        mainFiles.put("demo/UnusedDep.java", """
+                package demo;
+                public class UnusedDep {}
+                """);
+        mainFiles.put("demo/VaultService.java", """
+                package demo;
+                import lombok.RequiredArgsConstructor;
+
+                @RequiredArgsConstructor
+                public class VaultService {
+                %s    private final UnusedDep unusedDep;
+
+                    public String run() {
+                        return ""%s;
+                    }
+                }
+                """.formatted(fields, params));
+        mainFiles.put("demo/App.java", """
+                package demo;
+                public class App {
+                    public static void main(String[] args) {
+                        System.out.println(VaultService.class.getName());
+                    }
+                }
+                """);
+        TestModels.writeSources(mainSrc, mainFiles);
+        TestModels.writeSources(testSrc, Map.of(
+                "demo/VaultServiceTest.java", """
+                        package demo;
+                        public class VaultServiceTest {
+                            public void exercise() {
+                                var svc = new VaultService(%s, new UnusedDep());
+                                System.out.println(svc.run());
+                            }
+                        }
+                        """.formatted(args)
+        ));
+
+        var mainUnit = new BuildModel.UnitModel(
+                ":/main", ":", "main",
+                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
+                List.of(lombokJar), List.of(lombokJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var testUnit = new BuildModel.UnitModel(
+                ":/test", ":", "test",
+                true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),
+                List.of(lombokJar), List.of(lombokJar), List.of(":/main"), List.of(), 21, "21", "21", "UTF-8", List.of()
+        );
+        var model = new BuildModel(dir, List.of(mainUnit, testUnit), new TreeSet<>(), List.of("demo.App"), List.of());
+
+        var summary = Fix.run(
+                dir, model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, false, true
+        );
+
+        // All 8 deadHelper methods fixed; only VaultService.unusedDep rolled back.
+        assertThat(summary.fixedFindings()).isEqualTo(8);
+        assertThat(summary.broken()).hasSize(1);
+        assertThat(summary.broken().getFirst().error())
+                .contains("constructor VaultService in class demo.VaultService cannot be applied to given types");
+
+        // Surgical peeling: 1 initial failed compile + 1 clean compile after peeling VaultService.unusedDep.
+        // Zero bisection splits, zero retries, and zero reextract compiles (reuses checkpoint facts).
+        var timings = summary.timings();
+        assertThat(timings.verifyCompiles()).isEqualTo(2);
+        assertThat(timings.verifyStats().peelRounds()).isEqualTo(1);
+        assertThat(timings.verifyStats().bisectSplits()).isZero();
+        assertThat(timings.verifyStats().retriedCandidates()).isZero();
+        assertThat(timings.reextractCompiles()).isZero();
+    }
+
     private static void runGit(Path dir, String... args) throws Exception {
         var cmd = new java.util.ArrayList<String>();
         cmd.add("git");

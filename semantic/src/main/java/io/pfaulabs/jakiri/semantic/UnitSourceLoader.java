@@ -48,13 +48,6 @@ final class UnitSourceLoader {
             return overrides.isEmpty() && deleted.isEmpty();
         }
 
-        Set<Path> allPaths() {
-            var paths = new TreeSet<Path>();
-            paths.addAll(overrides.keySet());
-            paths.addAll(deleted);
-            return paths;
-        }
-
         Set<Path> diffPaths(Overlay prev) {
             var changed = new TreeSet<Path>();
             for (var e : overrides.entrySet()) {

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `--timings` flag to CLI (`jakiri check`/`jakiri fix`) and Gradle tasks (`jakiriCheck`/`jakiriFix`) to print per-phase wall-clock timings (`model`, `extract`, `analyze`, `verify` compile/peel/bisect/retry counts, `reextract`, and `total`) to `stderr`.
+
 ### Fixed
 
 - Harden determinism and correctness across analysis and autofix: order-independent evidence/key selection in `package-cycle`, `overwide-visibility`, and `stringly-matched-exception`; exact property-key matching in `inert-config-field`; element-based catch-variable tracking and union-type `TreePath` resolution in `silent-exception`/`exception-cause-erasure`; thread-safe `CloneFingerprinter` hashing; preserved file charsets during `jakiri fix`; drained `git check-ignore` output in worktree checks; unit dependency hashing and bounded stream reads in `UnitCache`/`UnitFactsCodec`; and replaced `ObjectInputStream` worker IPC in `:jakiri-gradle-plugin` with length-prefixed UTF-8 framing while fixing `URLClassLoader` eviction on runtime reload.
@@ -14,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up `jakiri fix` by up to ~7x on large Lombok/Spring projects with constructor/method signature mismatches: expand strict diagnostic matching in `FixVerifier` (`constructor/method ... cannot be applied`, `no suitable constructor/method`, `does not override abstract method`), always prefer surgical strict peeling over wide token peeling, short-circuit single-suspect rollbacks without recompiling, skip irrelevant retries, reuse passing `diagnoseAndCommit` `UnitFacts` to eliminate the redundant final `reextract` compilation, and run sequential unit chains (`main -> test`) directly without spawning per-compile worker pools.
 - Refactor `:semantic`, `:engine`, `:engine-api`, `:cli`, and `:jakiri-gradle-plugin` into smaller cohesive units with Java 21 sealed types, records, pattern-matching `switch`, single-source-of-truth rule dispatch in `Analyzer`, and zero self-dogfooding findings.
 
 ## [0.5.2] - 2026-12-17

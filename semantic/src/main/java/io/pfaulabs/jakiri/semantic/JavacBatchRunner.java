@@ -53,7 +53,7 @@ final class JavacBatchRunner {
         EXTRACT(true, false, false),
         EXTRACT_BASELINE(true, true, true),
         DIAGNOSE(false, false, false),
-        DIAGNOSE_COMMIT(false, true, false);
+        DIAGNOSE_COMMIT(true, true, false);
 
         private final boolean extractFacts;
         private final boolean retainNonLeafIndices;
@@ -182,7 +182,9 @@ final class JavacBatchRunner {
 
     static BatchResult executeSubgraph(SubgraphRequest req) {
         var failuresByUnit = new TreeMap<String, Throwable>();
-        var workers = req.graph().hasCycle() ? 1 : resolveWorkerCount(req.target().ordered().size());
+        var workers = (req.graph().hasCycle() || isSequentialChain(req.target()))
+                ? 1
+                : resolveWorkerCount(req.target().ordered().size());
         var cacheWriter = (req.env().unitCache() != null && req.mode().extractFacts()) ? createCacheWriter() : null;
 
         JavacBatchRunner runner;
@@ -217,6 +219,17 @@ final class JavacBatchRunner {
         return new BatchResult(
                 runner.unitFacts, runner.stringLiterals, runner.unitNotes, runner.unitIndices, runner.retainedSources
         );
+    }
+
+    private static boolean isSequentialChain(UnitGraph.Subgraph target) {
+        var ordered = target.ordered();
+        for (var i = 1; i < ordered.size(); i++) {
+            var deps = target.directDeps().getOrDefault(ordered.get(i).unitId(), Set.of());
+            if (!deps.contains(ordered.get(i - 1).unitId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static ExecutorService createCacheWriter() {

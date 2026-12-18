@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Verifies candidate autofix batches against an incremental {@link JavacExtractor.Session} using
- * error-guided suspect peeling followed by recursive bisection and a single smart retry pass.
+ * error-guided suspect peeling followed by recursive bisection and a relevance-filtered retry pass.
  */
 @RequiredArgsConstructor
 final class FixVerifier {
@@ -28,6 +28,10 @@ final class FixVerifier {
             "(?:symbol:\\s*(?:class|interface|enum|record|method|variable|constructor)\\s+([A-Za-z_$][A-Za-z0-9_$]*))"
                     + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+is not public in\\b)"
                     + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)(?:\\([^)]*\\))?\\s+has (?:private|protected) access in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
+                    + "|(?:\\b(?:constructor|method)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|interface|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b)"
+                    + "|(?:\\bno suitable (?:constructor|method) found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b)"
+                    + "|(?:\\bdoes not override abstract method\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\([^)]*\\)\\s+in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
+                    + "|(?:\\bclass\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+is public, should be declared in\\b)"
     );
     private static final Set<String> ERROR_NOISE_TOKENS = Set.of(
             "error", "cannot", "find", "symbol", "location", "class", "interface", "enum", "record",
@@ -48,42 +52,49 @@ final class FixVerifier {
 
     record RejectedCandidate(Candidate candidate, String error, int keptCountAtRejection) {}
 
-    record Result(List<Candidate> kept, List<RejectedCandidate> rejected) {}
+    record Stats(int peelRounds, int bisectSplits, int retriedCandidates) {}
+
+    record Result(List<Candidate> kept, List<RejectedCandidate> rejected, Stats stats) {}
 
     private record ErrorClues(Set<String> files, Set<String> strictTokens, Set<String> wideTokens) {}
 
     private final JavacExtractor.Session session;
     private final SourceCache sourceCache;
+    private int peelRounds;
+    private int bisectSplits;
+    private int retriedCandidates;
 
     Result verify(List<Candidate> chosen) {
         var kept = new ArrayList<Candidate>();
         var rejected = new ArrayList<RejectedCandidate>();
         if (chosen.isEmpty()) {
-            return new Result(kept, rejected);
+            return new Result(kept, rejected, new Stats(0, 0, 0));
         }
-        verifyWithPeeling(chosen, List.of(), kept, rejected);
+        verifyWithPeeling(chosen, List.of(), null, kept, rejected);
         if (!kept.isEmpty() && !rejected.isEmpty()) {
             var finalKeptSize = kept.size();
             var retryBatch = new ArrayList<Candidate>();
             var permanentRejected = new ArrayList<RejectedCandidate>();
             for (var r : rejected) {
-                if (r.keptCountAtRejection() < finalKeptSize) {
+                if (r.keptCountAtRejection() < finalKeptSize
+                        && isRetryRelevant(r, kept.subList(r.keptCountAtRejection(), finalKeptSize))) {
                     retryBatch.add(r.candidate());
                 } else {
                     permanentRejected.add(r);
                 }
             }
             if (!retryBatch.isEmpty()) {
+                retriedCandidates += retryBatch.size();
                 var retryKept = new ArrayList<Candidate>();
                 var retryRejected = new ArrayList<RejectedCandidate>();
-                verifyWithPeeling(retryBatch, kept, retryKept, retryRejected);
+                verifyWithPeeling(retryBatch, kept, null, retryKept, retryRejected);
                 kept.addAll(retryKept);
                 permanentRejected.addAll(retryRejected);
                 permanentRejected.sort(Comparator.comparingInt(r -> r.candidate().order()));
                 rejected = permanentRejected;
             }
         }
-        return new Result(kept, rejected);
+        return new Result(kept, rejected, new Stats(peelRounds, bisectSplits, retriedCandidates));
     }
 
     static Set<String> collectMatchTokens(Program program, Finding.Item f, List<Span> spans) {
@@ -118,10 +129,11 @@ final class FixVerifier {
     private void verifyWithPeeling(
             List<Candidate> batch,
             List<Candidate> committed,
+            List<String> knownFailure,
             List<Candidate> keptOut,
             List<RejectedCandidate> rejectedOut
     ) {
-        var errors = verifyCandidates(concat(committed, batch));
+        var errors = knownFailure != null ? knownFailure : verifyCandidates(concat(committed, batch));
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
@@ -131,6 +143,7 @@ final class FixVerifier {
             return;
         }
 
+        var initialErrors = errors;
         var remaining = batch;
         var deferredSuspects = new ArrayList<Candidate>();
         for (var round = 0; round < MAX_PEEL_ROUNDS && remaining.size() > 2; round++) {
@@ -139,6 +152,7 @@ final class FixVerifier {
             if (suspects.isEmpty() || suspects.size() == remaining.size()) {
                 break;
             }
+            peelRounds++;
             var suspectOrders = HashSet.<Integer>newHashSet(suspects.size());
             for (var s : suspects) {
                 suspectOrders.add(s.order());
@@ -166,8 +180,18 @@ final class FixVerifier {
         if (!deferredSuspects.isEmpty()) {
             deferredSuspects.sort(Comparator.comparingInt(Candidate::order));
             var withKept = concat(committed, keptOut);
+            // If every non-deferred candidate was kept, withKept ∪ deferredSuspects equals the
+            // exact batch that already failed with initialErrors — no redundant compile needed.
+            var exactUnionFailed = keptOut.size() == batch.size() - deferredSuspects.size();
+            if (deferredSuspects.size() == 1 && exactUnionFailed) {
+                rejectedOut.add(new RejectedCandidate(
+                        deferredSuspects.getFirst(), initialErrors.getFirst(), withKept.size()
+                ));
+                return;
+            }
             var keptSuspects = new ArrayList<Candidate>();
-            bisectKeep(deferredSuspects, withKept, null, keptSuspects, rejectedOut);
+            var deferredKnownFailure = exactUnionFailed ? initialErrors : null;
+            bisectKeep(deferredSuspects, withKept, deferredKnownFailure, keptSuspects, rejectedOut);
             keptOut.addAll(keptSuspects);
         }
     }
@@ -188,6 +212,7 @@ final class FixVerifier {
             rejectedOut.add(new RejectedCandidate(batch.getFirst(), errors.getFirst(), committed.size() + keptOut.size()));
             return;
         }
+        bisectSplits++;
         var mid = batch.size() / 2;
         var left = batch.subList(0, mid);
         var right = batch.subList(mid, batch.size());
@@ -209,6 +234,29 @@ final class FixVerifier {
         } catch (IOException e) {
             return List.of("I/O error during fix verification: " + e.getMessage());
         }
+    }
+
+    private static boolean isRetryRelevant(RejectedCandidate rejected, List<Candidate> newlyKept) {
+        var clues = extractErrorClues(List.of(rejected.error()));
+        var ownFiles = new HashSet<String>();
+        for (var sp : rejected.candidate().spans()) {
+            ownFiles.add(sp.relPath());
+        }
+        for (var kept : newlyKept) {
+            for (var sp : kept.spans()) {
+                if (clues.files().contains(sp.relPath()) || ownFiles.contains(sp.relPath())) {
+                    return true;
+                }
+            }
+            if (!clues.wideTokens().isEmpty()) {
+                for (var tok : kept.matchTokens()) {
+                    if (clues.wideTokens().contains(tok)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static ErrorClues extractErrorClues(List<String> errors) {
@@ -243,10 +291,6 @@ final class FixVerifier {
     private static List<Candidate> selectSuspects(List<Candidate> remaining, ErrorClues clues) {
         var strict = filterSuspects(remaining, clues.files(), clues.strictTokens());
         if (!strict.isEmpty() && strict.size() < remaining.size()) {
-            var wide = filterSuspects(remaining, clues.files(), clues.wideTokens());
-            if (!wide.isEmpty() && wide.size() <= remaining.size() / 2) {
-                return wide;
-            }
             return strict;
         }
         var wide = filterSuspects(remaining, clues.files(), clues.wideTokens());

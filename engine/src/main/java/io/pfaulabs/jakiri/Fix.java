@@ -50,6 +50,16 @@ final class Fix {
 
     record BrokenCandidate(String label, String error) {}
 
+    record FixTimings(
+            long extractMs,
+            long analyzeMs,
+            long verifyMs,
+            long reextractMs,
+            int verifyCompiles,
+            int reextractCompiles,
+            FixVerifier.Stats verifyStats
+    ) {}
+
     record FixSummary(
             boolean dryRun,
             int fixedFindings,
@@ -58,7 +68,8 @@ final class Fix {
             Map<String, Integer> fixedByRule,
             List<BrokenCandidate> broken,
             List<String> unmatched,
-            Finding.Report left
+            Finding.Report left,
+            FixTimings timings
     ) {}
 
     static FixSummary run(
@@ -75,10 +86,15 @@ final class Fix {
         }
 
         var models = Config.resolveModels(projectRoot, config);
+        var extractStart = System.nanoTime();
         var session = JavacExtractor.openSession(model, models.semanticModels());
+        var extractMs = elapsedMs(extractStart);
+
+        var analyzeStart = System.nanoTime();
         var initial = Analyzer.analyzeFacts(
                 session.initialFacts(), models, config, selectedRules, baselineFingerprints
         );
+        var analyzeMs = elapsedMs(analyzeStart);
 
         var sourceCache = new SourceCache(projectRoot, buildFileCharsets(model, initial.program()));
         var planned = new ArrayList<Candidate>();
@@ -86,13 +102,20 @@ final class Fix {
         planCandidates(initial.program(), initial.report(), sourceCache, planned, unmatched);
 
         var chosen = resolveConflicts(planned, unmatched);
+        var verifyStart = System.nanoTime();
         var verification = new FixVerifier(session, sourceCache).verify(chosen);
+        var verifyMs = elapsedMs(verifyStart);
+
         var kept = verification.kept();
         var broken = verification.rejected().stream()
                 .map(r -> new BrokenCandidate(r.candidate().label(), r.error()))
                 .toList();
         if (kept.isEmpty()) {
-            return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report());
+            var timings = new FixTimings(
+                    extractMs, analyzeMs, verifyMs, 0,
+                    session.diagnoseCompileCount(), session.reextractCompileCount(), verification.stats()
+            );
+            return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
         }
 
         var finalDraft = applyKeptEdits(sourceCache, kept);
@@ -100,12 +123,22 @@ final class Fix {
             writeDraftToDisk(finalDraft);
         }
 
-        // Re-analyze final state via incremental session (overrides + deletedFiles match disk after writing)
+        // Re-analyze final state via incremental session (reuses checkpoint facts when unchanged)
+        var reextractStart = System.nanoTime();
         var after = Analyzer.analyzeFacts(
                 session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
                 models, config, selectedRules, baselineFingerprints
         );
-        return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report());
+        var reextractMs = elapsedMs(reextractStart);
+        var timings = new FixTimings(
+                extractMs, analyzeMs, verifyMs, reextractMs,
+                session.diagnoseCompileCount(), session.reextractCompileCount(), verification.stats()
+        );
+        return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report(), timings);
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
     }
 
     private static List<Candidate> resolveConflicts(List<Candidate> planned, List<String> unmatched) {
@@ -143,7 +176,8 @@ final class Fix {
             DraftResult finalDraft,
             List<BrokenCandidate> broken,
             List<String> unmatched,
-            Finding.Report leftReport
+            Finding.Report leftReport,
+            FixTimings timings
     ) {
         var fixedByRule = new TreeMap<String, Integer>();
         var fixedCount = 0;
@@ -157,7 +191,7 @@ final class Fix {
             }
         }
         var touchedFiles = finalDraft.overrides().size() + finalDraft.deletedFiles().size();
-        return new FixSummary(dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, leftReport);
+        return new FixSummary(dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, leftReport, timings);
     }
 
     static String render(FixSummary summary) {
