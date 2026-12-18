@@ -3,7 +3,11 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.ArgNullability;
+import io.pfaulabs.jakiri.semantic.Facts.CallFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -29,12 +33,15 @@ public final class OverwideContractRule {
             if (!checkParams && !checkReturn) {
                 continue;
             }
-            if (!program.isLive(d.key()) || program.isExternalApi(entry)
+            if (!program.isLive(d.key())
+                    || program.isExternalApi(entry)
                     || program.rootKeys.contains(d.key())
                     || program.hasFrameworkBindingAnnotation(d)
                     || program.facts.externalRefs().bytecodeMethods().contains(d.key())
                     || d.isOverride()
-                    || !program.overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()) {
+                    || !program.overridesBySuperKey
+                            .getOrDefault(d.key(), Set.of())
+                            .isEmpty()) {
                 continue;
             }
             if (checkParams) {
@@ -64,12 +71,7 @@ public final class OverwideContractRule {
                 && (d.returnType().isNullableAnnotated() || d.returnType().isOptional());
     }
 
-    private static void checkParameters(
-            Program program,
-            Rules.Rule rule,
-            DeclFact d,
-            List<Finding.Item> findings
-    ) {
+    private static void checkParameters(Program program, Rules.Rule rule, DeclFact d, List<Finding.Item> findings) {
         // Skip methods used via method reference (call arguments not directly visible)
         if (program.hasMethodRef(d.key())) {
             return;
@@ -89,25 +91,30 @@ public final class OverwideContractRule {
                 findings.add(new Finding.Item(
                         rule,
                         d.key() + "#param:" + param.name(),
-                        "parameter `" + param.name() + "` of `" + d.fqName() + "` is `@Nullable` but every caller passes a non-null value",
+                        "parameter `" + param.name() + "` of `" + d.fqName()
+                                + "` is `@Nullable` but every caller passes a non-null value",
                         param.pos(),
-                        List.of("checked " + calls.size() + " call site(s) across the build; 0 pass null or a nullable expression"),
-                        "remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `" + d.name() + "`",
-                        "a caller outside this build or future caller may pass null — suppress with `" + rule.suppression() + "`",
-                        autofix
-                ));
+                        List.of("checked " + calls.size()
+                                + " call site(s) across the build; 0 pass null or a nullable expression"),
+                        "remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `"
+                                + d.name() + "`",
+                        "a caller outside this build or future caller may pass null — suppress with `"
+                                + rule.suppression() + "`",
+                        autofix));
             } else if (param.type().isOptional()
                     && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.OPTIONAL_OF)) {
                 findings.add(new Finding.Item(
                         rule,
                         d.key() + "#param:" + param.name(),
-                        "parameter `" + param.name() + "` of `" + d.fqName() + "` is `Optional` but every caller passes `Optional.of(...)`",
+                        "parameter `" + param.name() + "` of `" + d.fqName()
+                                + "` is `Optional` but every caller passes `Optional.of(...)`",
                         param.pos(),
-                        List.of("checked " + calls.size() + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"),
+                        List.of(
+                                "checked " + calls.size()
+                                        + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"),
                         "change parameter `" + param.name() + "` to the unwrapped value type",
                         "future callers will pass `Optional.empty()` — suppress with `" + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         }
     }
@@ -125,30 +132,31 @@ public final class OverwideContractRule {
             findings.add(new Finding.Item(
                     rule,
                     d.key() + "#return",
-                    "method `" + d.fqName() + "` is annotated `@Nullable` but every return path produces a non-null value",
+                    "method `" + d.fqName()
+                            + "` is annotated `@Nullable` but every return path produces a non-null value",
                     d.pos(),
                     List.of("all return statements in `" + d.name() + "` return guaranteed non-null values"),
                     "remove `@Nullable` from `" + d.name() + "` and simplify null checks at call sites",
-                    "the method contract intentionally reserves null for future implementations — suppress with `" + rule.suppression() + "`",
-                    autofix
-            ));
+                    "the method contract intentionally reserves null for future implementations — suppress with `"
+                            + rule.suppression() + "`",
+                    autofix));
         } else if (returnType.isOptional() && body.returnNullability() == ReturnNullability.ALWAYS_OPTIONAL_OF) {
             findings.add(new Finding.Item(
                     rule,
                     d.key() + "#return",
                     "method `" + d.fqName() + "` returns `Optional` but every return path returns `Optional.of(...)`",
                     d.pos(),
-                    List.of("every return statement in `" + d.name() + "` wraps a value in `Optional.of(...)` and never returns `Optional.empty()`"),
+                    List.of("every return statement in `" + d.name()
+                            + "` wraps a value in `Optional.of(...)` and never returns `Optional.empty()`"),
                     "return the unwrapped value directly instead of `Optional`",
-                    "the `Optional` return type matches a broader convention or future absent case — suppress with `" + rule.suppression() + "`",
-                    null
-            ));
+                    "the `Optional` return type matches a broader convention or future absent case — suppress with `"
+                            + rule.suppression() + "`",
+                    null));
         }
     }
 
     private static boolean allCallArgsMatch(
-            List<CallFact> calls, int paramIndex, boolean isLastParam, ArgNullability expected
-    ) {
+            List<CallFact> calls, int paramIndex, boolean isLastParam, ArgNullability expected) {
         for (var call : calls) {
             var args = call.argNullabilities();
             if (paramIndex >= args.size()) {

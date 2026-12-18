@@ -17,8 +17,8 @@ public record Request(
         @Nullable String writeBaseline,
         @Nullable Configuration dslConfig,
         Fixing fixing,
-        boolean timings
-) implements Serializable {
+        boolean timings)
+        implements Serializable {
     public Request {
         modelDir = blankToNull(modelDir);
         format = (format == null || format.isBlank()) ? "text" : format.trim();

@@ -21,12 +21,7 @@ import org.jspecify.annotations.Nullable;
 public final class PassThroughLayerRule {
     private static final int MIN_METHODS = 3;
 
-    private record DelegateSummary(
-            int totalMethods,
-            DeclFact field,
-            String targetTypeFq,
-            List<DeclFact> forwarders
-    ) {}
+    private record DelegateSummary(int totalMethods, DeclFact field, String targetTypeFq, List<DeclFact> forwarders) {}
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
@@ -45,8 +40,10 @@ public final class PassThroughLayerRule {
 
     private static boolean isCandidateClass(Program program, DeclEntry entry) {
         var d = entry.decl();
-        return d.kind() == DeclKind.CLASS && !d.isAbstract()
-                && program.isLive(d.key()) && !program.isExternalApi(entry)
+        return d.kind() == DeclKind.CLASS
+                && !d.isAbstract()
+                && program.isLive(d.key())
+                && !program.isExternalApi(entry)
                 && d.supertypes().isEmpty()
                 && !program.hasFrameworkBindingAnnotation(d)
                 && !program.hasMatchingAnnotation(d, program.models.roots().instantiatedAnnotations())
@@ -64,7 +61,9 @@ public final class PassThroughLayerRule {
                 continue;
             }
             totalMethods++;
-            if (!m.isOverride() && m.body() != null && m.body().isPassThrough()
+            if (!m.isOverride()
+                    && m.body() != null
+                    && m.body().isPassThrough()
                     && m.body().passThroughReceiverFieldKey() != null) {
                 forwardersByField
                         .computeIfAbsent(m.body().passThroughReceiverFieldKey(), k -> new ArrayList<>())
@@ -95,7 +94,8 @@ public final class PassThroughLayerRule {
         var targetTypeFq = fieldEntry.decl().fieldType().fqName();
         var rawFieldType = fieldEntry.decl().fieldType().rawText();
         var targetTypeEntry = targetTypeFq != null ? program.declsByKey.get(targetTypeFq) : null;
-        // Wrapping an external library class is an intentional anti-corruption layer; generic specialization narrows the contract;
+        // Wrapping an external library class is an intentional anti-corruption layer; generic specialization narrows
+        // the contract;
         // wrapping a narrower-visibility or cross-module type is an intentional facade
         if (targetTypeEntry == null
                 || !targetTypeEntry.unit().projectPath().equals(entry.unit().projectPath())
@@ -117,18 +117,19 @@ public final class PassThroughLayerRule {
                         delegate.forwarders().size() + " of its " + delegate.totalMethods()
                                 + " non-private instance methods only forward to field `"
                                 + delegate.field().name() + "` (`" + delegate.targetTypeFq() + "`) unchanged",
-                        "forwards " + formatSampleForwarders(delegate.forwarders(), targetSimple)
-                ),
+                        "forwards " + formatSampleForwarders(delegate.forwarders(), targetSimple)),
                 "have callers use `" + targetSimple + "` directly and delete `" + d.name()
                         + "`, or add real behavior such as validation, caching, or error mapping",
                 "`" + d.name() + "` is an intentional architectural boundary callers must go through — suppress with `"
                         + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 
     private static boolean isCountedInstanceMethod(DeclFact m) {
-        return m.kind() == DeclKind.METHOD && !m.isStatic() && !m.isSynthetic() && !m.isGenerated()
+        return m.kind() == DeclKind.METHOD
+                && !m.isStatic()
+                && !m.isSynthetic()
+                && !m.isGenerated()
                 && m.visibility() != Visibility.PRIVATE
                 && !Program.isStandardObjectMethod(m)
                 && (m.body() == null || !m.body().isMainMethod());

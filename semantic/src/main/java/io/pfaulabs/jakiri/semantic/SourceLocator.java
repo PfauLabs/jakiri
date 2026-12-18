@@ -1,6 +1,11 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import io.pfaulabs.jakiri.semantic.DirectiveScanner.LineTable;
@@ -131,7 +136,8 @@ final class SourceLocator {
         return afterName >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(afterName));
     }
 
-    private int findIdentifierInRange(int start, int limit, String name, boolean stopAtBodyOrSemi, boolean requireOpenParen) {
+    private int findIdentifierInRange(
+            int start, int limit, String name, boolean stopAtBodyOrSemi, boolean requireOpenParen) {
         if (name.isEmpty()) {
             return -1;
         }
@@ -164,7 +170,8 @@ final class SourceLocator {
         if (!sourceText.startsWith(name, i)) {
             return false;
         }
-        var leftOk = i == 0 || (!Character.isJavaIdentifierPart(sourceText.charAt(i - 1)) && sourceText.charAt(i - 1) != '.');
+        var leftOk = i == 0
+                || (!Character.isJavaIdentifierPart(sourceText.charAt(i - 1)) && sourceText.charAt(i - 1) != '.');
         var after = i + name.length();
         var rightOk = after >= sourceText.length() || !Character.isJavaIdentifierPart(sourceText.charAt(after));
         if (!leftOk || !rightOk) {

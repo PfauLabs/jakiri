@@ -33,7 +33,8 @@ final class Baseline {
             }
             var ver = root.intOrNull("version");
             if (ver == null || ver != VERSION) {
-                throw new ToolError("baseline " + path + ": unsupported version " + ver + " (expected " + VERSION + ")");
+                throw new ToolError(
+                        "baseline " + path + ": unsupported version " + ver + " (expected " + VERSION + ")");
             }
             var fps = new TreeSet<String>();
             for (var v : root.array("findings").items()) {
@@ -75,10 +76,8 @@ final class Baseline {
                 written++;
             }
         }
-        var root = Json.obj()
-                .put("version", VERSION)
-                .put("findings", arr.build())
-                .build();
+        var root =
+                Json.obj().put("version", VERSION).put("findings", arr.build()).build();
         try {
             GradleModelCache.writeAtomic(path, Json.stringifyPretty(root).getBytes(StandardCharsets.UTF_8));
             return written;

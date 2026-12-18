@@ -19,8 +19,7 @@ final class ImportPruner {
     private record ImportLine(int start, int end, String simpleName) {}
 
     private static final Pattern SINGLE_IMPORT_PATTERN = Pattern.compile(
-            "^\\s*import\\s+(?:static\\s+)?([A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)+)\\s*;\\s*$"
-    );
+            "^\\s*import\\s+(?:static\\s+)?([A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)+)\\s*;\\s*$");
 
     static String pruneNewlyUnusedImports(String orig, String edited) {
         if (!edited.contains("import ")) {
@@ -98,8 +97,11 @@ final class ImportPruner {
     }
 
     private static boolean startsTypeBody(String trimmed) {
-        if (trimmed.isEmpty() || trimmed.startsWith("//") || trimmed.startsWith("package ")
-                || trimmed.startsWith("@") || trimmed.startsWith("import ")) {
+        if (trimmed.isEmpty()
+                || trimmed.startsWith("//")
+                || trimmed.startsWith("package ")
+                || trimmed.startsWith("@")
+                || trimmed.startsWith("import ")) {
             return false;
         }
         return trimmed.contains("{");

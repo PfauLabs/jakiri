@@ -31,8 +31,7 @@ public final class LombokAccessorRule {
             List<AccessorFact> accessors,
             int coveredFieldCount,
             int eligibleFieldCount,
-            boolean allowClassLevelFluent
-    ) {
+            boolean allowClassLevelFluent) {
         boolean isEmpty() {
             return accessors.isEmpty();
         }
@@ -69,7 +68,8 @@ public final class LombokAccessorRule {
             var methodNames = new TreeSet<String>();
             for (var a : plan.getters().accessors()) methodNames.add(a.methodName() + "()");
             for (var a : plan.setters().accessors()) methodNames.add(a.methodName() + "()");
-            var totalCount = plan.getters().accessors().size() + plan.setters().accessors().size();
+            var totalCount = plan.getters().accessors().size()
+                    + plan.setters().accessors().size();
             var pos = !plan.getters().isEmpty()
                     ? plan.getters().accessors().getFirst().pos()
                     : plan.setters().accessors().getFirst().pos();
@@ -82,13 +82,11 @@ public final class LombokAccessorRule {
                     pos,
                     List.of(
                             "trivial accessor method(s): " + String.join(", ", methodNames),
-                            "Lombok is present on this unit's annotation processor path"
-                    ),
+                            "Lombok is present on this unit's annotation processor path"),
                     "replace the hand-written accessor(s) with " + String.join(" and ", suggestions),
                     "explicit accessors are kept for Javadoc, debugging breakpoints, or non-standard visibility — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         });
         return findings;
     }
@@ -104,7 +102,8 @@ public final class LombokAccessorRule {
     }
 
     private static AccessorPlan planAccessors(ClassStructureFact cs) {
-        var fieldsByName = HashMap.<String, FieldStructureFact>newHashMap(cs.instanceFields().size());
+        var fieldsByName = HashMap.<String, FieldStructureFact>newHashMap(
+                cs.instanceFields().size());
         var eligibleGetterFields = 0;
         var eligibleSetterFields = 0;
         for (var f : cs.instanceFields()) {
@@ -134,8 +133,7 @@ public final class LombokAccessorRule {
             Map<String, FieldStructureFact> fieldsByName,
             boolean getters,
             Set<String> nonFluentOppositeFields,
-            int eligibleFieldCount
-    ) {
+            int eligibleFieldCount) {
         var classHasAccessors = cs.hasLombok("Accessors");
         var classHasSelf = cs.hasAnyLombok(getters ? CLASS_GETTER_ANNOS : CLASS_SETTER_ANNOS);
         var classHasOpposite = cs.hasAnyLombok(getters ? CLASS_SETTER_ANNOS : CLASS_GETTER_ANNOS);
@@ -153,8 +151,10 @@ public final class LombokAccessorRule {
                 var oppositeAppliesToField = !getters || !f.isFinal();
                 var conflictsWithStandardOpposite = a.style().isFluent()
                         && (nonFluentOppositeFields.contains(a.fieldName())
-                        || (oppositeAppliesToField && (classHasOpposite || f.hasLombok(oppositeAnno))
-                                && !classHasAccessors && !f.hasLombok("Accessors")));
+                                || (oppositeAppliesToField
+                                        && (classHasOpposite || f.hasLombok(oppositeAnno))
+                                        && !classHasAccessors
+                                        && !f.hasLombok("Accessors")));
                 if (!conflictsWithStandardOpposite) {
                     matched.add(a);
                     coveredFields.add(a.fieldName());
@@ -162,8 +162,7 @@ public final class LombokAccessorRule {
             }
         }
         return new AccessorGroup(
-                "@" + selfAnno, matched, coveredFields.size(), eligibleFieldCount, allowClassLevelFluent
-        );
+                "@" + selfAnno, matched, coveredFields.size(), eligibleFieldCount, allowClassLevelFluent);
     }
 
     private static void appendSuggestions(AccessorGroup group, List<String> out) {

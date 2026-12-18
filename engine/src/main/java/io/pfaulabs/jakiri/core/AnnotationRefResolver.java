@@ -26,15 +26,12 @@ import org.jspecify.annotations.Nullable;
  */
 @RequiredArgsConstructor
 final class AnnotationRefResolver {
-    private static final Pattern EXPR_BEAN_MEMBER = Pattern.compile(
-            "(?<![A-Za-z0-9_$.])@([A-Za-z_$][A-Za-z0-9_$]*)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?"
-    );
-    private static final Pattern EXPR_SELF_MEMBER = Pattern.compile(
-            "(?:#root\\.target|#this)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?"
-    );
-    private static final Pattern EXPR_TYPE_MEMBER = Pattern.compile(
-            "\\bT\\(\\s*([A-Za-z_$][A-Za-z0-9_$.]*)\\s*\\)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?"
-    );
+    private static final Pattern EXPR_BEAN_MEMBER =
+            Pattern.compile("(?<![A-Za-z0-9_$.])@([A-Za-z_$][A-Za-z0-9_$]*)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?");
+    private static final Pattern EXPR_SELF_MEMBER =
+            Pattern.compile("(?:#root\\.target|#this)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?");
+    private static final Pattern EXPR_TYPE_MEMBER =
+            Pattern.compile("\\bT\\(\\s*([A-Za-z_$][A-Za-z0-9_$.]*)\\s*\\)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?");
 
     private final Program program;
     private final LivenessAnalyzer liveness;
@@ -58,7 +55,8 @@ final class AnnotationRefResolver {
                 continue;
             }
             var resolvedNames = extractMatchedAttrValues(a, attrs);
-            if (resolvedNames.isEmpty() && a.attrStrings().isEmpty()
+            if (resolvedNames.isEmpty()
+                    && a.attrStrings().isEmpty()
                     && (a.simpleName().equals("MethodSource") || a.simpleName().equals("FieldSource"))) {
                 enqueueMemberRefTarget(d, d.name());
                 continue;
@@ -92,7 +90,8 @@ final class AnnotationRefResolver {
         }
         var targetKey = r.targetKey();
         var targetEntry = targetKey != null ? program.declsByKey.get(targetKey) : null;
-        if (targetEntry == null || targetEntry.decl().kind() != DeclKind.ANNOTATION
+        if (targetEntry == null
+                || targetEntry.decl().kind() != DeclKind.ANNOTATION
                 || !(isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(targetKey)) {
             return;
         }
@@ -143,8 +142,7 @@ final class AnnotationRefResolver {
             String targetKey,
             String defaultName,
             boolean includeInstantiated,
-            Map<String, Set<String>> byName
-    ) {
+            Map<String, Set<String>> byName) {
         var roots = program.models.roots();
         var entries = roots.entryAnnotations();
         var instantiated = roots.instantiatedAnnotations();
@@ -272,8 +270,7 @@ final class AnnotationRefResolver {
     }
 
     private static boolean registerExplicitBeanNames(
-            AnnotationFact a, String targetKey, Map<String, Set<String>> byName
-    ) {
+            AnnotationFact a, String targetKey, Map<String, Set<String>> byName) {
         var added = false;
         for (var attr : List.of("value", "name")) {
             var vals = a.attrStrings().get(attr);

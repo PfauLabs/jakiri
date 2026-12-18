@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -24,8 +24,10 @@ final class RulesSuiteTest {
 
     @Test
     void unwiredCodeReportsDeadClusterAndHonorsJpmsAndGuards(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir.resolve("cluster"), Map.of(
-                "demo/Main.java", """
+        var r = analyzeSingleProject(
+                dir.resolve("cluster"),
+                Map.of(
+                        "demo/Main.java", """
                         package demo;
                         import java.io.Serializable;
                         public class Main implements Serializable {
@@ -39,32 +41,37 @@ final class RulesSuiteTest {
                             static void keptBySuppress() {}
                         }
                         """,
-                "demo/Mode.java", "package demo; enum Mode { FAST, SLOW }",
-                "demo/Live.java", "package demo; class Live { static void go() {} }",
-                "demo/DeadA.java", "package demo; class DeadA { static void a() { DeadB.b(); } }",
-                "demo/DeadB.java", "package demo; class DeadB { static void b() { DeadA.a(); } }"
-        ), Map.of(), false, "unwired-code");
+                        "demo/Mode.java", "package demo; enum Mode { FAST, SLOW }",
+                        "demo/Live.java", "package demo; class Live { static void go() {} }",
+                        "demo/DeadA.java", "package demo; class DeadA { static void a() { DeadB.b(); } }",
+                        "demo/DeadB.java", "package demo; class DeadB { static void b() { DeadA.a(); } }"),
+                Map.of(),
+                false,
+                "unwired-code");
 
-        assertThat(r.findings())
-                .extracting(Finding.Item::key)
-                .containsExactlyInAnyOrder("demo.DeadA", "demo.DeadB");
+        assertThat(r.findings()).extracting(Finding.Item::key).containsExactlyInAnyOrder("demo.DeadA", "demo.DeadB");
 
-        // Published library with JPMS module-info: exported public class stays live, unexported public class is flagged!
-        var jpms = analyzeSingleProject(dir.resolve("jpms"), Map.of(
-                "module-info.java", "module demo.lib { exports demo.api; }",
-                "demo/api/PublicApi.java", "package demo.api; public class PublicApi { public void call() {} }",
-                "demo/internal/HiddenDead.java", "package demo.internal; public class HiddenDead { public void nope() {} }"
-        ), Map.of(), true, "unwired-code");
+        // Published library with JPMS module-info: exported public class stays live, unexported public class is
+        // flagged!
+        var jpms = analyzeSingleProject(
+                dir.resolve("jpms"),
+                Map.of(
+                        "module-info.java",
+                        "module demo.lib { exports demo.api; }",
+                        "demo/api/PublicApi.java",
+                        "package demo.api; public class PublicApi { public void call() {} }",
+                        "demo/internal/HiddenDead.java",
+                        "package demo.internal; public class HiddenDead { public void nope() {} }"),
+                Map.of(),
+                true,
+                "unwired-code");
 
-        assertThat(jpms.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.internal.HiddenDead");
+        assertThat(jpms.findings()).extracting(Finding.Item::key).containsExactly("demo.internal.HiddenDead");
     }
 
     @Test
     void singleImplAbstractionSilenceGuards(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/Func.java", """
+        var r = analyzeSingleProject(dir, Map.of("demo/Func.java", """
                         package demo;
                         @FunctionalInterface
                         interface Func { int apply(int x); }
@@ -75,22 +82,26 @@ final class RulesSuiteTest {
                                 f.apply(1);
                             }
                         }
-                        """
-        ), Map.of(), false, "single-impl-abstraction");
+                        """), Map.of(), false, "single-impl-abstraction");
         assertThat(r.findings()).isEmpty();
 
         // Published library interface stays silent
-        var lib = analyzeSingleProject(dir.resolve("lib"), Map.of(
-                "demo/Api.java", "package demo; public interface Api { void a(); void b(); }",
-                "demo/ApiImpl.java", "package demo; class ApiImpl implements Api { public void a() {} public void b() {} }"
-        ), Map.of(), true, "single-impl-abstraction");
+        var lib = analyzeSingleProject(
+                dir.resolve("lib"),
+                Map.of(
+                        "demo/Api.java",
+                        "package demo; public interface Api { void a(); void b(); }",
+                        "demo/ApiImpl.java",
+                        "package demo; class ApiImpl implements Api { public void a() {} public void b() {} }"),
+                Map.of(),
+                true,
+                "single-impl-abstraction");
         assertThat(lib.findings()).isEmpty();
     }
 
     @Test
     void passThroughSilenceGuardsForOverrideVisibilityJdkDomainAndMethodRef(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/App.java", """
+        var r = analyzeSingleProject(dir, Map.of("demo/App.java", """
                         package demo;
                         import java.util.function.Function;
                         interface Base { String run(String s); }
@@ -112,8 +123,7 @@ final class RulesSuiteTest {
                                 fn.apply("z");
                             }
                         }
-                        """
-        ), Map.of(), false, "pass-through");
+                        """), Map.of(), false, "pass-through");
         assertThat(r.findings()).isEmpty();
     }
 
@@ -140,10 +150,13 @@ final class RulesSuiteTest {
                     public static void main(String[] args) { cases(args.length); }
                 }
                 """;
-        var silent = analyzeSingleProject(dir.resolve("s"), Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
-        assertThat(silent.findings()).hasSize(2); // InterruptedException ignored + log-and-swallow; IOException ignored stays silent
+        var silent = analyzeSingleProject(
+                dir.resolve("s"), Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
+        assertThat(silent.findings())
+                .hasSize(2); // InterruptedException ignored + log-and-swallow; IOException ignored stays silent
 
-        var erased = analyzeSingleProject(dir.resolve("e"), Map.of("demo/App.java", code), Map.of(), false, "exception-cause-erasure");
+        var erased = analyzeSingleProject(
+                dir.resolve("e"), Map.of("demo/App.java", code), Map.of(), false, "exception-cause-erasure");
         assertThat(erased.findings())
                 .hasSize(1)
                 .first()
@@ -167,15 +180,14 @@ final class RulesSuiteTest {
                         }
                         """),
                 false,
-                "time-in-test"
-        );
+                "time-in-test");
         assertThat(r.findings()).isEmpty();
     }
 
     @Test
     void singleImplAbstractionReportsAndRespectsSecondImpl(@TempDir Path dir) throws IOException {
-        var single = analyzeSingleProject(dir.resolve("single"), Map.of(
-                "demo/Service.java", """
+        var single = analyzeSingleProject(
+                dir.resolve("single"), Map.of("demo/Service.java", """
                         package demo;
                         interface Service { void run(); int count(); }
                         class ServiceImpl implements Service {
@@ -189,12 +201,11 @@ final class RulesSuiteTest {
                                 s.count();
                             }
                         }
-                        """
-        ), Map.of(), false, "single-impl-abstraction");
+                        """), Map.of(), false, "single-impl-abstraction");
         assertThat(single.findings()).hasSize(1);
 
-        var dual = analyzeSingleProject(dir.resolve("dual"), Map.of(
-                "demo/Service.java", """
+        var dual = analyzeSingleProject(
+                dir.resolve("dual"), Map.of("demo/Service.java", """
                         package demo;
                         interface Service { void run(); int count(); }
                         class ImplA implements Service {
@@ -211,15 +222,13 @@ final class RulesSuiteTest {
                                 s.run();
                             }
                         }
-                        """
-        ), Map.of(), false, "single-impl-abstraction");
+                        """), Map.of(), false, "single-impl-abstraction");
         assertThat(dual.findings()).isEmpty();
     }
 
     @Test
     void passThroughReportsHollowWrapperAndSkipsSynchronized(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/App.java", """
+        var r = analyzeSingleProject(dir, Map.of("demo/App.java", """
                         package demo;
                         class Repo { String find(int id) { return "x" + id; } }
                         public class App {
@@ -232,8 +241,7 @@ final class RulesSuiteTest {
                                 a.findSync(2);
                             }
                         }
-                        """
-        ), Map.of(), false, "pass-through");
+                        """), Map.of(), false, "pass-through");
 
         assertThat(r.findings())
                 .hasSize(1)
@@ -243,8 +251,10 @@ final class RulesSuiteTest {
 
     @Test
     void passThroughSkipsEncapsulatedPrivateFieldQueryCalledExternally(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/Tally.java", """
+        var r = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Tally.java", """
                         package demo;
                         import java.util.HashMap;
                         import java.util.Map;
@@ -254,7 +264,7 @@ final class RulesSuiteTest {
                             boolean isEmpty() { return counts.isEmpty(); }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public final class Main {
                             public static void main(String[] args) {
@@ -263,19 +273,21 @@ final class RulesSuiteTest {
                                 System.out.println(tally.isEmpty());
                             }
                         }
-                        """
-        ), Map.of(), false, "pass-through");
+                        """),
+                Map.of(),
+                false,
+                "pass-through");
         assertThat(r.findings()).isEmpty();
     }
 
     @Test
     void auditRegressionsDateClockBlockingSubtypesUnbracedIfAndTodoIdentifier(@TempDir Path dir) throws IOException {
-        // 1. new Date(), Calendar.getInstance(), Clock.systemUTC() in test assertions; Thread.sleep(Duration.ZERO) ignored
+        // 1. new Date(), Calendar.getInstance(), Clock.systemUTC() in test assertions; Thread.sleep(Duration.ZERO)
+        // ignored
         var timeReport = analyzeSingleProject(
                 dir.resolve("time"),
                 Map.of("demo/App.java", "package demo; public class App { public static void main(String[] args) {} }"),
-                Map.of(
-                        "demo/ClockTest.java", """
+                Map.of("demo/ClockTest.java", """
                                 package demo;
                                 import java.time.Clock;
                                 import java.time.Duration;
@@ -289,11 +301,9 @@ final class RulesSuiteTest {
                                         assert Clock.systemUTC().millis() > 0;
                                     }
                                 }
-                                """
-                ),
+                                """),
                 false,
-                "time-in-test"
-        );
+                "time-in-test");
         assertThat(timeReport.findings())
                 .extracting(f -> f.message())
                 .anyMatch(m -> m.contains("java.util.Date.<init>"))
@@ -302,8 +312,8 @@ final class RulesSuiteTest {
                 .noneMatch(m -> m.contains("Thread.sleep"));
 
         // 2. BlockingQueue concrete subtype take() caught; Thread.ofVirtual().start(...) allowed
-        var asyncReport = analyzeSingleProject(dir.resolve("async"), Map.of(
-                "demo/AsyncApp.java", """
+        var asyncReport = analyzeSingleProject(
+                dir.resolve("async"), Map.of("demo/AsyncApp.java", """
                         package demo;
                         import java.util.concurrent.CompletableFuture;
                         import java.util.concurrent.LinkedBlockingQueue;
@@ -318,15 +328,14 @@ final class RulesSuiteTest {
                                 });
                             }
                         }
-                        """
-        ), Map.of(), false, "blocking-in-async");
+                        """), Map.of(), false, "blocking-in-async");
         assertThat(asyncReport.findings())
                 .singleElement()
                 .satisfies(f -> assertThat(f.message()).contains("take"));
 
         // 3. Unbraced if write-only field does NOT attach unsafe DeleteWriteOnly autofix
-        var writeOnly = analyzeSingleProject(dir.resolve("unbraced"), Map.of(
-                "demo/Guard.java", """
+        var writeOnly = analyzeSingleProject(
+                dir.resolve("unbraced"), Map.of("demo/Guard.java", """
                         package demo;
                         public class Guard {
                             private int dead;
@@ -337,15 +346,14 @@ final class RulesSuiteTest {
                             }
                             public static void main(String[] args) { new Guard().run(args.length > 0); }
                         }
-                        """
-        ), Map.of(), false, "write-only-state");
+                        """), Map.of(), false, "write-only-state");
         assertThat(writeOnly.findings())
                 .singleElement()
                 .satisfies(f -> assertThat(f.autofix()).isNull());
 
         // 4. List<Todo> getTodos() is NOT flagged as fake-implementation
-        var fakeReport = analyzeSingleProject(dir.resolve("todo"), Map.of(
-                "demo/TodoService.java", """
+        var fakeReport = analyzeSingleProject(
+                dir.resolve("todo"), Map.of("demo/TodoService.java", """
                         package demo;
                         import java.util.List;
                         record Todo(String title) {}
@@ -353,16 +361,17 @@ final class RulesSuiteTest {
                             List<Todo> getTodos() { return List.of(); }
                             public static void main(String[] args) { System.out.println(new TodoService().getTodos()); }
                         }
-                        """
-        ), Map.of(), false, "fake-implementation");
+                        """), Map.of(), false, "fake-implementation");
         assertThat(fakeReport.findings()).isEmpty();
     }
 
     @Test
     void overwideContractReportsNullableAndOptional(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/Nullable.java", "package demo; public @interface Nullable {}",
-                "demo/App.java", """
+        var r = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Nullable.java", "package demo; public @interface Nullable {}",
+                        "demo/App.java", """
                         package demo;
                         import java.util.Optional;
                         public class App {
@@ -381,8 +390,10 @@ final class RulesSuiteTest {
                                 maybeEmpty("y");
                             }
                         }
-                        """
-        ), Map.of(), false, "overwide-contract");
+                        """),
+                Map.of(),
+                false,
+                "overwide-contract");
 
         assertThat(r.findings())
                 .hasSize(2)
@@ -392,8 +403,7 @@ final class RulesSuiteTest {
 
     @Test
     void writeOnlyStateReportsAndSkipsAliasedParameterCollection(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/App.java", """
+        var r = analyzeSingleProject(dir, Map.of("demo/App.java", """
                         package demo;
                         import java.util.ArrayList;
                         import java.util.List;
@@ -411,20 +421,20 @@ final class RulesSuiteTest {
                                 System.out.println(out.size());
                             }
                         }
-                        """
-        ), Map.of(), false, "write-only-state");
+                        """), Map.of(), false, "write-only-state");
 
-        assertThat(r.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.App#deadLog");
+        assertThat(r.findings()).extracting(Finding.Item::key).containsExactly("demo.App#deadLog");
     }
 
     @Test
     void inertConfigFieldReportsUnusedValueField(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "org/springframework/beans/factory/annotation/Value.java",
-                "package org.springframework.beans.factory.annotation; public @interface Value { String value(); }",
-                "demo/App.java", """
+        var r = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "org/springframework/beans/factory/annotation/Value.java",
+                        "package org.springframework.beans.factory.annotation; public @interface Value { String value(); }",
+                        "demo/App.java",
+                        """
                         package demo;
                         import org.springframework.beans.factory.annotation.Value;
                         public class App {
@@ -436,12 +446,12 @@ final class RulesSuiteTest {
                                 System.out.println(new App().liveKnob);
                             }
                         }
-                        """
-        ), Map.of(), false, "inert-config-field");
+                        """),
+                Map.of(),
+                false,
+                "inert-config-field");
 
-        assertThat(r.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.App#deadKnob");
+        assertThat(r.findings()).extracting(Finding.Item::key).containsExactly("demo.App#deadKnob");
     }
 
     @Test
@@ -475,13 +485,15 @@ final class RulesSuiteTest {
                     }
                 }
                 """;
-        var silent = analyzeSingleProject(dir.resolve("s"), Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
+        var silent = analyzeSingleProject(
+                dir.resolve("s"), Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
         assertThat(silent.findings())
                 .hasSize(1)
                 .first()
                 .satisfies(f -> assertThat(f.message()).contains("interrupt"));
 
-        var erased = analyzeSingleProject(dir.resolve("e"), Map.of("demo/App.java", code), Map.of(), false, "exception-cause-erasure");
+        var erased = analyzeSingleProject(
+                dir.resolve("e"), Map.of("demo/App.java", code), Map.of(), false, "exception-cause-erasure");
         assertThat(erased.findings())
                 .hasSize(1)
                 .first()
@@ -490,8 +502,7 @@ final class RulesSuiteTest {
 
     @Test
     void blockingInAsyncReportsCommonPoolAndSkipsVirtualThread(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "demo/App.java", """
+        var r = analyzeSingleProject(dir, Map.of("demo/App.java", """
                         package demo;
                         import java.util.concurrent.CompletableFuture;
                         public class App {
@@ -504,8 +515,7 @@ final class RulesSuiteTest {
                                 });
                             }
                         }
-                        """
-        ), Map.of(), false, "blocking-in-async");
+                        """), Map.of(), false, "blocking-in-async");
 
         assertThat(r.findings())
                 .hasSize(1)
@@ -514,7 +524,8 @@ final class RulesSuiteTest {
     }
 
     @Test
-    void timeInTestReportsSleepAndAssertionClockWhileSkippingFixtureAndPollingLoop(@TempDir Path dir) throws IOException {
+    void timeInTestReportsSleepAndAssertionClockWhileSkippingFixtureAndPollingLoop(@TempDir Path dir)
+            throws IOException {
         var r = analyzeSingleProject(
                 dir,
                 Map.of("demo/App.java", "package demo; public class App { public static void main(String[] args) {} }"),
@@ -541,8 +552,7 @@ final class RulesSuiteTest {
                         }
                         """),
                 false,
-                "time-in-test"
-        );
+                "time-in-test");
         assertThat(r.findings())
                 .hasSize(2)
                 .extracting(Finding.Item::message)
@@ -552,10 +562,14 @@ final class RulesSuiteTest {
 
     @Test
     void architectureRulesPackageCycleLongFileWideDirectory(@TempDir Path dir) throws IOException {
-        var cycle = analyzeSingleProject(dir.resolve("cycle"), Map.of(
-                "demo/a/A.java", "package demo.a; import demo.b.B; public class A { B b; }",
-                "demo/b/B.java", "package demo.b; import demo.a.A; public class B { A a; }"
-        ), Map.of(), false, "package-cycle");
+        var cycle = analyzeSingleProject(
+                dir.resolve("cycle"),
+                Map.of(
+                        "demo/a/A.java", "package demo.a; import demo.b.B; public class A { B b; }",
+                        "demo/b/B.java", "package demo.b; import demo.a.A; public class B { A a; }"),
+                Map.of(),
+                false,
+                "package-cycle");
         assertThat(cycle.findings()).hasSize(1);
 
         var big = new StringBuilder("package demo;\npublic class Big {\n");
@@ -563,8 +577,8 @@ final class RulesSuiteTest {
             big.append("    int f").append(i).append(" = ").append(i).append(";\n");
         }
         big.append("}\n");
-        var longFile = analyzeSingleProject(dir.resolve("long"), Map.of("demo/Big.java", big.toString()),
-                Map.of(), false, "long-file");
+        var longFile = analyzeSingleProject(
+                dir.resolve("long"), Map.of("demo/Big.java", big.toString()), Map.of(), false, "long-file");
         assertThat(longFile.findings()).hasSize(1);
 
         var many = new TreeMap<String, String>();
@@ -577,15 +591,20 @@ final class RulesSuiteTest {
 
     @Test
     void blockingInAsyncDetectsReactorAndSkipsBoundedElastic(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "reactor/core/scheduler/Scheduler.java", "package reactor.core.scheduler; public interface Scheduler {}",
-                "reactor/core/scheduler/Schedulers.java", """
+        var r = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "reactor/core/scheduler/Scheduler.java",
+                        "package reactor.core.scheduler; public interface Scheduler {}",
+                        "reactor/core/scheduler/Schedulers.java",
+                        """
                         package reactor.core.scheduler;
                         public final class Schedulers {
                             public static Scheduler boundedElastic() { return new Scheduler() {}; }
                         }
                         """,
-                "reactor/core/publisher/Mono.java", """
+                        "reactor/core/publisher/Mono.java",
+                        """
                         package reactor.core.publisher;
                         import java.util.concurrent.Callable;
                         import reactor.core.scheduler.Scheduler;
@@ -594,7 +613,8 @@ final class RulesSuiteTest {
                             public Mono<T> subscribeOn(Scheduler s) { return this; }
                         }
                         """,
-                "demo/Feed.java", """
+                        "demo/Feed.java",
+                        """
                         package demo;
                         import java.nio.file.Files;
                         import java.nio.file.Path;
@@ -614,8 +634,10 @@ final class RulesSuiteTest {
                                 f.good(Path.of("b"));
                             }
                         }
-                        """
-        ), Map.of(), false, "blocking-in-async");
+                        """),
+                Map.of(),
+                false,
+                "blocking-in-async");
 
         assertThat(r.findings())
                 .hasSize(1)
@@ -627,8 +649,7 @@ final class RulesSuiteTest {
     void singleImplAbstractionStaysSilentWhenMockedWithMockito(@TempDir Path dir) throws IOException {
         var r = analyzeSingleProject(
                 dir,
-                Map.of(
-                        "demo/Gateway.java", """
+                Map.of("demo/Gateway.java", """
                                 package demo;
                                 public interface Gateway { String fetch(); int status(); }
                                 class GatewayImpl implements Gateway {
@@ -655,8 +676,7 @@ final class RulesSuiteTest {
                                         u.id();
                                     }
                                 }
-                                """
-                ),
+                                """),
                 Map.of(
                         "org/mockito/Mockito.java", """
                                 package org.mockito;
@@ -677,14 +697,10 @@ final class RulesSuiteTest {
                                         clock.tick();
                                     }
                                 }
-                                """
-                ),
+                                """),
                 false,
-                "single-impl-abstraction"
-        );
-        assertThat(r.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.UnmockedPort");
+                "single-impl-abstraction");
+        assertThat(r.findings()).extracting(Finding.Item::key).containsExactly("demo.UnmockedPort");
     }
 
     @Test
@@ -732,12 +748,28 @@ final class RulesSuiteTest {
         }
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(fakeDaggerJar), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(fakeDaggerJar),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
+                .report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -747,10 +779,13 @@ final class RulesSuiteTest {
 
     @Test
     void inertConfigFieldChecksSpringConfigurationPropertiesRecord(@TempDir Path dir) throws IOException {
-        var r = analyzeSingleProject(dir, Map.of(
-                "org/springframework/boot/context/properties/ConfigurationProperties.java",
-                "package org.springframework.boot.context.properties; public @interface ConfigurationProperties { String value(); }",
-                "demo/AppProps.java", """
+        var r = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "org/springframework/boot/context/properties/ConfigurationProperties.java",
+                        "package org.springframework.boot.context.properties; public @interface ConfigurationProperties { String value(); }",
+                        "demo/AppProps.java",
+                        """
                         package demo;
                         import org.springframework.boot.context.properties.ConfigurationProperties;
                         @ConfigurationProperties("app")
@@ -761,26 +796,28 @@ final class RulesSuiteTest {
                                 System.out.println(props.usedUrl());
                             }
                         }
-                        """
-        ), Map.of(), false, "inert-config-field");
+                        """),
+                Map.of(),
+                false,
+                "inert-config-field");
 
-        assertThat(r.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.AppProps#deadTimeout");
+        assertThat(r.findings()).extracting(Finding.Item::key).containsExactly("demo.AppProps#deadTimeout");
     }
 
     @Test
     void corpusPrecisionRegressionGuards(@TempDir Path dir) throws IOException {
         // 1. TYPE_USE @Nullable on array element (`@Nullable String[]`) must NOT fire overwide-contract
-        var nullableArr = analyzeSingleProject(dir.resolve("nullable-arr"), Map.of(
-                "org/jspecify/annotations/Nullable.java", """
+        var nullableArr = analyzeSingleProject(
+                dir.resolve("nullable-arr"),
+                Map.of(
+                        "org/jspecify/annotations/Nullable.java", """
                         package org.jspecify.annotations;
                         import java.lang.annotation.*;
                         @Target(ElementType.TYPE_USE)
                         @Retention(RetentionPolicy.RUNTIME)
                         public @interface Nullable {}
                         """,
-                "demo/Arrays.java", """
+                        "demo/Arrays.java", """
                         package demo;
                         import org.jspecify.annotations.Nullable;
                         public class Arrays {
@@ -791,13 +828,15 @@ final class RulesSuiteTest {
                                 System.out.println(elementsCanBeNull().length);
                             }
                         }
-                        """
-        ), Map.of(), false, "overwide-contract");
+                        """),
+                Map.of(),
+                false,
+                "overwide-contract");
         assertThat(nullableArr.findings()).isEmpty();
 
         // 2. Anonymous class + named class = 2 implementations -> single-impl-abstraction stays silent
-        var anonImpl = analyzeSingleProject(dir.resolve("anon-impl"), Map.of(
-                "demo/App.java", """
+        var anonImpl = analyzeSingleProject(
+                dir.resolve("anon-impl"), Map.of("demo/App.java", """
                         package demo;
                         interface Config {
                             Config NONE = new Config() {
@@ -817,13 +856,12 @@ final class RulesSuiteTest {
                                 System.out.println(c.a() + c.b());
                             }
                         }
-                        """
-        ), Map.of(), false, "single-impl-abstraction");
+                        """), Map.of(), false, "single-impl-abstraction");
         assertThat(anonImpl.findings()).isEmpty();
 
         // 3. Pass-through skips parameter-narrowing overloads and multi-field private delegates
-        var ptGuards = analyzeSingleProject(dir.resolve("pt-guards"), Map.of(
-                "demo/PassGuards.java", """
+        var ptGuards = analyzeSingleProject(
+                dir.resolve("pt-guards"), Map.of("demo/PassGuards.java", """
                         package demo;
                         class Base {}
                         class Sub extends Base {}
@@ -841,13 +879,13 @@ final class RulesSuiteTest {
                                 System.out.println(handleSub(new Sub()) + new Composite().base() + new Composite().extra());
                             }
                         }
-                        """
-        ), Map.of(), false, "pass-through");
+                        """), Map.of(), false, "pass-through");
         assertThat(ptGuards.findings()).isEmpty();
 
         // 4. Silent-exception skips observer error callbacks, NoSuchFileException probes, and close() cleanup logs
-        var silentGuards = analyzeSingleProject(dir.resolve("silent-guards"), Map.of(
-                "demo/SilentGuards.java", """
+        var silentGuards = analyzeSingleProject(
+                dir.resolve("silent-guards"),
+                Map.of("demo/SilentGuards.java", """
                         package demo;
                         import java.io.Closeable;
                         import java.nio.file.Files;
@@ -883,13 +921,16 @@ final class RulesSuiteTest {
                                 safeClose(() -> {});
                             }
                         }
-                        """
-        ), Map.of(), false, "silent-exception");
+                        """),
+                Map.of(),
+                false,
+                "silent-exception");
         assertThat(silentGuards.findings()).isEmpty();
 
         // 5. Exception cause erasure skips ignored parse translations, still flags e.getMessage() erasure
-        var causeGuards = analyzeSingleProject(dir.resolve("cause-guards"), Map.of(
-                "demo/CauseGuards.java", """
+        var causeGuards = analyzeSingleProject(
+                dir.resolve("cause-guards"),
+                Map.of("demo/CauseGuards.java", """
                         package demo;
                         public class CauseGuards {
                             static int okParse(String raw) {
@@ -923,20 +964,25 @@ final class RulesSuiteTest {
                                 badErasure("2");
                             }
                         }
-                        """
-        ), Map.of(), false, "exception-cause-erasure");
+                        """),
+                Map.of(),
+                false,
+                "exception-cause-erasure");
         assertThat(causeGuards.findings())
                 .hasSize(1)
                 .first()
                 .satisfies(f -> assertThat(f.key()).contains("badErasure"));
 
         // 6. Inert-config-field recognizes super-interface polymorphic reads and @Requires property refs
-        var cfgGuards = analyzeSingleProject(dir.resolve("cfg-guards"), Map.of(
-                "io/micronaut/context/annotation/ConfigurationProperties.java",
-                "package io.micronaut.context.annotation; public @interface ConfigurationProperties { String value(); }",
-                "io/micronaut/context/annotation/Requires.java",
-                "package io.micronaut.context.annotation; public @interface Requires { String property(); String value() default \"\"; }",
-                "demo/Cfg.java", """
+        var cfgGuards = analyzeSingleProject(
+                dir.resolve("cfg-guards"),
+                Map.of(
+                        "io/micronaut/context/annotation/ConfigurationProperties.java",
+                        "package io.micronaut.context.annotation; public @interface ConfigurationProperties { String value(); }",
+                        "io/micronaut/context/annotation/Requires.java",
+                        "package io.micronaut.context.annotation; public @interface Requires { String property(); String value() default \"\"; }",
+                        "demo/Cfg.java",
+                        """
                         package demo;
                         import io.micronaut.context.annotation.ConfigurationProperties;
                         import io.micronaut.context.annotation.Requires;
@@ -950,15 +996,17 @@ final class RulesSuiteTest {
                                 System.out.println(read(new ProviderConfig(true, 10, 5)));
                             }
                         }
-                        """
-        ), Map.of(), false, "inert-config-field");
+                        """),
+                Map.of(),
+                false,
+                "inert-config-field");
         assertThat(cfgGuards.findings())
                 .extracting(Finding.Item::key)
                 .containsExactly("demo.ProviderConfig#deadSetting");
 
         // 7. JVM cache-line padding fields (`p10..p13`) stay silent in unwired-code
-        var padGuards = analyzeSingleProject(dir.resolve("pad-guards"), Map.of(
-                "demo/RingBuffer.java", """
+        var padGuards = analyzeSingleProject(
+                dir.resolve("pad-guards"), Map.of("demo/RingBuffer.java", """
                         package demo;
                         public class RingBuffer {
                             protected byte p10, p11, p12, p13;
@@ -967,15 +1015,13 @@ final class RulesSuiteTest {
                                 System.out.println(new RingBuffer());
                             }
                         }
-                        """
-        ), Map.of(), false, "unwired-code");
-        assertThat(padGuards.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.RingBuffer#deadField");
+                        """), Map.of(), false, "unwired-code");
+        assertThat(padGuards.findings()).extracting(Finding.Item::key).containsExactly("demo.RingBuffer#deadField");
 
         // 8. Immutable class UOE stays silent in fake-implementation; plain/TODO UOE still fires
-        var immutGuards = analyzeSingleProject(dir.resolve("immut-guards"), Map.of(
-                "demo/ImmutableSet.java", """
+        var immutGuards = analyzeSingleProject(
+                dir.resolve("immut-guards"),
+                Map.of("demo/ImmutableSet.java", """
                         package demo;
                         public class ImmutableSet {
                             void add(String s) { throw new UnsupportedOperationException("ImmutableSet doesn't support add"); }
@@ -987,15 +1033,15 @@ final class RulesSuiteTest {
                         class RegularService {
                             void stub() { throw new UnsupportedOperationException("TODO implement"); }
                         }
-                        """
-        ), Map.of(), false, "fake-implementation");
-        assertThat(immutGuards.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.RegularService#stub()");
+                        """),
+                Map.of(),
+                false,
+                "fake-implementation");
+        assertThat(immutGuards.findings()).extracting(Finding.Item::key).containsExactly("demo.RegularService#stub()");
 
         // 9. CompletableFuture.allOf(...).thenApply(v -> list.stream().map(CompletableFuture::join)) stays silent
-        var allOfGuards = analyzeSingleProject(dir.resolve("allof-guards"), Map.of(
-                "demo/AllOf.java", """
+        var allOfGuards = analyzeSingleProject(
+                dir.resolve("allof-guards"), Map.of("demo/AllOf.java", """
                         package demo;
                         import java.util.List;
                         import java.util.concurrent.CompletableFuture;
@@ -1008,17 +1054,19 @@ final class RulesSuiteTest {
                                 combine(List.of());
                             }
                         }
-                        """
-        ), Map.of(), false, "blocking-in-async");
+                        """), Map.of(), false, "blocking-in-async");
         assertThat(allOfGuards.findings()).isEmpty();
 
         // 10. JUnit @MethodSource keeps referenced factory methods alive across inheritance; unreferenced still fires
-        var methodSourceGuards = analyzeSingleProject(dir.resolve("method-source-guards"), Map.of(
-                "org/junit/jupiter/params/ParameterizedTest.java",
-                "package org.junit.jupiter.params; public @interface ParameterizedTest {}",
-                "org/junit/jupiter/params/provider/MethodSource.java",
-                "package org.junit.jupiter.params.provider; import java.lang.annotation.*; @Retention(RetentionPolicy.RUNTIME) public @interface MethodSource { String[] value() default {}; }",
-                "demo/BaseFixture.java", """
+        var methodSourceGuards = analyzeSingleProject(
+                dir.resolve("method-source-guards"),
+                Map.of(
+                        "org/junit/jupiter/params/ParameterizedTest.java",
+                        "package org.junit.jupiter.params; public @interface ParameterizedTest {}",
+                        "org/junit/jupiter/params/provider/MethodSource.java",
+                        "package org.junit.jupiter.params.provider; import java.lang.annotation.*; @Retention(RetentionPolicy.RUNTIME) public @interface MethodSource { String[] value() default {}; }",
+                        "demo/BaseFixture.java",
+                        """
                         package demo;
                         import java.util.stream.Stream;
                         import org.junit.jupiter.params.ParameterizedTest;
@@ -1030,15 +1078,18 @@ final class RulesSuiteTest {
                             @MethodSource("sharedCases")
                             void runCase(String s) { System.out.println(s); }
                         }
-                        """
-        ), Map.of(), false, "unwired-code");
+                        """),
+                Map.of(),
+                false,
+                "unwired-code");
         assertThat(methodSourceGuards.findings())
                 .extracting(Finding.Item::key)
                 .containsExactly("demo.BaseFixture#trulyUnused()");
 
         // 11. Cause-wrapping helper returning Throwable stays silent; String-formatting helper still fires
-        var wrapHelperGuards = analyzeSingleProject(dir.resolve("wrap-helper-guards"), Map.of(
-                "demo/WrapHelper.java", """
+        var wrapHelperGuards = analyzeSingleProject(
+                dir.resolve("wrap-helper-guards"),
+                Map.of("demo/WrapHelper.java", """
                         package demo;
                         class DomainEx extends RuntimeException {
                             DomainEx(Throwable t) { super(t); }
@@ -1063,8 +1114,10 @@ final class RulesSuiteTest {
                             }
                             public static void main(String[] args) { okWrap(); badWrap(); }
                         }
-                        """
-        ), Map.of(), false, "exception-cause-erasure");
+                        """),
+                Map.of(),
+                false,
+                "exception-cause-erasure");
         assertThat(wrapHelperGuards.findings())
                 .hasSize(1)
                 .first()
@@ -1072,8 +1125,9 @@ final class RulesSuiteTest {
 
         // 12. Domain try* probe, clone() CloneNotSupportedException, and Files.delete cleanup stay silent;
         // generic try* catching Exception still fires
-        var silentDomainGuards = analyzeSingleProject(dir.resolve("silent-domain-guards"), Map.of(
-                "demo/SilentDomain.java", """
+        var silentDomainGuards = analyzeSingleProject(
+                dir.resolve("silent-domain-guards"),
+                Map.of("demo/SilentDomain.java", """
                         package demo;
                         import java.nio.file.Files;
                         import java.nio.file.Path;
@@ -1116,8 +1170,10 @@ final class RulesSuiteTest {
                                 new SilentDomain().clone();
                             }
                         }
-                        """
-        ), Map.of(), false, "silent-exception");
+                        """),
+                Map.of(),
+                false,
+                "silent-exception");
         assertThat(silentDomainGuards.findings())
                 .hasSize(1)
                 .first()
@@ -1125,12 +1181,15 @@ final class RulesSuiteTest {
 
         // 13. time-in-test skips @Timeout tests, lambda callbacks, @Override stubs, and SUT input Instant.now();
         // still flags real flaky Thread.sleep in asserting test and fluent assertThat(x).isBefore(Instant.now())
-        var timeGuards = analyzeSingleProject(dir.resolve("time-guards"), Map.of(
-                "org/junit/jupiter/api/Test.java",
-                "package org.junit.jupiter.api; public @interface Test {}",
-                "org/junit/jupiter/api/Timeout.java",
-                "package org.junit.jupiter.api; public @interface Timeout { long value(); }",
-                "demo/TimeGuardsTest.java", """
+        var timeGuards = analyzeSingleProject(
+                dir.resolve("time-guards"),
+                Map.of(
+                        "org/junit/jupiter/api/Test.java",
+                        "package org.junit.jupiter.api; public @interface Test {}",
+                        "org/junit/jupiter/api/Timeout.java",
+                        "package org.junit.jupiter.api; public @interface Timeout { long value(); }",
+                        "demo/TimeGuardsTest.java",
+                        """
                         package demo;
                         import java.time.Instant;
                         import org.junit.jupiter.api.Test;
@@ -1175,8 +1234,10 @@ final class RulesSuiteTest {
                                 Sut.assertThat(Instant.EPOCH).isBefore(Instant.now());
                             }
                         }
-                        """
-        ), Map.of(), false, "time-in-test");
+                        """),
+                Map.of(),
+                false,
+                "time-in-test");
         assertThat(timeGuards.findings())
                 .extracting(Finding.Item::key)
                 .allSatisfy(k -> assertThat(k).containsAnyOf("flakySleep", "flakyWallClockAssertion"))
@@ -1185,8 +1246,9 @@ final class RulesSuiteTest {
         // 14. silent-exception skips structured best-effort log(e), logged fallback, commented empty catch,
         // and anonymous clone(); still flags log(e.getMessage()) without e, printStackTrace(), bare/TODO empty catch,
         // and unlogged silent fallback
-        var silentPrecisionGuards = analyzeSingleProject(dir.resolve("silent-precision-guards"), Map.of(
-                "demo/SilentPrecision.java", """
+        var silentPrecisionGuards = analyzeSingleProject(
+                dir.resolve("silent-precision-guards"),
+                Map.of("demo/SilentPrecision.java", """
                         package demo;
                         public class SilentPrecision {
                             static class Logger {
@@ -1241,19 +1303,26 @@ final class RulesSuiteTest {
                                 badMessageOnlyLog(); badPrintStackTrace(); badBareEmpty(); badTodoEmpty(); badSilentFallback();
                             }
                         }
-                        """
-        ), Map.of(), false, "silent-exception");
+                        """),
+                Map.of(),
+                false,
+                "silent-exception");
         assertThat(silentPrecisionGuards.findings())
                 .extracting(Finding.Item::key)
                 .hasSize(5)
-                .allSatisfy(k -> assertThat(k).containsAnyOf(
-                        "badMessageOnlyLog", "badPrintStackTrace", "badBareEmpty", "badTodoEmpty", "badSilentFallback"
-                ));
+                .allSatisfy(k -> assertThat(k)
+                        .containsAnyOf(
+                                "badMessageOnlyLog",
+                                "badPrintStackTrace",
+                                "badBareEmpty",
+                                "badTodoEmpty",
+                                "badSilentFallback"));
 
         // 15. fake-implementation skips bare @Override UOE (optional iterator/sequence contract),
         // still flags @Override UOE("TODO"), @Override empty TODO, and non-@Override bare UOE
-        var fakePrecisionGuards = analyzeSingleProject(dir.resolve("fake-precision-guards"), Map.of(
-                "demo/FakePrecision.java", """
+        var fakePrecisionGuards = analyzeSingleProject(
+                dir.resolve("fake-precision-guards"),
+                Map.of("demo/FakePrecision.java", """
                         package demo;
                         interface MyContract {
                             void remove();
@@ -1270,20 +1339,20 @@ final class RulesSuiteTest {
                                 f.remove(); f.limit(); f.sync(); f.ownStub();
                             }
                         }
-                        """
-        ), Map.of(), false, "fake-implementation");
+                        """),
+                Map.of(),
+                false,
+                "fake-implementation");
         assertThat(fakePrecisionGuards.findings())
                 .extracting(Finding.Item::key)
                 .containsExactlyInAnyOrder(
-                        "demo.FakePrecision#limit()",
-                        "demo.FakePrecision#sync()",
-                        "demo.FakePrecision#ownStub()"
-                );
+                        "demo.FakePrecision#limit()", "demo.FakePrecision#sync()", "demo.FakePrecision#ownStub()");
 
         // 16. exception-cause-erasure skips narrow domain parse translation without e,
         // still flags broad/infra catch (IOException) and message-copying catch without cause
-        var causePrecisionGuards = analyzeSingleProject(dir.resolve("cause-precision-guards"), Map.of(
-                "demo/CausePrecision.java", """
+        var causePrecisionGuards = analyzeSingleProject(
+                dir.resolve("cause-precision-guards"),
+                Map.of("demo/CausePrecision.java", """
                         package demo;
                         import java.io.IOException;
                         class ConfigEx extends RuntimeException {
@@ -1307,8 +1376,10 @@ final class RulesSuiteTest {
                                 okNarrowTranslation("1"); badInfraErasure(); badMessageCopy("2");
                             }
                         }
-                        """
-        ), Map.of(), false, "exception-cause-erasure");
+                        """),
+                Map.of(),
+                false,
+                "exception-cause-erasure");
         assertThat(causePrecisionGuards.findings())
                 .extracting(Finding.Item::key)
                 .hasSize(2)
@@ -1323,7 +1394,8 @@ final class RulesSuiteTest {
                 "package org.springframework.boot.autoconfigure.condition; public @interface ConditionalOnProperty { String prefix() default \"\"; String name() default \"\"; String havingValue() default \"\"; }",
                 "org/springframework/boot/context/properties/ConfigurationProperties.java",
                 "package org.springframework.boot.context.properties; public @interface ConfigurationProperties { String prefix() default \"\"; }",
-                "demo/SpringGuards.java", """
+                "demo/SpringGuards.java",
+                """
                         package demo;
                         import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
                         import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -1347,11 +1419,15 @@ final class RulesSuiteTest {
                                 System.out.println(g.getNested().getModel() + g.chatBean());
                             }
                         }
-                        """
-        );
-        assertThat(analyzeSingleProject(dir.resolve("spring-pt"), springFiles, Map.of(), false, "pass-through").findings()).isEmpty();
-        assertThat(analyzeSingleProject(dir.resolve("spring-cfg"), springFiles, Map.of(), false, "inert-config-field").findings()).isEmpty();
-        assertThat(analyzeSingleProject(dir.resolve("spring-uw"), springFiles, Map.of(), false, "unwired-code").findings())
+                        """);
+        assertThat(analyzeSingleProject(dir.resolve("spring-pt"), springFiles, Map.of(), false, "pass-through")
+                        .findings())
+                .isEmpty();
+        assertThat(analyzeSingleProject(dir.resolve("spring-cfg"), springFiles, Map.of(), false, "inert-config-field")
+                        .findings())
+                .isEmpty();
+        assertThat(analyzeSingleProject(dir.resolve("spring-uw"), springFiles, Map.of(), false, "unwired-code")
+                        .findings())
                 .noneMatch(f -> f.key().contains("setModel"));
     }
 
@@ -1363,7 +1439,8 @@ final class RulesSuiteTest {
         var apJar = buildMiniMapperApJar(apRoot.resolve("ap-build"));
         var apSrc = apRoot.resolve("src/main/java");
         Files.createDirectories(apSrc.resolve("demo/mapper"));
-        Files.writeString(apSrc.resolve("demo/mapper/RowDto.java"),
+        Files.writeString(
+                apSrc.resolve("demo/mapper/RowDto.java"),
                 "package demo.mapper; public record RowDto(String userLogin, String realmId) {}");
         Files.writeString(apSrc.resolve("demo/mapper/Mapper.java"), """
                 package demo.mapper;
@@ -1402,20 +1479,38 @@ final class RulesSuiteTest {
                 }
                 """);
         var apUnit = new BuildModel.UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(apSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(apJar), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(apSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(apJar),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
         var apReport = Analyzer.analyze(
-                apModel, Configuration.EMPTY,
-                Set.of("unwired-code", "single-impl-abstraction", "unused-contract-member"),
-                null, Map.of(), Set.of()
-        ).report();
+                        apModel,
+                        Configuration.EMPTY,
+                        Set.of("unwired-code", "single-impl-abstraction", "unused-contract-member"),
+                        null,
+                        Map.of(),
+                        Set.of())
+                .report();
         assertThat(apReport.findings())
                 .noneMatch(f -> f.key().contains("GrantRepairCandidateProjection"))
-                .noneMatch(f -> f.rule().name().equals("single-impl-abstraction") && f.key().contains("PlainContract"))
+                .noneMatch(f -> f.rule().name().equals("single-impl-abstraction")
+                        && f.key().contains("PlainContract"))
                 .anyMatch(f -> f.rule().name().equals("unwired-code") && f.key().contains("trulyDeadHelper"));
 
         // Dry-run fix must touch only trulyDeadHelper, never projection getters
@@ -1466,22 +1561,50 @@ final class RulesSuiteTest {
             zos.closeEntry();
         }
         var modelUnit = new BuildModel.UnitModel(
-                ":model/main", ":model", "main", false, false,
-                List.of(modelSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":model/main",
+                ":model",
+                "main",
+                false,
+                false,
+                List.of(modelSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var appUnit = new BuildModel.UnitModel(
-                ":app/main", ":app", "main", false, false,
-                List.of(appSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(fakeSpringDataJar), List.of(), List.of(":model/main"), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":app/main",
+                ":app",
+                "main",
+                false,
+                false,
+                List.of(appSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(fakeSpringDataJar),
+                List.of(),
+                List.of(":model/main"),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
         var projReport = Analyzer.analyze(
-                projModel, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()
-        ).report();
-        assertThat(projReport.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.proj.DeadProjection");
+                        projModel, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
+                .report();
+        assertThat(projReport.findings()).extracting(Finding.Item::key).containsExactly("demo.proj.DeadProjection");
     }
 
     @Test
@@ -1635,14 +1758,34 @@ final class RulesSuiteTest {
                 """);
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
-                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(src),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(root.resolve("src/main/resources")),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
-                model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, Map.of(), Set.of()
-        ).report();
+                        model,
+                        Configuration.EMPTY,
+                        Set.of("unwired-code", "write-only-state"),
+                        null,
+                        Map.of(),
+                        Set.of())
+                .report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -1717,14 +1860,34 @@ final class RulesSuiteTest {
                 """);
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
-                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(src),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(root.resolve("src/main/resources")),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
-                model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, Map.of(), Set.of()
-        ).report();
+                        model,
+                        Configuration.EMPTY,
+                        Set.of("unwired-code", "write-only-state"),
+                        null,
+                        Map.of(),
+                        Set.of())
+                .report();
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -1808,9 +1971,7 @@ final class RulesSuiteTest {
                 """);
 
         var report = analyzeSingleProject(dir.resolve("feign-qm"), files, Map.of(), false, "write-only-state");
-        assertThat(report.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.App#trulyWriteOnly");
+        assertThat(report.findings()).extracting(Finding.Item::key).containsExactly("demo.App#trulyWriteOnly");
     }
 
     private static Path buildMiniMapperApJar(Path workDir) throws IOException {
@@ -1868,11 +2029,16 @@ final class RulesSuiteTest {
                 }
                 """);
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
-        try (var fm = compiler.getStandardFileManager(null, java.util.Locale.ROOT, java.nio.charset.StandardCharsets.UTF_8)) {
+        try (var fm =
+                compiler.getStandardFileManager(null, java.util.Locale.ROOT, java.nio.charset.StandardCharsets.UTF_8)) {
             var ok = compiler.getTask(
-                    null, fm, null, List.of("-d", apClasses.toString(), "--release", "21"),
-                    null, fm.getJavaFileObjects(apJava)
-            ).call();
+                            null,
+                            fm,
+                            null,
+                            List.of("-d", apClasses.toString(), "--release", "21"),
+                            null,
+                            fm.getJavaFileObjects(apJava))
+                    .call();
             assertThat(ok).isTrue();
         }
         var jar = workDir.resolve("mini-mapper-ap.jar");

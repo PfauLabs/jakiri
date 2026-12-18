@@ -252,7 +252,7 @@ final class Json {
         return c >= '0' && c <= '9';
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class Parser {
         private final String s;
         private int pos;

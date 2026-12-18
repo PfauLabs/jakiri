@@ -48,11 +48,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     private final Map<String, MemoryFile> outputSources = new TreeMap<>();
     private final Map<String, MemoryFile> outputResources = new TreeMap<>();
 
-    InMemoryFileManager(
-            StandardJavaFileManager delegate,
-            List<UnitIndex> upstream,
-            boolean closeDelegate
-    ) {
+    InMemoryFileManager(StandardJavaFileManager delegate, List<UnitIndex> upstream, boolean closeDelegate) {
         super(delegate);
         this.upstream = upstream == null ? List.of() : upstream;
         this.closeDelegate = closeDelegate;
@@ -67,6 +63,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
         private final Map<String, List<JavaFileObject>> byPackage;
         private final TreeMap<String, List<JavaFileObject>> sortedByPackage;
+
         @Getter(AccessLevel.PACKAGE)
         @Accessors(fluent = true)
         private final Map<String, byte[]> rawClasses;
@@ -126,17 +123,15 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     @Nullable String resolveExternalClassOrigin(
-            String binaryName,
-            String moduleName,
-            boolean hasModuleInfo,
-            @Nullable Path jpmsScratch
-    ) {
+            String binaryName, String moduleName, boolean hasModuleInfo, @Nullable Path jpmsScratch) {
         if (binaryName == null || binaryName.isEmpty() || isUpstreamClass(binaryName)) {
             return null;
         }
         try {
             JavaFileObject jfo = null;
-            if (hasModuleInfo && moduleName != null && !moduleName.isEmpty()
+            if (hasModuleInfo
+                    && moduleName != null
+                    && !moduleName.isEmpty()
                     && fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
                 var modLoc = fileManager.getLocationForModule(StandardLocation.MODULE_PATH, moduleName);
                 if (modLoc != null) {
@@ -144,7 +139,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
                 }
             }
             if (jfo == null && fileManager.hasLocation(StandardLocation.CLASS_PATH)) {
-                jfo = fileManager.getJavaFileForInput(StandardLocation.CLASS_PATH, binaryName, JavaFileObject.Kind.CLASS);
+                jfo = fileManager.getJavaFileForInput(
+                        StandardLocation.CLASS_PATH, binaryName, JavaFileObject.Kind.CLASS);
             }
             return jfo == null ? null : extractClassContainerOrigin(jfo.toUri(), binaryName, jpmsScratch);
             // jakiri-ignore[silent-exception]: best-effort classpath origin lookup; fall back to unknown origin
@@ -154,8 +150,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static @Nullable String extractClassContainerOrigin(
-            URI uri, String binaryName, @Nullable Path jpmsScratch
-    ) {
+            URI uri, String binaryName, @Nullable Path jpmsScratch) {
         if (uri == null || uri.getScheme() == null) {
             return null;
         }
@@ -200,17 +195,12 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     @Override
     public JavaFileObject getJavaFileForOutput(
-            Location location,
-            String className,
-            JavaFileObject.Kind kind,
-            FileObject sibling
-    ) throws IOException {
+            Location location, String className, JavaFileObject.Kind kind, FileObject sibling) throws IOException {
         if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
             var file = new MemoryFile(
                     fakeFileUri("classes", className.replace('.', '/') + JavaFileObject.Kind.CLASS.extension),
                     JavaFileObject.Kind.CLASS,
-                    className
-            );
+                    className);
             outputClasses.put(className, file);
             return file;
         }
@@ -218,8 +208,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             var file = new MemoryFile(
                     fakeFileUri("generated", className.replace('.', '/') + JavaFileObject.Kind.SOURCE.extension),
                     JavaFileObject.Kind.SOURCE,
-                    className
-            );
+                    className);
             outputSources.put(className, file);
             return file;
         }
@@ -227,11 +216,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     @Override
-    public JavaFileObject getJavaFileForInput(
-            Location location,
-            String className,
-            JavaFileObject.Kind kind
-    ) throws IOException {
+    public JavaFileObject getJavaFileForInput(Location location, String className, JavaFileObject.Kind kind)
+            throws IOException {
         if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
             var file = outputClasses.get(className);
             if (file != null) {
@@ -248,12 +234,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     @Override
-    public FileObject getFileForOutput(
-            Location location,
-            String packageName,
-            String relativeName,
-            FileObject sibling
-    ) {
+    public FileObject getFileForOutput(Location location, String packageName, String relativeName, FileObject sibling) {
         var path = resourcePath(packageName, relativeName);
         var file = new MemoryFile(fakeFileUri("resources", path), JavaFileObject.Kind.OTHER, null);
         outputResources.put(resourceKey(location, packageName, relativeName), file);
@@ -261,11 +242,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     @Override
-    public FileObject getFileForInput(
-            Location location,
-            String packageName,
-            String relativeName
-    ) throws IOException {
+    public FileObject getFileForInput(Location location, String packageName, String relativeName) throws IOException {
         var res = outputResources.get(resourceKey(location, packageName, relativeName));
         if (res != null) {
             return res;
@@ -294,19 +271,18 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static String toClassName(String packageName, String relativeName, String ext) {
-        var stem = relativeName.substring(0, relativeName.length() - ext.length()).replace('/', '.');
+        var stem =
+                relativeName.substring(0, relativeName.length() - ext.length()).replace('/', '.');
         return packageName.isEmpty() ? stem : packageName + "." + stem;
     }
 
     @Override
     public Iterable<JavaFileObject> list(
-            Location location,
-            String packageName,
-            Set<JavaFileObject.Kind> kinds,
-            boolean recurse
-    ) throws IOException {
+            Location location, String packageName, Set<JavaFileObject.Kind> kinds, boolean recurse) throws IOException {
         var base = super.list(location, packageName, kinds, recurse);
-        if (location != StandardLocation.CLASS_PATH || !kinds.contains(JavaFileObject.Kind.CLASS) || upstream.isEmpty()) {
+        if (location != StandardLocation.CLASS_PATH
+                || !kinds.contains(JavaFileObject.Kind.CLASS)
+                || upstream.isEmpty()) {
             return base;
         }
         var combined = collectUpstream(packageName, recurse);
@@ -340,7 +316,9 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         var prefixEnd = packageName + "/";
         for (var idx : upstream) {
             combined = appendIfPresent(combined, idx.byPackage.get(packageName));
-            for (var sub : idx.sortedByPackage.subMap(prefixStart, true, prefixEnd, false).values()) {
+            for (var sub : idx.sortedByPackage
+                    .subMap(prefixStart, true, prefixEnd, false)
+                    .values()) {
                 combined = appendIfPresent(combined, sub);
             }
         }
@@ -348,9 +326,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static @Nullable List<JavaFileObject> appendIfPresent(
-            @Nullable List<JavaFileObject> acc,
-            @Nullable List<JavaFileObject> items
-    ) {
+            @Nullable List<JavaFileObject> acc, @Nullable List<JavaFileObject> items) {
         if (items == null) {
             return acc;
         }

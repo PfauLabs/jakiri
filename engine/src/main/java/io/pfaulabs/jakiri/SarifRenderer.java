@@ -57,10 +57,24 @@ final class SarifRenderer {
                     .put("shortDescription", Json.obj().put("text", r.summary()).build())
                     .put("fullDescription", Json.obj().put("text", r.summary()).build())
                     .put("helpUri", r.docsUrl())
-                    .put("help", Json.obj().put("text",
-                            r.summary() + ". Suppress with `" + r.suppression() + "`. Docs: " + r.docsUrl()).build())
-                    .put("defaultConfiguration", Json.obj().put("level", r.severity().sarifLevel()).build())
-                    .put("properties", Json.obj().putStrings("tags", List.of(r.category(), r.profile().id())).build())
+                    .put(
+                            "help",
+                            Json.obj()
+                                    .put(
+                                            "text",
+                                            r.summary() + ". Suppress with `" + r.suppression() + "`. Docs: "
+                                                    + r.docsUrl())
+                                    .build())
+                    .put(
+                            "defaultConfiguration",
+                            Json.obj().put("level", r.severity().sarifLevel()).build())
+                    .put(
+                            "properties",
+                            Json.obj()
+                                    .putStrings(
+                                            "tags",
+                                            List.of(r.category(), r.profile().id()))
+                                    .build())
                     .build());
         }
         return rulesArr.build();
@@ -78,9 +92,8 @@ final class SarifRenderer {
         var startLine = Math.max(1, pos.line());
         var startColumn = Math.max(1, pos.column());
         var endLine = Math.max(startLine, pos.endLine());
-        var endColumn = pos.endLine() <= pos.line()
-                ? Math.max(startColumn + 1, pos.endColumn())
-                : Math.max(1, pos.endColumn());
+        var endColumn =
+                pos.endLine() <= pos.line() ? Math.max(startColumn + 1, pos.endColumn()) : Math.max(1, pos.endColumn());
         var region = Json.obj()
                 .put("startLine", startLine)
                 .put("startColumn", startColumn)
@@ -89,7 +102,12 @@ final class SarifRenderer {
                 .build();
 
         var phys = Json.obj()
-                .put("artifactLocation", Json.obj().put("uri", pos.file()).put("uriBaseId", "%SRCROOT%").build())
+                .put(
+                        "artifactLocation",
+                        Json.obj()
+                                .put("uri", pos.file())
+                                .put("uriBaseId", "%SRCROOT%")
+                                .build())
                 .put("region", region)
                 .build();
 
@@ -98,8 +116,14 @@ final class SarifRenderer {
                 .put("ruleIndex", ruleIndex.getOrDefault(f.rule().name(), 0))
                 .put("level", f.rule().severity().sarifLevel())
                 .put("message", Json.obj().put("text", msgText.toString()).build())
-                .put("locations", Json.arr().add(Json.obj().put("physicalLocation", phys).build()).build())
-                .put("partialFingerprints", Json.obj().put("jakiri/v1", f.fingerprint()).build())
+                .put(
+                        "locations",
+                        Json.arr()
+                                .add(Json.obj().put("physicalLocation", phys).build())
+                                .build())
+                .put(
+                        "partialFingerprints",
+                        Json.obj().put("jakiri/v1", f.fingerprint()).build())
                 .build();
     }
 }

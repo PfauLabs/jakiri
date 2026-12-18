@@ -1,6 +1,6 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.core.Rules;
 import java.io.IOException;

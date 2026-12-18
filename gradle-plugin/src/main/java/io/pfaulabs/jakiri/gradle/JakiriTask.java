@@ -144,18 +144,27 @@ public abstract class JakiriTask extends DefaultTask {
     }
 
     private static final Set<String> WORKER_ENV_KEYS = Set.of(
-            "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
-            "PROGRAMFILES", "PROGRAMFILES(X86)",
-            "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_CACHE_HOME",
-            "TMP", "TEMP", "TMPDIR"
-    );
+            "PATH",
+            "PATHEXT",
+            "SYSTEMROOT",
+            "SYSTEMDRIVE",
+            "WINDIR",
+            "COMSPEC",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "HOME",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "XDG_CACHE_HOME",
+            "TMP",
+            "TEMP",
+            "TMPDIR");
 
     protected Outcome runEngine(String format, @Nullable String writeBaseline, Fixing fixing) {
         var home = new File(getJakiriHomePath().get());
         var manifest = new File(home, "manifest.txt");
         if (!manifest.isFile()) {
-            throw new GradleException("jakiri engine bundle not found at " + home
-                    + " (missing manifest.txt)");
+            throw new GradleException("jakiri engine bundle not found at " + home + " (missing manifest.txt)");
         }
 
         var outcomeFile = createTempOutcomeFile();
@@ -163,15 +172,16 @@ public abstract class JakiriTask extends DefaultTask {
             var req = buildRequest(format, writeBaseline, fixing);
             var workerEnv = forwardedWorkerEnvironment();
             var heap = getMaxHeapSize().getOrElse("2g");
-            var queue = getWorkerExecutor().processIsolation(spec -> spec.forkOptions(fork -> {
-                var args = new ArrayList<String>(List.of("-Xss16m", "-XX:+UseParallelGC"));
-                if (Runtime.version().feature() >= 23) {
-                    args.add("--sun-misc-unsafe-memory-access=allow");
-                }
-                fork.jvmArgs(args);
-                fork.setMaxHeapSize(heap);
-                fork.setEnvironment(workerEnv);
-            }));
+            var queue = getWorkerExecutor()
+                    .processIsolation(spec -> spec.forkOptions(fork -> {
+                        var args = new ArrayList<String>(List.of("-Xss16m", "-XX:+UseParallelGC"));
+                        if (Runtime.version().feature() >= 23) {
+                            args.add("--sun-misc-unsafe-memory-access=allow");
+                        }
+                        fork.jvmArgs(args);
+                        fork.setMaxHeapSize(heap);
+                        fork.setEnvironment(workerEnv);
+                    }));
             queue.submit(JakiriWork.class, p -> {
                 p.getRuntimeDir().set(home.getAbsolutePath());
                 p.getRequest().set(req);
@@ -207,8 +217,7 @@ public abstract class JakiriTask extends DefaultTask {
                 writeBaseline,
                 getDslConfiguration().getOrNull(),
                 fixing,
-                timings
-        );
+                timings);
     }
 
     private static Map<String, String> forwardedWorkerEnvironment() {
@@ -237,7 +246,9 @@ public abstract class JakiriTask extends DefaultTask {
     protected final void printStreams(Outcome out, @Nullable String outputFile) {
         if (outputFile != null && !outputFile.isBlank() && !out.stdout().isEmpty()) {
             var raw = Path.of(outputFile);
-            var resolved = raw.isAbsolute() ? raw : Path.of(getProjectRootPath().get()).resolve(raw).normalize();
+            var resolved = raw.isAbsolute()
+                    ? raw
+                    : Path.of(getProjectRootPath().get()).resolve(raw).normalize();
             writeTextFile(resolved, out.stdout(), "report");
         } else if (!out.stdout().isEmpty()) {
             System.out.print(out.stdout());

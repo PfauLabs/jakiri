@@ -32,13 +32,12 @@ public final class LombokBuilderRule {
                         List.of(
                                 bc.matchingFieldCount() + " field(s) mirroring `" + d.name() + "`, "
                                         + bc.setterMethodCount() + " fluent mutator(s), and `build()`",
-                                "Lombok is present on this unit's annotation processor path"
-                        ),
-                        "annotate `" + d.name() + "` with `@Builder` and remove nested class `" + bc.builderSimpleName() + "`",
+                                "Lombok is present on this unit's annotation processor path"),
+                        "annotate `" + d.name() + "` with `@Builder` and remove nested class `" + bc.builderSimpleName()
+                                + "`",
                         "the builder has custom validation, staged/typed builder steps, or non-standard API — suppress with `"
                                 + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         });
         return findings;

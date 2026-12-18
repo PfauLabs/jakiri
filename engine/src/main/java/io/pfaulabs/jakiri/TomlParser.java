@@ -62,7 +62,8 @@ final class TomlParser {
             if (table.startsWith("rules.")) {
                 var ruleName = parseRuleName(table, source, line);
                 if (!"enabled".equals(key)) {
-                    throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in [rules." + ruleName + "]");
+                    throw new ToolError(
+                            source + ":" + line + ": unknown key `" + key + "` in [rules." + ruleName + "]");
                 }
                 ruleEnabled.put(ruleName, TomlReader.parseBool(val, source, line));
                 continue;
@@ -86,7 +87,8 @@ final class TomlParser {
                     inlineFlags.put(section + "." + key, TomlReader.parseBool(val, source, line));
                 } else if (LibraryModels.isKnownListKey(section, key)) {
                     var parsed = TomlReader.parseStringList(val, source, line);
-                    inlineModels.computeIfAbsent(section, k -> new TreeMap<>())
+                    inlineModels
+                            .computeIfAbsent(section, k -> new TreeMap<>())
                             .computeIfAbsent(key, k -> new ArrayList<>())
                             .addAll(parsed);
                 } else {
@@ -99,9 +101,18 @@ final class TomlParser {
         }
 
         return new Configuration(
-                profile, ignoreProfiles, only, ignore, exclude, excludePaths, ruleEnabled,
-                disableModels, modelFiles, metaAnnotations, inlineModels, inlineFlags
-        );
+                profile,
+                ignoreProfiles,
+                only,
+                ignore,
+                exclude,
+                excludePaths,
+                ruleEnabled,
+                disableModels,
+                modelFiles,
+                metaAnnotations,
+                inlineModels,
+                inlineFlags);
     }
 
     private static String parseRuleName(String header, String source, int lineNum) {

@@ -20,13 +20,9 @@ record UnitGraph(
         Map<String, Set<String>> reverseDeps,
         Map<String, Set<String>> transDeps,
         List<UnitModel> ordered,
-        boolean hasCycle
-) {
+        boolean hasCycle) {
     record Subgraph(
-            List<UnitModel> ordered,
-            Map<String, Set<String>> directDeps,
-            Map<String, Set<String>> reverseDeps
-    ) {}
+            List<UnitModel> ordered, Map<String, Set<String>> directDeps, Map<String, Set<String>> reverseDeps) {}
 
     private record TopoResult(List<UnitModel> ordered, boolean hasCycle) {}
 
@@ -142,10 +138,7 @@ record UnitGraph(
     }
 
     private static TopoResult topologicalOrderKahn(
-            Map<String, UnitModel> byId,
-            Map<String, Set<String>> directDeps,
-            Map<String, Set<String>> reverseDeps
-    ) {
+            Map<String, UnitModel> byId, Map<String, Set<String>> directDeps, Map<String, Set<String>> reverseDeps) {
         var inDegree = new TreeMap<String, Integer>();
         var ready = new PriorityQueue<String>();
         for (var id : byId.keySet()) {
@@ -179,8 +172,7 @@ record UnitGraph(
             Map<String, Integer> inDegree,
             PriorityQueue<String> ready,
             Set<String> emitted,
-            List<UnitModel> result
-    ) {
+            List<UnitModel> result) {
         while (!ready.isEmpty()) {
             var id = ready.poll();
             if (!emitted.contains(id)) {
@@ -196,8 +188,7 @@ record UnitGraph(
             Map<String, Integer> inDegree,
             PriorityQueue<String> ready,
             Set<String> emitted,
-            List<UnitModel> result
-    ) {
+            List<UnitModel> result) {
         emitted.add(id);
         var unit = byId.get(id);
         if (unit != null) {

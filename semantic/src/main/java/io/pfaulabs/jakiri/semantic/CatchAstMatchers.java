@@ -1,6 +1,27 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.IfTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewArrayTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.UnaryTree;
+import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import java.util.List;
@@ -28,81 +49,200 @@ final class CatchAstMatchers {
             "java.io.FileNotFoundException",
             "java.lang.ClassNotFoundException",
             "java.lang.NoSuchMethodException",
-            "java.lang.NoSuchFieldException"
-    );
+            "java.lang.NoSuchFieldException");
 
     private static final Set<String> GENERIC_EXCEPTIONS = Set.of(
             "java.lang.Throwable",
             "java.lang.Exception",
             "java.lang.RuntimeException",
             "java.lang.Error",
-            "java.lang.InterruptedException"
-    );
+            "java.lang.InterruptedException");
 
     private static final Set<String> CLEANUP_MEMBER_METHODS = Set.of(
-            "close", "shutdown", "shutdownnow", "destroy", "disconnect",
-            "stop", "cancel", "release", "delete", "evict", "invalidate", "flush"
-    );
+            "close",
+            "shutdown",
+            "shutdownnow",
+            "destroy",
+            "disconnect",
+            "stop",
+            "cancel",
+            "release",
+            "delete",
+            "evict",
+            "invalidate",
+            "flush");
 
-    private static final Set<String> CLEANUP_LIFECYCLE_EXACT = Set.of(
-            "stop", "main", "onapplicationevent", "onshutdown"
-    );
+    private static final Set<String> CLEANUP_LIFECYCLE_EXACT =
+            Set.of("stop", "main", "onapplicationevent", "onshutdown");
 
-    private static final List<String> CLEANUP_LIFECYCLE_PREFIXES = List.of(
-            "close", "cleanup", "shutdown", "destroy", "delete",
-            "release", "flush", "evict", "invalidate"
-    );
+    private static final List<String> CLEANUP_LIFECYCLE_PREFIXES =
+            List.of("close", "cleanup", "shutdown", "destroy", "delete", "release", "flush", "evict", "invalidate");
 
-    private static final Set<String> BOUNDARY_METHOD_ANNOTATIONS = Set.of(
-            "PreDestroy", "Scheduled", "EventListener", "AsyncEventListener", "StartupEvent"
-    );
+    private static final Set<String> BOUNDARY_METHOD_ANNOTATIONS =
+            Set.of("PreDestroy", "Scheduled", "EventListener", "AsyncEventListener", "StartupEvent");
 
     private static final Set<String> NON_REPORTING_MUTATION_METHODS = Set.of(
-            "close", "closequietly", "cleanup", "shutdown", "shutdownnow", "destroy", "disconnect",
-            "stop", "cancel", "release", "dispose", "unlock", "lock",
-            "delete", "deleteifexists", "deletequietly", "deletedirectory", "flush",
-            "clear", "reset", "evict", "evictall", "invalidate", "invalidateall",
-            "remove", "removeall", "removeif", "retainall",
-            "drain", "purge", "rewind", "flip", "compact", "trim", "trimtosize",
-            "put", "putall", "putifabsent", "add", "addall", "set",
-            "get", "getordefault", "contains", "containskey", "containsvalue", "size", "isempty",
-            "offer", "poll", "peek", "pop", "push", "replace", "replaceall", "merge",
-            "compute", "computeifabsent", "computeifpresent"
-    );
+            "close",
+            "closequietly",
+            "cleanup",
+            "shutdown",
+            "shutdownnow",
+            "destroy",
+            "disconnect",
+            "stop",
+            "cancel",
+            "release",
+            "dispose",
+            "unlock",
+            "lock",
+            "delete",
+            "deleteifexists",
+            "deletequietly",
+            "deletedirectory",
+            "flush",
+            "clear",
+            "reset",
+            "evict",
+            "evictall",
+            "invalidate",
+            "invalidateall",
+            "remove",
+            "removeall",
+            "removeif",
+            "retainall",
+            "drain",
+            "purge",
+            "rewind",
+            "flip",
+            "compact",
+            "trim",
+            "trimtosize",
+            "put",
+            "putall",
+            "putifabsent",
+            "add",
+            "addall",
+            "set",
+            "get",
+            "getordefault",
+            "contains",
+            "containskey",
+            "containsvalue",
+            "size",
+            "isempty",
+            "offer",
+            "poll",
+            "peek",
+            "pop",
+            "push",
+            "replace",
+            "replaceall",
+            "merge",
+            "compute",
+            "computeifabsent",
+            "computeifpresent");
 
     private static final List<String> ERROR_REPORTING_METHOD_PREFIXES = List.of(
-            "report", "send", "reply", "respond", "notify", "alert", "warn",
-            "reject", "abort", "deny", "nack", "broadcast", "tell", "emit",
-            "publish", "record", "log", "observe", "audit", "track", "capture"
-    );
+            "report",
+            "send",
+            "reply",
+            "respond",
+            "notify",
+            "alert",
+            "warn",
+            "reject",
+            "abort",
+            "deny",
+            "nack",
+            "broadcast",
+            "tell",
+            "emit",
+            "publish",
+            "record",
+            "log",
+            "observe",
+            "audit",
+            "track",
+            "capture");
 
     private static final List<String> ERROR_REPORTING_METHOD_SUBSTRINGS = List.of(
-            "error", "fail", "exception", "notfound", "badrequest", "unauthorized",
-            "forbidden", "unavailable", "timeout", "invalid", "missing", "warning",
-            "problem", "violation", "diagnostic", "message", "feedback"
-    );
+            "error",
+            "fail",
+            "exception",
+            "notfound",
+            "badrequest",
+            "unauthorized",
+            "forbidden",
+            "unavailable",
+            "timeout",
+            "invalid",
+            "missing",
+            "warning",
+            "problem",
+            "violation",
+            "diagnostic",
+            "message",
+            "feedback");
 
     private static final List<String> ERROR_REPORTING_COLLABORATOR_SUBSTRINGS = List.of(
-            "report", "error", "fail", "exception", "alert", "notif", "reply", "replies",
-            "respond", "response", "sender", "audience", "messenger", "callback",
-            "observer", "listener", "metric", "telemetry", "monitor", "audit", "tracer",
-            "diagnostic", "problem", "violation", "feedback", "http", "servlet", "exchange"
-    );
+            "report",
+            "error",
+            "fail",
+            "exception",
+            "alert",
+            "notif",
+            "reply",
+            "replies",
+            "respond",
+            "response",
+            "sender",
+            "audience",
+            "messenger",
+            "callback",
+            "observer",
+            "listener",
+            "metric",
+            "telemetry",
+            "monitor",
+            "audit",
+            "tracer",
+            "diagnostic",
+            "problem",
+            "violation",
+            "feedback",
+            "http",
+            "servlet",
+            "exchange");
 
-    private static final Set<String> FLUENT_LOG_METHODS = Set.of(
-            "atinfo", "atwarn", "aterror", "atdebug", "attrace"
-    );
+    private static final Set<String> FLUENT_LOG_METHODS = Set.of("atinfo", "atwarn", "aterror", "atdebug", "attrace");
 
     private static final Set<String> ALWAYS_PURE_METHODS = Set.of(
-            "toString", "hashCode", "equals", "getClass",
-            "getMessage", "getLocalizedMessage", "getCause", "getStackTrace", "getSuppressed"
-    );
+            "toString",
+            "hashCode",
+            "equals",
+            "getClass",
+            "getMessage",
+            "getLocalizedMessage",
+            "getCause",
+            "getStackTrace",
+            "getSuppressed");
 
     private static final Set<String> PURE_LOCAL_TYPES = Set.of(
-            "String", "StringBuilder", "StringBuffer",
-            "ArrayList", "LinkedList", "HashSet", "LinkedHashSet", "TreeSet", "ArrayDeque",
-            "HashMap", "LinkedHashMap", "TreeMap", "EnumMap", "EnumSet", "BitSet"
-    );
+            "String",
+            "StringBuilder",
+            "StringBuffer",
+            "ArrayList",
+            "LinkedList",
+            "HashSet",
+            "LinkedHashSet",
+            "TreeSet",
+            "ArrayDeque",
+            "HashMap",
+            "LinkedHashMap",
+            "TreeMap",
+            "EnumMap",
+            "EnumSet",
+            "BitSet");
 
     private static final Set<String> PURE_JDK_IMMUTABLE_OWNERS = Set.of(
             "java.lang.String",
@@ -115,28 +255,39 @@ final class CatchAstMatchers {
             "java.lang.Long",
             "java.lang.Float",
             "java.lang.Double",
-            "java.lang.Character"
-    );
+            "java.lang.Character");
 
-    private static final Set<String> PURE_COLLECTION_FACTORY_METHODS = Set.of(
-            "of", "copyOf", "ofEntries", "entry"
-    );
+    private static final Set<String> PURE_COLLECTION_FACTORY_METHODS = Set.of("of", "copyOf", "ofEntries", "entry");
 
     private static final Set<String> PURE_COLLECTIONS_METHODS = Set.of(
-            "emptyList", "emptySet", "emptyMap", "emptyIterator", "emptyListIterator",
-            "emptyEnumeration", "emptyNavigableMap", "emptyNavigableSet",
-            "emptySortedMap", "emptySortedSet",
-            "singleton", "singletonList", "singletonMap", "nCopies"
-    );
+            "emptyList",
+            "emptySet",
+            "emptyMap",
+            "emptyIterator",
+            "emptyListIterator",
+            "emptyEnumeration",
+            "emptyNavigableMap",
+            "emptyNavigableSet",
+            "emptySortedMap",
+            "emptySortedSet",
+            "singleton",
+            "singletonList",
+            "singletonMap",
+            "nCopies");
 
-    private static final Set<String> PURE_OPTIONAL_METHODS = Set.of(
-            "empty", "of", "ofNullable", "isPresent", "isEmpty", "get", "orElse"
-    );
+    private static final Set<String> PURE_OPTIONAL_METHODS =
+            Set.of("empty", "of", "ofNullable", "isPresent", "isEmpty", "get", "orElse");
 
     private static final Set<String> PURE_OBJECTS_METHODS = Set.of(
-            "toString", "equals", "deepEquals", "hash", "hashCode",
-            "isNull", "nonNull", "requireNonNullElse", "requireNonNullElseGet"
-    );
+            "toString",
+            "equals",
+            "deepEquals",
+            "hash",
+            "hashCode",
+            "isNull",
+            "nonNull",
+            "requireNonNullElse",
+            "requireNonNullElseGet");
 
     static boolean receiverEndsWith(ExpressionTree recv, String suffix) {
         var name = AstTrees.simpleReceiverName(recv);
@@ -174,14 +325,18 @@ final class CatchAstMatchers {
     static boolean isExceptionMessageExpr(ExpressionTree expr, String catchVar, Set<String> messageVars) {
         return switch (AstTrees.unwrapParens(expr)) {
             case IdentifierTree id -> messageVars.contains(id.getName().toString());
-            case MethodInvocationTree mi when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
+            case MethodInvocationTree mi
+            when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
                 var m = ms.getIdentifier().toString();
                 var recv = ms.getExpression();
                 yield ((m.equals("getMessage") || m.equals("getLocalizedMessage") || m.equals("toString"))
-                        && mi.getArguments().isEmpty()
-                        && isExceptionVarRef(recv, catchVar))
-                        || ((m.equals("toLowerCase") || m.equals("toUpperCase") || m.equals("trim") || m.equals("strip"))
-                        && isExceptionMessageExpr(recv, catchVar, messageVars));
+                                && mi.getArguments().isEmpty()
+                                && isExceptionVarRef(recv, catchVar))
+                        || ((m.equals("toLowerCase")
+                                        || m.equals("toUpperCase")
+                                        || m.equals("trim")
+                                        || m.equals("strip"))
+                                && isExceptionMessageExpr(recv, catchVar, messageVars));
             }
             case null, default -> false;
         };
@@ -190,7 +345,8 @@ final class CatchAstMatchers {
     private static boolean isExceptionVarRef(ExpressionTree expr, String varName) {
         return switch (AstTrees.unwrapParens(expr)) {
             case IdentifierTree id -> id.getName().contentEquals(varName);
-            case MethodInvocationTree mi when mi.getArguments().isEmpty()
+            case MethodInvocationTree mi
+            when mi.getArguments().isEmpty()
                     && mi.getMethodSelect() instanceof MemberSelectTree ms
                     && ms.getIdentifier().contentEquals("getCause") -> isExceptionVarRef(ms.getExpression(), varName);
             case null, default -> false;
@@ -200,9 +356,11 @@ final class CatchAstMatchers {
     static boolean isCaseFolded(ExpressionTree expr, Set<String> caseFoldedVars) {
         return switch (AstTrees.unwrapParens(expr)) {
             case IdentifierTree id -> caseFoldedVars.contains(id.getName().toString());
-            case MethodInvocationTree mi when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
+            case MethodInvocationTree mi
+            when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
                 var m = ms.getIdentifier().toString();
-                yield m.equals("toLowerCase") || m.equals("toUpperCase")
+                yield m.equals("toLowerCase")
+                        || m.equals("toUpperCase")
                         || isCaseFolded(ms.getExpression(), caseFoldedVars);
             }
             case null, default -> false;
@@ -212,9 +370,12 @@ final class CatchAstMatchers {
     static boolean isInBranchingOrCondition(TreePath path) {
         for (var p = path.getParentPath(); p != null; p = p.getParentPath()) {
             var leaf = p.getLeaf();
-            if (leaf instanceof IfTree || leaf instanceof ConditionalExpressionTree
-                    || leaf instanceof WhileLoopTree || leaf instanceof DoWhileLoopTree
-                    || leaf instanceof ReturnTree || leaf instanceof VariableTree) {
+            if (leaf instanceof IfTree
+                    || leaf instanceof ConditionalExpressionTree
+                    || leaf instanceof WhileLoopTree
+                    || leaf instanceof DoWhileLoopTree
+                    || leaf instanceof ReturnTree
+                    || leaf instanceof VariableTree) {
                 return true;
             }
             if (leaf instanceof ExpressionStatementTree || leaf instanceof BlockTree) {
@@ -225,8 +386,7 @@ final class CatchAstMatchers {
     }
 
     static boolean isCleanupOrLifecycleMethodName(String lowerName) {
-        return CLEANUP_LIFECYCLE_EXACT.contains(lowerName)
-                || startsWithAny(lowerName, CLEANUP_LIFECYCLE_PREFIXES);
+        return CLEANUP_LIFECYCLE_EXACT.contains(lowerName) || startsWithAny(lowerName, CLEANUP_LIFECYCLE_PREFIXES);
     }
 
     static boolean hasBoundaryMethodAnnotation(MethodTree mt) {
@@ -265,9 +425,7 @@ final class CatchAstMatchers {
     }
 
     private static boolean isDeleteMethodName(String lower) {
-        return lower.endsWith("deleteifexists")
-                || lower.endsWith("deletequietly")
-                || lower.endsWith("deletedirectory");
+        return lower.endsWith("deleteifexists") || lower.endsWith("deletequietly") || lower.endsWith("deletedirectory");
     }
 
     static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
@@ -280,8 +438,11 @@ final class CatchAstMatchers {
             if (name.startsWith("try") && specificNonGeneric) {
                 return true;
             }
-            if (name.startsWith("is") || name.startsWith("can")
-                    || name.contains("parse") || name.contains("ornull") || name.contains("optional")) {
+            if (name.startsWith("is")
+                    || name.startsWith("can")
+                    || name.contains("parse")
+                    || name.contains("ornull")
+                    || name.contains("optional")) {
                 return benignType;
             }
         }
@@ -294,8 +455,10 @@ final class CatchAstMatchers {
         }
         if (expr instanceof LiteralTree lt) {
             var v = lt.getValue();
-            return Boolean.FALSE.equals(v) || Integer.valueOf(0).equals(v)
-                    || Long.valueOf(0L).equals(v) || "".equals(v);
+            return Boolean.FALSE.equals(v)
+                    || Integer.valueOf(0).equals(v)
+                    || Long.valueOf(0L).equals(v)
+                    || "".equals(v);
         }
         return AstTrees.isEmptyCollectionOrOptionalFactory(expr);
     }
@@ -356,8 +519,7 @@ final class CatchAstMatchers {
     }
 
     static boolean isConsolePrintCall(ExpressionTree expr) {
-        if (!(expr instanceof MethodInvocationTree mi)
-                || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
+        if (!(expr instanceof MethodInvocationTree mi) || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
             return false;
         }
         if (ms.getIdentifier().contentEquals("printStackTrace")) {
@@ -370,7 +532,7 @@ final class CatchAstMatchers {
                     if (inner.getExpression() instanceof IdentifierTree id) {
                         return id.getName().contentEquals("System")
                                 && (inner.getIdentifier().contentEquals("err")
-                                    || inner.getIdentifier().contentEquals("out"));
+                                        || inner.getIdentifier().contentEquals("out"));
                     }
                     cur = inner.getExpression();
                 }
@@ -476,11 +638,11 @@ final class CatchAstMatchers {
 
     private static boolean isPureUtilFactoryMethod(String simpleName, String methodName) {
         return switch (simpleName) {
-            case "Collections" -> PURE_COLLECTIONS_METHODS.contains(methodName)
-                    || methodName.startsWith("unmodifiable");
+            case "Collections" ->
+                PURE_COLLECTIONS_METHODS.contains(methodName) || methodName.startsWith("unmodifiable");
             case "List", "Set", "Map" -> PURE_COLLECTION_FACTORY_METHODS.contains(methodName);
             case "Optional", "OptionalInt", "OptionalLong", "OptionalDouble" ->
-                    PURE_OPTIONAL_METHODS.contains(methodName);
+                PURE_OPTIONAL_METHODS.contains(methodName);
             case "Objects" -> PURE_OBJECTS_METHODS.contains(methodName);
             default -> false;
         };
@@ -522,8 +684,7 @@ final class CatchAstMatchers {
         if (m.equals("notify") || m.equals("notifyall")) {
             return false;
         }
-        return startsWithAny(m, ERROR_REPORTING_METHOD_PREFIXES)
-                || containsAny(m, ERROR_REPORTING_METHOD_SUBSTRINGS);
+        return startsWithAny(m, ERROR_REPORTING_METHOD_PREFIXES) || containsAny(m, ERROR_REPORTING_METHOD_SUBSTRINGS);
     }
 
     static boolean isErrorReportingCollaborator(String name) {
@@ -560,7 +721,8 @@ final class CatchAstMatchers {
         }
         return switch (cur.getLeaf()) {
             case IdentifierTree id -> identMatcher.test(cur, id);
-            case MethodInvocationTree mi when mi.getArguments().isEmpty()
+            case MethodInvocationTree mi
+            when mi.getArguments().isEmpty()
                     && mi.getMethodSelect() instanceof MemberSelectTree ms
                     && ms.getIdentifier().contentEquals("getCause") ->
                 isExceptionRef(new TreePath(new TreePath(cur, ms), ms.getExpression()), identMatcher);
@@ -569,8 +731,9 @@ final class CatchAstMatchers {
     }
 
     static boolean argsReferenceIdent(
-            List<? extends ExpressionTree> args, TreePath callPath, BiPredicate<TreePath, IdentifierTree> identMatcher
-    ) {
+            List<? extends ExpressionTree> args,
+            TreePath callPath,
+            BiPredicate<TreePath, IdentifierTree> identMatcher) {
         for (var arg : args) {
             if (referencesIdent(new TreePath(callPath, arg), identMatcher)) {
                 return true;

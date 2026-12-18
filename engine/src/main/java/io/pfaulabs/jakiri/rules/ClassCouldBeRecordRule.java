@@ -34,15 +34,14 @@ public final class ClassCouldBeRecordRule {
                     "immutable data-carrier class `" + d.fqName() + "` can be replaced with a Java `record`",
                     d.pos(),
                     List.of(
-                            cs.instanceFields().size() + " final instance field(s), extends `java.lang.Object`, 0 subclasses across all modules and tests",
+                            cs.instanceFields().size()
+                                    + " final instance field(s), extends `java.lang.Object`, 0 subclasses across all modules and tests",
                             "Java " + entry.unit().effectiveLanguageLevel()
-                                    + " unit; all fields exposed as a data carrier with record-compatible constructor(s)"
-                    ),
+                                    + " unit; all fields exposed as a data carrier with record-compatible constructor(s)"),
                     "convert `" + d.name() + "` to `record " + d.name() + "(...)`" + getterNote,
                     "the class needs subclassing, lazy/cached mutable fields, or binary-compatible JavaBean getters — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         });
         return findings;
     }

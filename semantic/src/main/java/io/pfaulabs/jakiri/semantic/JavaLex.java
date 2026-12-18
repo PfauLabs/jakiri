@@ -177,8 +177,11 @@ public final class JavaLex {
 
     static boolean hasTodoKeyword(String text) {
         var upper = text.toUpperCase(Locale.ROOT);
-        return upper.contains("TODO") || upper.contains("FIXME") || upper.contains("XXX")
-                || upper.contains("NOT IMPLEMENTED") || upper.contains("NOT YET IMPLEMENTED")
+        return upper.contains("TODO")
+                || upper.contains("FIXME")
+                || upper.contains("XXX")
+                || upper.contains("NOT IMPLEMENTED")
+                || upper.contains("NOT YET IMPLEMENTED")
                 || upper.contains("PLACEHOLDER");
     }
 }

@@ -37,8 +37,7 @@ final class GradleModelParser {
             List<String> manifestClasses,
             List<String> projectDependencies,
             Map<String, List<Path>> artifacts,
-            List<Json.Obj> rawUnits
-    ) {}
+            List<Json.Obj> rawUnits) {}
 
     private record ParsedProjects(Map<String, RawProject> byPath, boolean cacheable) {}
 
@@ -69,8 +68,7 @@ final class GradleModelParser {
 
         units.sort(Comparator.comparing(UnitModel::unitId));
         var model = new BuildModel(
-                buildRoot, units, usedByExcluded, List.copyOf(mainClasses), List.copyOf(manifestClasses)
-        );
+                buildRoot, units, usedByExcluded, List.copyOf(mainClasses), List.copyOf(manifestClasses));
         return new LoadedModel(model, parsed.cacheable());
     }
 
@@ -108,7 +106,9 @@ final class GradleModelParser {
         }
         List<Path> files;
         try (var s = Files.list(modelDir)) {
-            files = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
+            files = s.filter(p -> p.getFileName().toString().endsWith(".json"))
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
             throw new ToolError("cannot read model directory " + modelDir + ": " + e.getMessage(), e);
         }
@@ -140,13 +140,13 @@ final class GradleModelParser {
     private static void validateModelHeader(Json.Obj obj, Path file) {
         var fmt = obj.intOr("formatVersion", -1);
         if (fmt != MODEL_FORMAT_VERSION) {
-            throw new ToolError("stale Gradle model format version " + fmt
-                    + " in " + file.getFileName() + " (expected " + MODEL_FORMAT_VERSION + ")");
+            throw new ToolError("stale Gradle model format version " + fmt + " in " + file.getFileName() + " (expected "
+                    + MODEL_FORMAT_VERSION + ")");
         }
         var ver = obj.string("jakiriVersion");
         if (ver != null && !ver.equals(Version.CURRENT)) {
-            throw new ToolError("stale Gradle model written by jakiri " + ver
-                    + " (current is " + Version.CURRENT + ")");
+            throw new ToolError(
+                    "stale Gradle model written by jakiri " + ver + " (current is " + Version.CURRENT + ")");
         }
     }
 
@@ -169,8 +169,15 @@ final class GradleModelParser {
                 rawUnits.add(uo);
             }
         }
-        return new RawProject(projectPath, buildDir, isLibrary, mainClasses, manifestClasses,
-                obj.stringList("projectDependencies"), artifacts, rawUnits);
+        return new RawProject(
+                projectPath,
+                buildDir,
+                isLibrary,
+                mainClasses,
+                manifestClasses,
+                obj.stringList("projectDependencies"),
+                artifacts,
+                rawUnits);
     }
 
     private static Set<String> computeExcludedProjects(Set<String> allProjects, Set<String> excludedPatterns) {
@@ -191,7 +198,9 @@ final class GradleModelParser {
         var projectDeps = new TreeMap<String, Set<String>>();
         for (var rp : projects.values()) {
             var deps = new TreeSet<String>();
-            rp.projectDependencies().stream().filter(d -> !d.equals(rp.projectPath())).forEach(deps::add);
+            rp.projectDependencies().stream()
+                    .filter(d -> !d.equals(rp.projectPath()))
+                    .forEach(deps::add);
             for (var uo : rp.rawUnits()) {
                 for (var depUnit : uo.stringList("dependencies")) {
                     var slash = depUnit.lastIndexOf('/');
@@ -233,8 +242,7 @@ final class GradleModelParser {
             Json.Obj uo,
             Map<String, RawProject> projects,
             Set<String> excluded,
-            Set<Path> analyzedBuildDirs
-    ) {
+            Set<Path> analyzedBuildDirs) {
         String ss;
         try {
             ss = uo.requireString("sourceSet");
@@ -252,7 +260,8 @@ final class GradleModelParser {
         }
         for (var s : uo.stringList("directClasspath")) {
             var p = Path.of(s).toAbsolutePath().normalize();
-            if (isUnderAny(p, analyzedBuildDirs) && p.toString().replace('\\', '/').contains("/classes/java/")) {
+            if (isUnderAny(p, analyzedBuildDirs)
+                    && p.toString().replace('\\', '/').contains("/classes/java/")) {
                 continue;
             }
             if (seenCp.add(p) && Files.exists(p)) {
@@ -290,8 +299,7 @@ final class GradleModelParser {
                 uo.string("sourceCompatibility"),
                 uo.string("targetCompatibility"),
                 uo.string("encoding"),
-                uo.stringList("compilerArgs")
-        );
+                uo.stringList("compilerArgs"));
     }
 
     /**
@@ -305,8 +313,7 @@ final class GradleModelParser {
             Set<String> excluded,
             Set<Path> seenCp,
             List<Path> cp,
-            Set<String> depSet
-    ) {
+            Set<String> depSet) {
         for (var pv : uo.array("projectVariants").items()) {
             if (!(pv instanceof Json.Obj pvo)) {
                 continue;

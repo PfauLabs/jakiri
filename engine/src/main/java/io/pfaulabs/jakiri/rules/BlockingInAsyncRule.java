@@ -50,13 +50,13 @@ public final class BlockingInAsyncRule {
                     "blocking call `" + bc.calleeFqName() + "` inside " + ctx + " context",
                     bc.pos(),
                     List.of(
-                            "`" + bc.calleeFqName() + "` blocks the calling thread inside a non-blocking " + ctx + " stage",
-                            "not offloaded to a blocking scheduler (`Schedulers.boundedElastic()` / `Schedulers.io()`) or virtual thread"
-                    ),
+                            "`" + bc.calleeFqName() + "` blocks the calling thread inside a non-blocking " + ctx
+                                    + " stage",
+                            "not offloaded to a blocking scheduler (`Schedulers.boundedElastic()` / `Schedulers.io()`) or virtual thread"),
                     "replace with a non-blocking API or offload onto a blocking scheduler / virtual-thread executor",
-                    "the enclosing pipeline is guaranteed to run on a dedicated blocking pool — suppress with `" + rule.suppression() + "`",
-                    null
-            ));
+                    "the enclosing pipeline is guaranteed to run on a dedicated blocking pool — suppress with `"
+                            + rule.suppression() + "`",
+                    null));
         }
 
         return findings;

@@ -41,8 +41,7 @@ final class JavacOptions {
             "org.openjdk.jcstress.infra.processors.",
             "org.junit.platform.configuration.processor.",
             "org.springframework.boot.configurationprocessor.",
-            "com.google.auto.service.processor."
-    );
+            "com.google.auto.service.processor.");
 
     private static final Set<String> FM_MUTATING_FLAGS = Set.of(
             "--patch-module",
@@ -60,8 +59,7 @@ final class JavacOptions {
             "-extdirs",
             "-d",
             "-s",
-            "-h"
-    );
+            "-h");
 
     private static final Object STDOUT_LOCK = new Object();
     private static int stdoutRedirectDepth = 0;
@@ -73,18 +71,16 @@ final class JavacOptions {
             boolean hasClasspath,
             boolean hasProcessorPath,
             boolean apFiltered,
-            boolean canPoolFileManager
-    ) {}
+            boolean canPoolFileManager) {}
 
-    record ClasspathTraits(
-            List<String> classpathJarNames,
-            boolean hasLombok,
-            int effectiveLanguageLevel
-    ) {}
+    record ClasspathTraits(List<String> classpathJarNames, boolean hasLombok, int effectiveLanguageLevel) {}
 
     private sealed interface ApScan permits ApScan.Ok, ApScan.Unreadable {
         record Ok(List<String> processors) implements ApScan {}
-        enum Unreadable implements ApScan { INSTANCE }
+
+        enum Unreadable implements ApScan {
+            INSTANCE
+        }
     }
 
     private record ApSelection(boolean hasProcessorPath, boolean apFiltered) {}
@@ -108,8 +104,7 @@ final class JavacOptions {
             List<Path> upstreamClassDirs,
             RunCaches runCaches,
             boolean forceFullAp,
-            List<String> notes
-    ) {
+            List<String> notes) {
         var opts = new ArrayList<String>();
         opts.add("-encoding");
         opts.add(unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding());
@@ -147,7 +142,8 @@ final class JavacOptions {
         if (unit.release() != null) {
             return unit.release();
         }
-        var raw = unit.targetCompatibility() != null && !unit.targetCompatibility().isBlank()
+        var raw = unit.targetCompatibility() != null
+                        && !unit.targetCompatibility().isBlank()
                 ? unit.targetCompatibility()
                 : unit.sourceCompatibility();
         return raw != null && !raw.isBlank() ? parseJavaVersion(raw) : null;
@@ -189,12 +185,18 @@ final class JavacOptions {
 
     static UnitFacts emptyUnitFacts(UnitModel unit, RunCaches runCaches) {
         var t = detectTraits(unit, runCaches);
-        return new UnitFacts(
-                unit.unitId(), unit.projectPath(), unit.sourceSet(), unit.isTest(), unit.isLibrary(),
-                unit.dependencies(), unit.externalArtifacts(), t.classpathJarNames(), t.hasLombok(), t.effectiveLanguageLevel(),
-                false, Set.of(), Set.of(), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
-        );
+        return UnitFacts.builder()
+                .unitId(unit.unitId())
+                .projectPath(unit.projectPath())
+                .sourceSet(unit.sourceSet())
+                .isTest(unit.isTest())
+                .isLibrary(unit.isLibrary())
+                .dependencies(unit.dependencies())
+                .externalArtifacts(unit.externalArtifacts())
+                .classpathJarNames(t.classpathJarNames())
+                .hasLombok(t.hasLombok())
+                .effectiveLanguageLevel(t.effectiveLanguageLevel())
+                .build();
     }
 
     private static @Nullable Integer appendReleaseOption(UnitModel unit, List<String> opts, List<String> notes) {
@@ -205,7 +207,8 @@ final class JavacOptions {
                 release = 8;
             } else if (release > HOST_JAVA_FEATURE) {
                 notes.add("unit " + unit.unitId() + " targets Java " + release
-                        + " but jakiri runs on Java " + HOST_JAVA_FEATURE + "; analyzing with --release " + HOST_JAVA_FEATURE);
+                        + " but jakiri runs on Java " + HOST_JAVA_FEATURE + "; analyzing with --release "
+                        + HOST_JAVA_FEATURE);
                 release = HOST_JAVA_FEATURE;
             }
             opts.add("--release");
@@ -232,8 +235,7 @@ final class JavacOptions {
             boolean unitHasModuleInfo,
             List<Path> upstreamClassDirs,
             RunCaches runCaches,
-            List<String> opts
-    ) {
+            List<String> opts) {
         var cp = new ArrayList<String>();
         if (unitHasModuleInfo) {
             for (var dir : upstreamClassDirs) {
@@ -256,11 +258,7 @@ final class JavacOptions {
     }
 
     private static ApSelection appendAnnotationProcessorOptions(
-            UnitModel unit,
-            RunCaches runCaches,
-            boolean forceFullAp,
-            List<String> opts
-    ) {
+            UnitModel unit, RunCaches runCaches, boolean forceFullAp, List<String> opts) {
         var existingApPaths = new ArrayList<Path>();
         var existingApStrings = new ArrayList<String>();
         var anyApDir = false;
@@ -290,7 +288,9 @@ final class JavacOptions {
             if (allProcessors == null || (forceFullAp && !allProcessors.isEmpty())) {
                 hasProcessorPath = true;
             } else if (!allProcessors.isEmpty()) {
-                var remaining = allProcessors.stream().filter(proc -> !isMetadataOnlyProcessor(proc)).toList();
+                var remaining = allProcessors.stream()
+                        .filter(proc -> !isMetadataOnlyProcessor(proc))
+                        .toList();
                 if (remaining.size() == allProcessors.size()) {
                     hasProcessorPath = true;
                 } else if (remaining.isEmpty()) {
@@ -352,8 +352,11 @@ final class JavacOptions {
 
     private static boolean hasExplicitProcessorArgs(List<String> compilerArgs) {
         for (var arg : compilerArgs) {
-            if (arg.equals("-processor") || arg.startsWith("-proc:") || arg.equals("-processorpath")
-                    || arg.equals("--processor-path") || arg.equals("--processor-module-path")) {
+            if (arg.equals("-processor")
+                    || arg.startsWith("-proc:")
+                    || arg.equals("-processorpath")
+                    || arg.equals("--processor-path")
+                    || arg.equals("--processor-module-path")) {
                 return true;
             }
         }
@@ -382,7 +385,8 @@ final class JavacOptions {
                 return new ApScan.Ok(List.of());
             }
             var processors = new ArrayList<String>();
-            try (var reader = new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8))) {
+            try (var reader =
+                    new BufferedReader(new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = reader.readLine()) != null) {
                     int hash = line.indexOf('#');
@@ -436,8 +440,7 @@ final class JavacOptions {
                 return true;
             }
             var meta = runCaches.stat(p);
-            if (meta.exists() && !meta.isDirectory()
-                    && runCaches.readApServices(p) instanceof ApScan.Ok ok) {
+            if (meta.exists() && !meta.isDirectory() && runCaches.readApServices(p) instanceof ApScan.Ok ok) {
                 for (var proc : ok.processors()) {
                     if (proc.startsWith("lombok.")) {
                         return true;

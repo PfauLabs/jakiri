@@ -5,6 +5,7 @@ package io.pfaulabs.jakiri.core;
  */
 public final class ToolError extends RuntimeException {
     private static final long serialVersionUID = 1L;
+
     public ToolError(String message) {
         super(message);
     }

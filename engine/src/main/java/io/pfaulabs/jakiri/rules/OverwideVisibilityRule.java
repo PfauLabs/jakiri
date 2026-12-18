@@ -107,8 +107,7 @@ public final class OverwideVisibilityRule {
             "lombok.extern.java.*",
             "lombok.extern.jbosslog.*",
             "lombok.extern.log4j.*",
-            "lombok.extern.slf4j.*"
-    ));
+            "lombok.extern.slf4j.*"));
 
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
@@ -141,8 +140,11 @@ public final class OverwideVisibilityRule {
             var scope = inspectSamePackageRefs(program, d, isType, ownerTop);
             if (scope != null) {
                 findings.add(buildFinding(
-                        rule, d, scope.allWithinTopLevel() ? Visibility.PRIVATE : Visibility.PACKAGE,
-                        scope.firstRef(), scope.refCount()));
+                        rule,
+                        d,
+                        scope.allWithinTopLevel() ? Visibility.PRIVATE : Visibility.PACKAGE,
+                        scope.firstRef(),
+                        scope.refCount()));
             }
         }
         return findings;
@@ -153,11 +155,7 @@ public final class OverwideVisibilityRule {
      * Returns {@code null} if there are zero external references or any cross-package reference.
      */
     private static @Nullable RefScope inspectSamePackageRefs(
-            Program program,
-            DeclFact d,
-            boolean isType,
-            @Nullable String ownerTop
-    ) {
+            Program program, DeclFact d, boolean isType, @Nullable String ownerTop) {
         Set<String> subtree = null;
         List<String> targetKeys;
         if (isType) {
@@ -181,7 +179,9 @@ public final class OverwideVisibilityRule {
         for (var k : targetKeys) {
             for (var r : program.refsByTarget.getOrDefault(k, List.of())) {
                 var from = r.fromDeclKey();
-                if (subtree != null ? (from != null && subtree.contains(from)) : d.key().equals(from)) {
+                if (subtree != null
+                        ? (from != null && subtree.contains(from))
+                        : d.key().equals(from)) {
                     continue;
                 }
                 var fe = program.filesByPath.get(r.pos().file());
@@ -204,8 +204,7 @@ public final class OverwideVisibilityRule {
     }
 
     private static Finding.Item buildFinding(
-            Rules.Rule rule, DeclFact d, Visibility targetVis, Pos firstRef, int refCount
-    ) {
+            Rules.Rule rule, DeclFact d, Visibility targetVis, Pos firstRef, int refCount) {
         var isPrivate = targetVis == Visibility.PRIVATE;
         var scopeLabel = isPrivate ? "its enclosing class" : "its own package `" + d.packageName() + "`";
         var targetDesc = isPrivate ? "`private`" : "package-private (remove `public`)";
@@ -217,14 +216,12 @@ public final class OverwideVisibilityRule {
                 d.pos(),
                 List.of(
                         "not part of a published API or JPMS exported package",
-                        "all " + refCount + " reference(s) stay inside " + scopeLabel
-                                + " (first at " + firstRef.location() + ")"
-                ),
+                        "all " + refCount + " reference(s) stay inside " + scopeLabel + " (first at "
+                                + firstRef.location() + ")"),
                 "narrow `" + d.name() + "` to " + targetDesc + ", and widen it again if another package needs it",
                 "external callers or reflection access `" + d.fqName() + "` across packages — suppress with `"
                         + rule.suppression() + "`",
-                new Finding.NarrowVisibility(d.declPos(), targetVis)
-        );
+                new Finding.NarrowVisibility(d.declPos(), targetVis));
     }
 
     private static boolean isSkippedDeclaration(Program program, DeclEntry entry, DeclFact d) {
@@ -261,9 +258,10 @@ public final class OverwideVisibilityRule {
                 || d.isNative()
                 || (d.kind() == DeclKind.METHOD && d.isAbstract())
                 || hasNonInertAnnotation(program, d)
-                || (owner != null && (owner.kind() == DeclKind.INTERFACE
-                        || owner.kind() == DeclKind.ANNOTATION
-                        || (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner))));
+                || (owner != null
+                        && (owner.kind() == DeclKind.INTERFACE
+                                || owner.kind() == DeclKind.ANNOTATION
+                                || (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner))));
     }
 
     private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
@@ -322,8 +320,7 @@ public final class OverwideVisibilityRule {
                 return true;
             }
         }
-        return !program.isInstantiated(typeDecl.fqName())
-                && hasExternalClassLiteralRef(program, typeDecl);
+        return !program.isInstantiated(typeDecl.fqName()) && hasExternalClassLiteralRef(program, typeDecl);
     }
 
     private static boolean hasExternalClassLiteralRef(Program program, DeclFact typeDecl) {
@@ -377,7 +374,7 @@ public final class OverwideVisibilityRule {
      * declaration, propagated to a fixed point through exposed {@code public}/{@code protected}
      * members and record components.
      */
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class CrossPackageExposure {
         private final Program program;
         private final Set<String> exposed = new LinkedHashSet<>();
@@ -411,12 +408,23 @@ public final class OverwideVisibilityRule {
                 var d = entry.decl();
                 var isType = Program.isTypeDecl(d.kind());
                 var usedCrossPkg = program.isExternalApi(entry)
-                        || (isType && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
-                        || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()))
-                        || (!isType && hasCrossPackageDecl(
-                                program, d.packageName(), program.overridesBySuperKey.getOrDefault(d.key(), Set.of())))
-                        || (isType && hasCrossPackageDecl(
-                                program, d.packageName(), program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())));
+                        || (isType
+                                && program.facts
+                                        .externalRefs()
+                                        .bytecodeCrossPackageTypes()
+                                        .contains(d.fqName()))
+                        || hasCrossPackageRef(
+                                program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()))
+                        || (!isType
+                                && hasCrossPackageDecl(
+                                        program,
+                                        d.packageName(),
+                                        program.overridesBySuperKey.getOrDefault(d.key(), Set.of())))
+                        || (isType
+                                && hasCrossPackageDecl(
+                                        program,
+                                        d.packageName(),
+                                        program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())));
                 if (!usedCrossPkg) continue;
                 if (isType) {
                     markExposed(d.fqName());

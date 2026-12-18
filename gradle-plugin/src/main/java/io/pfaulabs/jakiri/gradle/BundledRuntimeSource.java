@@ -54,7 +54,8 @@ public abstract class BundledRuntimeSource implements ValueSource<String, Bundle
             var existingFiles = libDir.listFiles();
             if (existingFiles != null) {
                 for (var existing : existingFiles) {
-                    if (existing.isFile() && existing.getName().endsWith(".jar")
+                    if (existing.isFile()
+                            && existing.getName().endsWith(".jar")
                             && !expectedJars.contains(existing.getName())) {
                         Files.deleteIfExists(existing.toPath());
                     }
@@ -68,7 +69,8 @@ public abstract class BundledRuntimeSource implements ValueSource<String, Bundle
         }
     }
 
-    private static boolean isReadyStampValid(File dir, File readyFile, String expectedStamp, Iterable<String> jarNames) {
+    private static boolean isReadyStampValid(
+            File dir, File readyFile, String expectedStamp, Iterable<String> jarNames) {
         if (!readyFile.isFile()
                 || !new File(dir, "jakiri-model.init.gradle").isFile()
                 || !new File(dir, "manifest.txt").isFile()) {
@@ -122,8 +124,7 @@ public abstract class BundledRuntimeSource implements ValueSource<String, Bundle
         try {
             Files.write(temp, bytes);
             try {
-                Files.move(temp, target.toPath(),
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
             }

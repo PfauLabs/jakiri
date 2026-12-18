@@ -40,13 +40,12 @@ public final class SingleImplAbstractionRule {
                     d.pos(),
                     List.of(
                             "sole implementation across all modules and tests: `" + soleImplFq + "`",
-                            "not part of a published API and not mocked in tests"
-                    ),
-                    "inline `" + d.name() + "` into `" + Program.simpleName(soleImplFq) + "` and depend on the concrete class directly",
+                            "not part of a published API and not mocked in tests"),
+                    "inline `" + d.name() + "` into `" + Program.simpleName(soleImplFq)
+                            + "` and depend on the concrete class directly",
                     "this seam exists for an external plugin, JDK dynamic proxy, or planned second implementation — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         }
         return findings;
     }
@@ -82,15 +81,20 @@ public final class SingleImplAbstractionRule {
         }
         var implEntry = program.declsByKey.get(soleImplFq);
         // Skip abstract/interface partial hierarchies, generated impls, or cross-module dependency-inversion ports
-        if (implEntry != null && (implEntry.decl().isAbstract()
-                || implEntry.decl().isGenerated()
-                || implEntry.decl().kind() == DeclKind.INTERFACE
-                || !implEntry.unit().projectPath().equals(entry.unit().projectPath()))) {
+        if (implEntry != null
+                && (implEntry.decl().isAbstract()
+                        || implEntry.decl().isGenerated()
+                        || implEntry.decl().kind() == DeclKind.INTERFACE
+                        || !implEntry.unit().projectPath().equals(entry.unit().projectPath()))) {
             return null;
         }
         // Skip non-Java sibling bytecode implementations (cannot inline into Kotlin/Groovy/Scala)
-        if (implEntry == null && program.facts.externalRefs().bytecodeImplementorsBySuperFq()
-                .getOrDefault(d.fqName(), Set.of()).contains(soleImplFq)) {
+        if (implEntry == null
+                && program.facts
+                        .externalRefs()
+                        .bytecodeImplementorsBySuperFq()
+                        .getOrDefault(d.fqName(), Set.of())
+                        .contains(soleImplFq)) {
             return null;
         }
         return soleImplFq;

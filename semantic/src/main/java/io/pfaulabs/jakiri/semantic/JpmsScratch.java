@@ -17,21 +17,18 @@ import org.jspecify.annotations.Nullable;
  * unit in a batch contains a {@code module-info.java}, cleaning it up on {@link #close()}.
  */
 record JpmsScratch(Path rootDir) implements AutoCloseable {
-    private static final Pattern DEFERRED_EXPORT_PAT =
-            Pattern.compile("\\b(?:exports|opens)\\s+([a-zA-Z0-9_.]+)");
+    private static final Pattern DEFERRED_EXPORT_PAT = Pattern.compile("\\b(?:exports|opens)\\s+([a-zA-Z0-9_.]+)");
     private static final Pattern DEFERRED_PROVIDES_PAT =
             Pattern.compile("\\bprovides\\s+([a-zA-Z0-9_.]+)\\s+with\\s+([^;]+);");
 
     static @Nullable JpmsScratch createIfNeeded(
-            List<UnitModel> units,
-            Overlay overlay,
-            @Nullable Map<String, List<SourceEntry>> baselineSources
-    ) {
+            List<UnitModel> units, Overlay overlay, @Nullable Map<String, List<SourceEntry>> baselineSources) {
         if (!UnitSourceLoader.hasAnyModuleInfo(units, overlay, baselineSources)) {
             return null;
         }
         try {
-            return new JpmsScratch(Files.createTempDirectory("jakiri-jpms-").toAbsolutePath().normalize());
+            return new JpmsScratch(
+                    Files.createTempDirectory("jakiri-jpms-").toAbsolutePath().normalize());
         } catch (IOException e) {
             throw new IllegalStateException("Cannot create JPMS scratch directory: " + e.getMessage(), e);
         }

@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.ToolError;
@@ -20,21 +21,56 @@ final class LibraryModelsTest {
     @Test
     void allBuiltinPresetsParseAndLoadDeterministically() {
         var models = Config.resolveModels(null, Configuration.EMPTY);
-        assertThat(models.activePackNames()).containsExactlyInAnyOrder(
-                "aws", "bukkit-paper", "clikt", "dagger-guice", "database", "feign", "firebase",
-                "gradle-android", "graphql", "grpc", "gson-moshi", "guava", "hibernate",
-                "http-clients", "jackson", "jakarta-ee", "jdk", "joda-time",
-                "junit-mockito", "koin", "kora", "kotest-mockk", "kotlin-coroutines",
-                "kotlin-serialization", "kotlin-stdlib", "ktor", "logging", "mapstruct",
-                "messaging-cache", "micronaut", "mybatis", "observability", "picocli", "quarkus",
-                "reactive", "resilience4j", "retrofit", "spring", "spring-data", "spring-web",
-                "static-analysis", "vaadin"
-        );
+        assertThat(models.activePackNames())
+                .containsExactlyInAnyOrder(
+                        "aws",
+                        "bukkit-paper",
+                        "clikt",
+                        "dagger-guice",
+                        "database",
+                        "feign",
+                        "firebase",
+                        "gradle-android",
+                        "graphql",
+                        "grpc",
+                        "gson-moshi",
+                        "guava",
+                        "hibernate",
+                        "http-clients",
+                        "jackson",
+                        "jakarta-ee",
+                        "jdk",
+                        "joda-time",
+                        "junit-mockito",
+                        "koin",
+                        "kora",
+                        "kotest-mockk",
+                        "kotlin-coroutines",
+                        "kotlin-serialization",
+                        "kotlin-stdlib",
+                        "ktor",
+                        "logging",
+                        "mapstruct",
+                        "messaging-cache",
+                        "micronaut",
+                        "mybatis",
+                        "observability",
+                        "picocli",
+                        "quarkus",
+                        "reactive",
+                        "resilience4j",
+                        "retrofit",
+                        "spring",
+                        "spring-data",
+                        "spring-web",
+                        "static-analysis",
+                        "vaadin");
         assertThat(models.reflection().payloadParamAnnotations())
                 .contains("feign.QueryMap", "io.koraframework.json.common.annotation.Json");
         assertThat(models.reflection().instantiatedSupertypes())
                 .contains("jakarta.validation.ConstraintValidator", "org.apache.kafka.common.serialization.Serializer");
-        assertThat(models.boilerplate().resourceTypes().matches("ch.qos.logback.classic.Logger")).isTrue();
+        assertThat(models.boilerplate().resourceTypes().matches("ch.qos.logback.classic.Logger"))
+                .isTrue();
         assertThat(models.boilerplate().beanAnnotations()).contains("io.koraframework.common.annotation.Component");
         assertThat(models.semanticModels().blockingCalls())
                 .contains("java.lang.Thread#sleep", "okhttp3.Call#execute", "reactor.core.publisher.Mono#block*");
@@ -64,21 +100,23 @@ final class LibraryModelsTest {
         var models = Config.resolveModels(null, Configuration.EMPTY);
 
         assertThat(models.hasReflectiveSerializer(
-                List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"))).isFalse();
-        assertThat(models.hasDiContainer(
-                List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar"))).isFalse();
+                        List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar")))
+                .isFalse();
+        assertThat(models.hasDiContainer(List.of("org.slf4j:slf4j-api:2.0.12"), List.of("slf4j-api-2.0.12.jar")))
+                .isFalse();
 
         assertThat(models.hasReflectiveSerializer(
-                List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), List.of())).isTrue();
+                        List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), List.of()))
+                .isTrue();
 
-        assertThat(models.hasReflectiveSerializer(
-                List.of("org.springframework.data:spring-data-jpa:3.3.0"), List.of())).isTrue();
+        assertThat(models.hasReflectiveSerializer(List.of("org.springframework.data:spring-data-jpa:3.3.0"), List.of()))
+                .isTrue();
 
-        assertThat(models.hasReflectiveSerializer(
-                List.of(), List.of("jackson-databind-2.17.1.jar"))).isTrue();
+        assertThat(models.hasReflectiveSerializer(List.of(), List.of("jackson-databind-2.17.1.jar")))
+                .isTrue();
 
-        assertThat(models.hasDiContainer(
-                List.of("com.google.dagger:dagger:2.51"), List.of())).isTrue();
+        assertThat(models.hasDiContainer(List.of("com.google.dagger:dagger:2.51"), List.of()))
+                .isTrue();
     }
 
     @Test
@@ -152,15 +190,18 @@ final class LibraryModelsTest {
         var model = TestModels.singleUnitModel(tempDir);
         var rules = Set.of("write-only-state", "overwide-visibility", "unwired-code", "blocking-in-async");
 
-        var report = Analyzer.analyze(model, cfg, rules, null, Map.of(), Set.of()).report();
+        var report =
+                Analyzer.analyze(model, cfg, rules, null, Map.of(), Set.of()).report();
         assertThat(report.findings())
                 .filteredOn(f -> f.rule().name().equals("write-only-state"))
                 .isEmpty();
         assertThat(report.findings())
-                .filteredOn(f -> f.rule().name().equals("overwide-visibility") && f.key().contains("MyCodec"))
+                .filteredOn(f ->
+                        f.rule().name().equals("overwide-visibility") && f.key().contains("MyCodec"))
                 .isEmpty();
         assertThat(report.findings())
-                .filteredOn(f -> f.rule().name().equals("unwired-code") && f.key().contains("MyPlugin"))
+                .filteredOn(
+                        f -> f.rule().name().equals("unwired-code") && f.key().contains("MyPlugin"))
                 .isEmpty();
         assertThat(report.findings())
                 .filteredOn(f -> f.rule().name().equals("blocking-in-async"))
@@ -236,17 +277,20 @@ final class LibraryModelsTest {
         var rules = Set.of("write-only-state");
 
         // meta_annotations = "all" (default): @CompanyQuery -> @feign.QueryMap exempts FilterDto.status
-        var allReport = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of()).report();
+        var allReport = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of())
+                .report();
         assertThat(allReport.findings()).isEmpty();
 
         // meta_annotations = "project": @CompanyQuery is declared in the project -> still exempts FilterDto.status
         var projectCfg = TomlParser.parse("meta_annotations = \"project\"\n", "jakiri.toml");
-        var projectReport = Analyzer.analyze(model, projectCfg, rules, null, Map.of(), Set.of()).report();
+        var projectReport = Analyzer.analyze(model, projectCfg, rules, null, Map.of(), Set.of())
+                .report();
         assertThat(projectReport.findings()).isEmpty();
 
         // meta_annotations = "off": @CompanyQuery is NOT expanded -> FilterDto.status is reported as write-only
         var offCfg = TomlParser.parse("meta_annotations = \"off\"\n", "jakiri.toml");
-        var offReport = Analyzer.analyze(model, offCfg, rules, null, Map.of(), Set.of()).report();
+        var offReport =
+                Analyzer.analyze(model, offCfg, rules, null, Map.of(), Set.of()).report();
         assertThat(offReport.findings())
                 .singleElement()
                 .satisfies(f -> assertThat(f.key()).isEqualTo("demo.FilterDto#status"));
@@ -304,12 +348,25 @@ final class LibraryModelsTest {
                 """);
 
         var unit = new UnitModel(
-                ":/main", ":", "main", false, false,
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
                 List.of(tempDir.resolve("src/main/java")),
-                List.of(), List.of(), List.of(), List.of(),
-                List.of(libClasses), List.of(), List.of(), List.of(),
-                21, "21", "21", "UTF-8", List.of()
-        );
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(libClasses),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(tempDir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
         var rules = Set.of("write-only-state");
 
@@ -319,7 +376,10 @@ final class LibraryModelsTest {
                 [models.reflection]
                 payload_param_annotations = ["ext.LibBase"]
                 """, "jakiri.toml");
-        assertThat(Analyzer.analyze(model, allCfg, rules, null, Map.of(), Set.of()).report().findings()).isEmpty();
+        assertThat(Analyzer.analyze(model, allCfg, rules, null, Map.of(), Set.of())
+                        .report()
+                        .findings())
+                .isEmpty();
 
         // In "project" mode, external @LibComposed -> @LibBase is NOT expanded
         var projCfg = TomlParser.parse("""
@@ -327,7 +387,9 @@ final class LibraryModelsTest {
                 [models.reflection]
                 payload_param_annotations = ["ext.LibBase"]
                 """, "jakiri.toml");
-        assertThat(Analyzer.analyze(model, projCfg, rules, null, Map.of(), Set.of()).report().findings())
+        assertThat(Analyzer.analyze(model, projCfg, rules, null, Map.of(), Set.of())
+                        .report()
+                        .findings())
                 .singleElement()
                 .satisfies(f -> assertThat(f.key()).isEqualTo("demo.Payload#token"));
     }
@@ -356,8 +418,7 @@ final class LibraryModelsTest {
                 }
 
                 @Deprecated
-                @Nullable
-                class TrulyDead {}
+                @Nullable class TrulyDead {}
 
                 class UnreferencedWithBind {
                     @CustomBind
@@ -385,7 +446,8 @@ final class LibraryModelsTest {
 
         // Without custom model: unknown @InternalEndpoint and @CustomBind are NOT blindly rooted,
         // and diagnostics tell the user/agent exact jakiri.toml model keys to add.
-        var defaultReport = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of()).report();
+        var defaultReport = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of())
+                .report();
         assertThat(defaultReport.findings())
                 .filteredOn(f -> f.key().equals("demo.CustomService"))
                 .singleElement()
@@ -410,7 +472,8 @@ final class LibraryModelsTest {
                 entry_annotations = ["demo.InternalEndpoint"]
                 binding_annotations = ["demo.CustomBind"]
                 """, "jakiri.toml");
-        var configuredReport = Analyzer.analyze(model, configured, rules, null, Map.of(), Set.of()).report();
+        var configuredReport = Analyzer.analyze(model, configured, rules, null, Map.of(), Set.of())
+                .report();
         assertThat(configuredReport.findings())
                 .extracting(f -> f.rule().name() + ":" + f.key())
                 .contains("unwired-code:demo.TrulyDead", "unwired-code:demo.UnreferencedWithBind")
@@ -477,10 +540,12 @@ final class LibraryModelsTest {
                 """);
 
         var model = TestModels.singleUnitModel(tempDir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
+                .report();
         assertThat(report.findings())
                 .extracting(f -> f.key())
-                .doesNotContain("demo.UserClient#fetchFallback(java.lang.Exception)",
+                .doesNotContain(
+                        "demo.UserClient#fetchFallback(java.lang.Exception)",
                         "demo.UserClient#groupsFallback(java.lang.Exception)")
                 .contains("demo.UserClient#deadTimedHelper()");
         assertThat(report.findings())
@@ -536,7 +601,8 @@ final class LibraryModelsTest {
                 """);
 
         var model = TestModels.singleUnitModel(tempDir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
+                .report();
         assertThat(report.findings())
                 .extracting(f -> f.key())
                 .doesNotContain("demo.DemoPlugin", "demo.JoinListener#onJoin()", "demo.JoinListener#greet()");

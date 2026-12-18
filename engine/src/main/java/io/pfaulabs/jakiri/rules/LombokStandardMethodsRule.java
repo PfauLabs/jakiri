@@ -27,7 +27,8 @@ public final class LombokStandardMethodsRule {
                     || BoilerplateRulesSupport.tier(program, entry, cs) != BoilerplateTier.NONE) {
                 return;
             }
-            var needEqHash = cs.hasBoilerplateEquals() && cs.hasBoilerplateHashCode() && !cs.hasAnyLombok(EQ_HASH_ANNOS);
+            var needEqHash =
+                    cs.hasBoilerplateEquals() && cs.hasBoilerplateHashCode() && !cs.hasAnyLombok(EQ_HASH_ANNOS);
             var needToString = cs.hasBoilerplateToString() && !cs.hasAnyLombok(TO_STRING_ANNOS);
             if (!needEqHash && !needToString) return;
 
@@ -35,9 +36,10 @@ public final class LombokStandardMethodsRule {
             var annotations = new ArrayList<String>(2);
             if (needEqHash) {
                 methods.add("`equals`/`hashCode`");
-                annotations.add(cs.extendsObject()
-                        ? "`@EqualsAndHashCode`"
-                        : "`@EqualsAndHashCode(callSuper = true)` (or `false`)");
+                annotations.add(
+                        cs.extendsObject()
+                                ? "`@EqualsAndHashCode`"
+                                : "`@EqualsAndHashCode(callSuper = true)` (or `false`)");
             }
             if (needToString) {
                 methods.add("`toString`");
@@ -53,14 +55,12 @@ public final class LombokStandardMethodsRule {
                     pos != null ? pos : d.pos(),
                     List.of(
                             "standard field-by-field " + String.join(" and ", methods) + " implementation",
-                            "Lombok is present on this unit's annotation processor path"
-                    ),
+                            "Lombok is present on this unit's annotation processor path"),
                     "annotate `" + d.name() + "` with " + String.join(" and ", annotations)
                             + " and delete the hand-written boilerplate method(s)",
                     "exact `toString` format or custom equality semantics are depended on by callers or tests — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         });
         return findings;
     }

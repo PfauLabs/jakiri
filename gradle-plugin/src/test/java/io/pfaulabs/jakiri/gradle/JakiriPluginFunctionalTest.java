@@ -1,6 +1,6 @@
 package io.pfaulabs.jakiri.gradle;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,15 +14,12 @@ import org.junit.jupiter.api.io.TempDir;
 
 final class JakiriPluginFunctionalTest {
     private static final String[] CHECK_ARGS = {
-            "jakiriCheck",
-            "--offline",
-            "--configuration-cache",
-            "-Dorg.gradle.isolated-projects=true",
-            "--stacktrace"
+        "jakiriCheck", "--offline", "--configuration-cache", "-Dorg.gradle.isolated-projects=true", "--stacktrace"
     };
 
     @Test
-    void jakiriCheckAndFixWorkOfflineWithConfigurationCacheAndIsolatedProjects(@TempDir Path projectDir) throws IOException {
+    void jakiriCheckAndFixWorkOfflineWithConfigurationCacheAndIsolatedProjects(@TempDir Path projectDir)
+            throws IOException {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), """
                 plugins {
                     id("io.pfaulabs.jakiri")
@@ -55,9 +52,9 @@ final class JakiriPluginFunctionalTest {
         var failed = runner(projectDir, CHECK_ARGS).buildAndFail();
         assertThat(failed.getOutput()).contains("error[unwired-code]", "neverCalled");
 
-        var fixed = runner(projectDir,
-                "jakiriFix", "--allow-dirty", "--offline", "--configuration-cache", "--stacktrace"
-        ).build();
+        var fixed = runner(
+                        projectDir, "jakiriFix", "--allow-dirty", "--offline", "--configuration-cache", "--stacktrace")
+                .build();
         assertThat(taskOutcome(fixed, ":jakiriFix")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(fixed.getOutput()).contains("jakiri: fixed 1 finding");
 
@@ -131,16 +128,22 @@ final class JakiriPluginFunctionalTest {
         assertThat(failed.getOutput()).contains("warning[class-could-be-record]", "sample.Main.Point");
 
         // Overriding with --ignore-profile=slop,lombok,architecture,experimental passes cleanly
-        var passed = runner(projectDir,
-                "jakiriCheck", "--ignore-profile=slop,lombok,architecture,experimental",
-                "--offline", "--configuration-cache", "-Dorg.gradle.isolated-projects=true", "--stacktrace"
-        ).build();
+        var passed = runner(
+                        projectDir,
+                        "jakiriCheck",
+                        "--ignore-profile=slop,lombok,architecture,experimental",
+                        "--offline",
+                        "--configuration-cache",
+                        "-Dorg.gradle.isolated-projects=true",
+                        "--stacktrace")
+                .build();
         assertThat(taskOutcome(passed, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(passed.getOutput()).contains("jakiri: no findings");
     }
 
     @Test
-    void modelsFilesDisableModelsAndMetaAnnotationsWorkWithIsolatedProjects(@TempDir Path projectDir) throws IOException {
+    void modelsFilesDisableModelsAndMetaAnnotationsWorkWithIsolatedProjects(@TempDir Path projectDir)
+            throws IOException {
         Files.writeString(projectDir.resolve("custom-models.toml"), """
                 [reflection]
                 payload_param_annotations = ["sample.InternalQuery"]
@@ -202,8 +205,8 @@ final class JakiriPluginFunctionalTest {
     }
 
     @Test
-    void emptyTestSourceSetAndExcludedBrokenModuleWorkWithConfigurationCacheAndIsolatedProjects(@TempDir Path projectDir)
-            throws IOException {
+    void emptyTestSourceSetAndExcludedBrokenModuleWorkWithConfigurationCacheAndIsolatedProjects(
+            @TempDir Path projectDir) throws IOException {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), """
                 plugins {
                     id("io.pfaulabs.jakiri")
@@ -282,8 +285,7 @@ final class JakiriPluginFunctionalTest {
 
     @Test
     void taskProducedCompileClasspathFilesBuiltBeforeJakiriCheckWithConfigurationCacheAndIsolatedProjects(
-            @TempDir Path projectDir
-    ) throws IOException {
+            @TempDir Path projectDir) throws IOException {
         Files.writeString(projectDir.resolve("settings.gradle.kts"), """
                 plugins {
                     id("io.pfaulabs.jakiri")

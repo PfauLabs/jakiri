@@ -6,6 +6,7 @@ plugins {
     java
     id("net.ltgt.errorprone")
     id("net.ltgt.nullaway")
+    id("com.diffplug.spotless")
 }
 
 group = providers.gradleProperty("group").get()
@@ -29,6 +30,18 @@ dependencies {
 nullaway {
     annotatedPackages.add("io.pfaulabs.jakiri")
     jspecifyMode.set(true)
+}
+
+spotless {
+    java {
+        target("src/**/*.java")
+        palantirJavaFormat().style("PALANTIR").formatJavadoc(false)
+        removeUnusedImports()
+        forbidWildcardImports()
+        formatAnnotations()
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -66,6 +79,11 @@ tasks.withType<JavaCompile>().configureEach {
             "NarrowingCompoundAssignment",
             "InconsistentOverloads",
             "CatchAndPrintStackTrace",
+            "WildcardImport",
+            "MultipleTopLevelClasses",
+            "UnnecessaryParentheses",
+            "FieldCanBeFinal",
+            "ClassInitializationDeadlock",
         )
         nullaway {
             error()

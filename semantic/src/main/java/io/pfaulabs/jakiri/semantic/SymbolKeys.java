@@ -52,8 +52,7 @@ final class SymbolKeys {
             "javax.annotation.processing.Generated",
             "javax.annotation.Generated",
             "jakarta.annotation.Generated",
-            "lombok.Generated"
-    );
+            "lombok.Generated");
 
     private static final String NULL_SYMBOL_KEY = "\0";
 
@@ -100,7 +99,8 @@ final class SymbolKeys {
 
     private @Nullable String computeSymbolKey(Element el) {
         return switch (el.getKind()) {
-            case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE -> ((TypeElement) el).getQualifiedName().toString();
+            case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE ->
+                ((TypeElement) el).getQualifiedName().toString();
             case METHOD, CONSTRUCTOR -> formatExecutableKey((ExecutableElement) el);
             case FIELD, ENUM_CONSTANT, RECORD_COMPONENT -> enclosingTypeFq(el) + "#" + el.getSimpleName();
             default -> null;
@@ -108,7 +108,10 @@ final class SymbolKeys {
     }
 
     private String formatExecutableKey(ExecutableElement ee) {
-        var sb = new StringBuilder(enclosingTypeFq(ee)).append('#').append(ee.getSimpleName()).append('(');
+        var sb = new StringBuilder(enclosingTypeFq(ee))
+                .append('#')
+                .append(ee.getSimpleName())
+                .append('(');
         var params = ee.getParameters();
         for (var i = 0; i < params.size(); i++) {
             if (i > 0) sb.append(',');
@@ -137,8 +140,10 @@ final class SymbolKeys {
             case DOUBLE -> "double";
             case VOID -> "void";
             case ARRAY -> erasedTypeName(((ArrayType) erased).getComponentType()) + "[]";
-            case DECLARED -> ((DeclaredType) erased).asElement() instanceof TypeElement te
-                    ? te.getQualifiedName().toString() : erased.toString();
+            case DECLARED ->
+                ((DeclaredType) erased).asElement() instanceof TypeElement te
+                        ? te.getQualifiedName().toString()
+                        : erased.toString();
             default -> erased.toString();
         };
         erasedTypeCache.put(mirror, result);
@@ -231,7 +236,8 @@ final class SymbolKeys {
             }
             for (var member : ste.getEnclosedElements()) {
                 if (member instanceof ExecutableElement superMethod && member.getKind() == ElementKind.METHOD) {
-                    byName.computeIfAbsent(superMethod.getSimpleName(), k -> new ArrayList<>()).add(superMethod);
+                    byName.computeIfAbsent(superMethod.getSimpleName(), k -> new ArrayList<>())
+                            .add(superMethod);
                 }
             }
             queue.addAll(types.directSupertypes(superType));
@@ -295,17 +301,15 @@ final class SymbolKeys {
                 }
             }
         }
-        var rawText = mirror instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty()
-                ? mirror.toString()
-                : fq;
+        var rawText =
+                mirror instanceof DeclaredType dt && !dt.getTypeArguments().isEmpty() ? mirror.toString() : fq;
         return new TypeFact(
                 fq,
                 rawText,
                 isNullable,
                 nullablePos,
                 fq.equals("java.util.Optional"),
-                mirror != null && mirror.getKind().isPrimitive()
-        );
+                mirror != null && mirror.getKind().isPrimitive());
     }
 
     private static boolean hasNullableOnArrayComponent(ArrayType at) {
@@ -338,10 +342,13 @@ final class SymbolKeys {
         return result;
     }
 
-    private @Nullable TypeElement resolveAnnotationType(AnnotationTree at, TreePath modsPath, Element el, String simple) {
+    private @Nullable TypeElement resolveAnnotationType(
+            AnnotationTree at, TreePath modsPath, Element el, String simple) {
         var tm = trees.getTypeMirror(new TreePath(modsPath, at));
-        if (tm != null && tm.getKind() == TypeKind.DECLARED
-                && tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+        if (tm != null
+                && tm.getKind() == TypeKind.DECLARED
+                && tm instanceof DeclaredType dt
+                && dt.asElement() instanceof TypeElement te) {
             return te;
         }
         var rawName = at.getAnnotationType().toString();
@@ -374,12 +381,7 @@ final class SymbolKeys {
         return result;
     }
 
-    private static void collectMetaAnnotations(
-            TypeElement current,
-            Set<String> visited,
-            Set<String> found,
-            int depth
-    ) {
+    private static void collectMetaAnnotations(TypeElement current, Set<String> visited, Set<String> found, int depth) {
         if (depth >= 6) {
             return;
         }
@@ -446,7 +448,8 @@ final class SymbolKeys {
     private static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
         if (mirror == null) return false;
         for (var am : mirror.getAnnotationMirrors()) {
-            if (NULLABLE_SIMPLE_NAMES.contains(am.getAnnotationType().asElement().getSimpleName().toString())) {
+            if (NULLABLE_SIMPLE_NAMES.contains(
+                    am.getAnnotationType().asElement().getSimpleName().toString())) {
                 return true;
             }
         }

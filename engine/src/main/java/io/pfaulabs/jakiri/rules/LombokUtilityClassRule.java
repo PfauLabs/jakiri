@@ -25,7 +25,8 @@ public final class LombokUtilityClassRule {
                     : "hand-written private no-arg constructor preventing instantiation";
             var fixText = cs.constructors().isEmpty()
                     ? "annotate `" + d.name() + "` with `@lombok.experimental.UtilityClass`"
-                    : "annotate `" + d.name() + "` with `@lombok.experimental.UtilityClass` and remove the hand-written private constructor";
+                    : "annotate `" + d.name()
+                            + "` with `@lombok.experimental.UtilityClass` and remove the hand-written private constructor";
 
             findings.add(new Finding.Item(
                     rule,
@@ -35,13 +36,11 @@ public final class LombokUtilityClassRule {
                     List.of(
                             cs.staticFieldCount() + " static field(s), " + cs.staticMethodCount()
                                     + " static method(s), 0 instance members, 0 subclasses",
-                            ctorEvidence
-                    ),
+                            ctorEvidence),
                     fixText,
                     "the class needs custom instantiation, reflection, or avoids experimental Lombok annotations — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         });
         return findings;
     }

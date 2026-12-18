@@ -71,8 +71,7 @@ public abstract class JakiriExtension {
                 getModelsFiles().getOrElse(List.of()),
                 getMetaAnnotations().getOrNull(),
                 java.util.Map.of(),
-                java.util.Map.of()
-        );
+                java.util.Map.of());
         return cfg.isEmpty() ? null : cfg;
     }
 }

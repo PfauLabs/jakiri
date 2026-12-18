@@ -24,9 +24,11 @@ public final class LombokDataClassRule {
             var d = entry.decl();
             var ann = tier == BoilerplateTier.VALUE ? "@Value" : "@Data";
             var styleNote = BoilerplateRulesSupport.accessorStyleNote(cs.accessors());
-            var superNote = cs.extendsObject() ? "" : " (and add `@EqualsAndHashCode(callSuper = true)` or `false` as appropriate)";
-            var desc = (tier == BoilerplateTier.VALUE ? "immutable" : "mutable")
-                    + " data-carrier class `" + d.fqName() + "` can use Lombok `" + ann + "`";
+            var superNote = cs.extendsObject()
+                    ? ""
+                    : " (and add `@EqualsAndHashCode(callSuper = true)` or `false` as appropriate)";
+            var desc = (tier == BoilerplateTier.VALUE ? "immutable" : "mutable") + " data-carrier class `" + d.fqName()
+                    + "` can use Lombok `" + ann + "`";
 
             findings.add(new Finding.Item(
                     rule,
@@ -36,14 +38,12 @@ public final class LombokDataClassRule {
                     List.of(
                             cs.instanceFields().size() + " instance field(s) covered by "
                                     + cs.accessors().size() + " hand-written trivial accessor(s)",
-                            "Lombok is present on this unit's annotation processor path"
-                    ),
+                            "Lombok is present on this unit's annotation processor path"),
                     "annotate `" + d.name() + "` with `" + ann + "`" + styleNote + superNote
                             + " and remove the boilerplate accessors/constructors/Object methods",
                     "the class requires custom equality, lazy mutation, or JPA/ORM proxy semantics — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         });
         return findings;
     }

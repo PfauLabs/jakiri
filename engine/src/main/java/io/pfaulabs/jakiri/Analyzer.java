@@ -6,7 +6,33 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
-import io.pfaulabs.jakiri.rules.*;
+import io.pfaulabs.jakiri.rules.BlockingInAsyncRule;
+import io.pfaulabs.jakiri.rules.ClassCouldBeRecordRule;
+import io.pfaulabs.jakiri.rules.ExceptionCauseErasureRule;
+import io.pfaulabs.jakiri.rules.FakeImplementationRule;
+import io.pfaulabs.jakiri.rules.InertConfigFieldRule;
+import io.pfaulabs.jakiri.rules.LombokAccessorRule;
+import io.pfaulabs.jakiri.rules.LombokBuilderRule;
+import io.pfaulabs.jakiri.rules.LombokConstructorRule;
+import io.pfaulabs.jakiri.rules.LombokDataClassRule;
+import io.pfaulabs.jakiri.rules.LombokLoggerRule;
+import io.pfaulabs.jakiri.rules.LombokStandardMethodsRule;
+import io.pfaulabs.jakiri.rules.LombokUtilityClassRule;
+import io.pfaulabs.jakiri.rules.LongFileRule;
+import io.pfaulabs.jakiri.rules.OverwideContractRule;
+import io.pfaulabs.jakiri.rules.OverwideVisibilityRule;
+import io.pfaulabs.jakiri.rules.PackageCycleRule;
+import io.pfaulabs.jakiri.rules.PassThroughLayerRule;
+import io.pfaulabs.jakiri.rules.PassThroughRule;
+import io.pfaulabs.jakiri.rules.SemanticCloneRule;
+import io.pfaulabs.jakiri.rules.SilentExceptionRule;
+import io.pfaulabs.jakiri.rules.SingleImplAbstractionRule;
+import io.pfaulabs.jakiri.rules.StringlyMatchedExceptionRule;
+import io.pfaulabs.jakiri.rules.TimeInTestRule;
+import io.pfaulabs.jakiri.rules.UnusedContractMemberRule;
+import io.pfaulabs.jakiri.rules.UnwiredCodeRule;
+import io.pfaulabs.jakiri.rules.WideDirectoryRule;
+import io.pfaulabs.jakiri.rules.WriteOnlyStateRule;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
@@ -78,8 +104,7 @@ final class Analyzer {
             Set<String> selectedRules,
             @Nullable Set<String> baselineFingerprints,
             Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles
-    ) {
+            Set<Path> deletedFiles) {
         var models = Config.resolveModels(model.rootDir(), config);
         var extractStart = System.nanoTime();
         var facts = JavacExtractor.extract(model, fileOverrides, deletedFiles, models.semanticModels());
@@ -93,8 +118,7 @@ final class Analyzer {
             LibraryModels models,
             Configuration config,
             Set<String> selectedRules,
-            @Nullable Set<String> baselineFingerprints
-    ) {
+            @Nullable Set<String> baselineFingerprints) {
         var analyzeStart = System.nanoTime();
         var program = Program.build(facts, models);
         var raw = new ArrayList<Finding.Item>();
@@ -124,8 +148,7 @@ final class Analyzer {
             }
         }
 
-        active.sort(Comparator
-                .comparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
+        active.sort(Comparator.comparing(Finding.Item::pos, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(f -> f.rule().name())
                 .thenComparing(Finding.Item::key)
                 .thenComparing(Finding.Item::message));
@@ -136,9 +159,10 @@ final class Analyzer {
         }
 
         return new AnalysisResult(
-                program, new Finding.Report(active, notes, sup.suppressedCount(), baselined),
-                0, (System.nanoTime() - analyzeStart) / 1_000_000L
-        );
+                program,
+                new Finding.Report(active, notes, sup.suppressedCount(), baselined),
+                0,
+                (System.nanoTime() - analyzeStart) / 1_000_000L);
     }
 
     private static List<Finding.Item> runRule(Rules.Rule rule, Program program) {

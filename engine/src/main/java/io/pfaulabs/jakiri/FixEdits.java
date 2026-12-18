@@ -70,11 +70,7 @@ final class FixEdits {
         }
     }
 
-    record DraftResult(
-            Map<Path, String> overrides,
-            Set<Path> deletedFiles,
-            Map<Path, SourceFile> touchedOriginals
-    ) {}
+    record DraftResult(Map<Path, String> overrides, Set<Path> deletedFiles, Map<Path, SourceFile> touchedOriginals) {}
 
     private static int lineStart(String text, int pos) {
         return text.lastIndexOf('\n', pos - 1) + 1;
@@ -194,12 +190,7 @@ final class FixEdits {
     }
 
     private static Span buildVisibilityReplacement(
-            String relPath,
-            String lfText,
-            int kwStart,
-            int end,
-            Visibility targetVisibility
-    ) {
+            String relPath, String lfText, int kwStart, int end, Visibility targetVisibility) {
         var afterWord = kwStart + "public".length();
         if (targetVisibility == Visibility.PRIVATE) {
             return new Span(relPath, kwStart, afterWord, "private");
@@ -283,9 +274,7 @@ final class FixEdits {
     }
 
     private static boolean isPreservedBlockComment(String text, int blockStart, int prevEnd) {
-        return text.substring(blockStart, prevEnd)
-                .toLowerCase(Locale.ROOT)
-                .contains("jakiri-ignore-file");
+        return text.substring(blockStart, prevEnd).toLowerCase(Locale.ROOT).contains("jakiri-ignore-file");
     }
 
     static DraftResult applyEdits(SourceCache sourceCache, List<Span> spans) throws IOException {
@@ -313,10 +302,7 @@ final class FixEdits {
                 sb.append(orig, cursor, st);
                 if (s.isDelete() && en > st && isWholeLineDeletion(orig, st, en)) {
                     seams.add(new DeletionSeam(
-                            sb.length(),
-                            lineBeforeEndsWithOpenBrace(orig, st),
-                            lineAtStartsWithCloseBrace(orig, en)
-                    ));
+                            sb.length(), lineBeforeEndsWithOpenBrace(orig, st), lineAtStartsWithCloseBrace(orig, en)));
                 }
                 sb.append(s.replacement());
                 cursor = en;
@@ -345,9 +331,7 @@ final class FixEdits {
             }
             var prev = out.getLast();
             if (s.start() <= prev.end() && prev.isDelete() && s.isDelete()) {
-                out.set(out.size() - 1, new Span(
-                        prev.relPath(), prev.start(), Math.max(prev.end(), s.end()), ""
-                ));
+                out.set(out.size() - 1, new Span(prev.relPath(), prev.start(), Math.max(prev.end(), s.end()), ""));
             } else if (s.start() >= prev.end()) {
                 out.add(s);
             }
@@ -356,8 +340,7 @@ final class FixEdits {
     }
 
     private static boolean isWholeLineDeletion(String text, int start, int end) {
-        return (start == 0 || text.charAt(start - 1) == '\n')
-                && (end == text.length() || text.charAt(end - 1) == '\n');
+        return (start == 0 || text.charAt(start - 1) == '\n') && (end == text.length() || text.charAt(end - 1) == '\n');
     }
 
     private static boolean lineBeforeEndsWithOpenBrace(CharSequence text, int pos) {

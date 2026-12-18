@@ -1,7 +1,8 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.lombokJar;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.api.Fixing;
@@ -28,8 +29,7 @@ final class RecordAndLombokRulesTest {
             "lombok-constructor",
             "lombok-accessor",
             "lombok-standard-methods",
-            "lombok-builder"
-    );
+            "lombok-builder");
 
     private static final String HTTP_REQUEST_SOURCE = """
             package demo;
@@ -58,8 +58,8 @@ final class RecordAndLombokRulesTest {
             boolean isLibrary,
             boolean withLombok,
             int release,
-            Set<String> rules
-    ) throws IOException {
+            Set<String> rules)
+            throws IOException {
         var jars = withLombok ? List.of(lombokJar()) : List.<Path>of();
         return TestModels.analyzeSingleProject(dir, mainFiles, Map.of(), isLibrary, jars, jars, release, rules);
     }
@@ -67,9 +67,12 @@ final class RecordAndLombokRulesTest {
     @Nested
     class ClassCouldBeRecordTests {
         @Test
-        void flagsImmutableDataCarriersIncludingCompactCtorValidationAndBeanGettersInApp(@TempDir Path dir) throws IOException {
-            var report = analyze(dir, Map.of(
-                    "demo/Point.java", """
+        void flagsImmutableDataCarriersIncludingCompactCtorValidationAndBeanGettersInApp(@TempDir Path dir)
+                throws IOException {
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            "demo/Point.java", """
                             package demo;
                             import java.util.List;
                             import java.util.Objects;
@@ -88,7 +91,7 @@ final class RecordAndLombokRulesTest {
                                 public List<String> getTags() { return tags; }
                             }
                             """,
-                    "demo/Pair.java", """
+                            "demo/Pair.java", """
                             package demo;
                             public final class Pair {
                                 public final String left;
@@ -99,7 +102,7 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             import java.util.List;
                             public class App {
@@ -110,8 +113,11 @@ final class RecordAndLombokRulesTest {
                                     System.out.println(p.getX() + p.getTags().size() + p2.getX() + pair.left + pair.right);
                                 }
                             }
-                            """
-            ), false, false, 21, Set.of("class-could-be-record"));
+                            """),
+                    false,
+                    false,
+                    21,
+                    Set.of("class-could-be-record"));
 
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
@@ -119,11 +125,17 @@ final class RecordAndLombokRulesTest {
         }
 
         @Test
-        void staysSilentOnSubclassesMutableEncapsulatedFrameworkAndPublicBeanLibrary(@TempDir Path dir) throws IOException {
-            var report = analyze(dir, Map.of(
-                    "jakarta/persistence/Entity.java", "package jakarta.persistence; public @interface Entity {}",
-                    "org/springframework/stereotype/Service.java", "package org.springframework.stereotype; public @interface Service {}",
-                    "demo/Base.java", """
+        void staysSilentOnSubclassesMutableEncapsulatedFrameworkAndPublicBeanLibrary(@TempDir Path dir)
+                throws IOException {
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            "jakarta/persistence/Entity.java",
+                            "package jakarta.persistence; public @interface Entity {}",
+                            "org/springframework/stereotype/Service.java",
+                            "package org.springframework.stereotype; public @interface Service {}",
+                            "demo/Base.java",
+                            """
                             package demo;
                             public class Base {
                                 private final int x;
@@ -131,13 +143,15 @@ final class RecordAndLombokRulesTest {
                                 public int x() { return x; }
                             }
                             """,
-                    "demo/Sub.java", """
+                            "demo/Sub.java",
+                            """
                             package demo;
                             public class Sub extends Base {
                                 public Sub(int x) { super(x); }
                             }
                             """,
-                    "demo/Mutable.java", """
+                            "demo/Mutable.java",
+                            """
                             package demo;
                             public class Mutable {
                                 private int x;
@@ -145,7 +159,8 @@ final class RecordAndLombokRulesTest {
                                 public int getX() { return x; }
                             }
                             """,
-                    "demo/ConstantPool.java", """
+                            "demo/ConstantPool.java",
+                            """
                             package demo;
                             public final class ConstantPool {
                                 private final byte[] tags;
@@ -157,7 +172,8 @@ final class RecordAndLombokRulesTest {
                                 public int size() { return tags.length + offsets.length; }
                             }
                             """,
-                    "demo/UserEntity.java", """
+                            "demo/UserEntity.java",
+                            """
                             package demo;
                             import jakarta.persistence.Entity;
                             @Entity
@@ -167,7 +183,8 @@ final class RecordAndLombokRulesTest {
                                 public long getId() { return id; }
                             }
                             """,
-                    "demo/OrderService.java", """
+                            "demo/OrderService.java",
+                            """
                             package demo;
                             import org.springframework.stereotype.Service;
                             @Service
@@ -177,7 +194,8 @@ final class RecordAndLombokRulesTest {
                                 public String getName() { return name; }
                             }
                             """,
-                    "demo/PublicBeanApi.java", """
+                            "demo/PublicBeanApi.java",
+                            """
                             package demo;
                             public final class PublicBeanApi {
                                 private final int x;
@@ -185,41 +203,48 @@ final class RecordAndLombokRulesTest {
                                 public int getX() { return x; }
                             }
                             """,
-                    "demo/PublicFluentApi.java", """
+                            "demo/PublicFluentApi.java",
+                            """
                             package demo;
                             public final class PublicFluentApi {
                                 private final int x;
                                 public PublicFluentApi(int x) { this.x = x; }
                                 public int x() { return x; }
                             }
-                            """
-            ), true, false, 21, Set.of("class-could-be-record"));
+                            """),
+                    true,
+                    false,
+                    21,
+                    Set.of("class-could-be-record"));
 
             // Only PublicFluentApi should be flagged in a published library (no breaking rename!)
-            assertThat(report.findings())
-                    .extracting(Finding.Item::key)
-                    .containsExactly("demo.PublicFluentApi");
+            assertThat(report.findings()).extracting(Finding.Item::key).containsExactly("demo.PublicFluentApi");
         }
 
         @Test
         void staysSilentOnJava11Unit(@TempDir Path dir) throws IOException {
-            var report = analyze(dir, Map.of(
-                    "demo/Point.java", """
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            "demo/Point.java", """
                             package demo;
                             public final class Point {
                                 public final int x;
                                 public Point(int x) { this.x = x; }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             public class App {
                                 public static void main(String[] args) {
                                     System.out.println(new Point(1).x);
                                 }
                             }
-                            """
-            ), false, false, 11, Set.of("class-could-be-record"));
+                            """),
+                    false,
+                    false,
+                    11,
+                    Set.of("class-could-be-record"));
 
             assertThat(report.findings()).isEmpty();
         }
@@ -229,15 +254,17 @@ final class RecordAndLombokRulesTest {
     class LombokRulesWithRealAnnotationProcessorTests {
         @Test
         void emitsZeroLombokFindingsWhenLombokNotOnAnnotationProcessorPath(@TempDir Path dir) throws IOException {
-            var report = analyze(dir, Map.of(
-                    "demo/Util.java", """
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            "demo/Util.java", """
                             package demo;
                             public final class Util {
                                 private Util() {}
                                 public static int twice(int x) { return x * 2; }
                             }
                             """,
-                    "demo/Form.java", """
+                            "demo/Form.java", """
                             package demo;
                             import java.util.logging.Logger;
                             public class Form {
@@ -248,7 +275,7 @@ final class RecordAndLombokRulesTest {
                                 public void ping() { log.info(name); }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             public class App {
                                 public static void main(String[] args) {
@@ -258,8 +285,11 @@ final class RecordAndLombokRulesTest {
                                     System.out.println(Util.twice(1) + f.getName());
                                 }
                             }
-                            """
-            ), false, false, 21, LOMBOK_RULES);
+                            """),
+                    false,
+                    false,
+                    21,
+                    LOMBOK_RULES);
 
             assertThat(report.findings()).isEmpty();
         }
@@ -268,17 +298,19 @@ final class RecordAndLombokRulesTest {
         void detectsAllSevenLombokRulesAndHasZeroFalsePositivesOnLombokGeneratedCodeWithoutConfig(@TempDir Path dir)
                 throws IOException {
             // Note: NO lombok.config in tempDir — Lombok does NOT add @lombok.Generated!
-            var report = analyze(dir, Map.of(
-                    // Positive 1: lombok-utility-class
-                    "demo/HandUtil.java", """
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            // Positive 1: lombok-utility-class
+                            "demo/HandUtil.java", """
                             package demo;
                             public final class HandUtil {
                                 private HandUtil() {}
                                 public static String hi() { return "hi"; }
                             }
                             """,
-                    // Negative 1: already @UtilityClass (with static methods/fields)
-                    "demo/LombokUtil.java", """
+                            // Negative 1: already @UtilityClass (with static methods/fields)
+                            "demo/LombokUtil.java", """
                             package demo;
                             import lombok.experimental.UtilityClass;
                             @UtilityClass
@@ -287,8 +319,9 @@ final class RecordAndLombokRulesTest {
                                 public static int add(int a) { return a + ONE; }
                             }
                             """,
-                    // Positive 2: lombok-logger (@Log) + Positive 4: lombok-constructor (@RequiredArgsConstructor)
-                    "demo/OrderService.java", """
+                            // Positive 2: lombok-logger (@Log) + Positive 4: lombok-constructor
+                            // (@RequiredArgsConstructor)
+                            "demo/OrderService.java", """
                             package demo;
                             import java.util.logging.Logger;
                             public class OrderService {
@@ -300,8 +333,8 @@ final class RecordAndLombokRulesTest {
                                 public void run() { log.info(prefix); }
                             }
                             """,
-                    // Negative 2 & 3: @Log, @Data, @Value, @Builder, @Getter/@Accessors(fluent=true)
-                    "demo/CleanLombokBean.java", """
+                            // Negative 2 & 3: @Log, @Data, @Value, @Builder, @Getter/@Accessors(fluent=true)
+                            "demo/CleanLombokBean.java", """
                             package demo;
                             import lombok.Builder;
                             import lombok.Data;
@@ -315,7 +348,7 @@ final class RecordAndLombokRulesTest {
                                 public void trace() { log.info(a + b); }
                             }
                             """,
-                    "demo/CleanFluentGetter.java", """
+                            "demo/CleanFluentGetter.java", """
                             package demo;
                             import lombok.Getter;
                             import lombok.RequiredArgsConstructor;
@@ -327,8 +360,8 @@ final class RecordAndLombokRulesTest {
                                 private final int count;
                             }
                             """,
-                    // Positive 3: lombok-data-class (@Data with chained setters)
-                    "demo/MutableDto.java", """
+                            // Positive 3: lombok-data-class (@Data with chained setters)
+                            "demo/MutableDto.java", """
                             package demo;
                             public class MutableDto {
                                 private String name;
@@ -339,8 +372,8 @@ final class RecordAndLombokRulesTest {
                                 public MutableDto setAge(int age) { this.age = age; return this; }
                             }
                             """,
-                    // Positive 5: lombok-accessor (INFO) + Positive 6: lombok-standard-methods (INFO)
-                    "demo/PartialCarrier.java", """
+                            // Positive 5: lombok-accessor (INFO) + Positive 6: lombok-standard-methods (INFO)
+                            "demo/PartialCarrier.java", """
                             package demo;
                             import java.util.Objects;
                             public class PartialCarrier {
@@ -365,10 +398,10 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """,
-                    // Positive 7: lombok-builder (INFO)
-                    "demo/HttpRequest.java", HTTP_REQUEST_SOURCE,
-                    // Record candidate (verify non-overlap: ONLY class-could-be-record fires!)
-                    "demo/Coord.java", """
+                            // Positive 7: lombok-builder (INFO)
+                            "demo/HttpRequest.java", HTTP_REQUEST_SOURCE,
+                            // Record candidate (verify non-overlap: ONLY class-could-be-record fires!)
+                            "demo/Coord.java", """
                             package demo;
                             public final class Coord {
                                 private final int x;
@@ -378,7 +411,7 @@ final class RecordAndLombokRulesTest {
                                 public int y() { return y; }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             public class App {
                                 public static void main(String[] args) {
@@ -395,8 +428,11 @@ final class RecordAndLombokRulesTest {
                                     System.out.println(c.x() + c.y());
                                 }
                             }
-                            """
-            ), false, true, 21, allNewRules());
+                            """),
+                    false,
+                    true,
+                    21,
+                    allNewRules());
 
             assertThat(report.findings())
                     .extracting(f -> f.rule().name() + ":" + f.key())
@@ -408,33 +444,37 @@ final class RecordAndLombokRulesTest {
                             "lombok-accessor:demo.PartialCarrier",
                             "lombok-standard-methods:demo.PartialCarrier",
                             "lombok-builder:demo.HttpRequest.Builder",
-                            "class-could-be-record:demo.Coord"
-                    );
+                            "class-could-be-record:demo.Coord");
 
             // Verify @Accessors(chain = true) mentioned for chained setters in MutableDto
             var dataFinding = report.findings().stream()
                     .filter(f -> f.rule().name().equals("lombok-data-class"))
-                    .findFirst().orElseThrow();
+                    .findFirst()
+                    .orElseThrow();
             assertThat(dataFinding.fix()).contains("@Data").contains("@Accessors(chain = true)");
 
             // Verify @Log suggested for JUL logger
             var logFinding = report.findings().stream()
                     .filter(f -> f.rule().name().equals("lombok-logger"))
-                    .findFirst().orElseThrow();
+                    .findFirst()
+                    .orElseThrow();
             assertThat(logFinding.fix()).contains("@Log");
 
             // Verify @RequiredArgsConstructor preferred over @AllArgsConstructor
             var ctorFinding = report.findings().stream()
                     .filter(f -> f.rule().name().equals("lombok-constructor"))
-                    .findFirst().orElseThrow();
+                    .findFirst()
+                    .orElseThrow();
             assertThat(ctorFinding.fix()).contains("@RequiredArgsConstructor");
         }
 
         @Test
         void avoidsCorpusFalsePositivesAndPreservesAccessorVisibilityAndStyles(@TempDir Path dir) throws IOException {
-            var report = analyze(dir, Map.of(
-                    // Mixed standard + fluent + boolean `isX` + package-private visibility
-                    "demo/MixedAccessors.java", """
+            var report = analyze(
+                    dir,
+                    Map.of(
+                            // Mixed standard + fluent + boolean `isX` + package-private visibility
+                            "demo/MixedAccessors.java", """
                             package demo;
                             public class MixedAccessors {
                                 private final String defaultId;
@@ -454,16 +494,16 @@ final class RecordAndLombokRulesTest {
                                 String getTag() { return tag; }
                             }
                             """,
-                    // Exception with empty + super(msg) ctors must NOT trigger @NoArgsConstructor
-                    "demo/DomainException.java", """
+                            // Exception with empty + super(msg) ctors must NOT trigger @NoArgsConstructor
+                            "demo/DomainException.java", """
                             package demo;
                             public class DomainException extends RuntimeException {
                                 public DomainException() { super(); }
                                 public DomainException(String message) { super(message); }
                             }
                             """,
-                    // Custom toString format (label != fieldName) must NOT trigger @ToString
-                    "demo/CustomToString.java", """
+                            // Custom toString format (label != fieldName) must NOT trigger @ToString
+                            "demo/CustomToString.java", """
                             package demo;
                             public class CustomToString {
                                 private final String pluginLocation;
@@ -477,8 +517,9 @@ final class RecordAndLombokRulesTest {
                                 }
                             }
                             """,
-                    // Single-field handle wrapper without Object methods must NOT trigger @Value (uses @RequiredArgsConstructor/@Getter)
-                    "demo/TxHandle.java", """
+                            // Single-field handle wrapper without Object methods must NOT trigger @Value (uses
+                            // @RequiredArgsConstructor/@Getter)
+                            "demo/TxHandle.java", """
                             package demo;
                             public class TxHandle {
                                 private final Object ctx;
@@ -486,7 +527,7 @@ final class RecordAndLombokRulesTest {
                                 public Object getCtx() { return ctx; }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             import lombok.experimental.UtilityClass;
                             public class App {
@@ -505,8 +546,11 @@ final class RecordAndLombokRulesTest {
                                             + m.hasProvider() + m.getTag() + ex + ex2 + c + tx.getCtx());
                                 }
                             }
-                            """
-            ), true, true, 21, allNewRules());
+                            """),
+                    true,
+                    true,
+                    21,
+                    allNewRules());
 
             // No @NoArgsConstructor on DomainException, no @ToString on CustomToString, no @Value on TxHandle
             assertThat(report.findings()).noneMatch(f -> f.key().contains("DomainException"));
@@ -515,14 +559,20 @@ final class RecordAndLombokRulesTest {
 
             // TxHandle gets @RequiredArgsConstructor + @Getter instead of @Value
             assertThat(report.findings())
-                    .anyMatch(f -> f.rule().name().equals("lombok-constructor") && f.key().contains("TxHandle"))
-                    .anyMatch(f -> f.rule().name().equals("lombok-accessor") && f.key().contains("TxHandle"));
+                    .anyMatch(f -> f.rule().name().equals("lombok-constructor")
+                            && f.key().contains("TxHandle"))
+                    .anyMatch(f ->
+                            f.rule().name().equals("lombok-accessor") && f.key().contains("TxHandle"));
 
-            // MixedAccessors separates standard `@Getter` (defaultId, isResolved), fluent `@Getter @Accessors(fluent = true)`
-            // (hasProvider), package-private `@Getter(AccessLevel.PACKAGE)` (tag), and `@Setter(AccessLevel.PACKAGE)` (tag)
+            // MixedAccessors separates standard `@Getter` (defaultId, isResolved), fluent `@Getter @Accessors(fluent =
+            // true)`
+            // (hasProvider), package-private `@Getter(AccessLevel.PACKAGE)` (tag), and `@Setter(AccessLevel.PACKAGE)`
+            // (tag)
             var mixedAcc = report.findings().stream()
-                    .filter(f -> f.rule().name().equals("lombok-accessor") && f.key().contains("MixedAccessors"))
-                    .findFirst().orElseThrow();
+                    .filter(f ->
+                            f.rule().name().equals("lombok-accessor") && f.key().contains("MixedAccessors"))
+                    .findFirst()
+                    .orElseThrow();
             assertThat(mixedAcc.fix())
                     .contains("field-level `@Getter` on `defaultId`, `isResolved`")
                     .contains("field-level `@Getter @Accessors(fluent = true)` on `hasProvider`")
@@ -550,15 +600,21 @@ final class RecordAndLombokRulesTest {
 
             var modelDir = dir.resolve("model");
             var lombokArray = "[\"" + lombokJar().toString().replace("\\", "\\\\") + "\"]";
-            TestModels.writeModelJson(modelDir, "root.json", ":", dir, dir.resolve("src/main/java"),
-                    "[]", false, lombokArray, lombokArray);
+            TestModels.writeModelJson(
+                    modelDir,
+                    "root.json",
+                    ":",
+                    dir,
+                    dir.resolve("src/main/java"),
+                    "[]",
+                    false,
+                    lombokArray,
+                    lombokArray);
 
             // INFO-only exits 0 while still rendering text output
             var textOut = runCheck(dir, modelDir, "text", List.of(), List.of("lombok-builder"), true);
             assertThat(textOut.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
-            assertThat(textOut.stdout())
-                    .contains("info[lombok-builder]")
-                    .contains("\u001B[1;36minfo[lombok-builder]");
+            assertThat(textOut.stdout()).contains("info[lombok-builder]").contains("\u001B[1;36minfo[lombok-builder]");
 
             // JSON emits "severity": "info"
             var jsonOut = runCheck(dir, modelDir, "json", List.of(), List.of("lombok-builder"), false);
@@ -577,7 +633,8 @@ final class RecordAndLombokRulesTest {
             assertThat(r0.requireString("level")).isEqualTo("note");
 
             // --ignore-profile lombok suppresses the finding cleanly
-            var ignored = runCheck(dir, modelDir, "text", List.of("lombok", "architecture", "experimental"), List.of(), false);
+            var ignored = runCheck(
+                    dir, modelDir, "text", List.of("lombok", "architecture", "experimental"), List.of(), false);
             assertThat(ignored.exitCode()).isEqualTo(EngineRunner.EXIT_CLEAN);
             assertThat(ignored.stdout()).doesNotContain("lombok-builder");
 
@@ -597,7 +654,8 @@ final class RecordAndLombokRulesTest {
                         }
                     }
                     """);
-            var mixed = runCheck(dir, modelDir, "text", List.of(), List.of("lombok-builder", "lombok-utility-class"), false);
+            var mixed = runCheck(
+                    dir, modelDir, "text", List.of(), List.of("lombok-builder", "lombok-utility-class"), false);
             assertThat(mixed.exitCode()).isEqualTo(EngineRunner.EXIT_FINDINGS);
             assertThat(mixed.stdout()).contains("info[lombok-builder]", "warning[lombok-utility-class]");
         }
@@ -608,14 +666,24 @@ final class RecordAndLombokRulesTest {
                 String format,
                 List<String> ignoreProfiles,
                 List<String> only,
-                boolean useColor
-        ) {
+                boolean useColor) {
             return EngineRunner.execute(
-                    new Request(dir.toString(), modelDir.toString(), format, null, ignoreProfiles,
-                            only, List.of(), List.of(), null, null, null,
-                            new Fixing(false, false, false), false),
-                    useColor, false
-            );
+                    new Request(
+                            dir.toString(),
+                            modelDir.toString(),
+                            format,
+                            null,
+                            ignoreProfiles,
+                            only,
+                            List.of(),
+                            List.of(),
+                            null,
+                            null,
+                            null,
+                            new Fixing(false, false, false),
+                            false),
+                    useColor,
+                    false);
         }
 
         @Test
@@ -642,10 +710,12 @@ final class RecordAndLombokRulesTest {
                     .doesNotContain("pass-through", "silent-exception");
 
             // Rejects "all" and unknown profile names
-            assertThatThrownBy(() -> Config.selectRules(Configuration.EMPTY, null, List.of("all"), List.of(), List.of()))
+            assertThatThrownBy(
+                            () -> Config.selectRules(Configuration.EMPTY, null, List.of("all"), List.of(), List.of()))
                     .isInstanceOf(ToolError.class)
                     .hasMessageContaining("unknown ignored profile");
-            assertThatThrownBy(() -> Config.selectRules(Configuration.EMPTY, null, List.of("bogus"), List.of(), List.of()))
+            assertThatThrownBy(
+                            () -> Config.selectRules(Configuration.EMPTY, null, List.of("bogus"), List.of(), List.of()))
                     .isInstanceOf(ToolError.class)
                     .hasMessageContaining("unknown ignored profile");
         }

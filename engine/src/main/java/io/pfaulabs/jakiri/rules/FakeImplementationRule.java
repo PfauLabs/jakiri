@@ -36,8 +36,7 @@ public final class FakeImplementationRule {
                     "implement `" + d.name() + "` or remove it if the feature is not supported",
                     "intentionally unsupported operation on a read-only/immutable implementation — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         }
 
         return findings;

@@ -46,13 +46,21 @@ final class AnnotationMatcher {
             "io.opentelemetry.instrumentation.annotations.*",
             "org.springframework.transaction.annotation.*",
             "org.springframework.cache.annotation.*",
-            "org.springframework.security.access.*"
-    ));
+            "org.springframework.security.access.*"));
 
     private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
-            "Override", "Deprecated", "SuppressWarnings", "SafeVarargs", "FunctionalInterface",
-            "Nullable", "NonNull", "Nonnull", "NotNull", "CheckForNull", "VisibleForTesting", "Beta"
-    );
+            "Override",
+            "Deprecated",
+            "SuppressWarnings",
+            "SafeVarargs",
+            "FunctionalInterface",
+            "Nullable",
+            "NonNull",
+            "Nonnull",
+            "NotNull",
+            "CheckForNull",
+            "VisibleForTesting",
+            "Beta");
 
     private final LibraryModels models;
     private final Map<String, DeclEntry> declsByKey;
@@ -114,7 +122,8 @@ final class AnnotationMatcher {
         var found = new TreeSet<String>();
         for (var a : d.annotations()) {
             var fq = a.fqName();
-            if (fq != null && !fq.isEmpty()
+            if (fq != null
+                    && !fq.isEmpty()
                     && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
                     && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(Program.simpleName(fq))
                     && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))
@@ -132,7 +141,8 @@ final class AnnotationMatcher {
             return cached;
         }
         var declEntry = declsByKey.get(startFq);
-        if (declEntry == null || declEntry.decl().kind() != DeclKind.ANNOTATION
+        if (declEntry == null
+                || declEntry.decl().kind() != DeclKind.ANNOTATION
                 || declEntry.decl().annotations().isEmpty()) {
             var single = Set.of(startFq);
             projectMetaCache.put(startFq, single);

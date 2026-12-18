@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -54,9 +55,8 @@ final class ConfigAndBaselineTest {
 
         Files.writeString(dir.resolve("jakiri.toml"), "profile = \"all\"\n");
         var dsl = new Configuration(
-                "slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(),
-                List.of(), List.of(), null, Map.of(), Map.of()
-        );
+                "slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(), null,
+                Map.of(), Map.of());
         assertThatThrownBy(() -> Config.resolve(dir, dsl))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("keep one");
@@ -73,8 +73,7 @@ final class ConfigAndBaselineTest {
                 List.of("0 refs"),
                 "delete",
                 "reflection",
-                null
-        );
+                null);
 
         assertThat(Baseline.write(baseline, List.of(item))).isEqualTo(1);
         assertThat(Baseline.readFingerprints(baseline)).containsExactly(item.fingerprint());
