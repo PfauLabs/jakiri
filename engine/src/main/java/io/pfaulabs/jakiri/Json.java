@@ -10,6 +10,7 @@ import java.util.Map;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Minimal, strict, dependency-free RFC 8259 JSON parser and deterministic serializer.
@@ -25,7 +26,7 @@ final class Json {
             fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
         }
 
-        String string(String key) {
+        @Nullable String string(String key) {
             return fields.get(key) instanceof Str s ? s.value() : null;
         }
 
@@ -37,7 +38,7 @@ final class Json {
             return s;
         }
 
-        Integer intOrNull(String key) {
+        @Nullable Integer intOrNull(String key) {
             return fields.get(key) instanceof Num n ? n.asInt() : null;
         }
 
@@ -54,7 +55,7 @@ final class Json {
             return fields.get(key) instanceof Arr a ? a : Arr.EMPTY;
         }
 
-        Obj object(String key) {
+        @Nullable Obj object(String key) {
             return fields.get(key) instanceof Obj o ? o : null;
         }
 
@@ -131,7 +132,7 @@ final class Json {
         return new ArrBuilder();
     }
 
-    private static Value of(String s) {
+    private static Value of(@Nullable String s) {
         return s == null ? Null.INSTANCE : new Str(s);
     }
 
@@ -143,7 +144,7 @@ final class Json {
             return this;
         }
 
-        ObjBuilder put(String key, String value) {
+        ObjBuilder put(String key, @Nullable String value) {
             return put(key, of(value));
         }
 

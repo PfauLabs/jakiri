@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Verifies that {@code jakiri fix} operates on a clean, tracked Git working tree (unless
@@ -75,7 +76,7 @@ final class GitWorktreeGuard {
         }
         var pathEnv = envLookupIgnoreCase(env, "PATH");
         if (pathEnv != null && !pathEnv.isBlank()) {
-            for (var rawEntry : pathEnv.split(";")) {
+            for (var rawEntry : pathEnv.split(";", -1)) {
                 var entry = stripSurroundingQuotes(rawEntry.trim());
                 if (entry.isEmpty()) {
                     continue;
@@ -113,7 +114,7 @@ final class GitWorktreeGuard {
         return paths;
     }
 
-    private static String envLookupIgnoreCase(Map<String, String> env, String targetKey) {
+    private static @Nullable String envLookupIgnoreCase(Map<String, String> env, String targetKey) {
         if (env == null) {
             return null;
         }
@@ -136,7 +137,7 @@ final class GitWorktreeGuard {
         return value;
     }
 
-    private static String probeRegularFile(String first, String... more) {
+    private static @Nullable String probeRegularFile(String first, String... more) {
         try {
             var p = Path.of(first, more);
             return Files.isRegularFile(p) ? p.toString() : null;

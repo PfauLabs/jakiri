@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
+import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
@@ -56,15 +58,15 @@ final class JakiriPluginFunctionalTest {
         var fixed = runner(projectDir,
                 "jakiriFix", "--allow-dirty", "--offline", "--configuration-cache", "--stacktrace"
         ).build();
-        assertThat(fixed.task(":jakiriFix").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(fixed, ":jakiriFix")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(fixed.getOutput()).contains("jakiri: fixed 1 finding");
 
         var clean1 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(clean1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(clean1, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(clean1.getOutput()).contains("jakiri: no findings");
 
         var clean2 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(clean2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+        assertThat(taskOutcome(clean2, ":jakiriCheck")).isEqualTo(TaskOutcome.UP_TO_DATE);
         assertThat(clean2.getOutput()).contains("Reusing configuration cache");
 
         // Editing a Java file invalidates :jakiriCheck and re-runs analysis
@@ -133,7 +135,7 @@ final class JakiriPluginFunctionalTest {
                 "jakiriCheck", "--ignore-profile=slop,lombok,architecture,experimental",
                 "--offline", "--configuration-cache", "-Dorg.gradle.isolated-projects=true", "--stacktrace"
         ).build();
-        assertThat(passed.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(passed, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(passed.getOutput()).contains("jakiri: no findings");
     }
 
@@ -195,7 +197,7 @@ final class JakiriPluginFunctionalTest {
                 """);
 
         var result = runner(projectDir, CHECK_ARGS).build();
-        assertThat(result.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(result, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(result.getOutput()).contains("jakiri: no findings");
     }
 
@@ -270,11 +272,11 @@ final class JakiriPluginFunctionalTest {
                 """);
 
         var run1 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(run1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(run1.getOutput()).contains("jakiri: no findings");
 
         var run2 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(run2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+        assertThat(taskOutcome(run2, ":jakiriCheck")).isEqualTo(TaskOutcome.UP_TO_DATE);
         assertThat(run2.getOutput()).contains("Reusing configuration cache");
     }
 
@@ -417,20 +419,21 @@ final class JakiriPluginFunctionalTest {
                 """);
 
         var run1 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(run1.task(":app:vendorJar")).isNotNull();
-        assertThat(run1.task(":app:vendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-        assertThat(run1.task(":app:setupMapped")).isNotNull();
-        assertThat(run1.task(":app:setupMapped").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-        assertThat(run1.task(":app:testVendorJar")).isNotNull();
-        assertThat(run1.task(":app:testVendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:vendorJar")).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:setupMapped")).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:testVendorJar")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(run1.task(":lib:compileJava")).isNull();
         assertThat(run1.task(":app:compileJava")).isNull();
-        assertThat(run1.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(run1.getOutput()).contains("jakiri: no findings");
 
         var run2 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(run2.task(":jakiriCheck").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+        assertThat(taskOutcome(run2, ":jakiriCheck")).isEqualTo(TaskOutcome.UP_TO_DATE);
         assertThat(run2.getOutput()).contains("Reusing configuration cache");
+    }
+
+    private static TaskOutcome taskOutcome(BuildResult result, String path) {
+        return Objects.requireNonNull(result.task(path), "missing task " + path).getOutcome();
     }
 
     private static GradleRunner runner(Path projectDir, String... args) {

@@ -23,6 +23,7 @@ import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compiler option assembly, annotation-processor selection, classpath trait detection, diagnostic
@@ -64,11 +65,11 @@ final class JavacOptions {
 
     private static final Object STDOUT_LOCK = new Object();
     private static int stdoutRedirectDepth = 0;
-    private static PrintStream savedStdout = null;
+    private static @Nullable PrintStream savedStdout = null;
 
     record CompilerOptions(
             List<String> options,
-            Integer releaseFlag,
+            @Nullable Integer releaseFlag,
             boolean hasClasspath,
             boolean hasProcessorPath,
             boolean apFiltered,
@@ -96,7 +97,7 @@ final class JavacOptions {
             return UnitCache.statCached(path, fileMeta);
         }
 
-        ApScan readApServices(Path jarPath) {
+        private ApScan readApServices(Path jarPath) {
             return apServices.computeIfAbsent(jarPath, JavacOptions::inspectApJar);
         }
     }
@@ -142,7 +143,7 @@ final class JavacOptions {
         }
     }
 
-    static Integer effectiveRelease(UnitModel unit) {
+    static @Nullable Integer effectiveRelease(UnitModel unit) {
         if (unit.release() != null) {
             return unit.release();
         }
@@ -196,7 +197,7 @@ final class JavacOptions {
         );
     }
 
-    private static Integer appendReleaseOption(UnitModel unit, List<String> opts, List<String> notes) {
+    private static @Nullable Integer appendReleaseOption(UnitModel unit, List<String> opts, List<String> notes) {
         var release = unit.release();
         if (release != null) {
             if (release < 8) {
@@ -317,7 +318,7 @@ final class JavacOptions {
     }
 
     /** Returns {@code null} if any AP jar could not be inspected. */
-    private static List<String> collectDeclaredProcessors(List<Path> apJars, RunCaches runCaches) {
+    private static @Nullable List<String> collectDeclaredProcessors(List<Path> apJars, RunCaches runCaches) {
         var allProcessors = new ArrayList<String>();
         var seen = new TreeSet<String>();
         for (var jar : apJars) {
@@ -400,7 +401,7 @@ final class JavacOptions {
         }
     }
 
-    private static Integer parseJavaVersion(String raw) {
+    private static @Nullable Integer parseJavaVersion(String raw) {
         var s = raw.trim();
         if (s.startsWith("1.")) {
             s = s.substring(2);
@@ -417,10 +418,11 @@ final class JavacOptions {
     }
 
     private static void addJarName(Path p, Set<String> jarNames) {
-        if (p == null || p.getFileName() == null) {
+        var fileName = p.getFileName();
+        if (fileName == null) {
             return;
         }
-        var name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+        var name = fileName.toString().toLowerCase(Locale.ROOT);
         if (!name.isEmpty()) {
             jarNames.add(name);
         }
@@ -428,7 +430,8 @@ final class JavacOptions {
 
     private static boolean detectLombok(List<Path> apPath, RunCaches runCaches) {
         for (var p : apPath) {
-            var name = p.getFileName() == null ? "" : p.getFileName().toString().toLowerCase(Locale.ROOT);
+            var fileName = p.getFileName();
+            var name = fileName == null ? "" : fileName.toString().toLowerCase(Locale.ROOT);
             if (isLombokJarName(name)) {
                 return true;
             }

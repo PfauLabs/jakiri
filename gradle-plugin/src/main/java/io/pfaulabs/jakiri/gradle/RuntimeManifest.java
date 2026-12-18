@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared manifest parsing, CSV option splitting, and binary {@link Outcome} framing for the
@@ -34,11 +35,11 @@ final class RuntimeManifest {
         return List.copyOf(names);
     }
 
-    static void addCsvEntries(String raw, Collection<String> out) {
+    static void addCsvEntries(@Nullable String raw, Collection<String> out) {
         if (raw == null || raw.isBlank()) {
             return;
         }
-        for (var part : raw.split(",")) {
+        for (var part : raw.split(",", -1)) {
             var trimmed = part.trim();
             if (!trimmed.isEmpty()) {
                 out.add(trimmed);

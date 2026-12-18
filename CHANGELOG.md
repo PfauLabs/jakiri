@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fix JDK 22+ interactive TTY color detection in CLI (`Console.isTerminal()`), record value equality in `LombokConstructorRule`, null exception-message handling in `JavacExtractor.Session`, and corrupt-cache resilience + enum-name serialization in `UnitFactsCodec` (bumped unit cache format to v13), discovered after enabling strict Error Prone (`2.54.0`) and NullAway (`0.14.4`, JSpecify mode) across all modules.
+
 ## [0.5.3] - 2026-12-18
 
 ### Added

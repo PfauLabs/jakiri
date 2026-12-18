@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -726,7 +727,7 @@ final class RulesSuiteTest {
         Files.createDirectories(fakeDaggerJar.getParent());
         try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(fakeDaggerJar))) {
             zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"));
-            zos.write("Manifest-Version: 1.0\n".getBytes());
+            zos.write("Manifest-Version: 1.0\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
 

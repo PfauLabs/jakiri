@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Stateful resolver used by {@link LivenessAnalyzer} to expand reflective member references,
@@ -39,8 +40,8 @@ final class AnnotationRefResolver {
     private final LivenessAnalyzer liveness;
     private final Set<String> queriedMemberAnnos = new HashSet<>();
     private final Set<String> queriedTypeAnnos = new HashSet<>();
-    private Map<String, Set<String>> beanTargetsByName;
-    private Map<String, List<DeclEntry>> declsByAnnotation;
+    private @Nullable Map<String, Set<String>> beanTargetsByName;
+    private @Nullable Map<String, List<DeclEntry>> declsByAnnotation;
 
     boolean hasQueriedMemberAnnotation(DeclFact md) {
         return !queriedMemberAnnos.isEmpty() && program.hasMatchingAnnotation(md, queriedMemberAnnos);

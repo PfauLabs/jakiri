@@ -11,6 +11,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Renders rustc-style OneMoreLint text output with ANSI colors, tab-safe snippet windowing,
@@ -20,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 final class TextRenderer {
     private static final int TAB_WIDTH = 4;
     private static final int MAX_SNIPPET_WIDTH = 120;
+    private static final String[] MISSING_LINES = new String[0];
 
     private static final String RESET = "\u001B[0m";
     private static final String BOLD = "\u001B[1m";
@@ -165,9 +167,9 @@ final class TextRenderer {
         return tail.append(')').toString();
     }
 
-    private String formatSnippet(Pos pos, int gutter, String caretColor) {
+    private @Nullable String formatSnippet(Pos pos, int gutter, String caretColor) {
         var lines = loadLines(pos.file());
-        if (lines == null || pos.line() < 1 || pos.line() > lines.length) {
+        if (pos.line() < 1 || pos.line() > lines.length) {
             return null;
         }
         var raw = lines[pos.line() - 1];
@@ -228,11 +230,12 @@ final class TextRenderer {
     }
 
     private String[] loadLines(String relPath) {
-        if (fileCache.containsKey(relPath)) return fileCache.get(relPath);
+        var cached = fileCache.get(relPath);
+        if (cached != null) return cached;
         var p = projectRoot.resolve(relPath);
         if (!Files.isRegularFile(p)) {
-            fileCache.put(relPath, null);
-            return null;
+            fileCache.put(relPath, MISSING_LINES);
+            return MISSING_LINES;
         }
         try {
             var content = Files.readString(p, StandardCharsets.UTF_8);
@@ -241,8 +244,8 @@ final class TextRenderer {
             fileCache.put(relPath, lines);
             return lines;
         } catch (IOException ignored) {
-            fileCache.put(relPath, null);
-            return null;
+            fileCache.put(relPath, MISSING_LINES);
+            return MISSING_LINES;
         }
     }
 

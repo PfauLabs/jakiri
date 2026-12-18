@@ -36,6 +36,7 @@ import javax.lang.model.type.UnionType;
 import javax.lang.model.type.WildcardType;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Produces an alpha-normalized, symbol-resolved structural fingerprint of a method body for
@@ -56,16 +57,16 @@ final class CloneFingerprinter {
     private final Trees trees;
     private final SourcePositions positions;
     private final SymbolKeys symbols;
-    private final Function<TypeElement, String> externalOriginResolver;
+    private final Function<TypeElement, @Nullable String> externalOriginResolver;
 
-    CloneFingerprinter(Trees trees, SymbolKeys symbols, Function<TypeElement, String> externalOriginResolver) {
+    CloneFingerprinter(Trees trees, SymbolKeys symbols, Function<TypeElement, @Nullable String> externalOriginResolver) {
         this.trees = trees;
         this.positions = trees.getSourcePositions();
         this.symbols = symbols;
         this.externalOriginResolver = externalOriginResolver;
     }
 
-    CloneFact fingerprint(MethodTree node, TreePath methodPath, ExecutableElement ee) {
+    @Nullable CloneFact fingerprint(MethodTree node, TreePath methodPath, ExecutableElement ee) {
         var body = node.getBody();
         if (body == null) {
             return null;
@@ -201,9 +202,9 @@ final class CloneFingerprinter {
             currentPath = nodePath;
             try {
                 appendNodeSpecifics(tree, nodePath);
-                var r = super.scan(tree, p);
+                super.scan(tree, null);
                 tokens.append(')');
-                return r;
+                return null;
             } finally {
                 currentPath = prev;
             }
@@ -244,7 +245,7 @@ final class CloneFingerprinter {
             }
         }
 
-        private void appendResolvedRef(TreePath path, String fallbackPrefix, CharSequence fallbackName) {
+        private void appendResolvedRef(TreePath path, @Nullable String fallbackPrefix, @Nullable CharSequence fallbackName) {
             var el = trees.getElement(path);
             if (el != null) {
                 tokens.append('=').append(encodeRef(el));
@@ -490,7 +491,7 @@ final class CloneFingerprinter {
                     return null;
                 }
             }
-            return super.scan(tree, p);
+            return super.scan(tree, null);
         }
     }
 

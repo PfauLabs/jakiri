@@ -22,6 +22,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports {@code public} declarations in closed-world modules that are only referenced within their
@@ -151,11 +152,11 @@ public final class OverwideVisibilityRule {
      * Scans all external references to {@code d} (and its nested subtree if {@code isType}).
      * Returns {@code null} if there are zero external references or any cross-package reference.
      */
-    private static RefScope inspectSamePackageRefs(
+    private static @Nullable RefScope inspectSamePackageRefs(
             Program program,
             DeclFact d,
             boolean isType,
-            String ownerTop
+            @Nullable String ownerTop
     ) {
         Set<String> subtree = null;
         List<String> targetKeys;
@@ -193,12 +194,13 @@ public final class OverwideVisibilityRule {
                 }
                 refCount++;
                 if (allWithinTopLevel
+                        && ownerTop != null
                         && (from == null || !ownerTop.equals(program.topLevelOwner(from)))) {
                     allWithinTopLevel = false;
                 }
             }
         }
-        return refCount == 0 ? null : new RefScope(firstRef, refCount, allWithinTopLevel);
+        return firstRef == null ? null : new RefScope(firstRef, refCount, allWithinTopLevel);
     }
 
     private static Finding.Item buildFinding(
@@ -254,7 +256,7 @@ public final class OverwideVisibilityRule {
                         || isReflectivelyInstantiatedClass(program, owner));
     }
 
-    private static boolean isStructurallyExposedMember(Program program, DeclFact owner, DeclFact d) {
+    private static boolean isStructurallyExposedMember(Program program, @Nullable DeclFact owner, DeclFact d) {
         return d.isOverride()
                 || d.isNative()
                 || (d.kind() == DeclKind.METHOD && d.isAbstract())

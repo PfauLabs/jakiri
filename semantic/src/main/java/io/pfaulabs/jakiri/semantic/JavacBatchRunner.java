@@ -41,6 +41,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Bounded-parallel DAG compiler executing {@link JavacTask} across a {@link UnitGraph.Subgraph}
@@ -85,7 +86,7 @@ final class JavacBatchRunner {
             boolean fullApMode,
             SemanticModels semanticModels,
             String semanticModelsFingerprint,
-            UnitCache unitCache
+            @Nullable UnitCache unitCache
     ) {
         ExecutionEnv withoutCache() {
             return unitCache == null ? this : new ExecutionEnv(
@@ -96,7 +97,7 @@ final class JavacBatchRunner {
 
     record Baseline(
             Map<String, UnitIndex> indices,
-            Map<String, List<SourceEntry>> sources
+            @Nullable Map<String, List<SourceEntry>> sources
     ) {
         static final Baseline EMPTY = new Baseline(Map.of(), null);
     }
@@ -119,8 +120,8 @@ final class JavacBatchRunner {
     ) {}
 
     private record UnitOutcome(
-            String unitId, UnitFacts facts, UnitIndex index, Path classDir, String abiHash,
-            Set<String> stringLiteralFqNames, List<String> notes, List<SourceEntry> sources, Throwable failure
+            String unitId, @Nullable UnitFacts facts, UnitIndex index, @Nullable Path classDir, String abiHash,
+            Set<String> stringLiteralFqNames, List<String> notes, List<SourceEntry> sources, @Nullable Throwable failure
     ) {
         static UnitOutcome failed(String unitId, Throwable failure) {
             return new UnitOutcome(unitId, null, UnitIndex.EMPTY, null, "", Set.of(), List.of(), List.of(), failure);
@@ -134,16 +135,16 @@ final class JavacBatchRunner {
     ) {}
 
     private record CompiledUnit(
-            UnitFacts facts, Map<String, byte[]> bytecode, Set<String> stringLiteralFqNames, List<String> notes
+            @Nullable UnitFacts facts, Map<String, byte[]> bytecode, Set<String> stringLiteralFqNames, List<String> notes
     ) {}
 
-    private record ExtractedUnit(UnitFacts facts, Set<String> stringLiteralFqNames) {}
+    private record ExtractedUnit(@Nullable UnitFacts facts, Set<String> stringLiteralFqNames) {}
 
     // Immutable per-run configuration (safe to read from worker threads).
     private final SubgraphRequest req;
-    private final JpmsScratch jpmsScratch;
+    private final @Nullable JpmsScratch jpmsScratch;
     private final InMemoryFileManager.Pool fmPool;
-    private final ExecutorService cacheWriter;
+    private final @Nullable ExecutorService cacheWriter;
 
     // Coordinator-thread-only accumulated state.
     private final Map<String, UnitFacts> unitFacts = new TreeMap<>();
@@ -157,9 +158,9 @@ final class JavacBatchRunner {
 
     private JavacBatchRunner(
             SubgraphRequest req,
-            JpmsScratch jpmsScratch,
+            @Nullable JpmsScratch jpmsScratch,
             InMemoryFileManager.Pool fmPool,
-            ExecutorService cacheWriter
+            @Nullable ExecutorService cacheWriter
     ) {
         this.req = req;
         this.jpmsScratch = jpmsScratch;
@@ -286,7 +287,7 @@ final class JavacBatchRunner {
             while (!ready.isEmpty() || inFlight > 0) {
                 while (!ready.isEmpty()) {
                     var nextId = ready.poll();
-                    if (orderIndex.get(nextId) >= earliestFailedOrder) {
+                    if (nextId == null || orderIndex.getOrDefault(nextId, Integer.MAX_VALUE) >= earliestFailedOrder) {
                         continue;
                     }
                     submitUnit(nextId, executor, completed);
@@ -311,9 +312,12 @@ final class JavacBatchRunner {
 
     private void submitUnit(String unitId, ExecutorService executor, LinkedBlockingQueue<UnitOutcome> completed) {
         var unit = req.graph().byId().get(unitId);
+        if (unit == null) {
+            throw new IllegalStateException("Unknown unit: " + unitId);
+        }
         var needBytecode = needsBytecode(unitId);
         var upstream = buildUpstreamSnapshot(unitId);
-        executor.submit(() -> {
+        executor.execute(() -> {
             try {
                 completed.put(compileOneUnit(unit, upstream, needBytecode));
             } catch (Throwable t) {
@@ -337,13 +341,13 @@ final class JavacBatchRunner {
         var doneId = outcome.unitId();
         if (outcome.failure() != null) {
             failuresByUnit.put(doneId, outcome.failure());
-            return Math.min(earliestFailedOrder, orderIndex.get(doneId));
+            return Math.min(earliestFailedOrder, orderIndex.getOrDefault(doneId, Integer.MAX_VALUE));
         }
         recordOutcome(outcome, needsBytecode(doneId));
         for (var dependent : req.target().reverseDeps().getOrDefault(doneId, Set.of())) {
-            var rem = inDegree.get(dependent) - 1;
+            var rem = inDegree.getOrDefault(dependent, 0) - 1;
             inDegree.put(dependent, rem);
-            if (rem == 0 && orderIndex.get(dependent) < earliestFailedOrder) {
+            if (rem == 0 && orderIndex.getOrDefault(dependent, Integer.MAX_VALUE) < earliestFailedOrder) {
                 ready.add(dependent);
             }
         }
@@ -403,7 +407,7 @@ final class JavacBatchRunner {
                 indices.add(idx);
             }
             if (jpmsScratch != null) {
-                var dir = ensureExplodedClassDir(depId, idx, fromBaseline);
+                var dir = ensureExplodedClassDir(jpmsScratch, depId, idx, fromBaseline);
                 if (dir != null) {
                     dirs.add(dir);
                 }
@@ -414,10 +418,12 @@ final class JavacBatchRunner {
         return new UpstreamSnapshot(List.copyOf(indices), List.copyOf(dirs), abis);
     }
 
-    private Path ensureExplodedClassDir(String depId, UnitIndex idx, boolean fromBaseline) {
+    private @Nullable Path ensureExplodedClassDir(
+            JpmsScratch scratch, String depId, @Nullable UnitIndex idx, boolean fromBaseline
+    ) {
         var dir = unitClassDirs.get(depId);
-        if (dir == null && fromBaseline && !idx.isEmpty()) {
-            dir = jpmsScratch.writeExplodedClasses(depId, idx.rawClasses());
+        if (dir == null && fromBaseline && idx != null && !idx.isEmpty()) {
+            dir = scratch.writeExplodedClasses(depId, idx.rawClasses());
             unitClassDirs.put(depId, dir);
         }
         return dir;
@@ -454,11 +460,12 @@ final class JavacBatchRunner {
     }
 
     private UnitOutcome compileOneUnit(UnitModel unit, UpstreamSnapshot upstream, boolean needBytecode) {
-        var sources = req.baseline().sources() != null
+        var baseSources = req.baseline().sources();
+        var sources = baseSources != null
                 ? UnitSourceLoader.applyOverlayToBaseline(
                         req.env().normRootDir(),
                         unit,
-                        req.baseline().sources().getOrDefault(unit.unitId(), List.of()),
+                        baseSources.getOrDefault(unit.unitId(), List.of()),
                         req.overlay())
                 : UnitSourceLoader.collectUnitSources(req.env().normRootDir(), unit, req.overlay());
 
@@ -472,7 +479,7 @@ final class JavacBatchRunner {
 
         var unitCache = req.env().unitCache();
         var cacheKey = computeCacheKeyIfEnabled(unit, sources, upstream, needBytecode, unitCache);
-        if (cacheKey != null) {
+        if (cacheKey != null && unitCache != null) {
             var hit = unitCache.get(cacheKey);
             if (hit != null) {
                 return buildUnitOutcome(
@@ -486,7 +493,7 @@ final class JavacBatchRunner {
         var bytecode = compiled.bytecode();
         var abiHash = (needBytecode && unitCache != null) ? AbiHasher.hash(bytecode) : "";
 
-        if (cacheKey != null && cacheWriter != null) {
+        if (cacheKey != null && unitCache != null && cacheWriter != null && compiled.facts() != null) {
             var entry = new CachedUnit(
                     compiled.facts(), compiled.stringLiteralFqNames(), compiled.notes(), abiHash, bytecode
             );
@@ -498,12 +505,12 @@ final class JavacBatchRunner {
         );
     }
 
-    private String computeCacheKeyIfEnabled(
+    private @Nullable String computeCacheKeyIfEnabled(
             UnitModel unit,
             List<SourceEntry> sources,
             UpstreamSnapshot upstream,
             boolean needBytecode,
-            UnitCache unitCache
+            @Nullable UnitCache unitCache
     ) {
         if (unitCache == null || !req.mode().extractFacts()) {
             return null;
@@ -520,7 +527,7 @@ final class JavacBatchRunner {
 
     private UnitOutcome buildUnitOutcome(
             UnitModel unit,
-            UnitFacts facts,
+            @Nullable UnitFacts facts,
             Map<String, byte[]> bytecode,
             String abiHash,
             Set<String> stringLiterals,
@@ -709,7 +716,7 @@ final class JavacBatchRunner {
         var originCache = new HashMap<TypeElement, String>();
         var scratchRoot = jpmsScratch != null ? jpmsScratch.rootDir() : null;
         var hasModuleInfo = unitSources.compileModuleInfo();
-        Function<TypeElement, String> externalOriginResolver = te -> resolveExternalTypeOrigin(
+        Function<TypeElement, @Nullable String> externalOriginResolver = te -> resolveExternalTypeOrigin(
                 te, trees, elements, fm, hasModuleInfo, scratchRoot, originCache
         );
         var extractor = new AstExtractor(
@@ -751,13 +758,13 @@ final class JavacBatchRunner {
         return new ExtractedUnit(uf, collector.stringLiteralFqNames);
     }
 
-    private static String resolveExternalTypeOrigin(
+    private static @Nullable String resolveExternalTypeOrigin(
             TypeElement te,
             Trees trees,
             Elements elements,
             InMemoryFileManager fm,
             boolean hasModuleInfo,
-            Path jpmsScratch,
+            @Nullable Path jpmsScratch,
             Map<TypeElement, String> cache
     ) {
         var cached = cache.get(te);
@@ -789,6 +796,7 @@ final class JavacBatchRunner {
                 int parsed = Integer.parseInt(env.trim());
                 if (parsed > 0) return Math.min(parsed, unitCount);
             } catch (NumberFormatException ignored) {
+                // ignore invalid JAKIRI_JOBS value and fall back to default worker count
             }
         }
         int defaultWorkers = Math.min(Math.max(2, Runtime.getRuntime().availableProcessors() / 2), 6);

@@ -12,6 +12,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Classifies wall-clock and sleep calls for {@code time-in-test}, driven declaratively
@@ -58,8 +59,8 @@ final class TimeCallAnalyzer {
         this.wallClockCallMatcher = CallMatcher.compile(clockCalls);
     }
 
-    TimeCallFact detectTimeCall(
-            String fromDeclKey,
+    @Nullable TimeCallFact detectTimeCall(
+            @Nullable String fromDeclKey,
             String ownerFq,
             String methodName,
             MethodInvocationTree node,
@@ -86,8 +87,8 @@ final class TimeCallAnalyzer {
         return new TimeCallFact(fromDeclKey, pos, ownerFq + "." + methodName, kind);
     }
 
-    TimeCallFact detectTimeConstructor(
-            String fromDeclKey,
+    @Nullable TimeCallFact detectTimeConstructor(
+            @Nullable String fromDeclKey,
             String ownerFq,
             NewClassTree node,
             TreePath callPath,
@@ -228,7 +229,7 @@ final class TimeCallAnalyzer {
                 if (isAssertCallName(name) || name.startsWith("check")) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, p);
+                return super.visitMethodInvocation(node, null);
             }
         }.matches(body);
     }

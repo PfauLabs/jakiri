@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Scans raw Java source text for:
@@ -35,7 +36,11 @@ final class DirectiveScanner {
         record Invalid(String message) implements ParsedRules {}
     }
 
-    record LineTable(int[] lineStarts, int textLength) {
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
+    static final class LineTable {
+        private final int[] lineStarts;
+        private final int textLength;
+
         private static LineTable of(String[] lines, int textLength) {
             var starts = new int[lines.length];
             var offset = 0;
@@ -44,6 +49,10 @@ final class DirectiveScanner {
                 offset += lines[i].length() + 1;
             }
             return new LineTable(starts, textLength);
+        }
+
+        private int lineCount() {
+            return lineStarts.length;
         }
 
         private int lineOf(int offset) {
@@ -75,7 +84,7 @@ final class DirectiveScanner {
 
     record ScanResult(
             LineTable lineTable,
-            String[] lines,
+            List<String> lines,
             int codeLines,
             boolean isGenerated,
             List<DirectiveFact> directives
@@ -90,7 +99,7 @@ final class DirectiveScanner {
 
     private static boolean isGeneratedPath(String relPath) {
         var lower = relPath.toLowerCase(Locale.ROOT).replace('\\', '/');
-        for (var seg : lower.split("/")) {
+        for (var seg : lower.split("/", -1)) {
             if (seg.equals("generated")
                     || seg.equals("__generated__")
                     || seg.equals("generated-sources")
@@ -139,7 +148,7 @@ final class DirectiveScanner {
                 }
                 lineOffset += rawLine.length() + 1; // +1 for '\n'
             }
-            return new ScanResult(table, lines, codeLines, generated, directives);
+            return new ScanResult(table, List.of(lines), codeLines, generated, directives);
         }
 
         private boolean scanLine(String line, int lineNum, int lineOffset) {
@@ -229,7 +238,7 @@ final class DirectiveScanner {
         }
     }
 
-    private static DirectiveFact tryParseComment(
+    private static @Nullable DirectiveFact tryParseComment(
             String relPath,
             String text,
             String body,
@@ -257,13 +266,13 @@ final class DirectiveScanner {
 
         List<String> rules;
         switch (parseBracketedRules(bracketed, tag)) {
-            case ParsedRules.Placeholder() -> {
+            case ParsedRules.Placeholder ignored -> {
                 return null;
             }
-            case ParsedRules.Invalid(var warning) -> {
-                return new DirectiveFact(kind, pos, lineNum, lineNum, List.of(), true, warning);
+            case ParsedRules.Invalid invalid -> {
+                return new DirectiveFact(kind, pos, lineNum, lineNum, List.of(), true, invalid.message());
             }
-            case ParsedRules.Ok(var parsed) -> rules = parsed;
+            case ParsedRules.Ok ok -> rules = ok.rules();
         }
         if (rules.isEmpty()) {
             return new DirectiveFact(
@@ -299,12 +308,12 @@ final class DirectiveScanner {
         return true;
     }
 
-    private static ParsedRules parseBracketedRules(String bracketed, String tag) {
+    private static ParsedRules parseBracketedRules(@Nullable String bracketed, String tag) {
         if (bracketed == null) {
             return new ParsedRules.Ok(List.of());
         }
         var out = new ArrayList<String>();
-        for (var part : bracketed.split(",")) {
+        for (var part : bracketed.split(",", -1)) {
             var r = part.trim();
             if (r.isEmpty()) {
                 continue;
@@ -352,7 +361,7 @@ final class DirectiveScanner {
             i = JavaLex.skipAnnotationHeader(text, i, n);
             i = JavaLex.skipSpacesAndComments(text, i, n);
         }
-        var endLine = i < n ? table.lineOf(i) : table.lineStarts().length;
+        var endLine = i < n ? table.lineOf(i) : table.lineCount();
         return new LineSpan(startLine, Math.max(startLine, endLine));
     }
 
@@ -360,11 +369,11 @@ final class DirectiveScanner {
      * Finds a reason comment on the line directly above {@code lineNum} or trailing on {@code lineNum}
      * (used for {@code @SuppressWarnings("jakiri:<rule>")}).
      */
-    static String findAdjacentReason(String[] lines, int lineNum) {
-        if (lineNum < 1 || lineNum > lines.length) {
+    static @Nullable String findAdjacentReason(List<String> lines, int lineNum) {
+        if (lineNum < 1 || lineNum > lines.size()) {
             return null;
         }
-        var current = lines[lineNum - 1];
+        var current = lines.get(lineNum - 1);
         var trailing = JavaLex.findLineCommentStart(current);
         if (trailing >= 0) {
             var comment = current.substring(trailing + 2).trim();
@@ -373,7 +382,7 @@ final class DirectiveScanner {
             }
         }
         if (lineNum >= 2) {
-            var above = lines[lineNum - 2].trim();
+            var above = lines.get(lineNum - 2).trim();
             if (above.startsWith("//")) {
                 var comment = above.substring(2).trim();
                 if (!comment.isEmpty() && !comment.startsWith("jakiri-ignore")) {

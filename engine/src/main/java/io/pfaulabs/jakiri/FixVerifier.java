@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Verifies candidate autofix batches against an incremental {@link JavacExtractor.Session} using
@@ -129,7 +130,7 @@ final class FixVerifier {
     private void verifyWithPeeling(
             List<Candidate> batch,
             List<Candidate> committed,
-            List<String> knownFailure,
+            @Nullable List<String> knownFailure,
             List<Candidate> keptOut,
             List<RejectedCandidate> rejectedOut
     ) {
@@ -199,7 +200,7 @@ final class FixVerifier {
     private void bisectKeep(
             List<Candidate> batch,
             List<Candidate> committed,
-            List<String> knownFailure,
+            @Nullable List<String> knownFailure,
             List<Candidate> keptOut,
             List<RejectedCandidate> rejectedOut
     ) {

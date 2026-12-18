@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -100,7 +101,7 @@ final class GradleModelLoaderTest {
         var origMtime = Files.getLastModifiedTime(buildFile).toMillis();
         Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime + 5_000L));
         var fp2 = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash);
-        assertThat(fp2).isNotEqualTo(fp1);
+        assertThat(fp2).isNotNull().isNotEqualTo(fp1);
         assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2)).isNull();
 
         // Restoring mtime but deleting a referenced classpath JAR misses cache
@@ -429,8 +430,8 @@ final class GradleModelLoaderTest {
             String name,
             String plugin,
             String extraBuildKts,
-            String relJavaPath,
-            String javaSource
+            @Nullable String relJavaPath,
+            @Nullable String javaSource
     ) throws IOException {
         var sub = root.resolve(name);
         Files.createDirectories(sub);
@@ -451,10 +452,10 @@ final class GradleModelLoaderTest {
     }
 
     private static Request checkRequest(Path projectRoot, List<String> exclude) {
-        return checkRequest(projectRoot, List.of("unwired-code"), exclude);
+        return checkRequest(projectRoot, exclude, List.of("unwired-code"));
     }
 
-    private static Request checkRequest(Path projectRoot, List<String> only, List<String> exclude) {
+    private static Request checkRequest(Path projectRoot, List<String> exclude, List<String> only) {
         return new Request(
                 projectRoot.toString(),
                 null,

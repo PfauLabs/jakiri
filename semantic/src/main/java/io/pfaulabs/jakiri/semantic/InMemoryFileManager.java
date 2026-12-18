@@ -31,6 +31,7 @@ import javax.tools.StandardLocation;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * In-memory {@link javax.tools.JavaFileManager} that keeps compiled {@code .class} outputs and
@@ -124,11 +125,11 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return false;
     }
 
-    String resolveExternalClassOrigin(
+    @Nullable String resolveExternalClassOrigin(
             String binaryName,
             String moduleName,
             boolean hasModuleInfo,
-            Path jpmsScratch
+            @Nullable Path jpmsScratch
     ) {
         if (binaryName == null || binaryName.isEmpty() || isUpstreamClass(binaryName)) {
             return null;
@@ -152,7 +153,9 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
     }
 
-    private static String extractClassContainerOrigin(URI uri, String binaryName, Path jpmsScratch) {
+    private static @Nullable String extractClassContainerOrigin(
+            URI uri, String binaryName, @Nullable Path jpmsScratch
+    ) {
         if (uri == null || uri.getScheme() == null) {
             return null;
         }
@@ -163,7 +166,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         };
     }
 
-    private static String extractJarOrigin(URI uri, Path jpmsScratch) {
+    private static @Nullable String extractJarOrigin(URI uri, @Nullable Path jpmsScratch) {
         var ssp = uri.getRawSchemeSpecificPart();
         var bang = ssp != null ? ssp.indexOf("!/") : -1;
         if (bang <= 0) {
@@ -180,7 +183,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return "jar:" + jarPath.toString().replace('\\', '/');
     }
 
-    private static String extractDirOrigin(URI uri, String binaryName, Path jpmsScratch) {
+    private static @Nullable String extractDirOrigin(URI uri, String binaryName, @Nullable Path jpmsScratch) {
         var classFile = Path.of(uri).toAbsolutePath().normalize();
         if (jpmsScratch != null && classFile.startsWith(jpmsScratch)) {
             return null;
@@ -316,7 +319,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return combined;
     }
 
-    private List<JavaFileObject> collectUpstream(String packageName, boolean recurse) {
+    private @Nullable List<JavaFileObject> collectUpstream(String packageName, boolean recurse) {
         List<JavaFileObject> combined = null;
         if (!recurse) {
             for (var idx : upstream) {
@@ -344,9 +347,9 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         return combined;
     }
 
-    private static List<JavaFileObject> appendIfPresent(
-            List<JavaFileObject> acc,
-            List<JavaFileObject> items
+    private static @Nullable List<JavaFileObject> appendIfPresent(
+            @Nullable List<JavaFileObject> acc,
+            @Nullable List<JavaFileObject> items
     ) {
         if (items == null) {
             return acc;
@@ -421,10 +424,10 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static final class MemoryFile extends SimpleJavaFileObject {
-        private final String binaryName;
+        private final @Nullable String binaryName;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-        MemoryFile(URI uri, Kind kind, String binaryName) {
+        MemoryFile(URI uri, Kind kind, @Nullable String binaryName) {
             super(uri, kind);
             this.binaryName = binaryName;
         }
@@ -477,7 +480,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
      * so parallel javac compilations reuse open JDK platform/ZIP caches safely within a batch.
      */
     static final class Pool implements AutoCloseable {
-        record Key(Integer releaseFlag, String encoding) {}
+        record Key(@Nullable Integer releaseFlag, String encoding) {}
 
         private final ConcurrentHashMap<Long, Map<Key, StandardJavaFileManager>> perThread = new ConcurrentHashMap<>();
         private final List<StandardJavaFileManager> allCreated = Collections.synchronizedList(new ArrayList<>());
@@ -501,6 +504,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
                     try {
                         fm.close();
                     } catch (IOException ignored) {
+                        // best-effort cleanup
                     }
                 }
                 allCreated.clear();

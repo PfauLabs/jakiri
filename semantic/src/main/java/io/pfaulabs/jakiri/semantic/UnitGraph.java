@@ -199,10 +199,13 @@ record UnitGraph(
             List<UnitModel> result
     ) {
         emitted.add(id);
-        result.add(byId.get(id));
+        var unit = byId.get(id);
+        if (unit != null) {
+            result.add(unit);
+        }
         for (var depOf : reverseDeps.getOrDefault(id, Set.of())) {
             if (!emitted.contains(depOf)) {
-                int rem = inDegree.get(depOf) - 1;
+                int rem = inDegree.getOrDefault(depOf, 0) - 1;
                 inDegree.put(depOf, rem);
                 if (rem == 0) {
                     ready.add(depOf);

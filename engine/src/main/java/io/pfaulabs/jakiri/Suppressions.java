@@ -141,7 +141,10 @@ final class Suppressions {
             var dir = parentDir(path);
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {
-                    notes.add(new Finding.Note(d.malformedNote(), d.pos()));
+                    var note = d.malformedNote() != null
+                            ? d.malformedNote()
+                            : "malformed jakiri-ignore directive";
+                    notes.add(new Finding.Note(note, d.pos()));
                     continue;
                 }
                 var tag = d.kind() == DirectiveKind.FILE ? "jakiri-ignore-file" : "jakiri-ignore";

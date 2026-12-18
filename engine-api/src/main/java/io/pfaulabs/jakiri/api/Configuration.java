@@ -5,9 +5,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 public record Configuration(
-        String profile,
+        @Nullable String profile,
         List<String> ignoreProfiles,
         List<String> only,
         List<String> ignore,
@@ -16,7 +17,7 @@ public record Configuration(
         Map<String, Boolean> ruleEnabled,
         List<String> disableModels,
         List<String> modelFiles,
-        String metaAnnotations,
+        @Nullable String metaAnnotations,
         Map<String, Map<String, List<String>>> inlineModels,
         Map<String, Boolean> inlineModelFlags
 ) implements Serializable {

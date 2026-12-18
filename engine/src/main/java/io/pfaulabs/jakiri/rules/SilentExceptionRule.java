@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports catch blocks that silently swallow exceptions (empty catch, log-and-swallow, fallback
@@ -42,7 +43,7 @@ public final class SilentExceptionRule {
         return findings;
     }
 
-    private static Finding.Item evaluateCatch(
+    private static Finding.@Nullable Item evaluateCatch(
             Program program, Rules.Rule rule, CatchFact c, OccurrenceCounter occurrences
     ) {
         if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {

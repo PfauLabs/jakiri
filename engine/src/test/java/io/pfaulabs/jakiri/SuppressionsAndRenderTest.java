@@ -57,7 +57,9 @@ final class SuppressionsAndRenderTest {
 
         var json = Json.parseObject(JsonRenderer.render(report));
         assertThat(json.intOr("schema_version", -1)).isEqualTo(1);
-        assertThat(json.object("tool").requireString("name")).isEqualTo("jakiri");
+        var tool = json.object("tool");
+        assertThat(tool).isNotNull();
+        assertThat(tool.requireString("name")).isEqualTo("jakiri");
         assertThat(json.intOr("count", -1)).isEqualTo(1);
         assertThat(json.intOr("suppressed", -1)).isEqualTo(2);
         assertThat(json.intOr("baselined", -1)).isZero();
@@ -72,7 +74,11 @@ final class SuppressionsAndRenderTest {
         assertThat(sarif.requireString("version")).isEqualTo("2.1.0");
         var run = (Json.Obj) sarif.array("runs").items().get(0);
         assertThat(run.requireString("columnKind")).isEqualTo("utf16CodeUnits");
-        assertThat(run.object("tool").object("driver").array("rules").items()).hasSize(Rules.ALL.size());
+        var sarifTool = run.object("tool");
+        assertThat(sarifTool).isNotNull();
+        var driver = sarifTool.object("driver");
+        assertThat(driver).isNotNull();
+        assertThat(driver.array("rules").items()).hasSize(Rules.ALL.size());
         assertThat(run.array("results").items()).hasSize(1);
 
         var text = TextRenderer.render(report, dir, false, false);

@@ -19,6 +19,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports production {@code catch} branches that distinguish project exceptions by matching
@@ -75,7 +76,7 @@ public final class StringlyMatchedExceptionRule {
                     null
             ));
         }
-        return findings;
+        return List.copyOf(findings);
     }
 
     private static final class Resolver {
@@ -104,7 +105,7 @@ public final class StringlyMatchedExceptionRule {
             }
         }
 
-        ThrowFact findMatchingThrow(MessageMatchFact mm) {
+        @Nullable ThrowFact findMatchingThrow(MessageMatchFact mm) {
             Pattern compiledRegex = null;
             if ("matches".equals(mm.matchMethod())) {
                 try {
@@ -156,7 +157,9 @@ public final class StringlyMatchedExceptionRule {
         }
     }
 
-    private static boolean matchesThrow(MessageMatchFact mm, String needle, Pattern compiledRegex, ThrowFact tf) {
+    private static boolean matchesThrow(
+            MessageMatchFact mm, String needle, @Nullable Pattern compiledRegex, ThrowFact tf
+    ) {
         var parts = tf.literalParts();
         if (parts.isEmpty()) return false;
         var joined = String.join("", parts);
@@ -174,7 +177,7 @@ public final class StringlyMatchedExceptionRule {
         };
     }
 
-    private static String describeDecl(Program program, String declKey) {
+    private static String describeDecl(Program program, @Nullable String declKey) {
         if (declKey == null) return "this try block";
         var de = program.declsByKey.get(declKey);
         return de != null ? de.decl().fqName() : declKey;

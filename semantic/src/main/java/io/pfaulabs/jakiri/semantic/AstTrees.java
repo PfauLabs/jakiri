@@ -7,6 +7,7 @@ import com.sun.source.util.Trees;
 import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared javac AST navigation, unwrapping, and expression-purity helpers.
@@ -42,15 +43,15 @@ final class AstTrees {
         };
     }
 
-    static String simpleReceiverName(ExpressionTree expr) {
+    static @Nullable String simpleReceiverName(ExpressionTree expr) {
         return switch (unwrapParens(expr)) {
             case IdentifierTree id -> id.getName().toString();
             case MemberSelectTree ms -> ms.getIdentifier().toString();
-            case null, default -> null;
+            default -> null;
         };
     }
 
-    static MethodTree enclosingMethod(TreePath path) {
+    static @Nullable MethodTree enclosingMethod(TreePath path) {
         for (var p = path.getParentPath(); p != null; p = p.getParentPath()) {
             if (p.getLeaf() instanceof MethodTree mt) {
                 return mt;
@@ -68,7 +69,7 @@ final class AstTrees {
                 && bt.getStatements().get(0) instanceof ThrowTree;
     }
 
-    static String classLiteralType(MemberSelectTree ms, TreePath msPath, Trees trees, SymbolKeys symbols) {
+    static @Nullable String classLiteralType(MemberSelectTree ms, TreePath msPath, Trees trees, SymbolKeys symbols) {
         if (!ms.getIdentifier().contentEquals("class")) {
             return null;
         }
@@ -153,7 +154,7 @@ final class AstTrees {
 
         @Override
         public final Void scan(Tree tree, Void p) {
-            return found ? null : super.scan(tree, p);
+            return found ? null : super.scan(tree, null);
         }
 
         final boolean matches(Tree root) {

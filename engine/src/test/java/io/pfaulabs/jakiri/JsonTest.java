@@ -31,7 +31,9 @@ final class JsonTest {
             assertThat(parsed.boolOr("enabled", false)).isTrue();
             assertThat(parsed.string("missing")).isNull();
             assertThat(parsed.stringList("rules")).containsExactly("unwired-code", "pass-through");
-            assertThat(parsed.object("nested").intOr("count", 0)).isEqualTo(-42);
+            var nested = parsed.object("nested");
+            assertThat(nested).isNotNull();
+            assertThat(nested.intOr("count", 0)).isEqualTo(-42);
         }
 
         @Test

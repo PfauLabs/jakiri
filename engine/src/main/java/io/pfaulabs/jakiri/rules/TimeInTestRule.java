@@ -111,7 +111,7 @@ public final class TimeInTestRule {
             return false;
         }
         var normalized = path.replace('\\', '/');
-        var segments = normalized.split("/");
+        var segments = normalized.split("/", -1);
         for (var i = 0; i < segments.length; i++) {
             var seg = segments[i];
             if (seg.isEmpty()) {

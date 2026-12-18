@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Orchestrates semantic extraction, whole-program indexing, rule evaluation, path exclusions,
@@ -75,7 +76,7 @@ final class Analyzer {
             BuildModel model,
             Configuration config,
             Set<String> selectedRules,
-            Set<String> baselineFingerprints,
+            @Nullable Set<String> baselineFingerprints,
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles
     ) {
@@ -92,7 +93,7 @@ final class Analyzer {
             LibraryModels models,
             Configuration config,
             Set<String> selectedRules,
-            Set<String> baselineFingerprints
+            @Nullable Set<String> baselineFingerprints
     ) {
         var analyzeStart = System.nanoTime();
         var program = Program.build(facts, models);

@@ -12,6 +12,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports fields (and internal collections/atomics) that are written to or mutated across the
@@ -95,7 +96,7 @@ public final class WriteOnlyStateRule {
                 }
             }
         }
-        return payloadTypes;
+        return Set.copyOf(payloadTypes);
     }
 
     private static boolean isExemptField(
@@ -117,7 +118,7 @@ public final class WriteOnlyStateRule {
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
     }
 
-    private static WriteSummary analyzeFieldWrites(Program program, DeclFact d, List<RefFact> refs) {
+    private static @Nullable WriteSummary analyzeFieldWrites(Program program, DeclFact d, List<RefFact> refs) {
         var writes = 0;
         var mutates = 0;
         var aliasWrites = 0;

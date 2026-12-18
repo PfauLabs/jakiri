@@ -113,9 +113,14 @@ public final class OverwideContractRule {
     }
 
     private static void checkReturnType(Rules.Rule rule, DeclFact d, List<Finding.Item> findings) {
-        if (d.returnType().isNullableAnnotated() && d.body().returnNullability() == ReturnNullability.ALWAYS_NON_NULL) {
-            Finding.Autofix autofix = d.returnType().nullableAnnotationPos() != null
-                    ? new Finding.StripNullable(d.returnType().nullableAnnotationPos())
+        var returnType = d.returnType();
+        var body = d.body();
+        if (returnType == null || body == null || !body.hasBody()) {
+            return;
+        }
+        if (returnType.isNullableAnnotated() && body.returnNullability() == ReturnNullability.ALWAYS_NON_NULL) {
+            Finding.Autofix autofix = returnType.nullableAnnotationPos() != null
+                    ? new Finding.StripNullable(returnType.nullableAnnotationPos())
                     : null;
             findings.add(new Finding.Item(
                     rule,
@@ -127,7 +132,7 @@ public final class OverwideContractRule {
                     "the method contract intentionally reserves null for future implementations — suppress with `" + rule.suppression() + "`",
                     autofix
             ));
-        } else if (d.returnType().isOptional() && d.body().returnNullability() == ReturnNullability.ALWAYS_OPTIONAL_OF) {
+        } else if (returnType.isOptional() && body.returnNullability() == ReturnNullability.ALWAYS_OPTIONAL_OF) {
             findings.add(new Finding.Item(
                     rule,
                     d.key() + "#return",

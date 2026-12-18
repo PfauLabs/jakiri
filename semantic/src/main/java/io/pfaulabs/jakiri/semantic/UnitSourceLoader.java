@@ -6,6 +6,7 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.tools.JavaFileObject;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Discovers unit Java source files, normalizes BOM/CRLF line endings, and applies in-memory
@@ -105,8 +107,9 @@ final class UnitSourceLoader {
             if (overlay.deleted().contains(se.path())) {
                 continue;
             }
-            if (overlay.overrides().containsKey(se.path())) {
-                var content = normalizeContent(overlay.overrides().get(se.path()));
+            var override = overlay.overrides().get(se.path());
+            if (override != null) {
+                var content = normalizeContent(override);
                 var jfo = InMemoryFileManager.inMemorySource(se.path().toUri(), content);
                 result.add(new SourceEntry(se.path(), se.relPath(), content, se.generated(), jfo));
             } else {
@@ -115,7 +118,10 @@ final class UnitSourceLoader {
         }
         if (!extraEntries.isEmpty()) {
             for (var e : extraEntries.entrySet()) {
-                result.add(buildOverlayEntry(normRootDir, e.getKey(), overlay.overrides().get(e.getKey()), e.getValue()));
+                var raw = overlay.overrides().get(e.getKey());
+                if (raw != null) {
+                    result.add(buildOverlayEntry(normRootDir, e.getKey(), raw, e.getValue()));
+                }
             }
             result.sort(Comparator.comparing(SourceEntry::path));
         }
@@ -141,9 +147,10 @@ final class UnitSourceLoader {
             if (overlay.deleted().contains(abs)) {
                 continue;
             }
+            var override = overlay.overrides().get(abs);
             String rawContent;
-            if (overlay.overrides().containsKey(abs)) {
-                rawContent = overlay.overrides().get(abs);
+            if (override != null) {
+                rawContent = override;
             } else {
                 try {
                     rawContent = Files.readString(abs, charset);
@@ -159,7 +166,7 @@ final class UnitSourceLoader {
     static boolean hasAnyModuleInfo(
             List<UnitModel> units,
             Overlay overlay,
-            Map<String, List<SourceEntry>> baselineSources
+            @Nullable Map<String, List<SourceEntry>> baselineSources
     ) {
         for (var p : overlay.overrides().keySet()) {
             if (!overlay.deleted().contains(p) && isModuleInfo(p)) {
@@ -281,7 +288,7 @@ final class UnitSourceLoader {
         for (var e : fileOverrides.entrySet()) {
             out.put(e.getKey().toAbsolutePath().normalize(), e.getValue());
         }
-        return out;
+        return Collections.unmodifiableMap(out);
     }
 
     private static Set<Path> normalizeDeleted(Set<Path> deletedFiles) {
@@ -292,6 +299,6 @@ final class UnitSourceLoader {
         for (var p : deletedFiles) {
             out.add(p.toAbsolutePath().normalize());
         }
-        return out;
+        return Collections.unmodifiableSet(out);
     }
 }

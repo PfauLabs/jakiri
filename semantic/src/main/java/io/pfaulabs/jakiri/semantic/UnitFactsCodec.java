@@ -18,6 +18,7 @@ import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Binary serializer and deserializer for {@link CachedUnit} entries stored by {@link UnitCache}.
@@ -29,17 +30,6 @@ final class UnitFactsCodec {
     private static final int MAX_COLLECTION_SIZE = 4_000_000;
     private static final int MAX_STRING_BYTES = 64 * 1024 * 1024;
     private static final int MAX_CLASS_BYTES = 64 * 1024 * 1024;
-
-    private static final DirectiveKind[] DIRECTIVE_KINDS = DirectiveKind.values();
-    private static final DeclKind[] DECL_KINDS = DeclKind.values();
-    private static final Visibility[] VISIBILITIES = Visibility.values();
-    private static final ReturnNullability[] RETURN_NULLABILITIES = ReturnNullability.values();
-    private static final RefKind[] REF_KINDS = RefKind.values();
-    private static final ArgNullability[] ARG_NULLABILITIES = ArgNullability.values();
-    private static final AsyncContext[] ASYNC_CONTEXTS = AsyncContext.values();
-    private static final TimeCallKind[] TIME_CALL_KINDS = TimeCallKind.values();
-    private static final AccessorStyle[] ACCESSOR_STYLES = AccessorStyle.values();
-    private static final LoggerKind[] LOGGER_KINDS = LoggerKind.values();
 
     static void writeEntry(DataOutputStream fileOut, CachedUnit entry) throws IOException {
         var bodyBytes = new ByteArrayOutputStream(8192);
@@ -94,7 +84,7 @@ final class UnitFactsCodec {
         var r = new BodyReader(in, table);
         var facts = readUnitFacts(r);
         var literals = r.strSet();
-        var notes = r.list(BodyReader::str);
+        var notes = r.list(BodyReader::reqStr);
         var abiHash = r.str();
         if (abiHash == null) {
             abiHash = "";
@@ -140,7 +130,7 @@ final class UnitFactsCodec {
     private static UnitFacts readUnitFacts(BodyReader r) throws IOException {
         return new UnitFacts(
                 r.reqStr(), r.reqStr(), r.reqStr(), r.bool(), r.bool(),
-                r.list(BodyReader::str), r.list(BodyReader::str), r.list(BodyReader::str),
+                r.list(BodyReader::reqStr), r.list(BodyReader::reqStr), r.list(BodyReader::reqStr),
                 r.bool(), r.i32(), r.bool(),
                 r.strSet(), r.strSet(),
                 r.list(UnitFactsCodec::readFileFact),
@@ -157,15 +147,22 @@ final class UnitFactsCodec {
         );
     }
 
-    private static void writePos(BodyWriter w, Pos pos) throws IOException {
-        if (!w.present(pos)) return;
+    private static void writePos(BodyWriter w, @Nullable Pos pos) throws IOException {
+        w.bool(pos != null);
+        if (pos == null) return;
         w.str(pos.file());
         w.i32s(pos.startOffset(), pos.endOffset(), pos.line(), pos.column(), pos.endLine(), pos.endColumn());
     }
 
-    private static Pos readPos(BodyReader r) throws IOException {
+    private static @Nullable Pos readPos(BodyReader r) throws IOException {
         if (!r.bool()) return null;
-        return new Pos(r.str(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32());
+        return new Pos(r.reqStr(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32());
+    }
+
+    private static Pos readReqPos(BodyReader r) throws IOException {
+        var pos = readPos(r);
+        if (pos == null) throw new IOException("Unexpected null Pos");
+        return pos;
     }
 
     private static void writeFileFact(BodyWriter w, FileFact f) throws IOException {
@@ -179,7 +176,7 @@ final class UnitFactsCodec {
 
     private static FileFact readFileFact(BodyReader r) throws IOException {
         return new FileFact(
-                r.str(), r.str(), r.i32(), r.bool(), r.bool(),
+                r.reqStr(), r.reqStr(), r.i32(), r.bool(), r.bool(),
                 r.list(UnitFactsCodec::readDirectiveFact),
                 r.list(UnitFactsCodec::readSuppressAnnotationFact)
         );
@@ -196,8 +193,8 @@ final class UnitFactsCodec {
 
     private static DirectiveFact readDirectiveFact(BodyReader r) throws IOException {
         return new DirectiveFact(
-                r.enm(DIRECTIVE_KINDS), readPos(r), r.i32(), r.i32(),
-                r.list(BodyReader::str), r.bool(), r.str()
+                r.enm(DirectiveKind.class), readReqPos(r), r.i32(), r.i32(),
+                r.list(BodyReader::reqStr), r.bool(), r.str()
         );
     }
 
@@ -209,11 +206,12 @@ final class UnitFactsCodec {
     }
 
     private static SuppressAnnotationFact readSuppressAnnotationFact(BodyReader r) throws IOException {
-        return new SuppressAnnotationFact(readPos(r), readPos(r), r.list(BodyReader::str), r.str());
+        return new SuppressAnnotationFact(readReqPos(r), readReqPos(r), r.list(BodyReader::reqStr), r.str());
     }
 
-    private static void writeTypeFact(BodyWriter w, TypeFact t) throws IOException {
-        if (!w.present(t)) return;
+    private static void writeTypeFact(BodyWriter w, @Nullable TypeFact t) throws IOException {
+        w.bool(t != null);
+        if (t == null) return;
         w.str(t.fqName());
         w.str(t.rawText());
         w.bool(t.isNullableAnnotated());
@@ -221,13 +219,20 @@ final class UnitFactsCodec {
         w.bools(t.isOptional(), t.isPrimitive());
     }
 
-    private static TypeFact readTypeFact(BodyReader r) throws IOException {
+    private static @Nullable TypeFact readTypeFact(BodyReader r) throws IOException {
         if (!r.bool()) return null;
-        return new TypeFact(r.str(), r.str(), r.bool(), readPos(r), r.bool(), r.bool());
+        return new TypeFact(r.reqStr(), r.reqStr(), r.bool(), readPos(r), r.bool(), r.bool());
     }
 
-    private static void writeBodyFact(BodyWriter w, BodyFact b) throws IOException {
-        if (!w.present(b)) return;
+    private static TypeFact readReqTypeFact(BodyReader r) throws IOException {
+        var t = readTypeFact(r);
+        if (t == null) throw new IOException("Unexpected null TypeFact");
+        return t;
+    }
+
+    private static void writeBodyFact(BodyWriter w, @Nullable BodyFact b) throws IOException {
+        w.bool(b != null);
+        if (b == null) return;
         w.bools(b.hasBody(), b.isPassThrough());
         w.str(b.passThroughTargetKey());
         w.str(b.passThroughTargetName());
@@ -236,12 +241,14 @@ final class UnitFactsCodec {
         w.str(b.fakeReason());
         w.enm(b.returnNullability());
         w.bools(b.hasClockParam(), b.isTestMethod(), b.isMainMethod());
-        if (w.present(b.cloneFact())) {
-            writeCloneFact(w, b.cloneFact());
+        var cf = b.cloneFact();
+        w.bool(cf != null);
+        if (cf != null) {
+            writeCloneFact(w, cf);
         }
     }
 
-    private static BodyFact readBodyFact(BodyReader r) throws IOException {
+    private static @Nullable BodyFact readBodyFact(BodyReader r) throws IOException {
         if (!r.bool()) return null;
         boolean hasBody = r.bool();
         boolean isPassThrough = r.bool();
@@ -250,7 +257,7 @@ final class UnitFactsCodec {
         var receiverFieldKey = r.str();
         boolean isFakeImpl = r.bool();
         var fakeReason = r.str();
-        var returnNullability = r.enm(RETURN_NULLABILITIES);
+        var returnNullability = r.enm(ReturnNullability.class);
         boolean hasClockParam = r.bool();
         boolean isTestMethod = r.bool();
         boolean isMainMethod = r.bool();
@@ -272,7 +279,7 @@ final class UnitFactsCodec {
     }
 
     private static CloneFact readCloneFact(BodyReader r) throws IOException {
-        var hash = r.str();
+        var hash = r.reqStr();
         int nodes = r.i32();
         int stmts = r.i32();
         int count = readBoundedCount(r.in, MAX_COLLECTION_SIZE);
@@ -312,16 +319,16 @@ final class UnitFactsCodec {
     }
 
     private static DeclFact readDeclFact(BodyReader r) throws IOException {
-        var key = r.str();
-        var kind = r.enm(DECL_KINDS);
-        var name = r.str();
-        var fqName = r.str();
+        var key = r.reqStr();
+        var kind = r.enm(DeclKind.class);
+        var name = r.reqStr();
+        var fqName = r.reqStr();
         var ownerKey = r.str();
         var ownerFqName = r.str();
-        var packageName = r.str();
-        var pos = readPos(r);
-        var declPos = readPos(r);
-        var visibility = r.enm(VISIBILITIES);
+        var packageName = r.reqStr();
+        var pos = readReqPos(r);
+        var declPos = readReqPos(r);
+        var visibility = r.enm(Visibility.class);
         boolean isStatic = r.bool();
         boolean isAbstract = r.bool();
         boolean isFinal = r.bool();
@@ -333,8 +340,8 @@ final class UnitFactsCodec {
                 key, kind, name, fqName, ownerKey, ownerFqName, packageName, pos, declPos, visibility,
                 isStatic, isAbstract, isFinal, isNative, isSynthetic, isGenerated, isOverride,
                 r.list(UnitFactsCodec::readAnnotationFact),
-                r.list(BodyReader::str),
-                r.list(BodyReader::str),
+                r.list(BodyReader::reqStr),
+                r.list(BodyReader::reqStr),
                 readTypeFact(r),
                 r.list(UnitFactsCodec::readParamFact),
                 readTypeFact(r),
@@ -355,13 +362,13 @@ final class UnitFactsCodec {
     }
 
     private static AnnotationFact readAnnotationFact(BodyReader r) throws IOException {
-        var fq = r.str();
-        var simple = r.str();
-        var meta = r.list(BodyReader::str);
+        var fq = r.reqStr();
+        var simple = r.reqStr();
+        var meta = r.list(BodyReader::reqStr);
         int attrCount = readBoundedCount(r.in, MAX_COLLECTION_SIZE);
         var attrs = attrCount == 0 ? Map.<String, List<String>>of() : new TreeMap<String, List<String>>();
         for (int i = 0; i < attrCount; i++) {
-            attrs.put(r.str(), r.list(BodyReader::str));
+            attrs.put(r.reqStr(), r.list(BodyReader::reqStr));
         }
         return new AnnotationFact(fq, simple, meta, attrs);
     }
@@ -377,8 +384,8 @@ final class UnitFactsCodec {
 
     private static ParamFact readParamFact(BodyReader r) throws IOException {
         return new ParamFact(
-                r.str(), r.i32(), readTypeFact(r), readPos(r),
-                r.list(BodyReader::str), r.list(BodyReader::str)
+                r.reqStr(), r.i32(), readReqTypeFact(r), readReqPos(r),
+                r.list(BodyReader::reqStr), r.list(BodyReader::reqStr)
         );
     }
 
@@ -393,7 +400,7 @@ final class UnitFactsCodec {
     }
 
     private static RefFact readRefFact(BodyReader r) throws IOException {
-        return new RefFact(r.str(), r.str(), r.str(), r.enm(REF_KINDS), readPos(r), readPos(r), r.bool());
+        return new RefFact(r.str(), r.reqStr(), r.reqStr(), r.enm(RefKind.class), readReqPos(r), readPos(r), r.bool());
     }
 
     private static void writeCallFact(BodyWriter w, CallFact c) throws IOException {
@@ -403,7 +410,7 @@ final class UnitFactsCodec {
     }
 
     private static CallFact readCallFact(BodyReader r) throws IOException {
-        return new CallFact(r.str(), r.list(br -> br.enm(ARG_NULLABILITIES)), r.str());
+        return new CallFact(r.reqStr(), r.list(br -> br.enm(ArgNullability.class)), r.str());
     }
 
     private static void writeCatchFact(BodyWriter w, CatchFact c) throws IOException {
@@ -427,9 +434,9 @@ final class UnitFactsCodec {
 
     private static CatchFact readCatchFact(BodyReader r) throws IOException {
         var fromDeclKey = r.str();
-        var pos = readPos(r);
-        var caughtTypes = r.list(BodyReader::str);
-        var varName = r.str();
+        var pos = readReqPos(r);
+        var caughtTypes = r.list(BodyReader::reqStr);
+        var varName = r.reqStr();
         boolean isEmpty = r.bool();
         boolean emptyHasIntentComment = r.bool();
         boolean onlyLogs = r.bool();
@@ -467,7 +474,7 @@ final class UnitFactsCodec {
 
     private static BlockingCallFact readBlockingCallFact(BodyReader r) throws IOException {
         return new BlockingCallFact(
-                r.str(), readPos(r), r.str(), r.enm(ASYNC_CONTEXTS), r.bool(), r.bool()
+                r.str(), readReqPos(r), r.reqStr(), r.enm(AsyncContext.class), r.bool(), r.bool()
         );
     }
 
@@ -479,7 +486,7 @@ final class UnitFactsCodec {
     }
 
     private static TimeCallFact readTimeCallFact(BodyReader r) throws IOException {
-        return new TimeCallFact(r.str(), readPos(r), r.str(), r.enm(TIME_CALL_KINDS));
+        return new TimeCallFact(r.str(), readReqPos(r), r.reqStr(), r.enm(TimeCallKind.class));
     }
 
     private static void writePackageDepFact(BodyWriter w, PackageDepFact p) throws IOException {
@@ -490,7 +497,7 @@ final class UnitFactsCodec {
     }
 
     private static PackageDepFact readPackageDepFact(BodyReader r) throws IOException {
-        return new PackageDepFact(r.str(), r.str(), r.str(), r.i32());
+        return new PackageDepFact(r.reqStr(), r.reqStr(), r.reqStr(), r.i32());
     }
 
     private static void writeThrowFact(BodyWriter w, ThrowFact t) throws IOException {
@@ -500,7 +507,7 @@ final class UnitFactsCodec {
     }
 
     private static ThrowFact readThrowFact(BodyReader r) throws IOException {
-        return new ThrowFact(r.str(), readPos(r), r.list(BodyReader::str));
+        return new ThrowFact(r.str(), readReqPos(r), r.list(BodyReader::reqStr));
     }
 
     private static void writeMessageMatchFact(BodyWriter w, MessageMatchFact m) throws IOException {
@@ -515,8 +522,8 @@ final class UnitFactsCodec {
 
     private static MessageMatchFact readMessageMatchFact(BodyReader r) throws IOException {
         return new MessageMatchFact(
-                r.str(), readPos(r), r.str(), r.str(), r.bool(),
-                r.list(BodyReader::str), r.list(UnitFactsCodec::readThrowFact)
+                r.str(), readReqPos(r), r.reqStr(), r.reqStr(), r.bool(),
+                r.list(BodyReader::reqStr), r.list(UnitFactsCodec::readThrowFact)
         );
     }
 
@@ -541,7 +548,7 @@ final class UnitFactsCodec {
     }
 
     private static ClassStructureFact readClassStructureFact(BodyReader r) throws IOException {
-        var classKey = r.str();
+        var classKey = r.reqStr();
         boolean extendsObject = r.bool();
         boolean isInnerNonStatic = r.bool();
         boolean isSealed = r.bool();
@@ -573,7 +580,7 @@ final class UnitFactsCodec {
 
     private static FieldStructureFact readFieldStructureFact(BodyReader r) throws IOException {
         return new FieldStructureFact(
-                r.str(), r.str(), r.str(), r.enm(VISIBILITIES),
+                r.reqStr(), r.reqStr(), r.reqStr(), r.enm(Visibility.class),
                 r.bool(), r.bool(), r.bool(), r.bool(), r.strSet()
         );
     }
@@ -586,7 +593,7 @@ final class UnitFactsCodec {
     }
 
     private static LoggerFieldFact readLoggerFieldFact(BodyReader r) throws IOException {
-        return new LoggerFieldFact(r.str(), r.str(), r.enm(LOGGER_KINDS), readPos(r));
+        return new LoggerFieldFact(r.reqStr(), r.reqStr(), r.enm(LoggerKind.class), readReqPos(r));
     }
 
     private static void writeCtorStructureFact(BodyWriter w, CtorStructureFact c) throws IOException {
@@ -603,9 +610,9 @@ final class UnitFactsCodec {
     }
 
     private static CtorStructureFact readCtorStructureFact(BodyReader r) throws IOException {
-        var key = r.str();
-        var visibility = r.enm(VISIBILITIES);
-        var pos = readPos(r);
+        var key = r.reqStr();
+        var visibility = r.enm(Visibility.class);
+        var pos = readReqPos(r);
         int paramCount = r.i32();
         boolean hasAnnotations = r.bool();
         boolean hasAnnotatedParams = r.bool();
@@ -638,8 +645,8 @@ final class UnitFactsCodec {
 
     private static AccessorFact readAccessorFact(BodyReader r) throws IOException {
         return new AccessorFact(
-                r.str(), r.str(), r.enm(ACCESSOR_STYLES), r.enm(VISIBILITIES),
-                r.bool(), r.bool(), r.bool(), r.bool(), readPos(r)
+                r.reqStr(), r.reqStr(), r.enm(AccessorStyle.class), r.enm(Visibility.class),
+                r.bool(), r.bool(), r.bool(), r.bool(), readReqPos(r)
         );
     }
 
@@ -651,7 +658,7 @@ final class UnitFactsCodec {
     }
 
     private static BuilderCandidateFact readBuilderCandidateFact(BodyReader r) throws IOException {
-        return new BuilderCandidateFact(r.str(), r.str(), readPos(r), r.i32(), r.i32());
+        return new BuilderCandidateFact(r.reqStr(), r.reqStr(), readReqPos(r), r.i32(), r.i32());
     }
 
     @FunctionalInterface
@@ -690,11 +697,6 @@ final class UnitFactsCodec {
         final List<String> strings = new ArrayList<>();
         private final Map<String, Integer> pool = new HashMap<>();
 
-        boolean present(Object value) throws IOException {
-            out.writeBoolean(value != null);
-            return value != null;
-        }
-
         void bool(boolean value) throws IOException {
             out.writeBoolean(value);
         }
@@ -716,10 +718,10 @@ final class UnitFactsCodec {
         }
 
         void enm(Enum<?> value) throws IOException {
-            out.writeByte(value == null ? -1 : value.ordinal());
+            str(value.name());
         }
 
-        void str(String s) throws IOException {
+        void str(@Nullable String s) throws IOException {
             if (s == null) {
                 out.writeInt(-1);
                 return;
@@ -762,16 +764,16 @@ final class UnitFactsCodec {
             return in.readInt();
         }
 
-        <E extends Enum<E>> E enm(E[] values) throws IOException {
-            int ord = in.readByte();
-            if (ord == -1) return null;
-            if (ord < 0 || ord >= values.length) {
-                throw new IOException("Corrupt enum ordinal: " + ord);
+        <E extends Enum<E>> E enm(Class<E> type) throws IOException {
+            var name = reqStr();
+            try {
+                return Enum.valueOf(type, name);
+            } catch (IllegalArgumentException e) {
+                throw new IOException("Corrupt enum name " + name + " for " + type.getSimpleName(), e);
             }
-            return values[ord];
         }
 
-        String str() throws IOException {
+        @Nullable String str() throws IOException {
             int id = in.readInt();
             if (id == -1) return null;
             if (id < 0 || id >= table.length) {

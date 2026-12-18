@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Manages the temporary exploded-class directory needed for javac's {@code --module-path} when any
@@ -21,10 +22,10 @@ record JpmsScratch(Path rootDir) implements AutoCloseable {
     private static final Pattern DEFERRED_PROVIDES_PAT =
             Pattern.compile("\\bprovides\\s+([a-zA-Z0-9_.]+)\\s+with\\s+([^;]+);");
 
-    static JpmsScratch createIfNeeded(
+    static @Nullable JpmsScratch createIfNeeded(
             List<UnitModel> units,
             Overlay overlay,
-            Map<String, List<SourceEntry>> baselineSources
+            @Nullable Map<String, List<SourceEntry>> baselineSources
     ) {
         if (!UnitSourceLoader.hasAnyModuleInfo(units, overlay, baselineSources)) {
             return null;
@@ -61,9 +62,11 @@ record JpmsScratch(Path rootDir) implements AutoCloseable {
                 try {
                     Files.deleteIfExists(p);
                 } catch (IOException ignored) {
+                    // best-effort temp cleanup
                 }
             });
         } catch (IOException ignored) {
+            // best-effort temp cleanup
         }
     }
 
@@ -78,7 +81,7 @@ record JpmsScratch(Path rootDir) implements AutoCloseable {
             var pm = DEFERRED_PROVIDES_PAT.matcher(stripped);
             while (pm.find()) {
                 out.jpmsServiceProviders.add(pm.group(1));
-                for (var impl : pm.group(2).split(",")) {
+                for (var impl : pm.group(2).split(",", -1)) {
                     var t = impl.trim();
                     if (!t.isEmpty()) {
                         out.jpmsServiceProviders.add(t);

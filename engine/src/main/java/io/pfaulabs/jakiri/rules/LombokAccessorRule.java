@@ -190,7 +190,7 @@ public final class LombokAccessorRule {
         }
     }
 
-    private static String formatNames(TreeSet<String> names) {
+    private static String formatNames(Set<String> names) {
         var parts = new ArrayList<String>(names.size());
         for (var n : names) parts.add("`" + n + "`");
         return String.join(", ", parts);

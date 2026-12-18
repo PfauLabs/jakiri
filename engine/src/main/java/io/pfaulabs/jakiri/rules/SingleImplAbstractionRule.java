@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports internal interfaces and abstract classes with only a single implementation across the
@@ -69,7 +70,7 @@ public final class SingleImplAbstractionRule {
                 && !extendsExternalFrameworkInterface(program, d);
     }
 
-    private static String findReportableSoleImpl(Program program, DeclEntry entry) {
+    private static @Nullable String findReportableSoleImpl(Program program, DeclEntry entry) {
         var d = entry.decl();
         var impls = program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of());
         if (impls.size() != 1) {

@@ -18,6 +18,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Source text edit primitives for {@code jakiri fix}, preserving CRLF line endings and UTF-8 BOM,
@@ -151,7 +152,7 @@ final class FixEdits {
      * Finds the {@code public} modifier keyword in the header of a declaration (skipping annotations,
      * comments, and string literals) and narrows it to {@link Visibility#PACKAGE} or {@link Visibility#PRIVATE}.
      */
-    static Span narrowVisibility(String relPath, String lfText, Pos declPos, Visibility targetVisibility) {
+    static @Nullable Span narrowVisibility(String relPath, String lfText, Pos declPos, Visibility targetVisibility) {
         var start = Math.clamp(declPos.startOffset(), 0, lfText.length());
         var end = Math.clamp(declPos.endOffset(), start, lfText.length());
         var i = start;

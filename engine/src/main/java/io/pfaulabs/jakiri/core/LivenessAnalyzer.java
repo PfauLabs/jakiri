@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Closed-world whole-program reachability BFS from entry roots, tracking framework bindings,
@@ -112,7 +113,7 @@ final class LivenessAnalyzer {
         }
     }
 
-    private void enqueueIfPresent(String key) {
+    private void enqueueIfPresent(@Nullable String key) {
         if (key != null && program.declsByKey.containsKey(key) && liveKeys.add(key)) {
             queue.add(key);
         }
@@ -165,7 +166,7 @@ final class LivenessAnalyzer {
         for (var fields : schema.values()) {
             all.addAll(fields);
         }
-        return all;
+        return Set.copyOf(all);
     }
 
     private static boolean matchesGraphqlField(

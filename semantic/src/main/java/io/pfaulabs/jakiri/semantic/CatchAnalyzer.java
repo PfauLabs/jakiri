@@ -22,6 +22,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Analyzes {@link CatchTree} blocks for {@code silent-exception} and {@code exception-cause-erasure}.
@@ -42,9 +43,9 @@ final class CatchAnalyzer {
     private final Trees trees;
     private final SymbolKeys symbols;
 
-    static ThrowFact extractThrowFact(
+    static @Nullable ThrowFact extractThrowFact(
             ThrowTree node,
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             SourceLocator locator
     ) {
         if (!(node.getExpression() instanceof NewClassTree nc)) {
@@ -60,7 +61,7 @@ final class CatchAnalyzer {
     List<MessageMatchFact> analyzeTryMessageMatches(
             TryTree tryNode,
             TreePath tryPath,
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             SourceLocator locator
     ) {
         if (tryNode.getCatches().isEmpty()) {
@@ -92,13 +93,13 @@ final class CatchAnalyzer {
                     tryInfo.directCallees(), tryInfo.directThrows()
             ));
         }
-        return results;
+        return List.copyOf(results);
     }
 
     private TryBodyInfo scanTryBody(
             TryTree tryNode,
             TreePath tryPath,
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             SourceLocator locator
     ) {
         var directCallees = new TreeSet<String>();
@@ -107,13 +108,13 @@ final class CatchAnalyzer {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
                 recordCallee(getCurrentPath(), directCallees);
-                return super.visitMethodInvocation(mi, p);
+                return super.visitMethodInvocation(mi, null);
             }
 
             @Override
             public Void visitNewClass(NewClassTree nc, Void p) {
                 recordCallee(getCurrentPath(), directCallees);
-                return super.visitNewClass(nc, p);
+                return super.visitNewClass(nc, null);
             }
 
             @Override
@@ -122,7 +123,7 @@ final class CatchAnalyzer {
                 if (tf != null) {
                     directThrows.add(tf);
                 }
-                return super.visitThrow(tt, p);
+                return super.visitThrow(tt, null);
             }
         };
         for (var res : tryNode.getResources()) {
@@ -161,13 +162,13 @@ final class CatchAnalyzer {
                     caseFoldedVars.add(name);
                 }
             }
-            return super.visitVariable(vt, p);
+            return super.visitVariable(vt, null);
         }
 
         @Override
         public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
             checkMatchCall(mi, getCurrentPath());
-            return super.visitMethodInvocation(mi, p);
+            return super.visitMethodInvocation(mi, null);
         }
 
         private void checkMatchCall(MethodInvocationTree mi, TreePath miPath) {
@@ -213,7 +214,7 @@ final class CatchAnalyzer {
             }
         }
 
-        private String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
+        private @Nullable String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
             return candidateLit instanceof LiteralTree lt
                     && lt.getValue() instanceof String s
                     && CatchAstMatchers.isExceptionMessageExpr(candidateMsg, catchVar, messageVars)
@@ -221,10 +222,10 @@ final class CatchAnalyzer {
         }
     }
 
-    CatchFact analyze(
+    @Nullable CatchFact analyze(
             CatchTree node,
             TreePath catchPath,
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             SourceLocator locator
     ) {
         var param = node.getParameter();
@@ -285,10 +286,10 @@ final class CatchAnalyzer {
         private final Set<Element> elements = new HashSet<>();
         private final Set<String> fallbackNames = new HashSet<>();
 
-        void add(Element el, String name) {
+        void add(@Nullable Element el, String name) {
             if (el != null) {
                 elements.add(el);
-            } else if (name != null && !name.isEmpty()) {
+            } else if (!name.isEmpty()) {
                 fallbackNames.add(name);
             }
         }
@@ -328,9 +329,9 @@ final class CatchAnalyzer {
         private boolean logsExceptionObject;
         private boolean printsToConsole;
         private boolean returnsFallback;
-        private String fallbackText;
-        private Pos erasedThrowPos;
-        private String erasedThrownType;
+        private @Nullable String fallbackText;
+        private @Nullable Pos erasedThrowPos;
+        private @Nullable String erasedThrownType;
         private boolean erasedUsesMessage;
         private boolean reWrapsUnchecked;
         private boolean hasErrorHandlerCall;
@@ -338,7 +339,7 @@ final class CatchAnalyzer {
         CatchBlockState(
                 String varName,
                 boolean unnamedVar,
-                Element catchEl,
+                @Nullable Element catchEl,
                 BlockTree block,
                 TreePath catchPath,
                 boolean allUnchecked,
@@ -378,7 +379,7 @@ final class CatchAnalyzer {
                 case ExpressionStatementTree est -> inspectExpressionStatement(est, stPath);
                 default -> {
                     nonLogStatementCount++;
-                    inspectNestedStatement(st, stPath);
+                    inspectNestedStatement(stPath);
                 }
             }
         }
@@ -439,7 +440,7 @@ final class CatchAnalyzer {
             }
         }
 
-        private boolean isFallbackReturn(TreePath exprPath) {
+        private boolean isFallbackReturn(@Nullable TreePath exprPath) {
             if (exprPath == null) {
                 return true;
             }
@@ -604,7 +605,7 @@ final class CatchAnalyzer {
             return cur instanceof ArrayAccessTree;
         }
 
-        private void inspectNestedStatement(StatementTree st, TreePath stPath) {
+        private void inspectNestedStatement(TreePath stPath) {
             new TreePathScanner<Void, Void>() {
                 private int nestedScopeDepth;
 
@@ -612,7 +613,7 @@ final class CatchAnalyzer {
                 public Void visitCatch(CatchTree node, Void p) {
                     nestedScopeDepth++;
                     try {
-                        return super.visitCatch(node, p);
+                        return super.visitCatch(node, null);
                     } finally {
                         nestedScopeDepth--;
                     }
@@ -622,7 +623,7 @@ final class CatchAnalyzer {
                 public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
                     nestedScopeDepth++;
                     try {
-                        return super.visitLambdaExpression(node, p);
+                        return super.visitLambdaExpression(node, null);
                     } finally {
                         nestedScopeDepth--;
                     }
@@ -632,7 +633,7 @@ final class CatchAnalyzer {
                 public Void visitClass(ClassTree node, Void p) {
                     nestedScopeDepth++;
                     try {
-                        return super.visitClass(node, p);
+                        return super.visitClass(node, null);
                     } finally {
                         nestedScopeDepth--;
                     }
@@ -643,7 +644,7 @@ final class CatchAnalyzer {
                     if (nestedScopeDepth == 0) {
                         recordLocalVariable(vt, getCurrentPath());
                     }
-                    return super.visitVariable(vt, p);
+                    return super.visitVariable(vt, null);
                 }
 
                 @Override
@@ -651,7 +652,7 @@ final class CatchAnalyzer {
                     if (nestedScopeDepth == 0) {
                         inspectReturn(node, getCurrentPath());
                     }
-                    return super.visitReturn(node, p);
+                    return super.visitReturn(node, null);
                 }
 
                 @Override
@@ -675,7 +676,7 @@ final class CatchAnalyzer {
                             hasErrorHandlerCall = true;
                         }
                     }
-                    return super.visitExpressionStatement(node, p);
+                    return super.visitExpressionStatement(node, null);
                 }
 
                 @Override
@@ -685,7 +686,7 @@ final class CatchAnalyzer {
                     } else {
                         rethrows = true;
                     }
-                    return super.visitThrow(node, p);
+                    return super.visitThrow(node, null);
                 }
 
                 @Override
@@ -693,12 +694,12 @@ final class CatchAnalyzer {
                     if (!restoresInterrupt && CatchAstMatchers.isThreadInterruptCall(node)) {
                         restoresInterrupt = true;
                     }
-                    return super.visitMethodInvocation(node, p);
+                    return super.visitMethodInvocation(node, null);
                 }
             }.scan(stPath, null);
         }
 
-        CatchFact toFact(CatchTree node, String fromDeclKey, CaughtTypes caught) {
+        CatchFact toFact(CatchTree node, @Nullable String fromDeclKey, CaughtTypes caught) {
             if (caught.isInterrupted() && !rethrows && !restoresInterrupt
                     && CatchAstMatchers.restoresInterruptInEnclosingMethod(catchPath, block)) {
                 restoresInterrupt = true;

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
@@ -40,7 +41,7 @@ public final class Rules {
             return id;
         }
 
-        public static Profile parse(String s) {
+        public static @Nullable Profile parse(String s) {
             for (Profile p : values()) {
                 if (p.id.equals(s)) {
                     return p;
@@ -97,7 +98,7 @@ public final class Rules {
 
         public String sarifName() {
             var sb = new StringBuilder();
-            for (var part : name.split("-")) {
+            for (var part : name.split("-", -1)) {
                 if (!part.isEmpty()) {
                     sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
                 }

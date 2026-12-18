@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
@@ -28,18 +29,17 @@ final class Config {
     private static final String FILE_NAME = "jakiri.toml";
 
 
-    static Configuration resolve(Path projectRoot, Configuration dslConfig) {
+    static Configuration resolve(Path projectRoot, @Nullable Configuration dslConfig) {
         var tomlPath = projectRoot.resolve(FILE_NAME);
         var hasToml = Files.isRegularFile(tomlPath);
-        var hasDsl = dslConfig != null && !dslConfig.isEmpty();
-        if (hasDsl) {
+        if (dslConfig != null && !dslConfig.isEmpty()) {
             validate(dslConfig, "settings.gradle(.kts) `jakiri { }`");
+            if (hasToml) {
+                throw new ToolError("jakiri settings are in both `" + FILE_NAME
+                        + "` and `jakiri { }` in settings.gradle(.kts): keep one");
+            }
+            return dslConfig;
         }
-        if (hasToml && hasDsl) {
-            throw new ToolError("jakiri settings are in both `" + FILE_NAME
-                    + "` and `jakiri { }` in settings.gradle(.kts): keep one");
-        }
-        if (hasDsl) return dslConfig;
         if (!hasToml) return Configuration.EMPTY;
         try {
             var text = Files.readString(tomlPath, StandardCharsets.UTF_8);
@@ -73,7 +73,7 @@ final class Config {
 
     static Set<String> selectRules(
             Configuration config,
-            String cliProfile,
+            @Nullable String cliProfile,
             List<String> cliIgnoreProfiles,
             List<String> cliOnly,
             List<String> cliIgnore
@@ -166,11 +166,11 @@ final class Config {
             MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
             LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
         } catch (ModelException e) {
-            throw new ToolError(e.getMessage(), e);
+            throw new ToolError(e.getMessage() != null ? e.getMessage() : "invalid model configuration in " + source, e);
         }
     }
 
-    static LibraryModels resolveModels(Path projectRoot, Configuration config) {
+    static LibraryModels resolveModels(@Nullable Path projectRoot, Configuration config) {
         var cfg = config != null ? config : Configuration.EMPTY;
         try {
             var mode = MetaAnnotationMode.parse(cfg.metaAnnotations(), "configuration");
@@ -183,7 +183,7 @@ final class Config {
                     mode
             );
         } catch (ModelException | TomlParseException e) {
-            throw new ToolError(e.getMessage(), e);
+            throw new ToolError(e.getMessage() != null ? e.getMessage() : "failed to load library models", e);
         }
     }
 

@@ -12,7 +12,10 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves a Gradle build root and loads its {@link BuildModel}, either by invoking Gradle with
@@ -22,9 +25,13 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 final class GradleModelLoader {
     private static final String INIT_SCRIPT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
-    private static volatile InitScript cachedInitScript;
+    private static volatile @Nullable InitScript cachedInitScript;
 
-    private record InitScript(byte[] bytes, String shortHash) {}
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class InitScript {
+        final byte[] bytes;
+        final String shortHash;
+    }
 
     private record GradleRunResult(int exitCode, String output) {}
 
@@ -67,7 +74,7 @@ final class GradleModelLoader {
 
             return GradleModelCache.withBuildLock(tmpBase, rootHash, () ->
                     loadLockedFromGradle(
-                            buildRoot, excludedProjects, tmpBase, rootHash, cacheEnabled, cacheDir, fingerprint
+                            buildRoot, excludedProjects, tmpBase, rootHash, cacheDir, fingerprint
                     ));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -82,7 +89,7 @@ final class GradleModelLoader {
     }
 
     static String initScriptShortHash() {
-        return loadInitScript().shortHash();
+        return loadInitScript().shortHash;
     }
 
     private static BuildModel loadLockedFromGradle(
@@ -90,11 +97,10 @@ final class GradleModelLoader {
             Set<String> excludedProjects,
             Path tmpBase,
             String rootHash,
-            boolean cacheEnabled,
-            Path cacheDir,
-            String fingerprint
+            @Nullable Path cacheDir,
+            @Nullable String fingerprint
     ) throws IOException, InterruptedException {
-        if (cacheEnabled && fingerprint != null) {
+        if (cacheDir != null && fingerprint != null) {
             var cached = GradleModelCache.tryLoadCachedModel(buildRoot, excludedProjects, cacheDir, fingerprint);
             if (cached != null) {
                 return cached;
@@ -117,7 +123,7 @@ final class GradleModelLoader {
         }
 
         var loaded = GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects);
-        if (cacheEnabled && fingerprint != null && loaded.cacheable()) {
+        if (cacheDir != null && fingerprint != null && loaded.cacheable()) {
             GradleModelCache.saveCachedModel(modelDir, cacheDir, fingerprint);
         }
         return loaded.model();
@@ -211,20 +217,21 @@ final class GradleModelLoader {
     private static Path ensureInitScript(Path tmpBase) throws IOException {
         var init = loadInitScript();
         var target = tmpBase.resolve(
-                "jakiri-init-" + Version.CURRENT.replaceAll("[^a-zA-Z0-9._-]", "_") + "-" + init.shortHash() + ".gradle");
+                "jakiri-init-" + Version.CURRENT.replaceAll("[^a-zA-Z0-9._-]", "_") + "-" + init.shortHash + ".gradle");
         if (Files.isRegularFile(target)) {
             try {
-                if (Arrays.equals(Files.readAllBytes(target), init.bytes())) {
+                if (Arrays.equals(Files.readAllBytes(target), init.bytes)) {
                     return target;
                 }
             } catch (IOException ignored) {
+                // Fall through to rewrite the init script if reading the existing file fails.
             }
         }
-        GradleModelCache.writeAtomic(target, init.bytes());
+        GradleModelCache.writeAtomic(target, init.bytes);
         return target;
     }
 
-    private static Path resolveGradleCommand(Path buildRoot) {
+    private static @Nullable Path resolveGradleCommand(Path buildRoot) {
         if (!Files.isRegularFile(buildRoot.resolve("gradle/wrapper/gradle-wrapper.jar"))) {
             return null;
         }

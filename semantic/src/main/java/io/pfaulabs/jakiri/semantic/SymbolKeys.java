@@ -16,6 +16,7 @@ import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -38,6 +39,7 @@ import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Resolves canonical cross-unit symbol keys, erased type names, supertype/override chains,
@@ -60,7 +62,7 @@ final class SymbolKeys {
     private final Types types;
     private final Map<Element, String> symbolKeyCache = new HashMap<>();
     private final Map<TypeMirror, String> erasedTypeCache = new HashMap<>();
-    private final Map<String, TypeMirror> erasedTargetTypeCache = new HashMap<>();
+    private final Map<String, @Nullable TypeMirror> erasedTargetTypeCache = new HashMap<>();
     private final Map<TypeElement, Boolean> throwableCauseCtorCache = new HashMap<>();
     private final Map<TypeElement, Map<Name, List<ExecutableElement>>> superMethodsByOwner = new HashMap<>();
     private final Map<TypeElement, List<String>> metaAnnotationCache = new HashMap<>();
@@ -69,7 +71,15 @@ final class SymbolKeys {
         return elements.getOrigin(el) == Elements.Origin.EXPLICIT;
     }
 
-    String symbolKey(Element el) {
+    String executableKey(ExecutableElement ee) {
+        return symbolKeyCache.computeIfAbsent(ee, k -> formatExecutableKey(ee));
+    }
+
+    String memberKey(Element el) {
+        return symbolKeyCache.computeIfAbsent(el, k -> enclosingTypeFq(el) + "#" + el.getSimpleName());
+    }
+
+    @Nullable String symbolKey(Element el) {
         if (el == null) {
             return null;
         }
@@ -88,22 +98,23 @@ final class SymbolKeys {
                 : "";
     }
 
-    private String computeSymbolKey(Element el) {
+    private @Nullable String computeSymbolKey(Element el) {
         return switch (el.getKind()) {
             case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE -> ((TypeElement) el).getQualifiedName().toString();
-            case METHOD, CONSTRUCTOR -> {
-                var ee = (ExecutableElement) el;
-                var sb = new StringBuilder(enclosingTypeFq(ee)).append('#').append(ee.getSimpleName()).append('(');
-                var params = ee.getParameters();
-                for (var i = 0; i < params.size(); i++) {
-                    if (i > 0) sb.append(',');
-                    sb.append(erasedTypeName(params.get(i).asType()));
-                }
-                yield sb.append(')').toString();
-            }
+            case METHOD, CONSTRUCTOR -> formatExecutableKey((ExecutableElement) el);
             case FIELD, ENUM_CONSTANT, RECORD_COMPONENT -> enclosingTypeFq(el) + "#" + el.getSimpleName();
             default -> null;
         };
+    }
+
+    private String formatExecutableKey(ExecutableElement ee) {
+        var sb = new StringBuilder(enclosingTypeFq(ee)).append('#').append(ee.getSimpleName()).append('(');
+        var params = ee.getParameters();
+        for (var i = 0; i < params.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(erasedTypeName(params.get(i).asType()));
+        }
+        return sb.append(')').toString();
     }
 
     String erasedTypeName(TypeMirror mirror) {
@@ -149,7 +160,7 @@ final class SymbolKeys {
         return isSubtypeOfErased(type, targetErased, 0);
     }
 
-    private TypeMirror resolveErasedTarget(String targetFqName) {
+    private @Nullable TypeMirror resolveErasedTarget(String targetFqName) {
         var targetErased = erasedTargetTypeCache.get(targetFqName);
         if (targetErased != null || erasedTargetTypeCache.containsKey(targetFqName)) {
             return targetErased;
@@ -270,7 +281,7 @@ final class SymbolKeys {
         return isSubtypeOf(tm, "java.lang.RuntimeException") || isSubtypeOf(tm, "java.lang.Error");
     }
 
-    TypeFact toTypeFact(TypeMirror mirror, ModifiersTree mods, SourceLocator locator) {
+    TypeFact toTypeFact(TypeMirror mirror, @Nullable ModifiersTree mods, SourceLocator locator) {
         var fq = erasedTypeName(mirror);
         var isNullable = hasNullableTypeAnnotation(mirror);
         Facts.Pos nullablePos = null;
@@ -311,7 +322,7 @@ final class SymbolKeys {
         if (mods == null) {
             return result;
         }
-        var modsPath = declPath != null ? new TreePath(declPath, mods) : null;
+        var modsPath = new TreePath(declPath, mods);
         for (var at : mods.getAnnotations()) {
             var simple = simpleTreeName(at.getAnnotationType());
             var fq = simple;
@@ -327,31 +338,26 @@ final class SymbolKeys {
         return result;
     }
 
-    private TypeElement resolveAnnotationType(AnnotationTree at, TreePath modsPath, Element el, String simple) {
-        if (trees != null && modsPath != null) {
-            var tm = trees.getTypeMirror(new TreePath(modsPath, at));
-            if (tm != null && tm.getKind() == TypeKind.DECLARED
-                    && tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
-                return te;
-            }
+    private @Nullable TypeElement resolveAnnotationType(AnnotationTree at, TreePath modsPath, Element el, String simple) {
+        var tm = trees.getTypeMirror(new TreePath(modsPath, at));
+        if (tm != null && tm.getKind() == TypeKind.DECLARED
+                && tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te) {
+            return te;
         }
-        if (el != null) {
-            var rawName = at.getAnnotationType().toString();
-            TypeElement simpleMatch = null;
-            for (var mirror : el.getAnnotationMirrors()) {
-                var annType = mirror.getAnnotationType();
-                if (annType.getKind() == TypeKind.DECLARED && annType.asElement() instanceof TypeElement te) {
-                    if (te.getQualifiedName().contentEquals(rawName)) {
-                        return te;
-                    }
-                    if (simpleMatch == null && te.getSimpleName().contentEquals(simple)) {
-                        simpleMatch = te;
-                    }
+        var rawName = at.getAnnotationType().toString();
+        TypeElement simpleMatch = null;
+        for (var mirror : el.getAnnotationMirrors()) {
+            var annType = mirror.getAnnotationType();
+            if (annType.getKind() == TypeKind.DECLARED && annType.asElement() instanceof TypeElement te) {
+                if (te.getQualifiedName().contentEquals(rawName)) {
+                    return te;
+                }
+                if (simpleMatch == null && te.getSimpleName().contentEquals(simple)) {
+                    simpleMatch = te;
                 }
             }
-            return simpleMatch;
         }
-        return null;
+        return simpleMatch;
     }
 
     private List<String> extractMetaAnnotations(TypeElement annotationType) {
@@ -415,7 +421,7 @@ final class SymbolKeys {
                 }
             }
         }
-        return byAttr;
+        return Collections.unmodifiableMap(byAttr);
     }
 
     static List<String> extractAnnotationStringArgs(AnnotationTree at) {
@@ -427,7 +433,7 @@ final class SymbolKeys {
         for (var list : attrStrings.values()) {
             vals.addAll(list);
         }
-        return vals;
+        return List.copyOf(vals);
     }
 
     static Visibility visibilityOf(Set<Modifier> modifiers) {

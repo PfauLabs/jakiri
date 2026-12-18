@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Versioned, pointer-free, totally ordered semantic facts extracted by the frontend.
@@ -155,7 +156,7 @@ public final class Facts {
             int coversEndLine,
             List<String> rules,
             boolean malformed,
-            String malformedNote
+            @Nullable String malformedNote
     ) {
         public DirectiveFact {
             rules = List.copyOf(rules);
@@ -166,7 +167,7 @@ public final class Facts {
             Pos pos,
             Pos coversPos,
             List<String> values,
-            String adjacentReason
+            @Nullable String adjacentReason
     ) {
         public SuppressAnnotationFact {
             values = List.copyOf(values);
@@ -228,7 +229,7 @@ public final class Facts {
             String fqName,
             String rawText,
             boolean isNullableAnnotated,
-            Pos nullableAnnotationPos,
+            @Nullable Pos nullableAnnotationPos,
             boolean isOptional,
             boolean isPrimitive
     ) {}
@@ -273,16 +274,16 @@ public final class Facts {
     public record BodyFact(
             boolean hasBody,
             boolean isPassThrough,
-            String passThroughTargetKey,
-            String passThroughTargetName,
-            String passThroughReceiverFieldKey,
+            @Nullable String passThroughTargetKey,
+            @Nullable String passThroughTargetName,
+            @Nullable String passThroughReceiverFieldKey,
             boolean isFakeImpl,
-            String fakeReason,
+            @Nullable String fakeReason,
             ReturnNullability returnNullability,
             boolean hasClockParam,
             boolean isTestMethod,
             boolean isMainMethod,
-            CloneFact cloneFact
+            @Nullable CloneFact cloneFact
     ) {}
 
     public record DeclFact(
@@ -290,8 +291,8 @@ public final class Facts {
             DeclKind kind,
             String name,
             String fqName,
-            String ownerKey,
-            String ownerFqName,
+            @Nullable String ownerKey,
+            @Nullable String ownerFqName,
             String packageName,
             Pos pos,
             Pos declPos,
@@ -306,11 +307,11 @@ public final class Facts {
             List<AnnotationFact> annotations,
             List<String> supertypes,
             List<String> overriddenKeys,
-            TypeFact returnType,
+            @Nullable TypeFact returnType,
             List<ParamFact> params,
-            TypeFact fieldType,
+            @Nullable TypeFact fieldType,
             boolean initializerPure,
-            BodyFact body
+            @Nullable BodyFact body
     ) {
         public DeclFact {
             annotations = List.copyOf(annotations);
@@ -343,12 +344,12 @@ public final class Facts {
     }
 
     public record RefFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             String targetKey,
             String targetOwnerFqName,
             RefKind kind,
             Pos pos,
-            Pos statementPos,
+            @Nullable Pos statementPos,
             boolean writePure
     ) {}
 
@@ -361,7 +362,7 @@ public final class Facts {
     public record CallFact(
             String targetKey,
             List<ArgNullability> argNullabilities,
-            String mockedTypeFqName
+            @Nullable String mockedTypeFqName
     ) {
         public CallFact {
             argNullabilities = List.copyOf(argNullabilities);
@@ -369,7 +370,7 @@ public final class Facts {
     }
 
     public record CatchFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             Pos pos,
             List<String> caughtTypes,
             String varName,
@@ -380,12 +381,12 @@ public final class Facts {
             boolean logsExceptionObject,
             boolean printsToConsole,
             boolean returnsFallback,
-            String fallbackText,
+            @Nullable String fallbackText,
             boolean restoresInterrupt,
             boolean rethrows,
             boolean isInterruptedException,
-            Pos erasedThrowPos,
-            String erasedThrownType,
+            @Nullable Pos erasedThrowPos,
+            @Nullable String erasedThrownType,
             boolean reWrapsUnchecked,
             boolean inParseProbeHelper,
             boolean hasErrorHandlerCall,
@@ -417,7 +418,7 @@ public final class Facts {
     }
 
     public record BlockingCallFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             Pos pos,
             String calleeFqName,
             AsyncContext asyncContext,
@@ -431,7 +432,7 @@ public final class Facts {
     }
 
     public record TimeCallFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             Pos pos,
             String calleeFqName,
             TimeCallKind kind
@@ -445,7 +446,7 @@ public final class Facts {
     ) {}
 
     public record ThrowFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             Pos pos,
             List<String> literalParts
     ) {
@@ -455,7 +456,7 @@ public final class Facts {
     }
 
     public record MessageMatchFact(
-            String fromDeclKey,
+            @Nullable String fromDeclKey,
             Pos matchPos,
             String matchMethod,
             String needle,
@@ -612,10 +613,10 @@ public final class Facts {
             List<CtorStructureFact> constructors,
             List<AccessorFact> accessors,
             boolean hasBoilerplateEquals,
-            Pos equalsPos,
+            @Nullable Pos equalsPos,
             boolean hasBoilerplateHashCode,
             boolean hasBoilerplateToString,
-            Pos toStringPos,
+            @Nullable Pos toStringPos,
             List<BuilderCandidateFact> builderCandidates
     ) {
         public ClassStructureFact {

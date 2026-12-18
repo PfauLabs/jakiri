@@ -151,13 +151,13 @@ final class DirectiveScannerTest {
 
         @Test
         void findsAdjacentReasonCommentAboveOrTrailing() {
-            var lines = new String[]{
+            var lines = java.util.List.of(
                     "// accessed reflectively by JMX",
                     "@SuppressWarnings(\"jakiri:unwired-code\")",
                     "void m() {}",
                     "@SuppressWarnings(\"jakiri:unwired-code\") // trailing reason",
                     "@SuppressWarnings(\"http://not-a-comment\") /* block // ignored */ // actual reason"
-            };
+            );
 
             assertThat(DirectiveScanner.findAdjacentReason(lines, 2)).isEqualTo("accessed reflectively by JMX");
             assertThat(DirectiveScanner.findAdjacentReason(lines, 4)).isEqualTo("trailing reason");

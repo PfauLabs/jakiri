@@ -8,6 +8,7 @@ import java.util.TreeMap;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Zero-dependency JVM {@code .class} compile-ABI hasher.
@@ -413,7 +414,7 @@ final class AbiHasher {
         private static final int TAG_PACKAGE = 20;
 
         private final byte[] tags;
-        private final byte[][] utf8Bytes;
+        private final byte[] @Nullable [] utf8Bytes;
         private final int[] val1;
         private final int[] val2;
 
@@ -423,7 +424,7 @@ final class AbiHasher {
                 throw new AbiParseException("Invalid constant pool count: " + count);
             }
             var tags = new byte[count];
-            var utf8Bytes = new byte[count][];
+            var utf8Bytes = new byte[count] @Nullable [];
             var val1 = new int[count];
             var val2 = new int[count];
 
@@ -468,7 +469,11 @@ final class AbiHasher {
 
         byte[] utf8(int idx) throws AbiParseException {
             checkIndex(idx, TAG_UTF8);
-            return utf8Bytes[idx];
+            var bytes = utf8Bytes[idx];
+            if (bytes == null) {
+                throw new AbiParseException("Missing UTF-8 CP entry at " + idx);
+            }
+            return bytes;
         }
 
         String utf8String(int idx) throws AbiParseException {
@@ -595,7 +600,7 @@ final class AbiHasher {
             buf.write(v & 0xFF);
         }
 
-        void writeBytes(byte[] bytes) {
+        void writeBytes(byte @Nullable [] bytes) {
             if (bytes == null) {
                 writeInt(-1);
                 return;

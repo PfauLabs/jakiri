@@ -29,18 +29,20 @@ final class FixTest {
         Files.writeString(deadFile, "package demo;\nclass DeadClass { void unused() {} }\n");
 
         var appFile = src.resolve("App.java");
-        var crlfBom = "\uFEFFpackage demo;\r\n"
-                + "public class App {\r\n"
-                + "    private int deadCounter = 0;\r\n"
-                + "    // jakiri-ignore[unwired-code]: stale comment\r\n"
-                + "    public static void main(String[] args) {\r\n"
-                + "        new App().run(\"hi\");\r\n"
-                + "    }\r\n"
-                + "    void run(@Nullable String msg) {\r\n"
-                + "        deadCounter = 1;\r\n"
-                + "        System.out.println(msg);\r\n"
-                + "    }\r\n"
-                + "}\r\n";
+        var crlfBom = "\uFEFF" + """
+                package demo;
+                public class App {
+                    private int deadCounter = 0;
+                    // jakiri-ignore[unwired-code]: stale comment
+                    public static void main(String[] args) {
+                        new App().run("hi");
+                    }
+                    void run(@Nullable String msg) {
+                        deadCounter = 1;
+                        System.out.println(msg);
+                    }
+                }
+                """.replace("\n", "\r\n");
         Files.writeString(appFile, crlfBom, StandardCharsets.UTF_8);
 
         var model = singleUnitModel(dir);
