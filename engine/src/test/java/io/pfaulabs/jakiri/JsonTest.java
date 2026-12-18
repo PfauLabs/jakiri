@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import org.junit.jupiter.api.Nested;
@@ -49,21 +50,21 @@ final class JsonTest {
     @Nested
     class StrictValidation {
         @ParameterizedTest
-        @ValueSource(strings = {
-                "",
-                "{",
-                "{\"a\": }",
-                "{\"a\": 1} trailing",
-                "{\"a\": 'single'}",
-                "{\"a\": 01}",
-                "[1, 2,]",
-                "\"unterminated",
-                "\"\\u+001\"",
-                "{\"a\": \u0661}"
-        })
+        @ValueSource(
+                strings = {
+                    "",
+                    "{",
+                    "{\"a\": }",
+                    "{\"a\": 1} trailing",
+                    "{\"a\": 'single'}",
+                    "{\"a\": 01}",
+                    "[1, 2,]",
+                    "\"unterminated",
+                    "\"\\u+001\"",
+                    "{\"a\": \u0661}"
+                })
         void rejectsMalformedJson(String invalid) {
-            assertThatThrownBy(() -> Json.parse(invalid))
-                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> Json.parse(invalid)).isInstanceOf(IllegalArgumentException.class);
         }
 
         @Test

@@ -2,7 +2,8 @@ package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.lombokJar;
 import static io.pfaulabs.jakiri.TestModels.singleUnitModel;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.ToolError;
@@ -61,9 +62,8 @@ final class FixTest {
         assertThat(applied.removedSuppressions()).isEqualTo(1);
         assertThat(Fix.render(applied)).contains("fixed 3 findings", "removed 1 unused suppression");
         assertThat(applied.left().findings())
-                .allSatisfy(f -> assertThat(f.pos().file())
-                        .doesNotEndWith("App.java")
-                        .doesNotEndWith("DeadClass.java"));
+                .allSatisfy(f ->
+                        assertThat(f.pos().file()).doesNotEndWith("App.java").doesNotEndWith("DeadClass.java"));
         assertThat(deadFile).doesNotExist();
 
         var after = Files.readString(appFile, StandardCharsets.UTF_8);
@@ -226,8 +226,7 @@ final class FixTest {
 
         var model = singleUnitModel(dir);
         var summary = Fix.run(
-                dir, model, Configuration.EMPTY, Set.of("unwired-code", "overwide-visibility"), null, false, true
-        );
+                dir, model, Configuration.EMPTY, Set.of("unwired-code", "overwide-visibility"), null, false, true);
         assertThat(summary.broken()).isEmpty();
 
         // Intentional blank line after `CandidateMapper {` must stay untouched when only Nested's methods are deleted.
@@ -251,11 +250,10 @@ final class FixTest {
         var fakeGitExe = gitBinDir.resolve("git.exe");
         Files.writeString(fakeGitExe, "");
 
-        assertThat(GitWorktreeGuard.resolveGitExecutable(
-                java.util.Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
+        assertThat(GitWorktreeGuard.resolveGitExecutable(java.util.Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
                 .isEqualTo("/custom/git");
         assertThat(GitWorktreeGuard.resolveGitExecutable(
-                java.util.Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
+                        java.util.Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
                 .isEqualTo(fakeGitExe.toString());
         assertThat(GitWorktreeGuard.resolveGitExecutable(java.util.Map.of(), "Mac OS X"))
                 .isEqualTo("git");
@@ -312,17 +310,19 @@ final class FixTest {
     void issue56_prunesNewlyUnusedImportsAndDeletesOrphanedTypes(@TempDir Path dir) throws IOException {
         var jars = List.of(lombokJar());
         var mainSrc = dir.resolve("src/main/java");
-        TestModels.writeSources(mainSrc, Map.of(
-                "demo/dto/Change.java", """
+        TestModels.writeSources(
+                mainSrc,
+                Map.of(
+                        "demo/dto/Change.java", """
                         package demo.dto;
                         public record Change(String roleId) {}
                         """,
-                "demo/dto/Diff.java", """
+                        "demo/dto/Diff.java", """
                         package demo.dto;
                         import java.util.Set;
                         public record Diff(Set<String> grant) {}
                         """,
-                "demo/strategy/Resolver.java", """
+                        "demo/strategy/Resolver.java", """
                         package demo.strategy;
                         import java.util.Set;
                         public class Resolver {
@@ -331,7 +331,7 @@ final class FixTest {
                             }
                         }
                         """,
-                "demo/strategy/Strategy.java", """
+                        "demo/strategy/Strategy.java", """
                         package demo.strategy;
 
                         import demo.dto.Change;
@@ -352,7 +352,7 @@ final class FixTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         import demo.strategy.Resolver;
                         import demo.strategy.Strategy;
@@ -361,13 +361,27 @@ final class FixTest {
                                 System.out.println(new Strategy(new Resolver()).name());
                             }
                         }
-                        """
-        ));
+                        """));
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                jars,
+                jars,
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
@@ -376,7 +390,8 @@ final class FixTest {
         assertThat(mainSrc.resolve("demo/dto/Change.java")).doesNotExist();
         assertThat(mainSrc.resolve("demo/dto/Diff.java")).doesNotExist();
         assertThat(Files.readString(mainSrc.resolve("demo/strategy/Strategy.java")))
-                .doesNotContain("import demo.dto.Change;", "import demo.dto.Diff;", "import java.util.HashSet;", "compute")
+                .doesNotContain(
+                        "import demo.dto.Change;", "import demo.dto.Diff;", "import java.util.HashSet;", "compute")
                 .contains("import lombok.RequiredArgsConstructor;", "public String name()");
     }
 
@@ -384,25 +399,27 @@ final class FixTest {
     void issue57_lombokRequiredArgsConstructorWriteOnlyFixKeepsAnnotation(@TempDir Path dir) throws IOException {
         var jars = List.of(lombokJar());
         var mainSrc = dir.resolve("src/main/java");
-        TestModels.writeSources(mainSrc, Map.of(
-                "org/springframework/stereotype/Service.java", """
+        TestModels.writeSources(
+                mainSrc,
+                Map.of(
+                        "org/springframework/stereotype/Service.java", """
                         package org.springframework.stereotype;
                         import java.lang.annotation.*;
                         @Retention(RetentionPolicy.RUNTIME)
                         @Target(ElementType.TYPE)
                         public @interface Service {}
                         """,
-                "demo/Repo.java", """
+                        "demo/Repo.java", """
                         package demo;
                         public class Repo {
                             public String fetch() { return "ok"; }
                         }
                         """,
-                "demo/UnusedRepo.java", """
+                        "demo/UnusedRepo.java", """
                         package demo;
                         public class UnusedRepo {}
                         """,
-                "demo/DiService.java", """
+                        "demo/DiService.java", """
                         package demo;
                         import lombok.RequiredArgsConstructor;
                         import org.springframework.stereotype.Service;
@@ -418,7 +435,7 @@ final class FixTest {
                             }
                         }
                         """,
-                "demo/Planner.java", """
+                        "demo/Planner.java", """
                         package demo;
                         import lombok.RequiredArgsConstructor;
 
@@ -432,20 +449,34 @@ final class FixTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) {
                                 System.out.println(new Planner(new Repo(), new UnusedRepo()).run());
                             }
                         }
-                        """
-        ));
+                        """));
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                jars,
+                jars,
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("write-only-state"), null, false, true);
@@ -487,7 +518,11 @@ final class FixTest {
                         public void deadHelper%d() {}
                     }
                     """.formatted(cls, cls, i));
-            fields.append("    private final ").append(cls).append(" dep").append(i).append(";\n");
+            fields.append("    private final ")
+                    .append(cls)
+                    .append(" dep")
+                    .append(i)
+                    .append(";\n");
             if (i > 1) {
                 args.append(", ");
             }
@@ -520,8 +555,7 @@ final class FixTest {
                 }
                 """);
         TestModels.writeSources(mainSrc, mainFiles);
-        TestModels.writeSources(testSrc, Map.of(
-                "demo/VaultServiceTest.java", """
+        TestModels.writeSources(testSrc, Map.of("demo/VaultServiceTest.java", """
                         package demo;
                         public class VaultServiceTest {
                             public void exercise() {
@@ -529,24 +563,52 @@ final class FixTest {
                                 System.out.println(svc.run());
                             }
                         }
-                        """.formatted(args)
-        ));
+                        """.formatted(args)));
 
         var mainUnit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(lombokJar), List.of(lombokJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(lombokJar),
+                List.of(lombokJar),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var testUnit = new BuildModel.UnitModel(
-                ":/test", ":", "test",
-                true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(lombokJar), List.of(lombokJar), List.of(":/main"), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/test",
+                ":",
+                "test",
+                true,
+                false,
+                List.of(testSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(lombokJar),
+                List.of(lombokJar),
+                List.of(":/main"),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(mainUnit, testUnit), new TreeSet<>(), List.of("demo.App"), List.of());
 
-        var summary = Fix.run(
-                dir, model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, false, true
-        );
+        var summary =
+                Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code", "write-only-state"), null, false, true);
 
         // All 8 deadHelper methods fixed; only VaultService.unusedDep rolled back.
         assertThat(summary.fixedFindings()).isEqualTo(8);

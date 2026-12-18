@@ -41,7 +41,7 @@ final class GradleModelCache {
         T run() throws IOException, InterruptedException;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class BuildDefinitionCollector extends SimpleFileVisitor<Path> {
         private final Path root;
         final Map<String, String> entries = new TreeMap<>();
@@ -93,8 +93,7 @@ final class GradleModelCache {
             throws IOException, InterruptedException {
         var lockFile = tmpBase.resolve("jakiri-model-" + rootHash + ".lock");
         synchronized (jvmLockFor(rootHash)) {
-            try (var lockChannel = FileChannel.open(
-                    lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+            try (var lockChannel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
                 var lock = lockChannel.lock();
                 try {
                     return action.run();
@@ -118,7 +117,8 @@ final class GradleModelCache {
         return tempBaseDir().resolve("jakiri-model-cache").resolve(hash);
     }
 
-    static @Nullable String computeBuildFingerprint(Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
+    static @Nullable String computeBuildFingerprint(
+            Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
         var root = canonicalize(buildRoot);
         if (!Files.isDirectory(root)) {
             return null;
@@ -151,11 +151,7 @@ final class GradleModelCache {
     }
 
     static @Nullable BuildModel tryLoadCachedModel(
-            Path buildRoot,
-            Set<String> excludedProjects,
-            Path cacheDir,
-            String fingerprint
-    ) {
+            Path buildRoot, Set<String> excludedProjects, Path cacheDir, String fingerprint) {
         if (!Files.isRegularFile(cacheDir.resolve(fingerprint + ".meta"))) {
             return null;
         }
@@ -170,7 +166,9 @@ final class GradleModelCache {
             deleteMatchingFiles(cacheDir, ".json");
             List<Path> jsonFiles;
             try (var s = Files.list(modelDir)) {
-                jsonFiles = s.filter(p -> p.getFileName().toString().endsWith(".json")).sorted().toList();
+                jsonFiles = s.filter(p -> p.getFileName().toString().endsWith(".json"))
+                        .sorted()
+                        .toList();
             }
             if (jsonFiles.isEmpty()) {
                 return;
@@ -211,8 +209,9 @@ final class GradleModelCache {
             return;
         }
         try (var s = Files.list(dir)) {
-            var toDelete = s.filter(p -> Files.isRegularFile(p)
-                    && p.getFileName().toString().endsWith(suffix)).toList();
+            var toDelete = s.filter(p ->
+                            Files.isRegularFile(p) && p.getFileName().toString().endsWith(suffix))
+                    .toList();
             for (var p : toDelete) {
                 try {
                     Files.deleteIfExists(p);
@@ -269,8 +268,10 @@ final class GradleModelCache {
                 || name.endsWith(".versions.toml")) {
             return true;
         }
-        if (rel.startsWith("buildSrc/") || rel.contains("/buildSrc/")
-                || rel.startsWith("build-logic/") || rel.contains("/build-logic/")) {
+        if (rel.startsWith("buildSrc/")
+                || rel.contains("/buildSrc/")
+                || rel.startsWith("build-logic/")
+                || rel.contains("/build-logic/")) {
             return name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".groovy");
         }
         return false;

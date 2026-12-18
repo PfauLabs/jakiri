@@ -31,11 +31,7 @@ final class LivenessAnalyzer {
     private final Set<String> allGraphqlFields;
     private final AnnotationRefResolver annotationRefs;
 
-    private LivenessAnalyzer(
-            Program program,
-            Set<String> initialRoots,
-            Map<String, List<RefFact>> refsBySourceDecl
-    ) {
+    private LivenessAnalyzer(Program program, Set<String> initialRoots, Map<String, List<RefFact>> refsBySourceDecl) {
         this.program = program;
         this.refsBySourceDecl = refsBySourceDecl;
         this.allGraphqlFields = collectAllGraphqlFields(program);
@@ -137,20 +133,26 @@ final class LivenessAnalyzer {
         var isConfigHolder = program.isConfigClass(d) || program.isNestedInConfigClass(d);
         var hasReflectiveSerializer = program.hasReflectiveSerializer(entry.unit());
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
-        var directGraphqlFields = program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
+        var directGraphqlFields =
+                program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
         for (var member : members) {
             var md = member.decl();
-            var reflectivelyActivated = !Program.isTypeDecl(md.kind())
-                    && annotationRefs.hasQueriedMemberAnnotation(md);
+            var reflectivelyActivated = !Program.isTypeDecl(md.kind()) && annotationRefs.hasQueriedMemberAnnotation(md);
             if (reflectivelyActivated) {
                 rootKeys.add(md.key());
             }
             if ((reflectivelyActivated
-                    || shouldKeepTypeMemberLive(
-                            d, md, isConfigHolder, hasFrameworkAnnotatedField,
-                            hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
-                    || program.hasFrameworkBindingAnnotation(md)
-                    || (!allGraphqlFields.isEmpty() && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
+                            || shouldKeepTypeMemberLive(
+                                    d,
+                                    md,
+                                    isConfigHolder,
+                                    hasFrameworkAnnotatedField,
+                                    hasReflectiveSerializer,
+                                    hasNativeMethod,
+                                    isReflectiveProjection)
+                            || program.hasFrameworkBindingAnnotation(md)
+                            || (!allGraphqlFields.isEmpty()
+                                    && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
                     && liveKeys.add(md.key())) {
                 queue.add(md.key());
             }
@@ -170,10 +172,7 @@ final class LivenessAnalyzer {
     }
 
     private static boolean matchesGraphqlField(
-            DeclFact member,
-            Set<String> allGraphqlFields,
-            Set<String> directGraphqlFields
-    ) {
+            DeclFact member, Set<String> allGraphqlFields, Set<String> directGraphqlFields) {
         if (member.isStatic()) {
             return false;
         }
@@ -187,7 +186,9 @@ final class LivenessAnalyzer {
         }
         // graphql-java's PropertyDataFetcher resolves fields by property name on whatever Java type
         // the parent resolver returned, even when the GraphQL type name differs from the Java class name.
-        if (member.params().isEmpty() && member.returnType() != null && !"void".equals(member.returnType().fqName())) {
+        if (member.params().isEmpty()
+                && member.returnType() != null
+                && !"void".equals(member.returnType().fqName())) {
             return allGraphqlFields.contains(name)
                     || matchesPrefixedProperty(name, "get", allGraphqlFields)
                     || matchesPrefixedProperty(name, "is", allGraphqlFields);
@@ -258,21 +259,22 @@ final class LivenessAnalyzer {
             boolean hasFrameworkAnnotatedField,
             boolean hasReflectiveSerializer,
             boolean hasNativeMethod,
-            boolean isReflectiveProjection
-    ) {
+            boolean isReflectiveProjection) {
         return member.isOverride()
                 || member.kind() == DeclKind.RECORD_COMPONENT
                 || member.kind() == DeclKind.ENUM_CONSTANT
                 || (owner.kind() == DeclKind.ANNOTATION && member.kind() == DeclKind.METHOD)
                 || (isConfigHolder
                         && ((member.visibility() == Visibility.PUBLIC
-                                && member.kind() == DeclKind.METHOD
-                                && member.name().startsWith("set")
-                                && member.params().size() == 1)
-                        || (member.kind() == DeclKind.CONSTRUCTOR
-                                && (member.visibility() == Visibility.PUBLIC
-                                        || member.visibility() == Visibility.PACKAGE))))
-                || (hasFrameworkAnnotatedField && member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())
+                                        && member.kind() == DeclKind.METHOD
+                                        && member.name().startsWith("set")
+                                        && member.params().size() == 1)
+                                || (member.kind() == DeclKind.CONSTRUCTOR
+                                        && (member.visibility() == Visibility.PUBLIC
+                                                || member.visibility() == Visibility.PACKAGE))))
+                || (hasFrameworkAnnotatedField
+                        && member.kind() == DeclKind.CONSTRUCTOR
+                        && member.params().isEmpty())
                 || Program.isStandardObjectOrSerializationMethod(member)
                 || (hasReflectiveSerializer
                         && ((member.kind() == DeclKind.FIELD && !member.isStatic())

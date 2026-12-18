@@ -36,9 +36,7 @@ public final class InertConfigFieldRule {
 
         for (var entry : candidates) {
             var d = entry.decl();
-            if (program.isExternalApi(entry)
-                    || isFieldOrAccessorRead(program, d)
-                    || propertyRefs.isReferenced(d)) {
+            if (program.isExternalApi(entry) || isFieldOrAccessorRead(program, d) || propertyRefs.isReferenced(d)) {
                 continue;
             }
 
@@ -52,9 +50,9 @@ public final class InertConfigFieldRule {
                     d.pos(),
                     List.of(evidenceOrigin + " with 0 reads (and 0 calls to its getter) across the build"),
                     "wire `" + d.name() + "` into the behavior it configures, or remove the dead setting",
-                    "bound for external configuration validation or documentation — suppress with `" + rule.suppression() + "`",
-                    null
-            ));
+                    "bound for external configuration validation or documentation — suppress with `"
+                            + rule.suppression() + "`",
+                    null));
         }
         return List.copyOf(findings);
     }
@@ -86,7 +84,9 @@ public final class InertConfigFieldRule {
                 // Ignore read inside its own getter if the getter itself is never called
                 var from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
                 if (from != null && isGetterFor(from.decl(), field, cap)) {
-                    if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()
+                    if (!program.refsByTarget
+                                    .getOrDefault(from.decl().key(), List.of())
+                                    .isEmpty()
                             || ext.bytecodeMethods().contains(from.decl().key())) {
                         return true;
                     }
@@ -127,7 +127,7 @@ public final class InertConfigFieldRule {
                 || method.name().equals("is" + cap);
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class PropertyAnnotationIndex {
         private final Program program;
         private @Nullable Set<String> referencedPropertyKeys;

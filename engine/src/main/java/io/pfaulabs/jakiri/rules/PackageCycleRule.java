@@ -54,10 +54,7 @@ public final class PackageCycleRule {
     }
 
     private static Map<String, Set<String>> buildPackageGraph(
-            Program program,
-            Set<String> ownPackages,
-            Map<String, PackageDepFact> edgeEvidence
-    ) {
+            Program program, Set<String> ownPackages, Map<String, PackageDepFact> edgeEvidence) {
         var graph = new TreeMap<String, Set<String>>();
         for (var pkg : ownPackages) {
             graph.put(pkg, new TreeSet<>());
@@ -71,12 +68,12 @@ public final class PackageCycleRule {
                         && ownPackages.contains(dep.fromPackage())
                         && ownPackages.contains(dep.toPackage())
                         && !dep.fromPackage().equals(dep.toPackage())) {
-                    graph.computeIfAbsent(dep.fromPackage(), k -> new TreeSet<>()).add(dep.toPackage());
+                    graph.computeIfAbsent(dep.fromPackage(), k -> new TreeSet<>())
+                            .add(dep.toPackage());
                     edgeEvidence.merge(
                             dep.fromPackage() + "->" + dep.toPackage(),
                             dep,
-                            (a, b) -> EDGE_ORDER.compare(a, b) <= 0 ? a : b
-                    );
+                            (a, b) -> EDGE_ORDER.compare(a, b) <= 0 ? a : b);
                 }
             }
         }
@@ -87,8 +84,7 @@ public final class PackageCycleRule {
             Rules.Rule rule,
             List<String> scc,
             Map<String, Set<String>> graph,
-            Map<String, PackageDepFact> edgeEvidence
-    ) {
+            Map<String, PackageDepFact> edgeEvidence) {
         Collections.sort(scc);
         var memberSet = new HashSet<>(scc);
         var evidence = new ArrayList<String>();
@@ -123,18 +119,17 @@ public final class PackageCycleRule {
                 evidence,
                 "break the cycle by moving shared types into a lower-level package or inverting one dependency",
                 "these packages are intentionally mutually recursive — suppress with `" + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class TarjanFrame {
         final String node;
         final List<String> neighbors;
         int edgeIdx;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class TarjanScc {
         private final Map<String, Set<String>> graph;
         private final Map<String, Integer> index = new HashMap<>();
@@ -163,9 +158,7 @@ public final class PackageCycleRule {
                                     f.node,
                                     Math.min(
                                             Objects.requireNonNull(lowlink.get(f.node)),
-                                            Objects.requireNonNull(index.get(w))
-                                    )
-                            );
+                                            Objects.requireNonNull(index.get(w))));
                         }
                     } else {
                         callStack.pop();
@@ -185,9 +178,7 @@ public final class PackageCycleRule {
                                     parent,
                                     Math.min(
                                             Objects.requireNonNull(lowlink.get(parent)),
-                                            Objects.requireNonNull(lowlink.get(f.node))
-                                    )
-                            );
+                                            Objects.requireNonNull(lowlink.get(f.node))));
                         }
                     }
                 }

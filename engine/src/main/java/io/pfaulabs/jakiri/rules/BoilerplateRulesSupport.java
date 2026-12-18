@@ -3,7 +3,15 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.AccessorFact;
+import io.pfaulabs.jakiri.semantic.Facts.AccessorStyle;
+import io.pfaulabs.jakiri.semantic.Facts.ClassStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.CtorStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
@@ -18,24 +26,18 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class BoilerplateRulesSupport {
-    private static final Set<String> THROWABLE_ROOTS = Set.of(
-            "java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException", "java.lang.Error"
-    );
+    private static final Set<String> THROWABLE_ROOTS =
+            Set.of("java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException", "java.lang.Error");
 
     private static final Set<String> RECORD_DISQUALIFYING_LOMBOK = Set.of("Value", "Data", "Builder", "SuperBuilder");
     private static final Set<String> DATA_OR_VALUE = Set.of("Data", "Value");
-    private static final Set<String> FORBIDDEN_RECORD_COMPONENT_NAMES = Set.of(
-            "clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait"
-    );
-    static final Set<String> LOMBOK_LOGGER_ANNOTATIONS = Set.of(
-            "Slf4j", "Log4j2", "Log", "CommonsLog", "JBossLog", "CustomLog", "Flogger", "XSlf4j"
-    );
+    private static final Set<String> FORBIDDEN_RECORD_COMPONENT_NAMES =
+            Set.of("clone", "finalize", "getClass", "hashCode", "notify", "notifyAll", "toString", "wait");
+    static final Set<String> LOMBOK_LOGGER_ANNOTATIONS =
+            Set.of("Slf4j", "Log4j2", "Log", "CommonsLog", "JBossLog", "CustomLog", "Flogger", "XSlf4j");
 
     static void forEachLiveClass(
-            Program program,
-            boolean requireLombok,
-            BiConsumer<DeclEntry, ClassStructureFact> consumer
-    ) {
+            Program program, boolean requireLombok, BiConsumer<DeclEntry, ClassStructureFact> consumer) {
         for (var entry : program.prodDecls) {
             var d = entry.decl();
             if (d.kind() != DeclKind.CLASS || !program.isLive(d.key())) continue;
@@ -72,8 +74,10 @@ final class BoilerplateRulesSupport {
     private static boolean isRecordCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         var d = entry.decl();
         if (entry.unit().effectiveLanguageLevel() < 16
-                || cs.isInnerNonStatic() || cs.isSealed()
-                || !cs.extendsObject() || hasSubclasses(program, d)
+                || cs.isInnerNonStatic()
+                || cs.isSealed()
+                || !cs.extendsObject()
+                || hasSubclasses(program, d)
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
                 || cs.hasAnyLombok(RECORD_DISQUALIFYING_LOMBOK)
@@ -89,11 +93,16 @@ final class BoilerplateRulesSupport {
     private static boolean isUtilityClassCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         if (!entry.unit().hasLombok()) return false;
         var d = entry.decl();
-        if (cs.isInnerNonStatic() || !cs.extendsObject() || !d.supertypes().isEmpty()
-                || cs.hasLombok("UtilityClass") || hasMainMethod(program, d)
-                || cs.hasInstanceInitializerBlock() || isFrameworkBeanOrEntity(program, d)
+        if (cs.isInnerNonStatic()
+                || !cs.extendsObject()
+                || !d.supertypes().isEmpty()
+                || cs.hasLombok("UtilityClass")
+                || hasMainMethod(program, d)
+                || cs.hasInstanceInitializerBlock()
+                || isFrameworkBeanOrEntity(program, d)
                 || cs.staticFieldCount() + cs.staticMethodCount() == 0
-                || !cs.instanceFields().isEmpty() || cs.instanceMethodCount() > 0
+                || !cs.instanceFields().isEmpty()
+                || cs.instanceMethodCount() > 0
                 || hasSubclasses(program, d)) {
             return false;
         }
@@ -104,9 +113,7 @@ final class BoilerplateRulesSupport {
                     && !ctor.hasAnnotations()
                     && (ctor.isEmptyBody() || ctor.isUnsupportedThrowOnly());
         }
-        return cs.constructors().isEmpty()
-                && d.isFinal()
-                && !program.isInstantiated(d.fqName());
+        return cs.constructors().isEmpty() && d.isFinal() && !program.isInstantiated(d.fqName());
     }
 
     static String accessLevelSuffix(Visibility vis) {
@@ -146,10 +153,14 @@ final class BoilerplateRulesSupport {
 
     private static BoilerplateTier classifyDataClassUnchecked(Program program, DeclEntry entry, ClassStructureFact cs) {
         var d = entry.decl();
-        if (!entry.unit().hasLombok() || cs.isInnerNonStatic() || cs.isSealed()
-                || cs.hasAnyLombok(DATA_OR_VALUE) || cs.instanceFields().isEmpty()
+        if (!entry.unit().hasLombok()
+                || cs.isInnerNonStatic()
+                || cs.isSealed()
+                || cs.hasAnyLombok(DATA_OR_VALUE)
+                || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
-                || isFrameworkBeanOrEntity(program, d) || hasResourceOrConcurrencyField(program, cs)) {
+                || isFrameworkBeanOrEntity(program, d)
+                || hasResourceOrConcurrencyField(program, cs)) {
             return BoilerplateTier.NONE;
         }
         var getters = validAccessorsByField(cs, true);
@@ -161,16 +172,18 @@ final class BoilerplateRulesSupport {
     }
 
     private static boolean isValueCandidate(
-            Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters
-    ) {
+            Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters) {
         if (hasSubclasses(program, d)) return false;
         if (cs.instanceFields().size() < 2 && !cs.hasAnyBoilerplateObjectMethod()) return false;
         var covering = new ArrayList<AccessorFact>(cs.instanceFields().size());
         for (var f : cs.instanceFields()) {
             var g = getters.get(f.name());
-            if (f.isVolatile() || f.isTransient() || f.hasInitializer()
+            if (f.isVolatile()
+                    || f.isTransient()
+                    || f.hasInitializer()
                     || hasCollectionMutation(program, f)
-                    || g == null || g.visibility() != Visibility.PUBLIC) {
+                    || g == null
+                    || g.visibility() != Visibility.PUBLIC) {
                 return false;
             }
             covering.add(g);
@@ -179,8 +192,7 @@ final class BoilerplateRulesSupport {
     }
 
     private static boolean isDataCandidate(
-            Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters, int nonFinalCount
-    ) {
+            Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters, int nonFinalCount) {
         if ((hasHandWrittenObjectMethod(program, d, "equals") && !cs.hasBoilerplateEquals())
                 || (hasHandWrittenObjectMethod(program, d, "hashCode") && !cs.hasBoilerplateHashCode())) {
             return false;
@@ -252,7 +264,8 @@ final class BoilerplateRulesSupport {
                 usesBeanGetter = true;
             }
         }
-        // Public API safety: never suggest renaming getX()/isX() to x() or hiding public final fields on published library APIs
+        // Public API safety: never suggest renaming getX()/isX() to x() or hiding public final fields on published
+        // library APIs
         return !program.isExternalApi(entry) || (!usesBeanGetter && !hasPublicField);
     }
 
@@ -331,7 +344,9 @@ final class BoilerplateRulesSupport {
     private static boolean hasMainMethod(Program program, DeclFact owner) {
         return program.declsByOwner.getOrDefault(owner.key(), List.of()).stream()
                 .map(DeclEntry::decl)
-                .anyMatch(md -> md.kind() == DeclKind.METHOD && md.body() != null && md.body().isMainMethod());
+                .anyMatch(md -> md.kind() == DeclKind.METHOD
+                        && md.body() != null
+                        && md.body().isMainMethod());
     }
 
     static boolean hasFluentGetterForField(ClassStructureFact cs, String fieldName) {

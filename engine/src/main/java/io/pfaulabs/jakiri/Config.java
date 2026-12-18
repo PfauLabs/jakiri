@@ -28,7 +28,6 @@ import org.jspecify.annotations.Nullable;
 final class Config {
     private static final String FILE_NAME = "jakiri.toml";
 
-
     static Configuration resolve(Path projectRoot, @Nullable Configuration dslConfig) {
         var tomlPath = projectRoot.resolve(FILE_NAME);
         var hasToml = Files.isRegularFile(tomlPath);
@@ -76,8 +75,7 @@ final class Config {
             @Nullable String cliProfile,
             List<String> cliIgnoreProfiles,
             List<String> cliOnly,
-            List<String> cliIgnore
-    ) {
+            List<String> cliIgnore) {
         if (cliProfile != null) validateProfile(cliProfile, "--profile");
         for (var p : cliIgnoreProfiles) validateIgnoreProfile(p, "--ignore-profile");
         for (var r : cliOnly) Rules.require(r);
@@ -166,7 +164,8 @@ final class Config {
             MetaAnnotationMode.parse(cfg.metaAnnotations(), source);
             LibraryModels.resolveDisabledPacks(cfg.disableModels(), source);
         } catch (ModelException e) {
-            throw new ToolError(e.getMessage() != null ? e.getMessage() : "invalid model configuration in " + source, e);
+            throw new ToolError(
+                    e.getMessage() != null ? e.getMessage() : "invalid model configuration in " + source, e);
         }
     }
 
@@ -180,8 +179,7 @@ final class Config {
                     cfg.modelFiles(),
                     cfg.inlineModels(),
                     cfg.inlineModelFlags(),
-                    mode
-            );
+                    mode);
         } catch (ModelException | TomlParseException e) {
             throw new ToolError(e.getMessage() != null ? e.getMessage() : "failed to load library models", e);
         }

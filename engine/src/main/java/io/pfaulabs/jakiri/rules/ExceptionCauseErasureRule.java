@@ -31,8 +31,7 @@ public final class ExceptionCauseErasureRule {
             "java.sql.SQLException",
             "java.lang.ReflectiveOperationException",
             "java.lang.NoClassDefFoundError",
-            "java.lang.ClassNotFoundException"
-    );
+            "java.lang.ClassNotFoundException");
 
     private record EligibleCatch(CatchFact catchFact, Pos throwPos) {}
 
@@ -54,7 +53,8 @@ public final class ExceptionCauseErasureRule {
                 eligible.add(new EligibleCatch(c, throwPos));
             }
         }
-        eligible.sort(Comparator.comparing(EligibleCatch::throwPos).thenComparing(ec -> ec.catchFact().pos()));
+        eligible.sort(Comparator.comparing(EligibleCatch::throwPos)
+                .thenComparing(ec -> ec.catchFact().pos()));
 
         var findings = new ArrayList<Finding.Item>(eligible.size());
         var occurrences = new OccurrenceCounter();
@@ -70,27 +70,29 @@ public final class ExceptionCauseErasureRule {
                         occurrences.nextKey(owner + "#rewrap"),
                         "catch block needlessly wraps unchecked `" + caughtLabel + "` in `RuntimeException`",
                         throwPos,
-                        List.of("`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException(" + c.varName() + ")` adds noise with no context"),
+                        List.of("`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException("
+                                + c.varName() + ")` adds noise with no context"),
                         "rethrow `" + c.varName() + "` directly or remove the redundant `try/catch`",
-                        "a boundary specifically requires a plain `RuntimeException` wrapper — suppress with `" + rule.suppression() + "`",
-                        null
-                ));
+                        "a boundary specifically requires a plain `RuntimeException` wrapper — suppress with `"
+                                + rule.suppression() + "`",
+                        null));
             } else {
                 var thrown = c.erasedThrownType() != null ? c.erasedThrownType() : "";
                 findings.add(new Finding.Item(
                         rule,
                         occurrences.nextKey(owner + "#erased:" + thrown),
-                        "throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName() + "` erases the stack trace",
+                        "throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName()
+                                + "` erases the stack trace",
                         throwPos,
                         List.of(
-                                "caught `" + caughtLabel + " " + c.varName() + "` is not passed as the cause to `" + c.erasedThrownType() + "`",
-                                "`" + c.erasedThrownType() + "` has a constructor accepting a `Throwable` cause"
-                        ),
-                        "pass `" + c.varName() + "` as the cause argument when constructing `" + c.erasedThrownType() + "`",
+                                "caught `" + caughtLabel + " " + c.varName() + "` is not passed as the cause to `"
+                                        + c.erasedThrownType() + "`",
+                                "`" + c.erasedThrownType() + "` has a constructor accepting a `Throwable` cause"),
+                        "pass `" + c.varName() + "` as the cause argument when constructing `" + c.erasedThrownType()
+                                + "`",
                         "internal stack trace must deliberately be stripped at a security or API boundary — suppress with `"
                                 + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         }
 
@@ -101,8 +103,7 @@ public final class ExceptionCauseErasureRule {
         if (c.isIgnoredVarName()) {
             return false;
         }
-        return c.caughtTypes().stream().anyMatch(
-                t -> INFRA_OR_BROAD_EXCEPTIONS.contains(t) || t.endsWith("TimeoutException")
-        );
+        return c.caughtTypes().stream()
+                .anyMatch(t -> INFRA_OR_BROAD_EXCEPTIONS.contains(t) || t.endsWith("TimeoutException"));
     }
 }

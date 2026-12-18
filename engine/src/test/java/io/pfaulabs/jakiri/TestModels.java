@@ -36,13 +36,7 @@ final class TestModels {
     }
 
     static BuildModel.UnitModel unit(
-            String unitId,
-            String projectPath,
-            String sourceSet,
-            boolean isTest,
-            Path srcDir,
-            List<String> deps
-    ) {
+            String unitId, String projectPath, String sourceSet, boolean isTest, Path srcDir, List<String> deps) {
         return unit(unitId, projectPath, sourceSet, isTest, srcDir, deps, List.of());
     }
 
@@ -53,31 +47,56 @@ final class TestModels {
             boolean isTest,
             Path srcDir,
             List<String> deps,
-            List<String> externalArtifacts
-    ) {
+            List<String> externalArtifacts) {
         return new BuildModel.UnitModel(
-                unitId, projectPath, sourceSet,
-                isTest, false, List.of(srcDir), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), deps, externalArtifacts, 21, "21", "21", "UTF-8", List.of()
-        );
+                unitId,
+                projectPath,
+                sourceSet,
+                isTest,
+                false,
+                List.of(srcDir),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                deps,
+                externalArtifacts,
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
     }
 
     static BuildModel singleUnitModel(Path dir) {
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(dir.resolve("src/main/java")), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(dir.resolve("src/main/java")),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         return new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
     }
 
     static Finding.Report analyzeSingleProject(
-            Path dir,
-            Map<String, String> mainFiles,
-            Map<String, String> testFiles,
-            boolean isLibrary,
-            String rule
-    ) throws IOException {
+            Path dir, Map<String, String> mainFiles, Map<String, String> testFiles, boolean isLibrary, String rule)
+            throws IOException {
         return analyzeSingleProject(dir, mainFiles, testFiles, isLibrary, List.of(), List.of(), 21, Set.of(rule));
     }
 
@@ -89,38 +108,64 @@ final class TestModels {
             List<Path> classpath,
             List<Path> annotationProcessorPath,
             int release,
-            Set<String> rules
-    ) throws IOException {
+            Set<String> rules)
+            throws IOException {
         var mainSrc = dir.resolve("src/main/java");
         var testSrc = dir.resolve("src/test/java");
         var relStr = Integer.toString(release);
         writeSources(mainSrc, mainFiles);
         var units = new ArrayList<BuildModel.UnitModel>();
         units.add(new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, isLibrary, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                classpath, annotationProcessorPath, List.of(), List.of(), release, relStr, relStr, "UTF-8", List.of()
-        ));
+                ":/main",
+                ":",
+                "main",
+                false,
+                isLibrary,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                classpath,
+                annotationProcessorPath,
+                List.of(),
+                List.of(),
+                release,
+                relStr,
+                relStr,
+                "UTF-8",
+                List.of()));
         if (!testFiles.isEmpty()) {
             writeSources(testSrc, testFiles);
             units.add(new BuildModel.UnitModel(
-                    ":/test", ":", "test",
-                    true, false, List.of(testSrc), List.of(), List.of(), List.of(), List.of(),
-                    classpath, annotationProcessorPath, List.of(":/main"), List.of(), release, relStr, relStr, "UTF-8", List.of()
-            ));
+                    ":/test",
+                    ":",
+                    "test",
+                    true,
+                    false,
+                    List.of(testSrc),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    classpath,
+                    annotationProcessorPath,
+                    List.of(":/main"),
+                    List.of(),
+                    release,
+                    relStr,
+                    relStr,
+                    "UTF-8",
+                    List.of()));
         }
         var model = new BuildModel(dir, units, Set.of(), List.of(), List.of());
-        return Analyzer.analyze(model, Configuration.EMPTY, new TreeSet<>(rules), null, Map.of(), Set.of()).report();
+        return Analyzer.analyze(model, Configuration.EMPTY, new TreeSet<>(rules), null, Map.of(), Set.of())
+                .report();
     }
 
     static void writeModelJson(
-            Path modelDir,
-            String fileName,
-            String projectPath,
-            Path projectDir,
-            Path javaDir,
-            String depsJson
-    ) throws IOException {
+            Path modelDir, String fileName, String projectPath, Path projectDir, Path javaDir, String depsJson)
+            throws IOException {
         writeModelJson(modelDir, fileName, projectPath, projectDir, javaDir, depsJson, false, "[]", "[]");
     }
 
@@ -133,8 +178,8 @@ final class TestModels {
             String depsJson,
             boolean hasSourceGenTaskDeps,
             String classpathJson,
-            String annotationProcessorPathJson
-    ) throws IOException {
+            String annotationProcessorPathJson)
+            throws IOException {
         Files.createDirectories(modelDir);
         Files.writeString(modelDir.resolve(fileName), """
                 {
@@ -168,13 +213,13 @@ final class TestModels {
                   ]
                 }
                 """.formatted(
-                Version.CURRENT, projectPath,
-                projectDir.resolve("build").toString().replace("\\", "\\\\"),
-                hasSourceGenTaskDeps,
-                javaDir.toString().replace("\\", "\\\\"),
-                classpathJson,
-                annotationProcessorPathJson,
-                depsJson
-        ));
+                        Version.CURRENT,
+                        projectPath,
+                        projectDir.resolve("build").toString().replace("\\", "\\\\"),
+                        hasSourceGenTaskDeps,
+                        javaDir.toString().replace("\\", "\\\\"),
+                        classpathJson,
+                        annotationProcessorPathJson,
+                        depsJson));
     }
 }

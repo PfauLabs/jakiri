@@ -33,14 +33,14 @@ public final class LombokLoggerRule {
                                 + "` can be replaced with Lombok `" + ann + "`",
                         lf.pos(),
                         List.of(
-                                "standard `private static final` logger initialized for enclosing class `" + d.name() + "`",
-                                "Lombok is present on this unit's annotation processor path"
-                        ),
-                        "annotate `" + d.name() + "` with `" + ann + "` and delete field `" + lf.fieldName() + "`" + renameNote,
+                                "standard `private static final` logger initialized for enclosing class `" + d.name()
+                                        + "`",
+                                "Lombok is present on this unit's annotation processor path"),
+                        "annotate `" + d.name() + "` with `" + ann + "` and delete field `" + lf.fieldName() + "`"
+                                + renameNote,
                         "the logger uses a custom topic/visibility or a non-standard field name required by tooling — suppress with `"
                                 + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         });
         return findings;

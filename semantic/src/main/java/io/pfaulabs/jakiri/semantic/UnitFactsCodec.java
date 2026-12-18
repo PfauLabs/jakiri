@@ -1,6 +1,5 @@
 package io.pfaulabs.jakiri.semantic;
 
-import io.pfaulabs.jakiri.semantic.Facts.*;
 import io.pfaulabs.jakiri.semantic.UnitCache.CachedUnit;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -101,7 +100,7 @@ final class UnitFactsCodec {
         return new CachedUnit(facts, literals, notes, abiHash, bytecode);
     }
 
-    private static void writeUnitFacts(BodyWriter w, UnitFacts u) throws IOException {
+    private static void writeUnitFacts(BodyWriter w, Facts.UnitFacts u) throws IOException {
         w.str(u.unitId());
         w.str(u.projectPath());
         w.str(u.sourceSet());
@@ -127,12 +126,21 @@ final class UnitFactsCodec {
         w.list(u.classStructures(), UnitFactsCodec::writeClassStructureFact);
     }
 
-    private static UnitFacts readUnitFacts(BodyReader r) throws IOException {
-        return new UnitFacts(
-                r.reqStr(), r.reqStr(), r.reqStr(), r.bool(), r.bool(),
-                r.list(BodyReader::reqStr), r.list(BodyReader::reqStr), r.list(BodyReader::reqStr),
-                r.bool(), r.i32(), r.bool(),
-                r.strSet(), r.strSet(),
+    private static Facts.UnitFacts readUnitFacts(BodyReader r) throws IOException {
+        return new Facts.UnitFacts(
+                r.reqStr(),
+                r.reqStr(),
+                r.reqStr(),
+                r.bool(),
+                r.bool(),
+                r.list(BodyReader::reqStr),
+                r.list(BodyReader::reqStr),
+                r.list(BodyReader::reqStr),
+                r.bool(),
+                r.i32(),
+                r.bool(),
+                r.strSet(),
+                r.strSet(),
                 r.list(UnitFactsCodec::readFileFact),
                 r.list(UnitFactsCodec::readDeclFact),
                 r.list(UnitFactsCodec::readRefFact),
@@ -143,29 +151,28 @@ final class UnitFactsCodec {
                 r.list(UnitFactsCodec::readPackageDepFact),
                 r.list(UnitFactsCodec::readThrowFact),
                 r.list(UnitFactsCodec::readMessageMatchFact),
-                r.list(UnitFactsCodec::readClassStructureFact)
-        );
+                r.list(UnitFactsCodec::readClassStructureFact));
     }
 
-    private static void writePos(BodyWriter w, @Nullable Pos pos) throws IOException {
+    private static void writePos(BodyWriter w, Facts.@Nullable Pos pos) throws IOException {
         w.bool(pos != null);
         if (pos == null) return;
         w.str(pos.file());
         w.i32s(pos.startOffset(), pos.endOffset(), pos.line(), pos.column(), pos.endLine(), pos.endColumn());
     }
 
-    private static @Nullable Pos readPos(BodyReader r) throws IOException {
+    private static Facts.@Nullable Pos readPos(BodyReader r) throws IOException {
         if (!r.bool()) return null;
-        return new Pos(r.reqStr(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32());
+        return new Facts.Pos(r.reqStr(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32(), r.i32());
     }
 
-    private static Pos readReqPos(BodyReader r) throws IOException {
+    private static Facts.Pos readReqPos(BodyReader r) throws IOException {
         var pos = readPos(r);
         if (pos == null) throw new IOException("Unexpected null Pos");
         return pos;
     }
 
-    private static void writeFileFact(BodyWriter w, FileFact f) throws IOException {
+    private static void writeFileFact(BodyWriter w, Facts.FileFact f) throws IOException {
         w.str(f.path());
         w.str(f.packageName());
         w.i32(f.codeLines());
@@ -174,15 +181,18 @@ final class UnitFactsCodec {
         w.list(f.suppressAnnotations(), UnitFactsCodec::writeSuppressAnnotationFact);
     }
 
-    private static FileFact readFileFact(BodyReader r) throws IOException {
-        return new FileFact(
-                r.reqStr(), r.reqStr(), r.i32(), r.bool(), r.bool(),
+    private static Facts.FileFact readFileFact(BodyReader r) throws IOException {
+        return new Facts.FileFact(
+                r.reqStr(),
+                r.reqStr(),
+                r.i32(),
+                r.bool(),
+                r.bool(),
                 r.list(UnitFactsCodec::readDirectiveFact),
-                r.list(UnitFactsCodec::readSuppressAnnotationFact)
-        );
+                r.list(UnitFactsCodec::readSuppressAnnotationFact));
     }
 
-    private static void writeDirectiveFact(BodyWriter w, DirectiveFact d) throws IOException {
+    private static void writeDirectiveFact(BodyWriter w, Facts.DirectiveFact d) throws IOException {
         w.enm(d.kind());
         writePos(w, d.pos());
         w.i32s(d.coversStartLine(), d.coversEndLine());
@@ -191,25 +201,29 @@ final class UnitFactsCodec {
         w.str(d.malformedNote());
     }
 
-    private static DirectiveFact readDirectiveFact(BodyReader r) throws IOException {
-        return new DirectiveFact(
-                r.enm(DirectiveKind.class), readReqPos(r), r.i32(), r.i32(),
-                r.list(BodyReader::reqStr), r.bool(), r.str()
-        );
+    private static Facts.DirectiveFact readDirectiveFact(BodyReader r) throws IOException {
+        return new Facts.DirectiveFact(
+                r.enm(Facts.DirectiveKind.class),
+                readReqPos(r),
+                r.i32(),
+                r.i32(),
+                r.list(BodyReader::reqStr),
+                r.bool(),
+                r.str());
     }
 
-    private static void writeSuppressAnnotationFact(BodyWriter w, SuppressAnnotationFact s) throws IOException {
+    private static void writeSuppressAnnotationFact(BodyWriter w, Facts.SuppressAnnotationFact s) throws IOException {
         writePos(w, s.pos());
         writePos(w, s.coversPos());
         w.list(s.values(), BodyWriter::str);
         w.str(s.adjacentReason());
     }
 
-    private static SuppressAnnotationFact readSuppressAnnotationFact(BodyReader r) throws IOException {
-        return new SuppressAnnotationFact(readReqPos(r), readReqPos(r), r.list(BodyReader::reqStr), r.str());
+    private static Facts.SuppressAnnotationFact readSuppressAnnotationFact(BodyReader r) throws IOException {
+        return new Facts.SuppressAnnotationFact(readReqPos(r), readReqPos(r), r.list(BodyReader::reqStr), r.str());
     }
 
-    private static void writeTypeFact(BodyWriter w, @Nullable TypeFact t) throws IOException {
+    private static void writeTypeFact(BodyWriter w, Facts.@Nullable TypeFact t) throws IOException {
         w.bool(t != null);
         if (t == null) return;
         w.str(t.fqName());
@@ -219,18 +233,18 @@ final class UnitFactsCodec {
         w.bools(t.isOptional(), t.isPrimitive());
     }
 
-    private static @Nullable TypeFact readTypeFact(BodyReader r) throws IOException {
+    private static Facts.@Nullable TypeFact readTypeFact(BodyReader r) throws IOException {
         if (!r.bool()) return null;
-        return new TypeFact(r.reqStr(), r.reqStr(), r.bool(), readPos(r), r.bool(), r.bool());
+        return new Facts.TypeFact(r.reqStr(), r.reqStr(), r.bool(), readPos(r), r.bool(), r.bool());
     }
 
-    private static TypeFact readReqTypeFact(BodyReader r) throws IOException {
+    private static Facts.TypeFact readReqTypeFact(BodyReader r) throws IOException {
         var t = readTypeFact(r);
         if (t == null) throw new IOException("Unexpected null TypeFact");
         return t;
     }
 
-    private static void writeBodyFact(BodyWriter w, @Nullable BodyFact b) throws IOException {
+    private static void writeBodyFact(BodyWriter w, Facts.@Nullable BodyFact b) throws IOException {
         w.bool(b != null);
         if (b == null) return;
         w.bools(b.hasBody(), b.isPassThrough());
@@ -248,28 +262,24 @@ final class UnitFactsCodec {
         }
     }
 
-    private static @Nullable BodyFact readBodyFact(BodyReader r) throws IOException {
+    private static Facts.@Nullable BodyFact readBodyFact(BodyReader r) throws IOException {
         if (!r.bool()) return null;
-        boolean hasBody = r.bool();
-        boolean isPassThrough = r.bool();
-        var targetKey = r.str();
-        var targetName = r.str();
-        var receiverFieldKey = r.str();
-        boolean isFakeImpl = r.bool();
-        var fakeReason = r.str();
-        var returnNullability = r.enm(ReturnNullability.class);
-        boolean hasClockParam = r.bool();
-        boolean isTestMethod = r.bool();
-        boolean isMainMethod = r.bool();
-        var cloneFact = r.bool() ? readCloneFact(r) : null;
-        return new BodyFact(
-                hasBody, isPassThrough, targetKey, targetName, receiverFieldKey,
-                isFakeImpl, fakeReason, returnNullability,
-                hasClockParam, isTestMethod, isMainMethod, cloneFact
-        );
+        return new Facts.BodyFact(
+                r.bool(),
+                r.bool(),
+                r.str(),
+                r.str(),
+                r.str(),
+                r.bool(),
+                r.str(),
+                r.enm(Facts.ReturnNullability.class),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool() ? readCloneFact(r) : null);
     }
 
-    private static void writeCloneFact(BodyWriter w, CloneFact cf) throws IOException {
+    private static void writeCloneFact(BodyWriter w, Facts.CloneFact cf) throws IOException {
         w.str(cf.hash());
         w.i32s(cf.nodeCount(), cf.statementCount(), cf.externalTypeOrigins().size());
         for (var e : cf.externalTypeOrigins().entrySet()) {
@@ -278,22 +288,22 @@ final class UnitFactsCodec {
         }
     }
 
-    private static CloneFact readCloneFact(BodyReader r) throws IOException {
+    private static Facts.CloneFact readCloneFact(BodyReader r) throws IOException {
         var hash = r.reqStr();
         int nodes = r.i32();
         int stmts = r.i32();
         int count = readBoundedCount(r.in, MAX_COLLECTION_SIZE);
-        if (count == 0) return new CloneFact(hash, nodes, stmts, Map.of());
+        if (count == 0) return new Facts.CloneFact(hash, nodes, stmts, Map.of());
         var origins = new TreeMap<String, String>();
         for (int i = 0; i < count; i++) {
             var k = r.str();
             var v = r.str();
             if (k != null && v != null) origins.put(k, v);
         }
-        return new CloneFact(hash, nodes, stmts, origins);
+        return new Facts.CloneFact(hash, nodes, stmts, origins);
     }
 
-    private static void writeDeclFact(BodyWriter w, DeclFact d) throws IOException {
+    private static void writeDeclFact(BodyWriter w, Facts.DeclFact d) throws IOException {
         w.str(d.key());
         w.enm(d.kind());
         w.str(d.name());
@@ -305,9 +315,13 @@ final class UnitFactsCodec {
         writePos(w, d.declPos());
         w.enm(d.visibility());
         w.bools(
-                d.isStatic(), d.isAbstract(), d.isFinal(), d.isNative(),
-                d.isSynthetic(), d.isGenerated(), d.isOverride()
-        );
+                d.isStatic(),
+                d.isAbstract(),
+                d.isFinal(),
+                d.isNative(),
+                d.isSynthetic(),
+                d.isGenerated(),
+                d.isOverride());
         w.list(d.annotations(), UnitFactsCodec::writeAnnotationFact);
         w.list(d.supertypes(), BodyWriter::str);
         w.list(d.overriddenKeys(), BodyWriter::str);
@@ -318,27 +332,25 @@ final class UnitFactsCodec {
         writeBodyFact(w, d.body());
     }
 
-    private static DeclFact readDeclFact(BodyReader r) throws IOException {
-        var key = r.reqStr();
-        var kind = r.enm(DeclKind.class);
-        var name = r.reqStr();
-        var fqName = r.reqStr();
-        var ownerKey = r.str();
-        var ownerFqName = r.str();
-        var packageName = r.reqStr();
-        var pos = readReqPos(r);
-        var declPos = readReqPos(r);
-        var visibility = r.enm(Visibility.class);
-        boolean isStatic = r.bool();
-        boolean isAbstract = r.bool();
-        boolean isFinal = r.bool();
-        boolean isNative = r.bool();
-        boolean isSynthetic = r.bool();
-        boolean isGenerated = r.bool();
-        boolean isOverride = r.bool();
-        return new DeclFact(
-                key, kind, name, fqName, ownerKey, ownerFqName, packageName, pos, declPos, visibility,
-                isStatic, isAbstract, isFinal, isNative, isSynthetic, isGenerated, isOverride,
+    private static Facts.DeclFact readDeclFact(BodyReader r) throws IOException {
+        return new Facts.DeclFact(
+                r.reqStr(),
+                r.enm(Facts.DeclKind.class),
+                r.reqStr(),
+                r.reqStr(),
+                r.str(),
+                r.str(),
+                r.reqStr(),
+                readReqPos(r),
+                readReqPos(r),
+                r.enm(Facts.Visibility.class),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
                 r.list(UnitFactsCodec::readAnnotationFact),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
@@ -346,11 +358,10 @@ final class UnitFactsCodec {
                 r.list(UnitFactsCodec::readParamFact),
                 readTypeFact(r),
                 r.bool(),
-                readBodyFact(r)
-        );
+                readBodyFact(r));
     }
 
-    private static void writeAnnotationFact(BodyWriter w, AnnotationFact a) throws IOException {
+    private static void writeAnnotationFact(BodyWriter w, Facts.AnnotationFact a) throws IOException {
         w.str(a.fqName());
         w.str(a.simpleName());
         w.list(a.metaAnnotationFqNames(), BodyWriter::str);
@@ -361,7 +372,7 @@ final class UnitFactsCodec {
         }
     }
 
-    private static AnnotationFact readAnnotationFact(BodyReader r) throws IOException {
+    private static Facts.AnnotationFact readAnnotationFact(BodyReader r) throws IOException {
         var fq = r.reqStr();
         var simple = r.reqStr();
         var meta = r.list(BodyReader::reqStr);
@@ -370,10 +381,10 @@ final class UnitFactsCodec {
         for (int i = 0; i < attrCount; i++) {
             attrs.put(r.reqStr(), r.list(BodyReader::reqStr));
         }
-        return new AnnotationFact(fq, simple, meta, attrs);
+        return new Facts.AnnotationFact(fq, simple, meta, attrs);
     }
 
-    private static void writeParamFact(BodyWriter w, ParamFact p) throws IOException {
+    private static void writeParamFact(BodyWriter w, Facts.ParamFact p) throws IOException {
         w.str(p.name());
         w.i32(p.index());
         writeTypeFact(w, p.type());
@@ -382,14 +393,17 @@ final class UnitFactsCodec {
         w.list(p.metaAnnotationFqNames(), BodyWriter::str);
     }
 
-    private static ParamFact readParamFact(BodyReader r) throws IOException {
-        return new ParamFact(
-                r.reqStr(), r.i32(), readReqTypeFact(r), readReqPos(r),
-                r.list(BodyReader::reqStr), r.list(BodyReader::reqStr)
-        );
+    private static Facts.ParamFact readParamFact(BodyReader r) throws IOException {
+        return new Facts.ParamFact(
+                r.reqStr(),
+                r.i32(),
+                readReqTypeFact(r),
+                readReqPos(r),
+                r.list(BodyReader::reqStr),
+                r.list(BodyReader::reqStr));
     }
 
-    private static void writeRefFact(BodyWriter w, RefFact ref) throws IOException {
+    private static void writeRefFact(BodyWriter w, Facts.RefFact ref) throws IOException {
         w.str(ref.fromDeclKey());
         w.str(ref.targetKey());
         w.str(ref.targetOwnerFqName());
@@ -399,72 +413,73 @@ final class UnitFactsCodec {
         w.bool(ref.writePure());
     }
 
-    private static RefFact readRefFact(BodyReader r) throws IOException {
-        return new RefFact(r.str(), r.reqStr(), r.reqStr(), r.enm(RefKind.class), readReqPos(r), readPos(r), r.bool());
+    private static Facts.RefFact readRefFact(BodyReader r) throws IOException {
+        return new Facts.RefFact(
+                r.str(), r.reqStr(), r.reqStr(), r.enm(Facts.RefKind.class), readReqPos(r), readPos(r), r.bool());
     }
 
-    private static void writeCallFact(BodyWriter w, CallFact c) throws IOException {
+    private static void writeCallFact(BodyWriter w, Facts.CallFact c) throws IOException {
         w.str(c.targetKey());
         w.list(c.argNullabilities(), BodyWriter::enm);
         w.str(c.mockedTypeFqName());
     }
 
-    private static CallFact readCallFact(BodyReader r) throws IOException {
-        return new CallFact(r.reqStr(), r.list(br -> br.enm(ArgNullability.class)), r.str());
+    private static Facts.CallFact readCallFact(BodyReader r) throws IOException {
+        return new Facts.CallFact(r.reqStr(), r.list(br -> br.enm(Facts.ArgNullability.class)), r.str());
     }
 
-    private static void writeCatchFact(BodyWriter w, CatchFact c) throws IOException {
+    private static void writeCatchFact(BodyWriter w, Facts.CatchFact c) throws IOException {
         w.str(c.fromDeclKey());
         writePos(w, c.pos());
         w.list(c.caughtTypes(), BodyWriter::str);
         w.str(c.varName());
         w.bools(
-                c.isEmpty(), c.emptyHasIntentComment(), c.onlyLogs(),
-                c.hasLoggingCall(), c.logsExceptionObject(), c.printsToConsole(), c.returnsFallback()
-        );
+                c.isEmpty(),
+                c.emptyHasIntentComment(),
+                c.onlyLogs(),
+                c.hasLoggingCall(),
+                c.logsExceptionObject(),
+                c.printsToConsole(),
+                c.returnsFallback());
         w.str(c.fallbackText());
         w.bools(c.restoresInterrupt(), c.rethrows(), c.isInterruptedException());
         writePos(w, c.erasedThrowPos());
         w.str(c.erasedThrownType());
         w.bools(
-                c.reWrapsUnchecked(), c.inParseProbeHelper(),
-                c.hasErrorHandlerCall(), c.erasedUsesMessage(), c.inCleanupOrBoundary()
-        );
+                c.reWrapsUnchecked(),
+                c.inParseProbeHelper(),
+                c.hasErrorHandlerCall(),
+                c.erasedUsesMessage(),
+                c.inCleanupOrBoundary());
     }
 
-    private static CatchFact readCatchFact(BodyReader r) throws IOException {
-        var fromDeclKey = r.str();
-        var pos = readReqPos(r);
-        var caughtTypes = r.list(BodyReader::reqStr);
-        var varName = r.reqStr();
-        boolean isEmpty = r.bool();
-        boolean emptyHasIntentComment = r.bool();
-        boolean onlyLogs = r.bool();
-        boolean hasLoggingCall = r.bool();
-        boolean logsExceptionObject = r.bool();
-        boolean printsToConsole = r.bool();
-        boolean returnsFallback = r.bool();
-        var fallbackText = r.str();
-        boolean restoresInterrupt = r.bool();
-        boolean rethrows = r.bool();
-        boolean isInterruptedException = r.bool();
-        var erasedThrowPos = readPos(r);
-        var erasedThrownType = r.str();
-        boolean reWrapsUnchecked = r.bool();
-        boolean inParseProbeHelper = r.bool();
-        boolean hasErrorHandlerCall = r.bool();
-        boolean erasedUsesMessage = r.bool();
-        boolean inCleanupOrBoundary = r.bool();
-        return new CatchFact(
-                fromDeclKey, pos, caughtTypes, varName,
-                isEmpty, emptyHasIntentComment, onlyLogs, hasLoggingCall, logsExceptionObject,
-                printsToConsole, returnsFallback, fallbackText, restoresInterrupt, rethrows,
-                isInterruptedException, erasedThrowPos, erasedThrownType, reWrapsUnchecked,
-                inParseProbeHelper, hasErrorHandlerCall, erasedUsesMessage, inCleanupOrBoundary
-        );
+    private static Facts.CatchFact readCatchFact(BodyReader r) throws IOException {
+        return new Facts.CatchFact(
+                r.str(),
+                readReqPos(r),
+                r.list(BodyReader::reqStr),
+                r.reqStr(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.str(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                readPos(r),
+                r.str(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool());
     }
 
-    private static void writeBlockingCallFact(BodyWriter w, BlockingCallFact b) throws IOException {
+    private static void writeBlockingCallFact(BodyWriter w, Facts.BlockingCallFact b) throws IOException {
         w.str(b.fromDeclKey());
         writePos(w, b.pos());
         w.str(b.calleeFqName());
@@ -472,45 +487,44 @@ final class UnitFactsCodec {
         w.bools(b.onBlockingScheduler(), b.onVirtualThread());
     }
 
-    private static BlockingCallFact readBlockingCallFact(BodyReader r) throws IOException {
-        return new BlockingCallFact(
-                r.str(), readReqPos(r), r.reqStr(), r.enm(AsyncContext.class), r.bool(), r.bool()
-        );
+    private static Facts.BlockingCallFact readBlockingCallFact(BodyReader r) throws IOException {
+        return new Facts.BlockingCallFact(
+                r.str(), readReqPos(r), r.reqStr(), r.enm(Facts.AsyncContext.class), r.bool(), r.bool());
     }
 
-    private static void writeTimeCallFact(BodyWriter w, TimeCallFact t) throws IOException {
+    private static void writeTimeCallFact(BodyWriter w, Facts.TimeCallFact t) throws IOException {
         w.str(t.fromDeclKey());
         writePos(w, t.pos());
         w.str(t.calleeFqName());
         w.enm(t.kind());
     }
 
-    private static TimeCallFact readTimeCallFact(BodyReader r) throws IOException {
-        return new TimeCallFact(r.str(), readReqPos(r), r.reqStr(), r.enm(TimeCallKind.class));
+    private static Facts.TimeCallFact readTimeCallFact(BodyReader r) throws IOException {
+        return new Facts.TimeCallFact(r.str(), readReqPos(r), r.reqStr(), r.enm(Facts.TimeCallKind.class));
     }
 
-    private static void writePackageDepFact(BodyWriter w, PackageDepFact p) throws IOException {
+    private static void writePackageDepFact(BodyWriter w, Facts.PackageDepFact p) throws IOException {
         w.str(p.fromPackage());
         w.str(p.toPackage());
         w.str(p.file());
         w.i32(p.line());
     }
 
-    private static PackageDepFact readPackageDepFact(BodyReader r) throws IOException {
-        return new PackageDepFact(r.reqStr(), r.reqStr(), r.reqStr(), r.i32());
+    private static Facts.PackageDepFact readPackageDepFact(BodyReader r) throws IOException {
+        return new Facts.PackageDepFact(r.reqStr(), r.reqStr(), r.reqStr(), r.i32());
     }
 
-    private static void writeThrowFact(BodyWriter w, ThrowFact t) throws IOException {
+    private static void writeThrowFact(BodyWriter w, Facts.ThrowFact t) throws IOException {
         w.str(t.fromDeclKey());
         writePos(w, t.pos());
         w.list(t.literalParts(), BodyWriter::str);
     }
 
-    private static ThrowFact readThrowFact(BodyReader r) throws IOException {
-        return new ThrowFact(r.str(), readReqPos(r), r.list(BodyReader::reqStr));
+    private static Facts.ThrowFact readThrowFact(BodyReader r) throws IOException {
+        return new Facts.ThrowFact(r.str(), readReqPos(r), r.list(BodyReader::reqStr));
     }
 
-    private static void writeMessageMatchFact(BodyWriter w, MessageMatchFact m) throws IOException {
+    private static void writeMessageMatchFact(BodyWriter w, Facts.MessageMatchFact m) throws IOException {
         w.str(m.fromDeclKey());
         writePos(w, m.matchPos());
         w.str(m.matchMethod());
@@ -520,20 +534,27 @@ final class UnitFactsCodec {
         w.list(m.tryDirectThrows(), UnitFactsCodec::writeThrowFact);
     }
 
-    private static MessageMatchFact readMessageMatchFact(BodyReader r) throws IOException {
-        return new MessageMatchFact(
-                r.str(), readReqPos(r), r.reqStr(), r.reqStr(), r.bool(),
-                r.list(BodyReader::reqStr), r.list(UnitFactsCodec::readThrowFact)
-        );
+    private static Facts.MessageMatchFact readMessageMatchFact(BodyReader r) throws IOException {
+        return new Facts.MessageMatchFact(
+                r.str(),
+                readReqPos(r),
+                r.reqStr(),
+                r.reqStr(),
+                r.bool(),
+                r.list(BodyReader::reqStr),
+                r.list(UnitFactsCodec::readThrowFact));
     }
 
-    private static void writeClassStructureFact(BodyWriter w, ClassStructureFact cs) throws IOException {
+    private static void writeClassStructureFact(BodyWriter w, Facts.ClassStructureFact cs) throws IOException {
         w.str(cs.classKey());
         w.bools(
-                cs.extendsObject(), cs.isInnerNonStatic(), cs.isSealed(),
-                cs.hasSynchronizedMembers(), cs.hasCustomSerialization(),
-                cs.hasInstanceInitializerBlock(), cs.hasNativeMethods()
-        );
+                cs.extendsObject(),
+                cs.isInnerNonStatic(),
+                cs.isSealed(),
+                cs.hasSynchronizedMembers(),
+                cs.hasCustomSerialization(),
+                cs.hasInstanceInitializerBlock(),
+                cs.hasNativeMethods());
         w.strSet(cs.lombokAnnotations());
         w.list(cs.instanceFields(), UnitFactsCodec::writeFieldStructureFact);
         w.i32s(cs.staticFieldCount(), cs.staticMethodCount(), cs.instanceMethodCount());
@@ -547,29 +568,33 @@ final class UnitFactsCodec {
         w.list(cs.builderCandidates(), UnitFactsCodec::writeBuilderCandidateFact);
     }
 
-    private static ClassStructureFact readClassStructureFact(BodyReader r) throws IOException {
-        var classKey = r.reqStr();
-        boolean extendsObject = r.bool();
-        boolean isInnerNonStatic = r.bool();
-        boolean isSealed = r.bool();
-        boolean hasSynchronizedMembers = r.bool();
-        boolean hasCustomSerialization = r.bool();
-        boolean hasInstanceInitializerBlock = r.bool();
-        boolean hasNativeMethods = r.bool();
-        return new ClassStructureFact(
-                classKey, extendsObject, isInnerNonStatic, isSealed,
-                hasSynchronizedMembers, hasCustomSerialization, hasInstanceInitializerBlock, hasNativeMethods,
-                r.strSet(), r.list(UnitFactsCodec::readFieldStructureFact),
-                r.i32(), r.i32(), r.i32(),
+    private static Facts.ClassStructureFact readClassStructureFact(BodyReader r) throws IOException {
+        return new Facts.ClassStructureFact(
+                r.reqStr(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.strSet(),
+                r.list(UnitFactsCodec::readFieldStructureFact),
+                r.i32(),
+                r.i32(),
+                r.i32(),
                 r.list(UnitFactsCodec::readLoggerFieldFact),
                 r.list(UnitFactsCodec::readCtorStructureFact),
                 r.list(UnitFactsCodec::readAccessorFact),
-                r.bool(), readPos(r), r.bool(), r.bool(), readPos(r),
-                r.list(UnitFactsCodec::readBuilderCandidateFact)
-        );
+                r.bool(),
+                readPos(r),
+                r.bool(),
+                r.bool(),
+                readPos(r),
+                r.list(UnitFactsCodec::readBuilderCandidateFact));
     }
 
-    private static void writeFieldStructureFact(BodyWriter w, FieldStructureFact f) throws IOException {
+    private static void writeFieldStructureFact(BodyWriter w, Facts.FieldStructureFact f) throws IOException {
         w.str(f.name());
         w.str(f.key());
         w.str(f.typeFq());
@@ -578,63 +603,69 @@ final class UnitFactsCodec {
         w.strSet(f.lombokAnnotations());
     }
 
-    private static FieldStructureFact readFieldStructureFact(BodyReader r) throws IOException {
-        return new FieldStructureFact(
-                r.reqStr(), r.reqStr(), r.reqStr(), r.enm(Visibility.class),
-                r.bool(), r.bool(), r.bool(), r.bool(), r.strSet()
-        );
+    private static Facts.FieldStructureFact readFieldStructureFact(BodyReader r) throws IOException {
+        return new Facts.FieldStructureFact(
+                r.reqStr(),
+                r.reqStr(),
+                r.reqStr(),
+                r.enm(Facts.Visibility.class),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.strSet());
     }
 
-    private static void writeLoggerFieldFact(BodyWriter w, LoggerFieldFact lf) throws IOException {
+    private static void writeLoggerFieldFact(BodyWriter w, Facts.LoggerFieldFact lf) throws IOException {
         w.str(lf.fieldName());
         w.str(lf.fieldKey());
         w.enm(lf.kind());
         writePos(w, lf.pos());
     }
 
-    private static LoggerFieldFact readLoggerFieldFact(BodyReader r) throws IOException {
-        return new LoggerFieldFact(r.reqStr(), r.reqStr(), r.enm(LoggerKind.class), readReqPos(r));
+    private static Facts.LoggerFieldFact readLoggerFieldFact(BodyReader r) throws IOException {
+        return new Facts.LoggerFieldFact(r.reqStr(), r.reqStr(), r.enm(Facts.LoggerKind.class), readReqPos(r));
     }
 
-    private static void writeCtorStructureFact(BodyWriter w, CtorStructureFact c) throws IOException {
+    private static void writeCtorStructureFact(BodyWriter w, Facts.CtorStructureFact c) throws IOException {
         w.str(c.key());
         w.enm(c.visibility());
         writePos(w, c.pos());
         w.i32(c.paramCount());
         w.bools(
-                c.hasAnnotations(), c.hasAnnotatedParams(), c.callsSuperWithArgs(), c.callsThis(),
-                c.isEmptyBody(), c.isUnsupportedThrowOnly(), c.isPureFieldAssignment(),
-                c.assignsAllRequiredFieldsInOrder(), c.assignsAllLombokFieldsInOrder(),
-                c.recordCompatibleCanonical(), c.recordCompatibleDelegating()
-        );
+                c.hasAnnotations(),
+                c.hasAnnotatedParams(),
+                c.callsSuperWithArgs(),
+                c.callsThis(),
+                c.isEmptyBody(),
+                c.isUnsupportedThrowOnly(),
+                c.isPureFieldAssignment(),
+                c.assignsAllRequiredFieldsInOrder(),
+                c.assignsAllLombokFieldsInOrder(),
+                c.recordCompatibleCanonical(),
+                c.recordCompatibleDelegating());
     }
 
-    private static CtorStructureFact readCtorStructureFact(BodyReader r) throws IOException {
-        var key = r.reqStr();
-        var visibility = r.enm(Visibility.class);
-        var pos = readReqPos(r);
-        int paramCount = r.i32();
-        boolean hasAnnotations = r.bool();
-        boolean hasAnnotatedParams = r.bool();
-        boolean callsSuperWithArgs = r.bool();
-        boolean callsThis = r.bool();
-        boolean isEmptyBody = r.bool();
-        boolean isUnsupportedThrowOnly = r.bool();
-        boolean isPureFieldAssignment = r.bool();
-        boolean assignsAllRequiredFieldsInOrder = r.bool();
-        boolean assignsAllLombokFieldsInOrder = r.bool();
-        boolean recordCompatibleCanonical = r.bool();
-        boolean recordCompatibleDelegating = r.bool();
-        return new CtorStructureFact(
-                key, visibility, pos, paramCount,
-                hasAnnotations, hasAnnotatedParams, callsSuperWithArgs, callsThis,
-                isEmptyBody, isUnsupportedThrowOnly, isPureFieldAssignment,
-                assignsAllRequiredFieldsInOrder, assignsAllLombokFieldsInOrder,
-                recordCompatibleCanonical, recordCompatibleDelegating
-        );
+    private static Facts.CtorStructureFact readCtorStructureFact(BodyReader r) throws IOException {
+        return new Facts.CtorStructureFact(
+                r.reqStr(),
+                r.enm(Facts.Visibility.class),
+                readReqPos(r),
+                r.i32(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool());
     }
 
-    private static void writeAccessorFact(BodyWriter w, AccessorFact a) throws IOException {
+    private static void writeAccessorFact(BodyWriter w, Facts.AccessorFact a) throws IOException {
         w.str(a.methodName());
         w.str(a.fieldName());
         w.enm(a.style());
@@ -643,22 +674,28 @@ final class UnitFactsCodec {
         writePos(w, a.pos());
     }
 
-    private static AccessorFact readAccessorFact(BodyReader r) throws IOException {
-        return new AccessorFact(
-                r.reqStr(), r.reqStr(), r.enm(AccessorStyle.class), r.enm(Visibility.class),
-                r.bool(), r.bool(), r.bool(), r.bool(), readReqPos(r)
-        );
+    private static Facts.AccessorFact readAccessorFact(BodyReader r) throws IOException {
+        return new Facts.AccessorFact(
+                r.reqStr(),
+                r.reqStr(),
+                r.enm(Facts.AccessorStyle.class),
+                r.enm(Facts.Visibility.class),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                r.bool(),
+                readReqPos(r));
     }
 
-    private static void writeBuilderCandidateFact(BodyWriter w, BuilderCandidateFact b) throws IOException {
+    private static void writeBuilderCandidateFact(BodyWriter w, Facts.BuilderCandidateFact b) throws IOException {
         w.str(b.builderClassKey());
         w.str(b.builderSimpleName());
         writePos(w, b.pos());
         w.i32s(b.matchingFieldCount(), b.setterMethodCount());
     }
 
-    private static BuilderCandidateFact readBuilderCandidateFact(BodyReader r) throws IOException {
-        return new BuilderCandidateFact(r.reqStr(), r.reqStr(), readReqPos(r), r.i32(), r.i32());
+    private static Facts.BuilderCandidateFact readBuilderCandidateFact(BodyReader r) throws IOException {
+        return new Facts.BuilderCandidateFact(r.reqStr(), r.reqStr(), readReqPos(r), r.i32(), r.i32());
     }
 
     @FunctionalInterface
@@ -691,7 +728,7 @@ final class UnitFactsCodec {
         return buf;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class BodyWriter {
         final DataOutputStream out;
         final List<String> strings = new ArrayList<>();
@@ -751,7 +788,7 @@ final class UnitFactsCodec {
         }
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class BodyReader {
         final DataInputStream in;
         private final String[] table;

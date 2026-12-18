@@ -32,36 +32,32 @@ public final class PassThroughRule {
             if (body == null || !isReportablePassThrough(program, entry, body, instanceFieldCounts)) {
                 continue;
             }
-            var targetLabel = body.passThroughTargetName() != null
-                    ? body.passThroughTargetName()
-                    : body.passThroughTargetKey();
+            var targetLabel =
+                    body.passThroughTargetName() != null ? body.passThroughTargetName() : body.passThroughTargetKey();
             findings.add(new Finding.Item(
                     rule,
                     d.key(),
                     "method `" + d.fqName() + "` only forwards its arguments unchanged to `" + targetLabel + "`",
                     d.pos(),
                     List.of(
-                            "body is a single call to `" + targetLabel + "` with identical parameter order and return type",
-                            "adds no validation, translation, synchronization, or framework annotation"
-                    ),
+                            "body is a single call to `" + targetLabel
+                                    + "` with identical parameter order and return type",
+                            "adds no validation, translation, synchronization, or framework annotation"),
                     "call `" + targetLabel + "` directly at call sites and delete `" + d.name() + "`",
                     "this wrapper is an intentional facade or future extension point — suppress with `"
                             + rule.suppression() + "`",
-                    null
-            ));
+                    null));
         }
         return findings;
     }
 
     private static boolean isReportablePassThrough(
-            Program program,
-            DeclEntry entry,
-            BodyFact body,
-            Map<String, Integer> instanceFieldCounts
-    ) {
+            Program program, DeclEntry entry, BodyFact body, Map<String, Integer> instanceFieldCounts) {
         var d = entry.decl();
-        if (d.kind() != DeclKind.METHOD || !body.isPassThrough()
-                || !program.isLive(d.key()) || program.isExternalApi(entry)
+        if (d.kind() != DeclKind.METHOD
+                || !body.isPassThrough()
+                || !program.isLive(d.key())
+                || program.isExternalApi(entry)
                 || program.hasFrameworkBindingAnnotation(d)
                 || !program.overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()) {
             return false;
@@ -69,8 +65,9 @@ public final class PassThroughRule {
         var targetKey = body.passThroughTargetKey();
         var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
         // Skip visibility-widening facades (including narrower enclosing target types) and cross-module facades
-        if (target != null && (program.hasNarrowerVisibility(target.decl(), d.visibility())
-                || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
+        if (target != null
+                && (program.hasNarrowerVisibility(target.decl(), d.visibility())
+                        || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
             return false;
         }
         // Skip domain-named wrappers around external/JDK operations and encapsulated private field delegates
@@ -83,11 +80,7 @@ public final class PassThroughRule {
     }
 
     private static boolean isEncapsulatedPrivateFieldDelegation(
-            Program program,
-            DeclFact d,
-            BodyFact body,
-            Map<String, Integer> instanceFieldCounts
-    ) {
+            Program program, DeclFact d, BodyFact body, Map<String, Integer> instanceFieldCounts) {
         var fieldKey = body.passThroughReceiverFieldKey();
         if (fieldKey == null || d.ownerKey() == null) return false;
         var fieldEntry = program.declsByKey.get(fieldKey);

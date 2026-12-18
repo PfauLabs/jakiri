@@ -27,7 +27,7 @@ final class GradleModelLoader {
     private static final String INIT_SCRIPT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
     private static volatile @Nullable InitScript cachedInitScript;
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class InitScript {
         final byte[] bytes;
         final String shortHash;
@@ -48,8 +48,7 @@ final class GradleModelLoader {
             }
             cur = cur.getParent();
         }
-        if (Files.isRegularFile(abs.resolve("build.gradle.kts"))
-                || Files.isRegularFile(abs.resolve("build.gradle"))) {
+        if (Files.isRegularFile(abs.resolve("build.gradle.kts")) || Files.isRegularFile(abs.resolve("build.gradle"))) {
             return abs;
         }
         if (Files.isRegularFile(abs.resolve("pom.xml"))) {
@@ -72,10 +71,10 @@ final class GradleModelLoader {
                     ? GradleModelCache.computeBuildFingerprint(canonicalRoot, excludedProjects, initScriptShortHash())
                     : null;
 
-            return GradleModelCache.withBuildLock(tmpBase, rootHash, () ->
-                    loadLockedFromGradle(
-                            buildRoot, excludedProjects, tmpBase, rootHash, cacheDir, fingerprint
-                    ));
+            return GradleModelCache.withBuildLock(
+                    tmpBase,
+                    rootHash,
+                    () -> loadLockedFromGradle(buildRoot, excludedProjects, tmpBase, rootHash, cacheDir, fingerprint));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while running Gradle model task", e);
@@ -85,7 +84,8 @@ final class GradleModelLoader {
     }
 
     static BuildModel readModelDir(Path buildRoot, Path modelDir, Set<String> excludedProjects) {
-        return GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects).model();
+        return GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects)
+                .model();
     }
 
     static String initScriptShortHash() {
@@ -98,8 +98,8 @@ final class GradleModelLoader {
             Path tmpBase,
             String rootHash,
             @Nullable Path cacheDir,
-            @Nullable String fingerprint
-    ) throws IOException, InterruptedException {
+            @Nullable String fingerprint)
+            throws IOException, InterruptedException {
         if (cacheDir != null && fingerprint != null) {
             var cached = GradleModelCache.tryLoadCachedModel(buildRoot, excludedProjects, cacheDir, fingerprint);
             if (cached != null) {
@@ -118,8 +118,8 @@ final class GradleModelLoader {
             run = runGradleModel(buildRoot, initScript, modelDir, excludedProjects, true);
         }
         if (run.exitCode() != 0) {
-            throw new ToolError("Gradle model task failed (exit " + run.exitCode()
-                    + "):\n" + run.output().trim());
+            throw new ToolError("Gradle model task failed (exit " + run.exitCode() + "):\n"
+                    + run.output().trim());
         }
 
         var loaded = GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects);
@@ -130,12 +130,8 @@ final class GradleModelLoader {
     }
 
     private static GradleRunResult runGradleModel(
-            Path buildRoot,
-            Path initScript,
-            Path modelDir,
-            Set<String> excludedProjects,
-            boolean disableConfigCache
-    ) throws IOException, InterruptedException {
+            Path buildRoot, Path initScript, Path modelDir, Set<String> excludedProjects, boolean disableConfigCache)
+            throws IOException, InterruptedException {
         var cmd = new ArrayList<String>();
         var wrapper = resolveGradleCommand(buildRoot);
         if (wrapper != null) {

@@ -32,13 +32,8 @@ final class Suppressions {
 
     private record LineRange(int startLine, int endLine) implements Scope {}
 
-    private record AnnotationSpan(
-            int startOffset,
-            int endOffset,
-            int startLine,
-            int endLine,
-            boolean onTopLevelType
-    ) implements Scope {}
+    private record AnnotationSpan(int startOffset, int endOffset, int startLine, int endLine, boolean onTopLevelType)
+            implements Scope {}
 
     @RequiredArgsConstructor
     private static final class Entry {
@@ -75,9 +70,11 @@ final class Suppressions {
                     if (offset >= as.startOffset() && offset <= as.endOffset()) {
                         yield true;
                     }
-                    yield offset == 0 && f.pos().endOffset() == 0
+                    yield offset == 0
+                            && f.pos().endOffset() == 0
                             && (as.onTopLevelType()
-                            || (f.pos().line() >= as.startLine() && f.pos().line() <= as.endLine()));
+                                    || (f.pos().line() >= as.startLine()
+                                            && f.pos().line() <= as.endLine()));
                 }
             };
         }
@@ -87,8 +84,7 @@ final class Suppressions {
             Program program,
             Predicate<String> isPathExcluded,
             Set<String> selectedRules,
-            List<Finding.Item> rawFindings
-    ) {
+            List<Finding.Item> rawFindings) {
         var notes = new ArrayList<Finding.Note>();
         var valid = collectValidEntries(program, isPathExcluded, notes);
 
@@ -119,15 +115,13 @@ final class Suppressions {
     }
 
     private static List<Entry> collectValidEntries(
-            Program program,
-            Predicate<String> isPathExcluded,
-            List<Finding.Note> notes
-    ) {
+            Program program, Predicate<String> isPathExcluded, List<Finding.Note> notes) {
         var topLevelStartsByFile = new HashMap<String, Set<Integer>>();
         for (var de : program.declsByKey.values()) {
             var d = de.decl();
             if (d.ownerKey() == null && Program.isTypeDecl(d.kind()) && d.declPos() != null) {
-                topLevelStartsByFile.computeIfAbsent(d.declPos().file(), k -> new HashSet<>())
+                topLevelStartsByFile
+                        .computeIfAbsent(d.declPos().file(), k -> new HashSet<>())
                         .add(d.declPos().startOffset());
             }
         }
@@ -141,9 +135,7 @@ final class Suppressions {
             var dir = parentDir(path);
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {
-                    var note = d.malformedNote() != null
-                            ? d.malformedNote()
-                            : "malformed jakiri-ignore directive";
+                    var note = d.malformedNote() != null ? d.malformedNote() : "malformed jakiri-ignore directive";
                     notes.add(new Finding.Note(note, d.pos()));
                     continue;
                 }
@@ -172,16 +164,15 @@ final class Suppressions {
                 }
                 if (sa.adjacentReason() == null || sa.adjacentReason().isBlank()) {
                     notes.add(new Finding.Note(
-                            label + " has no reason comment and is ignored; add a `// <why>` comment above or beside it",
-                            sa.pos()
-                    ));
+                            label
+                                    + " has no reason comment and is ignored; add a `// <why>` comment above or beside it",
+                            sa.pos()));
                     continue;
                 }
                 var covers = sa.coversPos();
                 var onTopLevel = covers.line() == 1 || topLevelStarts.contains(covers.startOffset());
                 var scope = new AnnotationSpan(
-                        covers.startOffset(), covers.endOffset(), covers.line(), covers.endLine(), onTopLevel
-                );
+                        covers.startOffset(), covers.endOffset(), covers.line(), covers.endLine(), onTopLevel);
                 valid.add(new Entry(path, scope, sa.pos(), jakiriRules, label));
             }
         }
@@ -203,11 +194,7 @@ final class Suppressions {
         return false;
     }
 
-    private static void reportUnusedEntries(
-            List<Entry> valid,
-            Set<String> selectedRules,
-            List<Finding.Note> notes
-    ) {
+    private static void reportUnusedEntries(List<Entry> valid, Set<String> selectedRules, List<Finding.Note> notes) {
         for (var e : valid) {
             if (e.used) {
                 continue;
@@ -215,8 +202,8 @@ final class Suppressions {
             if (!e.rules.isEmpty() && e.rules.stream().allMatch(selectedRules::contains)) {
                 notes.add(new Finding.Note(
                         "unused " + e.label + ": nothing here is reported any more; remove it",
-                        e.pos, new Finding.UnusedSuppression(e.isAnnotation())
-                ));
+                        e.pos,
+                        new Finding.UnusedSuppression(e.isAnnotation())));
             }
         }
     }
@@ -230,8 +217,7 @@ final class Suppressions {
                 uniqueNotes.add(n);
             }
         }
-        uniqueNotes.sort(Comparator
-                .comparing(Finding.Note::pos, Comparator.nullsLast(Comparator.naturalOrder()))
+        uniqueNotes.sort(Comparator.comparing(Finding.Note::pos, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(Finding.Note::message));
         return uniqueNotes;
     }

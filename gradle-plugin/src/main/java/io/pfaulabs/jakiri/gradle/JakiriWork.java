@@ -40,7 +40,8 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
         var engine = resolveEngine(runtimeDir);
         var outcome = engine.run(getParameters().getRequest().get());
         try {
-            RuntimeManifest.writeOutcome(Path.of(getParameters().getOutcomeFile().get()), outcome);
+            RuntimeManifest.writeOutcome(
+                    Path.of(getParameters().getOutcomeFile().get()), outcome);
         } catch (IOException e) {
             throw new IllegalStateException("failed writing jakiri worker outcome", e);
         }

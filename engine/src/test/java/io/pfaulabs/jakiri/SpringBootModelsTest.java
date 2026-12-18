@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -26,8 +26,7 @@ final class SpringBootModelsTest {
 
     @Test
     void serviceComponentRepositoryCatchDeadPublicMethodsWhileKeepingPolymorphicAndFrameworkMembersLive(
-            @TempDir Path dir
-    ) throws IOException {
+            @TempDir Path dir) throws IOException {
         var files = new LinkedHashMap<String, String>();
         addSpringCoreStubs(files);
         files.put("org/springframework/ai/mcp/annotation/McpTool.java", """
@@ -106,8 +105,7 @@ final class SpringBootModelsTest {
                 .containsExactlyInAnyOrder(
                         "demo.FastStrategy#deadHelper()",
                         "demo.ComposedBean#deadOnComposed()",
-                        "demo.ToolBean#deadOnComponent()"
-                );
+                        "demo.ToolBean#deadOnComponent()");
     }
 
     @Test
@@ -186,15 +184,11 @@ final class SpringBootModelsTest {
         var report = analyzeSingleProject(dir, files, Map.of(), false, "overwide-visibility");
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
-                .containsExactlyInAnyOrder(
-                        "demo.PlainService#internalHelper()",
-                        "demo.PlainService#samePkgOnly()"
-                );
+                .containsExactlyInAnyOrder("demo.PlainService#internalHelper()", "demo.PlainService#samePkgOnly()");
     }
 
     @Test
-    void spelExprRefAttributesKeepBeanSelfAndTypeTargetsLiveWithoutFalseMatches(@TempDir Path dir)
-            throws IOException {
+    void spelExprRefAttributesKeepBeanSelfAndTypeTargetsLiveWithoutFalseMatches(@TempDir Path dir) throws IOException {
         var files = new LinkedHashMap<String, String>();
         addSpringCoreStubs(files);
         files.put("org/springframework/security/access/prepost/PreAuthorize.java", """
@@ -317,8 +311,7 @@ final class SpringBootModelsTest {
                         "demo.FeatureFlags#deadFlag()",
                         "demo.PolicyChecker#deadPolicy()",
                         "demo.AuthUtil#deadCheck()",
-                        "demo.ItemService#deadSecuredMethod()"
-                );
+                        "demo.ItemService#deadSecuredMethod()");
         // Dead @PreAuthorize method must not suggest adding @PreAuthorize to binding_annotations
         assertThat(report.findings())
                 .filteredOn(f -> f.key().equals("demo.ItemService#deadSecuredMethod()"))
@@ -334,8 +327,7 @@ final class SpringBootModelsTest {
                         "demo.PolicyChecker#allow(java.lang.String)",
                         "demo.AuthUtil#isAdmin()",
                         "demo.ItemService#isCacheable(long)",
-                        "demo.ItemService#shouldSkip(java.lang.String)"
-                );
+                        "demo.ItemService#shouldSkip(java.lang.String)");
     }
 
     @Test
@@ -528,12 +520,9 @@ final class SpringBootModelsTest {
 
         // Simulate Jackson on the classpath (reflective_serializer = true)
         var report = analyzeWithArtifacts(
-                dir, src, List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), "write-only-state"
-        );
+                dir, src, List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"), "write-only-state");
 
-        assertThat(report.findings())
-                .extracting(Finding.Item::key)
-                .containsExactly("demo.OrderService#unusedInjected");
+        assertThat(report.findings()).extracting(Finding.Item::key).containsExactly("demo.OrderService#unusedInjected");
     }
 
     @Test
@@ -587,16 +576,30 @@ final class SpringBootModelsTest {
     }
 
     private static Finding.Report analyzeWithArtifacts(
-            Path dir, Path src, List<String> externalArtifacts, String rule
-    ) {
+            Path dir, Path src, List<String> externalArtifacts, String rule) {
         var unit = new UnitModel(
-                ":/main", ":", "main", false, false,
-                List.of(src), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), externalArtifacts,
-                21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(src),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                externalArtifacts,
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
-        return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of()).report();
+        return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of())
+                .report();
     }
 
     private static void addSpringCoreStubs(Map<String, String> files) {

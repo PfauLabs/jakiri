@@ -69,10 +69,10 @@ public final class SemanticCloneRule {
 
         var findings = new ArrayList<Finding.Item>();
         for (var group : duplicateGroups) {
-            group.sort(Comparator
-                    .comparing((CloneCandidate c) -> !program.isExternalApi(c.entry()))
+            group.sort(Comparator.comparing((CloneCandidate c) -> !program.isExternalApi(c.entry()))
                     .thenComparingInt(c -> -Program.visibilityRank(c.decl().visibility()))
-                    .thenComparingInt(c -> -transDependentCounts.getOrDefault(c.unit().unitId(), 0))
+                    .thenComparingInt(
+                            c -> -transDependentCounts.getOrDefault(c.unit().unitId(), 0))
                     .thenComparing(c -> c.decl().pos()));
 
             for (var i = 1; i < group.size(); i++) {
@@ -94,28 +94,25 @@ public final class SemanticCloneRule {
                 findings.add(new Finding.Item(
                         rule,
                         dup.key(),
-                        "`" + dup.fqName() + "` repeats the logic of `" + canonical.fqName() + "` in " + canonical.pos().file(),
+                        "`" + dup.fqName() + "` repeats the logic of `" + canonical.fqName() + "` in "
+                                + canonical.pos().file(),
                         dup.pos(),
                         List.of(
                                 "with locals renamed, the parameters and body match `" + canonical.fqName()
-                                        + "` at " + where + " (" + dupCandidate.cloneFact().statementCount() + " statements)",
-                                "both resolve every non-local call, field, and type to the same declarations"
-                        ),
+                                        + "` at " + where + " ("
+                                        + dupCandidate.cloneFact().statementCount()
+                                        + " statements)",
+                                "both resolve every non-local call, field, and type to the same declarations"),
                         fix,
                         "the two copies are meant to evolve independently — suppress with `" + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         }
         return List.copyOf(findings);
     }
 
     private static @Nullable CloneCandidate findCompatibleCanonical(
-            Program program,
-            CloneCandidate dupEntry,
-            List<CloneCandidate> group,
-            int dupIdx
-    ) {
+            Program program, CloneCandidate dupEntry, List<CloneCandidate> group, int dupIdx) {
         var dup = dupEntry.decl();
         for (var j = 0; j < dupIdx; j++) {
             var candEntry = group.get(j);
@@ -179,11 +176,7 @@ public final class SemanticCloneRule {
     }
 
     private static String buildFixMessage(
-            Program program,
-            DeclEntry dupEntry,
-            DeclEntry canonEntry,
-            Map<String, Set<String>> transDeps
-    ) {
+            Program program, DeclEntry dupEntry, DeclEntry canonEntry, Map<String, Set<String>> transDeps) {
         var dup = dupEntry.decl();
         var canonical = canonEntry.decl();
         var unitReachable = isUnitReachable(dupEntry.unit(), canonEntry.unit(), transDeps);
@@ -198,11 +191,7 @@ public final class SemanticCloneRule {
         return "call `" + canonical.fqName() + "` instead and remove `" + dup.name() + "`";
     }
 
-    private static boolean isUnitReachable(
-            UnitFacts fromUnit,
-            UnitFacts toUnit,
-            Map<String, Set<String>> transDeps
-    ) {
+    private static boolean isUnitReachable(UnitFacts fromUnit, UnitFacts toUnit, Map<String, Set<String>> transDeps) {
         return fromUnit.unitId().equals(toUnit.unitId())
                 || transDeps.getOrDefault(fromUnit.unitId(), Set.of()).contains(toUnit.unitId());
     }
@@ -244,13 +233,12 @@ public final class SemanticCloneRule {
             DeclFact caller,
             Visibility visibility,
             @Nullable String targetOwnerKey,
-            String targetPackage
-    ) {
+            String targetPackage) {
         return switch (visibility) {
             case PUBLIC -> true;
             case PACKAGE -> caller.packageName().equals(targetPackage);
-            case PROTECTED -> caller.packageName().equals(targetPackage)
-                    || isSubtype(program, caller.ownerKey(), targetOwnerKey);
+            case PROTECTED ->
+                caller.packageName().equals(targetPackage) || isSubtype(program, caller.ownerKey(), targetOwnerKey);
             case PRIVATE -> sameTopLevelType(program, caller.ownerKey(), targetOwnerKey);
         };
     }
@@ -314,10 +302,7 @@ public final class SemanticCloneRule {
     }
 
     private static boolean hasConflictingExternalTypeOrigin(
-            Program program,
-            CloneCandidate candEntry,
-            CloneCandidate dupEntry
-    ) {
+            Program program, CloneCandidate candEntry, CloneCandidate dupEntry) {
         if (candEntry.unit().unitId().equals(dupEntry.unit().unitId())) {
             return false;
         }

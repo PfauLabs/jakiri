@@ -90,8 +90,7 @@ final class UnitCache {
             Set<String> stringLiteralFqNames,
             List<String> notes,
             String abiHash,
-            Map<String, byte[]> bytecode
-    ) {}
+            Map<String, byte[]> bytecode) {}
 
     record SourceInput(String relPath, boolean generated, String content) {}
 
@@ -107,8 +106,7 @@ final class UnitCache {
                         true,
                         attrs.isDirectory(),
                         attrs.isDirectory() ? 0L : attrs.size(),
-                        attrs.lastModifiedTime().toMillis()
-                );
+                        attrs.lastModifiedTime().toMillis());
             } catch (IOException e) {
                 return FileMeta.MISSING;
             }
@@ -127,8 +125,7 @@ final class UnitCache {
             boolean fullApMode,
             String semanticModelsFingerprint,
             Map<String, String> upstreamAbis,
-            ConcurrentHashMap<Path, FileMeta> fileMetaCache
-    ) {
+            ConcurrentHashMap<Path, FileMeta> fileMetaCache) {
         if (!isEnabled()) {
             return null;
         }
@@ -151,8 +148,7 @@ final class UnitCache {
             boolean needBytecode,
             boolean fullApMode,
             String semanticModelsFingerprint,
-            Sha256Writer h
-    ) {
+            Sha256Writer h) {
         h.writeInt(CACHE_FORMAT_VERSION);
         h.writeString(Runtime.version().toString());
         h.writeString(semanticModelsFingerprint == null ? "" : semanticModelsFingerprint);
@@ -194,8 +190,7 @@ final class UnitCache {
             List<Path> paths,
             boolean allowDirectories,
             ConcurrentHashMap<Path, FileMeta> fileMetaCache,
-            Sha256Writer h
-    ) {
+            Sha256Writer h) {
         h.writeInt(paths.size());
         for (var p : paths) {
             var abs = p.toAbsolutePath().normalize();
@@ -221,9 +216,7 @@ final class UnitCache {
     }
 
     private static void hashUpstreamAbis(Map<String, String> upstreamAbis, Sha256Writer h) {
-        var sortedAbis = upstreamAbis instanceof TreeMap<String, String> tm
-                ? tm
-                : new TreeMap<>(upstreamAbis);
+        var sortedAbis = upstreamAbis instanceof TreeMap<String, String> tm ? tm : new TreeMap<>(upstreamAbis);
         h.writeInt(sortedAbis.size());
         for (var e : sortedAbis.entrySet()) {
             h.writeString(e.getKey());

@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Request;
@@ -42,8 +43,15 @@ final class GradleModelLoaderTest {
     void excludedModuleMarksTransitiveDependenciesAsUsedByExcluded(@TempDir Path dir) throws IOException {
         var modelDir = dir.resolve("model");
         TestModels.writeModelJson(modelDir, "core.json", ":core", dir.resolve("core"), dir.resolve("core/src"), "[]");
-        TestModels.writeModelJson(modelDir, "mid.json", ":mid", dir.resolve("mid"), dir.resolve("mid/src"), "[\":core/main\"]");
-        TestModels.writeModelJson(modelDir, "legacy.json", ":legacy", dir.resolve("legacy"), dir.resolve("legacy/src"), "[\":mid/main\"]");
+        TestModels.writeModelJson(
+                modelDir, "mid.json", ":mid", dir.resolve("mid"), dir.resolve("mid/src"), "[\":core/main\"]");
+        TestModels.writeModelJson(
+                modelDir,
+                "legacy.json",
+                ":legacy",
+                dir.resolve("legacy"),
+                dir.resolve("legacy/src"),
+                "[\":mid/main\"]");
 
         var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of(":legacy"));
 
@@ -68,8 +76,8 @@ final class GradleModelLoaderTest {
         var cpJson = "[\"" + extJar.toString().replace("\\", "\\\\") + "\"]";
 
         var producedDir = dir.resolve("produced");
-        TestModels.writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
-                "[]", false, cpJson, "[]");
+        TestModels.writeModelJson(
+                producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"), "[]", false, cpJson, "[]");
 
         var initHash = GradleModelLoader.initScriptShortHash();
         var fp1 = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash);
@@ -95,20 +103,24 @@ final class GradleModelLoaderTest {
 
         // Editing a regular Java source file does not invalidate the build fingerprint
         Files.writeString(javaFile, "package demo; public class App { void ok() {} }\n");
-        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash)).isEqualTo(fp1);
+        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash))
+                .isEqualTo(fp1);
 
         // Bumping build.gradle.kts mtime invalidates fingerprint and misses cache
         var origMtime = Files.getLastModifiedTime(buildFile).toMillis();
         Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime + 5_000L));
         var fp2 = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash);
         assertThat(fp2).isNotNull().isNotEqualTo(fp1);
-        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2))
+                .isNull();
 
         // Restoring mtime but deleting a referenced classpath JAR misses cache
         Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime));
-        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash)).isEqualTo(fp1);
+        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash))
+                .isEqualTo(fp1);
         Files.delete(extJar);
-        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1))
+                .isNull();
     }
 
     @Test
@@ -120,8 +132,16 @@ final class GradleModelLoaderTest {
 
         var producedDir = dir.resolve("produced");
         TestModels.writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"), "[]");
-        TestModels.writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
-                projDir.resolve("codegen/src/main/java"), "[]", true, "[]", "[]");
+        TestModels.writeModelJson(
+                producedDir,
+                "codegen.json",
+                ":codegen",
+                projDir.resolve("codegen"),
+                projDir.resolve("codegen/src/main/java"),
+                "[]",
+                true,
+                "[]",
+                "[]");
 
         var fp = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), GradleModelLoader.initScriptShortHash());
         assertThat(fp).isNotNull();
@@ -129,7 +149,8 @@ final class GradleModelLoaderTest {
         var cacheDir = dir.resolve("cache");
         GradleModelCache.saveCachedModel(producedDir, cacheDir, fp);
 
-        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp))
+                .isNull();
     }
 
     @Test
@@ -159,8 +180,7 @@ final class GradleModelLoaderTest {
 
         // Without --exclude: :extra has no test sources, so :extra:testCompileClasspath is never resolved
         var model = GradleModelLoader.loadFromGradle(dir, Set.of());
-        assertThat(model.units()).extracting(u -> u.unitId())
-                .contains(":app/main", ":extra/main", ":extra/test");
+        assertThat(model.units()).extracting(u -> u.unitId()).contains(":app/main", ":extra/main", ":extra/test");
         var extraTest = model.units().stream()
                 .filter(u -> u.unitId().equals(":extra/test"))
                 .findFirst()
@@ -213,7 +233,9 @@ final class GradleModelLoaderTest {
         assertThat(model.usedByExcluded()).containsExactly(":core");
 
         var checkExcluded = EngineRunner.execute(checkRequest(dir, List.of(":extra")), false, false);
-        assertThat(checkExcluded.exitCode()).as("stderr: %s", checkExcluded.stderr()).isZero();
+        assertThat(checkExcluded.exitCode())
+                .as("stderr: %s", checkExcluded.stderr())
+                .isZero();
     }
 
     @Test
@@ -319,7 +341,9 @@ final class GradleModelLoaderTest {
 
         var check = EngineRunner.execute(checkRequest(dir, List.of(), List.of()), false, false);
         assertThat(vendorJarPath).isRegularFile();
-        assertThat(check.exitCode()).as("stdout: %s\nstderr: %s", check.stdout(), check.stderr()).isZero();
+        assertThat(check.exitCode())
+                .as("stdout: %s\nstderr: %s", check.stdout(), check.stderr())
+                .isZero();
         assertThat(check.stdout()).contains("jakiri: no findings");
     }
 
@@ -419,7 +443,9 @@ final class GradleModelLoaderTest {
 
         // Issue #43: Java files under src/main/java must not count as Kotlin references to themselves.
         var check = EngineRunner.execute(checkRequest(dir, List.of(), List.of()), false, false);
-        assertThat(check.exitCode()).as("stdout: %s\nstderr: %s", check.stdout(), check.stderr()).isEqualTo(1);
+        assertThat(check.exitCode())
+                .as("stdout: %s\nstderr: %s", check.stdout(), check.stderr())
+                .isEqualTo(1);
         assertThat(check.stdout())
                 .contains("unwired-code", "demo.Leftover", "demo.util.Labels.shout")
                 .contains("overwide-visibility", "demo.util.Labels.trim");
@@ -431,8 +457,8 @@ final class GradleModelLoaderTest {
             String plugin,
             String extraBuildKts,
             @Nullable String relJavaPath,
-            @Nullable String javaSource
-    ) throws IOException {
+            @Nullable String javaSource)
+            throws IOException {
         var sub = root.resolve(name);
         Files.createDirectories(sub);
         Files.writeString(sub.resolve("build.gradle.kts"), """
@@ -469,14 +495,16 @@ final class GradleModelLoaderTest {
                 null,
                 null,
                 new Fixing(false, false, false),
-                false
-        );
+                false);
     }
 
     private static void copyGradleWrapper(Path targetDir) throws IOException {
         var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
-        for (var rel : List.of("gradlew", "gradlew.bat",
-                "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties")) {
+        for (var rel : List.of(
+                "gradlew",
+                "gradlew.bat",
+                "gradle/wrapper/gradle-wrapper.jar",
+                "gradle/wrapper/gradle-wrapper.properties")) {
             var src = repoRoot.resolve(rel);
             var dst = targetDir.resolve(rel);
             Files.createDirectories(dst.getParent());

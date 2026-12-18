@@ -15,13 +15,11 @@ public record BuildModel(
         List<UnitModel> units,
         Set<String> usedByExcluded,
         List<String> mainClasses,
-        List<String> manifestClasses
-) {
+        List<String> manifestClasses) {
     public BuildModel {
         units = List.copyOf(units);
-        usedByExcluded = usedByExcluded.isEmpty()
-                ? Set.of()
-                : Collections.unmodifiableSet(new TreeSet<>(usedByExcluded));
+        usedByExcluded =
+                usedByExcluded.isEmpty() ? Set.of() : Collections.unmodifiableSet(new TreeSet<>(usedByExcluded));
         mainClasses = List.copyOf(mainClasses);
         manifestClasses = List.copyOf(manifestClasses);
     }
@@ -45,8 +43,7 @@ public record BuildModel(
             @Nullable String sourceCompatibility,
             @Nullable String targetCompatibility,
             @Nullable String encoding,
-            List<String> compilerArgs
-    ) {
+            List<String> compilerArgs) {
         public UnitModel {
             javaDirs = List.copyOf(javaDirs);
             generatedDirs = List.copyOf(generatedDirs);

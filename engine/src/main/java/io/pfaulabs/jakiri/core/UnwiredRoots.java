@@ -2,7 +2,13 @@ package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.deslop.jvm.model.FqMatcher;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
+import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
+import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
+import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
@@ -22,20 +28,11 @@ import lombok.experimental.UtilityClass;
 final class UnwiredRoots {
     private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
-    private static final Set<String> UNUSED_SUPPRESS_VALUES = Set.of(
-            "unused",
-            "all",
-            "UnusedVariable",
-            "UnusedMethod",
-            "UnusedNestedClass",
-            "UnusedDeclaration"
-    );
+    private static final Set<String> UNUSED_SUPPRESS_VALUES =
+            Set.of("unused", "all", "UnusedVariable", "UnusedMethod", "UnusedNestedClass", "UnusedDeclaration");
 
-
-    private static final Set<String> DI_SCOPE_ANNOTATIONS = Set.of(
-            "javax.inject.Singleton",
-            "jakarta.inject.Singleton"
-    );
+    private static final Set<String> DI_SCOPE_ANNOTATIONS =
+            Set.of("javax.inject.Singleton", "jakarta.inject.Singleton");
 
     static Set<String> computeRoots(Program program) {
         var roots = new LinkedHashSet<String>();
@@ -87,8 +84,7 @@ final class UnwiredRoots {
             Set<String> namedRootClasses,
             Set<String> paddingOwnerKeys,
             Map<String, List<Pos>> unusedSuppressSpans,
-            Set<String> roots
-    ) {
+            Set<String> roots) {
         var u = entry.unit();
         var d = entry.decl();
         var ext = program.facts.externalRefs();
@@ -109,7 +105,8 @@ final class UnwiredRoots {
         if ((Program.isTypeDecl(d.kind()) && ext.bytecodeTypes().contains(d.fqName()))
                 || ext.bytecodeMethods().contains(d.key())
                 || ext.bytecodeFields().contains(d.key())
-                || (!ext.otherLangIdentifiers().isEmpty() && ext.otherLangIdentifiers().contains(d.name()))) {
+                || (!ext.otherLangIdentifiers().isEmpty()
+                        && ext.otherLangIdentifiers().contains(d.name()))) {
             roots.add(d.key());
             if (Program.isTypeDecl(d.kind())) {
                 rootFrameworkType(program, u, d, namedRootClasses, roots);
@@ -127,15 +124,13 @@ final class UnwiredRoots {
         }
 
         // 8. Standard @SuppressWarnings("unused") and JVM cache-line padding fields
-        if (hasSuppressUnused(unusedSuppressSpans, d)
-                || isCacheLinePaddingField(d, paddingOwnerKeys)) {
+        if (hasSuppressUnused(unusedSuppressSpans, d) || isCacheLinePaddingField(d, paddingOwnerKeys)) {
             roots.add(d.key());
         }
     }
 
     private static boolean rootFrameworkType(
-            Program program, UnitFacts u, DeclFact d, Set<String> namedRootClasses, Set<String> roots
-    ) {
+            Program program, UnitFacts u, DeclFact d, Set<String> namedRootClasses, Set<String> roots) {
         if (namedRootClasses.contains(d.fqName())
                 || hasFrameworkRootAnnotation(program, u, d)
                 || implementsFrameworkEntrySupertype(program, d)) {
@@ -265,7 +260,9 @@ final class UnwiredRoots {
     }
 
     private static boolean isPaddingFieldNameAndType(DeclFact d) {
-        if (d.kind() != DeclKind.FIELD || d.fieldType() == null || !d.fieldType().isPrimitive()) {
+        if (d.kind() != DeclKind.FIELD
+                || d.fieldType() == null
+                || !d.fieldType().isPrimitive()) {
             return false;
         }
         return PADDING_FIELD_NAME.matcher(d.name()).matches();

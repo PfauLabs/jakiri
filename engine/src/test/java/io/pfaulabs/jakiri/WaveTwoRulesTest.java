@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.core.Finding;
 import java.io.IOException;
@@ -17,8 +17,10 @@ final class WaveTwoRulesTest {
     class SemanticClone {
         @Test
         void flagsAlphaEquivalentCloneAcrossFiles(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "billing/PriceFormatter.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "billing/PriceFormatter.java", """
                             package billing;
                             public class PriceFormatter {
                                 public static String formatPrice(int cents, String unit) {
@@ -29,7 +31,7 @@ final class WaveTwoRulesTest {
                                 }
                             }
                             """,
-                    "cart/CartHelper.java", """
+                            "cart/CartHelper.java", """
                             package cart;
                             public class CartHelper {
                                 static String showTotal(int amount, String currency) {
@@ -43,22 +45,20 @@ final class WaveTwoRulesTest {
                                     System.out.println(showTotal(205, "EUR"));
                                 }
                             }
-                            """
-            ), Map.of(), false, "semantic-clone");
+                            """),
+                    Map.of(),
+                    false,
+                    "semantic-clone");
 
-            assertThat(r.findings())
-                    .hasSize(1)
-                    .first()
-                    .satisfies(f -> {
-                        assertThat(f.key()).startsWith("cart.CartHelper#showTotal");
-                        assertThat(f.message()).contains("billing.PriceFormatter.formatPrice");
-                    });
+            assertThat(r.findings()).hasSize(1).first().satisfies(f -> {
+                assertThat(f.key()).startsWith("cart.CartHelper#showTotal");
+                assertThat(f.message()).contains("billing.PriceFormatter.formatPrice");
+            });
         }
 
         @Test
         void staysSilentOnDifferentCalleesUnaryDiffAndSmallMethods(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/Ops.java", """
+            var r = analyzeSingleProject(dir, Map.of("demo/Ops.java", """
                             package demo;
                             public class Ops {
                                 static int helperA(int x) { return x + 1; }
@@ -91,8 +91,7 @@ final class WaveTwoRulesTest {
                                     System.out.println(callA(1) + callB(2) + pos(3) + neg(4) + tiny1(5) + tiny2(6));
                                 }
                             }
-                            """
-            ), Map.of(), false, "semantic-clone");
+                            """), Map.of(), false, "semantic-clone");
 
             assertThat(r.findings()).isEmpty();
         }
@@ -102,8 +101,10 @@ final class WaveTwoRulesTest {
     class PassThroughLayer {
         @Test
         void flagsHollowDelegateClassOverProjectDependency(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/UserRepo.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "demo/UserRepo.java", """
                             package demo;
                             class UserRepo {
                                 String find(long id) { return "u" + id; }
@@ -111,7 +112,7 @@ final class WaveTwoRulesTest {
                                 void remove(long id) {}
                             }
                             """,
-                    "demo/UserService.java", """
+                            "demo/UserService.java", """
                             package demo;
                             class UserService {
                                 private final UserRepo repo;
@@ -126,8 +127,10 @@ final class WaveTwoRulesTest {
                                     s.remove(1L);
                                 }
                             }
-                            """
-            ), Map.of(), false, "pass-through-layer");
+                            """),
+                    Map.of(),
+                    false,
+                    "pass-through-layer");
 
             assertThat(r.findings())
                     .hasSize(1)
@@ -138,14 +141,16 @@ final class WaveTwoRulesTest {
         @Test
         void staysSilentForInterfaceAdapterExternalWrapperDecoratedAndGenericSpecialization(@TempDir Path dir)
                 throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "org/springframework/stereotype/Service.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "org/springframework/stereotype/Service.java", """
                             package org.springframework.stereotype;
                             import java.lang.annotation.*;
                             @Retention(RetentionPolicy.RUNTIME)
                             public @interface Service {}
                             """,
-                    "demo/Cases.java", """
+                            "demo/Cases.java", """
                             package demo;
                             import java.util.ArrayList;
                             import java.util.List;
@@ -213,8 +218,10 @@ final class WaveTwoRulesTest {
                                     ms.a(); ms.b(); ms.c(); ms.d();
                                 }
                             }
-                            """
-            ), Map.of(), false, "pass-through-layer");
+                            """),
+                    Map.of(),
+                    false,
+                    "pass-through-layer");
 
             assertThat(r.findings()).isEmpty();
         }
@@ -224,8 +231,7 @@ final class WaveTwoRulesTest {
     class UnusedContractMember {
         @Test
         void flagsUnusedInterfaceMemberAndCompletelyUnusedInterface(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/App.java", """
+            var r = analyzeSingleProject(dir, Map.of("demo/App.java", """
                             package demo;
                             interface Store {
                                 void save(String v);
@@ -255,8 +261,7 @@ final class WaveTwoRulesTest {
                                     mp.stop();
                                 }
                             }
-                            """
-            ), Map.of(), false, "unused-contract-member");
+                            """), Map.of(), false, "unused-contract-member");
 
             assertThat(r.findings())
                     .extracting(Finding.Item::key)
@@ -265,8 +270,8 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentWhenCalledViaMethodRefOrExternalSuperInterface(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/Clean.java", """
+            var r = analyzeSingleProject(
+                    dir, Map.of("demo/Clean.java", """
                             package demo;
                             import java.util.List;
                             interface Named extends AutoCloseable {
@@ -283,8 +288,7 @@ final class WaveTwoRulesTest {
                                     items.stream().map(Named::name).forEach(System.out::println);
                                 }
                             }
-                            """
-            ), Map.of(), false, "unused-contract-member");
+                            """), Map.of(), false, "unused-contract-member");
 
             assertThat(r.findings()).isEmpty();
         }
@@ -294,8 +298,10 @@ final class WaveTwoRulesTest {
     class StringlyMatchedException {
         @Test
         void flagsCatchMatchingReachableProjectThrowAcrossHops(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/SessionClient.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "demo/SessionClient.java", """
                             package demo;
                             class SessionClient {
                                 void open(String user) {
@@ -306,7 +312,7 @@ final class WaveTwoRulesTest {
                                 }
                             }
                             """,
-                    "demo/Handler.java", """
+                            "demo/Handler.java", """
                             package demo;
                             public class Handler {
                                 static String handle(SessionClient client, String user) {
@@ -325,24 +331,22 @@ final class WaveTwoRulesTest {
                                     handle(new SessionClient(), "alice");
                                 }
                             }
-                            """
-            ), Map.of(), false, "stringly-matched-exception");
+                            """),
+                    Map.of(),
+                    false,
+                    "stringly-matched-exception");
 
-            assertThat(r.findings())
-                    .hasSize(1)
-                    .first()
-                    .satisfies(f -> {
-                        assertThat(f.message()).contains("rate limited", "contains", "SessionClient.checkQuota");
-                        assertThat(f.evidence()).anyMatch(e -> e.contains("SessionClient.java"));
-                    });
+            assertThat(r.findings()).hasSize(1).first().satisfies(f -> {
+                assertThat(f.message()).contains("rate limited", "contains", "SessionClient.checkQuota");
+                assertThat(f.evidence()).anyMatch(e -> e.contains("SessionClient.java"));
+            });
         }
 
         @Test
         void staysSilentForExternalErrorsLoggingOnlyAndTests(@TempDir Path dir) throws IOException {
             var r = analyzeSingleProject(
                     dir,
-                    Map.of(
-                            "demo/Safe.java", """
+                    Map.of("demo/Safe.java", """
                                     package demo;
                                     public class Safe {
                                         static int parse(String raw) {
@@ -371,10 +375,8 @@ final class WaveTwoRulesTest {
                                             logOnly();
                                         }
                                     }
-                                    """
-                    ),
-                    Map.of(
-                            "demo/SafeTest.java", """
+                                    """),
+                    Map.of("demo/SafeTest.java", """
                                     package demo;
                                     class SafeTest {
                                         void testBoom() {
@@ -385,11 +387,9 @@ final class WaveTwoRulesTest {
                                             }
                                         }
                                     }
-                                    """
-                    ),
+                                    """),
                     false,
-                    "stringly-matched-exception"
-            );
+                    "stringly-matched-exception");
 
             assertThat(r.findings()).isEmpty();
         }
@@ -399,8 +399,10 @@ final class WaveTwoRulesTest {
     class OverwideVisibility {
         @Test
         void flagsPublicDeclarationsOnlyUsedInSameClassOrSamePackage(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/InternalHelper.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "demo/InternalHelper.java", """
                             package demo;
                             public class InternalHelper {
                                 public static int compute(int x) {
@@ -411,7 +413,7 @@ final class WaveTwoRulesTest {
                                 }
                             }
                             """,
-                    "demo/App.java", """
+                            "demo/App.java", """
                             package demo;
                             import other.CrossPkg;
                             public class App {
@@ -420,27 +422,28 @@ final class WaveTwoRulesTest {
                                 }
                             }
                             """,
-                    "other/CrossPkg.java", """
+                            "other/CrossPkg.java", """
                             package other;
                             public class CrossPkg {
                                 public static ReturnedDto expose() { return new ReturnedDto(); }
                             }
                             """,
-                    "other/ReturnedDto.java", """
+                            "other/ReturnedDto.java", """
                             package other;
                             public class ReturnedDto {
                                 public int value() { return 42; }
                             }
-                            """
-            ), Map.of(), false, "overwide-visibility");
+                            """),
+                    Map.of(),
+                    false,
+                    "overwide-visibility");
 
             assertThat(r.findings())
                     .extracting(Finding.Item::key)
                     .containsExactlyInAnyOrder(
                             "demo.InternalHelper",
                             "demo.InternalHelper#compute(int)",
-                            "demo.InternalHelper#scale(int)"
-                    );
+                            "demo.InternalHelper#scale(int)");
             assertThat(r.findings())
                     .filteredOn(f -> f.key().equals("demo.InternalHelper#scale(int)"))
                     .first()
@@ -453,23 +456,24 @@ final class WaveTwoRulesTest {
 
         @Test
         void staysSilentForPublishedLibraryApi(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "demo/PublicLib.java", """
+            var r = analyzeSingleProject(
+                    dir, Map.of("demo/PublicLib.java", """
                             package demo;
                             public class PublicLib {
                                 public static int compute(int x) { return helper(x); }
                                 public static int helper(int x) { return x + 1; }
                             }
-                            """
-            ), Map.of(), true, "overwide-visibility");
+                            """), Map.of(), true, "overwide-visibility");
 
             assertThat(r.findings()).isEmpty();
         }
 
         @Test
         void staysSilentForRecordComponentsAndNestedEnumsChainedAcrossPackages(@TempDir Path dir) throws IOException {
-            var r = analyzeSingleProject(dir, Map.of(
-                    "model/Facts.java", """
+            var r = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "model/Facts.java", """
                             package model;
                             public final class Facts {
                                 public enum Mode { FAST, SAFE }
@@ -477,7 +481,7 @@ final class WaveTwoRulesTest {
                                 public record Item(Detail detail) {}
                             }
                             """,
-                    "app/Consumer.java", """
+                            "app/Consumer.java", """
                             package app;
                             import model.Facts;
                             public class Consumer {
@@ -486,8 +490,10 @@ final class WaveTwoRulesTest {
                                     System.out.println(item.detail().flag() + ":" + item.detail().mode().name());
                                 }
                             }
-                            """
-            ), Map.of(), false, "overwide-visibility");
+                            """),
+                    Map.of(),
+                    false,
+                    "overwide-visibility");
 
             assertThat(r.findings()).isEmpty();
         }

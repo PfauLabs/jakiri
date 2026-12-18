@@ -1,6 +1,22 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.BinaryTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParameterizedTypeTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.ThrowTree;
+import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeCastTree;
+import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
@@ -15,10 +31,18 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 final class AstTrees {
     private static final Set<String> KNOWN_PURE_NEW_TYPES = Set.of(
-            "ArrayList", "HashMap", "LinkedHashMap", "HashSet",
-            "TreeMap", "TreeSet", "AtomicReference", "AtomicInteger",
-            "AtomicLong", "AtomicBoolean", "ConcurrentHashMap", "StringBuilder"
-    );
+            "ArrayList",
+            "HashMap",
+            "LinkedHashMap",
+            "HashSet",
+            "TreeMap",
+            "TreeSet",
+            "AtomicReference",
+            "AtomicInteger",
+            "AtomicLong",
+            "AtomicBoolean",
+            "ConcurrentHashMap",
+            "StringBuilder");
 
     static ExpressionTree unwrapParens(ExpressionTree expr) {
         while (expr instanceof ParenthesizedTree pt) {
@@ -93,10 +117,13 @@ final class AstTrees {
         }
         var m = ms.getIdentifier().toString();
         return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
-                || (m.equals("empty") && (owner.equals("Optional") || owner.equals("OptionalInt")
-                || owner.equals("OptionalLong") || owner.equals("OptionalDouble")))
+                || (m.equals("empty")
+                        && (owner.equals("Optional")
+                                || owner.equals("OptionalInt")
+                                || owner.equals("OptionalLong")
+                                || owner.equals("OptionalDouble")))
                 || (owner.equals("Collections")
-                && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
+                        && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
     }
 
     static boolean isPureExpr(ExpressionTree expr) {
@@ -110,15 +137,19 @@ final class AstTrees {
             case ParenthesizedTree pt -> isPureExpr(pt.getExpression());
             case TypeCastTree tc -> isPureExpr(tc.getExpression());
             case BinaryTree bt -> isPureExpr(bt.getLeftOperand()) && isPureExpr(bt.getRightOperand());
-            case UnaryTree ut -> switch (ut.getKind()) {
-                case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> false;
-                default -> isPureExpr(ut.getExpression());
-            };
-            case ConditionalExpressionTree ce -> isPureExpr(ce.getCondition())
-                    && isPureExpr(ce.getTrueExpression()) && isPureExpr(ce.getFalseExpression());
-            case NewClassTree nc -> nc.getClassBody() == null
-                    && isKnownPureNewType(nc.getIdentifier())
-                    && areAllArgsPure(nc.getArguments());
+            case UnaryTree ut ->
+                switch (ut.getKind()) {
+                    case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> false;
+                    default -> isPureExpr(ut.getExpression());
+                };
+            case ConditionalExpressionTree ce ->
+                isPureExpr(ce.getCondition())
+                        && isPureExpr(ce.getTrueExpression())
+                        && isPureExpr(ce.getFalseExpression());
+            case NewClassTree nc ->
+                nc.getClassBody() == null
+                        && isKnownPureNewType(nc.getIdentifier())
+                        && areAllArgsPure(nc.getArguments());
             default -> false;
         };
     }
@@ -144,7 +175,7 @@ final class AstTrees {
     /**
      * Short-circuiting AST scanner that stops traversing as soon as a subclass calls {@link #markFound()}.
      */
-    static abstract class PredicateScanner extends TreeScanner<Void, Void> {
+    abstract static class PredicateScanner extends TreeScanner<Void, Void> {
         private boolean found;
 
         protected final Void markFound() {

@@ -20,8 +20,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class TimeInTestRule {
     private static final Set<String> SLOW_SUITE_MARKERS = Set.of(
-            "integration", "functional", "e2e", "acceptance", "perf", "benchmark", "load", "stress", "soak", "smoke"
-    );
+            "integration", "functional", "e2e", "acceptance", "perf", "benchmark", "load", "stress", "soak", "smoke");
     private static final Set<String> TEST_SUFFIX_TOKENS = Set.of("test", "tests", "it", "suite");
     private static final Set<String> STANDALONE_FILE_MARKERS = Set.of("e2e", "benchmark");
     private static final Set<String> COMPOUND_SLOW_TOKENS = buildCompoundSlowTokens();
@@ -54,14 +53,20 @@ public final class TimeInTestRule {
                 var enclosing = tc.fromDeclKey() != null ? program.declsByKey.get(tc.fromDeclKey()) : null;
                 var inTest = u.isTest()
                         || (fe != null && fe.file().isTestFile())
-                        || (enclosing != null && enclosing.decl().body() != null && enclosing.decl().body().isTestMethod());
+                        || (enclosing != null
+                                && enclosing.decl().body() != null
+                                && enclosing.decl().body().isTestMethod());
                 if (!inTest) {
                     continue;
                 }
-                if (enclosing != null && enclosing.decl().body() != null && enclosing.decl().body().hasClockParam()) {
+                if (enclosing != null
+                        && enclosing.decl().body() != null
+                        && enclosing.decl().body().hasClockParam()) {
                     continue;
                 }
-                if (tc.kind() == TimeCallKind.SLEEP && enclosing != null && enclosing.decl().isOverride()) {
+                if (tc.kind() == TimeCallKind.SLEEP
+                        && enclosing != null
+                        && enclosing.decl().isOverride()) {
                     continue;
                 }
                 eligible.add(tc);
@@ -85,9 +90,9 @@ public final class TimeInTestRule {
                     tc.pos(),
                     List.of("direct call to `" + tc.calleeFqName() + "` inside test code"),
                     fixText,
-                    "test deliberately verifies real timeout/sleep behavior — suppress with `" + rule.suppression() + "`",
-                    null
-            ));
+                    "test deliberately verifies real timeout/sleep behavior — suppress with `" + rule.suppression()
+                            + "`",
+                    null));
         }
 
         return findings;

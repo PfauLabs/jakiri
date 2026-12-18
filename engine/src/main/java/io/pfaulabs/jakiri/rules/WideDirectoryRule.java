@@ -25,6 +25,10 @@ public final class WideDirectoryRule {
             }
             var path = fe.file().path();
             var slash = path.lastIndexOf('/');
+            var fileName = slash >= 0 ? path.substring(slash + 1) : path;
+            if (fileName.equals("package-info.java") || fileName.equals("module-info.java")) {
+                continue;
+            }
             var dir = slash >= 0 ? path.substring(0, slash) : ".";
             filesByDir.computeIfAbsent(dir, k -> new ArrayList<>()).add(path);
         }
@@ -46,8 +50,7 @@ public final class WideDirectoryRule {
                     "group related classes into subpackages by feature or layer",
                     "flat package layout is intentional (e.g. package-private visibility across types) — suppress with `"
                             + rule.fileSuppression() + "`",
-                    null
-            ));
+                    null));
         }
 
         return findings;

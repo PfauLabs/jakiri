@@ -42,12 +42,14 @@ public final class UnwiredCodeRule {
             }
 
             var evidence = new ArrayList<String>();
-            evidence.add("no path from any entry point, test, framework root, or published API reaches `" + d.fqName() + "`");
+            evidence.add("no path from any entry point, test, framework root, or published API reaches `" + d.fqName()
+                    + "`");
             var incoming = program.refsByTarget.getOrDefault(d.key(), List.of());
             if (incoming.isEmpty()) {
                 evidence.add("0 references anywhere in the build");
             } else {
-                evidence.add("only referenced by other unreachable declarations (" + incoming.size() + " dead reference(s))");
+                evidence.add("only referenced by other unreachable declarations (" + incoming.size()
+                        + " dead reference(s))");
             }
 
             var kindLabel = d.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
@@ -59,8 +61,7 @@ public final class UnwiredCodeRule {
                     evidence,
                     "delete `" + d.name() + "` or wire it from a live caller",
                     legitIf(program, d, rule),
-                    new Finding.DeleteDecl(d.key())
-            ));
+                    new Finding.DeleteDecl(d.key())));
         }
 
         return findings;
@@ -69,10 +70,11 @@ public final class UnwiredCodeRule {
     private static String legitIf(Program program, DeclFact d, Rules.Rule rule) {
         var customAnnos = program.customAnnotations(d);
         if (!customAnnos.isEmpty()) {
-            var quoted = String.join(", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
+            var quoted = String.join(
+                    ", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
             var key = Program.isTypeDecl(d.kind()) ? "entry_annotations" : "binding_annotations";
-            return "invoked by a custom framework annotation (" + quoted + ") — add it to `[models.roots] "
-                    + key + "` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
+            return "invoked by a custom framework annotation (" + quoted + ") — add it to `[models.roots] " + key
+                    + "` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
         }
         return "called via reflection, DI container, annotation attribute (configure `[models.roots] member_ref_attributes` in `jakiri.toml`), or external consumer not visible in this Gradle build — suppress with `"
                 + rule.suppression() + "`";

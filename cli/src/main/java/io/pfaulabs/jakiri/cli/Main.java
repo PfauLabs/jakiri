@@ -104,12 +104,14 @@ public final class Main {
                 case "--format" -> format = inlineVal != null ? inlineVal : nextArg(args, ++i, "--format");
                 case "--color" -> color = inlineVal != null ? inlineVal : nextArg(args, ++i, "--color");
                 case "--profile" -> profile = inlineVal != null ? inlineVal : nextArg(args, ++i, "--profile");
-                case "--ignore-profile" -> addCsv(ignoreProfiles, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore-profile"));
+                case "--ignore-profile" ->
+                    addCsv(ignoreProfiles, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore-profile"));
                 case "--only" -> addCsv(only, inlineVal != null ? inlineVal : nextArg(args, ++i, "--only"));
                 case "--ignore" -> addCsv(ignore, inlineVal != null ? inlineVal : nextArg(args, ++i, "--ignore"));
                 case "--exclude" -> addCsv(exclude, inlineVal != null ? inlineVal : nextArg(args, ++i, "--exclude"));
                 case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
-                case "--write-baseline" -> writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
+                case "--write-baseline" ->
+                    writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
                 default -> {
                     if (arg.startsWith("-")) {
                         throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
@@ -132,12 +134,19 @@ public final class Main {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
         }
         var request = new Request(
-                targetPath, prebuiltModelDir, format, profile,
-                ignoreProfiles, only, ignore, exclude,
-                baseline, writeBaseline, null,
+                targetPath,
+                prebuiltModelDir,
+                format,
+                profile,
+                ignoreProfiles,
+                only,
+                ignore,
+                exclude,
+                baseline,
+                writeBaseline,
+                null,
                 new Fixing(isFix, dryRun, allowDirty),
-                timings
-        );
+                timings);
         return EngineRunner.execute(request, resolveColor(color), false);
     }
 
@@ -188,12 +197,12 @@ public final class Main {
     }
 
     private static String helpText() {
-        var profileList = Arrays.stream(Rules.Profile.values())
-                .map(Rules.Profile::id)
-                .collect(Collectors.joining("|")) + "|all";
+        var profileList =
+                Arrays.stream(Rules.Profile.values()).map(Rules.Profile::id).collect(Collectors.joining("|")) + "|all";
         var rulesBlock = new StringBuilder();
         for (var r : Rules.ALL) {
-            rulesBlock.append(String.format("  %-26s [%-12s] %s%n", r.name(), r.profile().id(), r.summary()));
+            rulesBlock.append(
+                    String.format("  %-26s [%-12s] %s%n", r.name(), r.profile().id(), r.summary()));
         }
         return """
                 jakiri %s (邪切り) — whole-program deterministic Java linter against AI slop

@@ -36,15 +36,18 @@ final class GitWorktreeGuard {
             }
             var ignored = runGit(git, projectRoot, "check-ignore", "-q", ".");
             if (ignored.exitCode() == 0) {
-                throw new ToolError("`jakiri fix` refuses to edit a git-ignored directory (pass `--allow-dirty` to override)");
+                throw new ToolError(
+                        "`jakiri fix` refuses to edit a git-ignored directory (pass `--allow-dirty` to override)");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ToolError("interrupted while checking git status", e);
         } catch (IOException e) {
-            throw new ToolError("`jakiri fix` requires `git` to verify a clean work tree, but could not run `"
-                    + git + "`: " + e.getMessage()
-                    + " (ensure git is on PATH, set `JAKIRI_GIT`, or pass `--allow-dirty` to skip the clean-tree check)", e);
+            throw new ToolError(
+                    "`jakiri fix` requires `git` to verify a clean work tree, but could not run `"
+                            + git + "`: " + e.getMessage()
+                            + " (ensure git is on PATH, set `JAKIRI_GIT`, or pass `--allow-dirty` to skip the clean-tree check)",
+                    e);
         }
     }
 

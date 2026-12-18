@@ -37,16 +37,12 @@ final class AbiHasher {
             "StackMapTable",
             "SourceDebugExtension",
             "SourceFile",
-            "BootstrapMethods"
-    );
-
+            "BootstrapMethods");
 
     static String hash(Map<String, byte[]> bytecode) {
         var out = new Sha256Writer();
         if (bytecode != null && !bytecode.isEmpty()) {
-            Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm
-                    ? tm
-                    : new TreeMap<>(bytecode);
+            Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm ? tm : new TreeMap<>(bytecode);
             for (var entry : sorted.entrySet()) {
                 out.writeString(entry.getKey());
                 var classBytes = entry.getValue();
@@ -140,12 +136,8 @@ final class AbiHasher {
         }
     }
 
-    private static void hashAttributes(
-            ByteReader r,
-            int count,
-            ConstantPool cp,
-            ByteSink out
-    ) throws AbiParseException {
+    private static void hashAttributes(ByteReader r, int count, ConstantPool cp, ByteSink out)
+            throws AbiParseException {
         for (int i = 0; i < count; i++) {
             int nameIdx = r.u2();
             int len = r.s4();
@@ -171,13 +163,8 @@ final class AbiHasher {
         out.writeByte((byte) 0);
     }
 
-    private static void hashAttributeBody(
-            String attrName,
-            ByteReader r,
-            int len,
-            ConstantPool cp,
-            ByteSink out
-    ) throws AbiParseException {
+    private static void hashAttributeBody(String attrName, ByteReader r, int len, ConstantPool cp, ByteSink out)
+            throws AbiParseException {
         switch (attrName) {
             case "ConstantValue" -> cp.writeConstantValue(r.u2(), out);
             case "Signature" -> out.writeBytes(cp.utf8(r.u2()));
@@ -378,8 +365,7 @@ final class AbiHasher {
         }
     }
 
-    private static void hashModulePackageTargets(ByteReader r, ConstantPool cp, ByteSink out)
-            throws AbiParseException {
+    private static void hashModulePackageTargets(ByteReader r, ConstantPool cp, ByteSink out) throws AbiParseException {
         int count = r.u2();
         out.writeInt(count);
         for (int i = 0; i < count; i++) {
@@ -446,8 +432,12 @@ final class AbiHasher {
                         }
                     }
                     case TAG_CLASS, TAG_STRING, TAG_METHOD_TYPE, TAG_MODULE, TAG_PACKAGE -> val1[i] = r.u2();
-                    case TAG_FIELDREF, TAG_METHODREF, TAG_INTERFACE_METHODREF,
-                            TAG_NAME_AND_TYPE, TAG_DYNAMIC, TAG_INVOKE_DYNAMIC -> {
+                    case TAG_FIELDREF,
+                            TAG_METHODREF,
+                            TAG_INTERFACE_METHODREF,
+                            TAG_NAME_AND_TYPE,
+                            TAG_DYNAMIC,
+                            TAG_INVOKE_DYNAMIC -> {
                         val1[i] = r.u2();
                         val2[i] = r.u2();
                     }
@@ -520,7 +510,7 @@ final class AbiHasher {
         }
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class ByteReader {
         final byte[] data;
         int pos;

@@ -28,8 +28,10 @@ final class OverwideVisibilityIssuesTest {
         @Test
         void reportsAndFixesNestedRecordOnlyExposedThroughNarrowableMethod(@TempDir Path dir) throws IOException {
             var mainSrc = dir.resolve("src/main/java");
-            writeSources(mainSrc, Map.of(
-                    "demo/app/Main.java", """
+            writeSources(
+                    mainSrc,
+                    Map.of(
+                            "demo/app/Main.java", """
                             package demo.app;
 
                             import demo.store.Reader;
@@ -43,7 +45,7 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/store/Reader.java", """
+                            "demo/store/Reader.java", """
                             package demo.store;
 
                             import java.util.ArrayList;
@@ -68,17 +70,14 @@ final class OverwideVisibilityIssuesTest {
 
                                 public record Entry(String name, int size) {}
                             }
-                            """
-            ));
+                            """));
 
             var model = singleUnitModel(dir);
-            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of()).report();
+            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of())
+                    .report();
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
-                    .containsExactlyInAnyOrder(
-                            "demo.store.Reader#read(java.lang.String[])",
-                            "demo.store.Reader.Entry"
-                    );
+                    .containsExactlyInAnyOrder("demo.store.Reader#read(java.lang.String[])", "demo.store.Reader.Entry");
 
             var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(RULE), null, false, true);
             assertThat(summary.broken()).isEmpty();
@@ -94,8 +93,10 @@ final class OverwideVisibilityIssuesTest {
         void reportsAndFixesTopLevelTypesOnlyExposedThroughNarrowableMembersAndGenericArgs(@TempDir Path dir)
                 throws IOException {
             var mainSrc = dir.resolve("src/main/java");
-            writeSources(mainSrc, Map.of(
-                    "demo/Main.java", """
+            writeSources(
+                    mainSrc,
+                    Map.of(
+                            "demo/Main.java", """
                             package demo;
 
                             import demo.api.Service;
@@ -108,12 +109,12 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/api/Entry.java", """
+                            "demo/api/Entry.java", """
                             package demo.api;
 
                             public record Entry(int value) {}
                             """,
-                    "demo/api/Helper.java", """
+                            "demo/api/Helper.java", """
                             package demo.api;
 
                             public final class Helper {
@@ -128,7 +129,7 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/api/Service.java", """
+                            "demo/api/Service.java", """
                             package demo.api;
 
                             import java.util.Map;
@@ -152,26 +153,24 @@ final class OverwideVisibilityIssuesTest {
                                     return Map.of("a", new Entry(3));
                                 }
                             }
-                            """
-            ));
+                            """));
 
             var model = singleUnitModel(dir);
-            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of()).report();
+            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of())
+                    .report();
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
                     .containsExactlyInAnyOrder(
                             "demo.api.Entry",
                             "demo.api.Helper",
                             "demo.api.Service#helper()",
-                            "demo.api.Service#table()"
-                    );
+                            "demo.api.Service#table()");
 
             var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(RULE), null, false, true);
             assertThat(summary.broken()).isEmpty();
             assertThat(summary.fixedFindings()).isEqualTo(4);
             assertThat(summary.left().findings()).isEmpty();
-            assertThat(Files.readString(mainSrc.resolve("demo/api/Entry.java")))
-                    .contains("\nrecord Entry(int value)");
+            assertThat(Files.readString(mainSrc.resolve("demo/api/Entry.java"))).contains("\nrecord Entry(int value)");
             assertThat(Files.readString(mainSrc.resolve("demo/api/Helper.java")))
                     .contains("\nfinal class Helper {");
             assertThat(Files.readString(mainSrc.resolve("demo/api/Service.java")))
@@ -181,8 +180,7 @@ final class OverwideVisibilityIssuesTest {
 
         @Test
         void neverPropagatesThroughPackagePrivateOrUnusedProtectedMembersWhileKeepingCrossPackageTypesProtected(
-                @TempDir Path dir
-        ) throws IOException {
+                @TempDir Path dir) throws IOException {
             var files = new LinkedHashMap<String, String>();
             files.put("demo/app/Main.java", """
                             package demo.app;
@@ -263,11 +261,15 @@ final class OverwideVisibilityIssuesTest {
                             }
                             """);
             files.put("demo/api/PkgOnly.java", "package demo.api; public record PkgOnly(int v) {}");
-            files.put("demo/api/UnusedProtectedType.java", "package demo.api; public record UnusedProtectedType(int v) {}");
+            files.put(
+                    "demo/api/UnusedProtectedType.java",
+                    "package demo.api; public record UnusedProtectedType(int v) {}");
             files.put("demo/api/DeadExposed.java", "package demo.api; public record DeadExposed(int v) {}");
             files.put("demo/api/ProtectedUsedType.java", "package demo.api; public record ProtectedUsedType(int v) {}");
             files.put("demo/api/ExposedDetail.java", "package demo.api; public record ExposedDetail(int v) {}");
-            files.put("demo/api/ExposedEntry.java", "package demo.api; public record ExposedEntry(ExposedDetail detail) {}");
+            files.put(
+                    "demo/api/ExposedEntry.java",
+                    "package demo.api; public record ExposedEntry(ExposedDetail detail) {}");
             files.put("demo/api/Mid.java", """
                             package demo.api;
 
@@ -301,15 +303,13 @@ final class OverwideVisibilityIssuesTest {
                             "demo.api.Mid",
                             "demo.api.Mid#leaf()",
                             "demo.api.Leaf",
-                            "demo.api.ExposedOuter.SiblingInternal"
-                    )
+                            "demo.api.ExposedOuter.SiblingInternal")
                     .doesNotContain(
                             "demo.api.ExposedEntry",
                             "demo.api.ExposedDetail",
                             "demo.api.ProtectedUsedType",
                             "demo.api.ExposedOuter",
-                            "demo.api.ExposedOuter.ExposedInner"
-                    );
+                            "demo.api.ExposedOuter.ExposedInner");
         }
     }
 
@@ -318,8 +318,10 @@ final class OverwideVisibilityIssuesTest {
         @Test
         void reportsAndFixesAbstractClassAndEnumWithConstantBodies(@TempDir Path dir) throws IOException {
             var mainSrc = dir.resolve("src/main/java");
-            writeSources(mainSrc, Map.of(
-                    "demo/Main.java", """
+            writeSources(
+                    mainSrc,
+                    Map.of(
+                            "demo/Main.java", """
                             package demo;
 
                             import demo.shapes.Shapes;
@@ -332,21 +334,21 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/shapes/Color.java", """
+                            "demo/shapes/Color.java", """
                             package demo.shapes;
 
                             public enum Color {
                                 RED, GREEN
                             }
                             """,
-                    "demo/shapes/Shape.java", """
+                            "demo/shapes/Shape.java", """
                             package demo.shapes;
 
                             public abstract class Shape {
                                 public abstract int area();
                             }
                             """,
-                    "demo/shapes/Line.java", """
+                            "demo/shapes/Line.java", """
                             package demo.shapes;
 
                             final class Line extends Shape {
@@ -356,7 +358,7 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/shapes/Square.java", """
+                            "demo/shapes/Square.java", """
                             package demo.shapes;
 
                             final class Square extends Shape {
@@ -372,7 +374,7 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/shapes/Unit.java", """
+                            "demo/shapes/Unit.java", """
                             package demo.shapes;
 
                             public enum Unit {
@@ -392,7 +394,7 @@ final class OverwideVisibilityIssuesTest {
                                 public abstract int factor();
                             }
                             """,
-                    "demo/shapes/Shapes.java", """
+                            "demo/shapes/Shapes.java", """
                             package demo.shapes;
 
                             public final class Shapes {
@@ -404,19 +406,15 @@ final class OverwideVisibilityIssuesTest {
                                             + Unit.valueOf("METER").factor() + Color.valueOf("RED").ordinal();
                                 }
                             }
-                            """
-            ));
+                            """));
 
             var model = singleUnitModel(dir);
-            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of()).report();
+            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of())
+                    .report();
             // Shape, Unit, and Color are all reported; abstract methods Shape#area() and Unit#factor() stay skipped
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
-                    .containsExactlyInAnyOrder(
-                            "demo.shapes.Color",
-                            "demo.shapes.Shape",
-                            "demo.shapes.Unit"
-                    );
+                    .containsExactlyInAnyOrder("demo.shapes.Color", "demo.shapes.Shape", "demo.shapes.Unit");
 
             var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(RULE), null, false, true);
             assertThat(summary.broken()).isEmpty();
@@ -432,10 +430,11 @@ final class OverwideVisibilityIssuesTest {
 
         @Test
         void protectsAbstractTypesAndInterfacesWithCrossPackageSubclassesWhileReportingPackageInternalInterface(
-                @TempDir Path dir
-        ) throws IOException {
-            var report = analyzeSingleProject(dir, Map.of(
-                    "demo/app/Main.java", """
+                @TempDir Path dir) throws IOException {
+            var report = analyzeSingleProject(
+                    dir,
+                    Map.of(
+                            "demo/app/Main.java", """
                             package demo.app;
 
                             import demo.shapes.CrossBase;
@@ -458,21 +457,21 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/shapes/CrossBase.java", """
+                            "demo/shapes/CrossBase.java", """
                             package demo.shapes;
 
                             public abstract class CrossBase {
                                 public abstract int v();
                             }
                             """,
-                    "demo/shapes/CrossInterface.java", """
+                            "demo/shapes/CrossInterface.java", """
                             package demo.shapes;
 
                             public interface CrossInterface {
                                 int v();
                             }
                             """,
-                    "demo/shapes/CrossUnit.java", """
+                            "demo/shapes/CrossUnit.java", """
                             package demo.shapes;
 
                             public enum CrossUnit {
@@ -486,14 +485,14 @@ final class OverwideVisibilityIssuesTest {
                                 public abstract int v();
                             }
                             """,
-                    "demo/shapes/InternalOp.java", """
+                            "demo/shapes/InternalOp.java", """
                             package demo.shapes;
 
                             public interface InternalOp {
                                 int apply();
                             }
                             """,
-                    "demo/shapes/Runner.java", """
+                            "demo/shapes/Runner.java", """
                             package demo.shapes;
 
                             public final class Runner {
@@ -504,12 +503,12 @@ final class OverwideVisibilityIssuesTest {
                                     return op.apply();
                                 }
                             }
-                            """
-            ), Map.of(), false, RULE);
+                            """),
+                    Map.of(),
+                    false,
+                    RULE);
 
-            assertThat(report.findings())
-                    .extracting(Finding.Item::key)
-                    .containsExactly("demo.shapes.InternalOp");
+            assertThat(report.findings()).extracting(Finding.Item::key).containsExactly("demo.shapes.InternalOp");
         }
     }
 
@@ -519,15 +518,17 @@ final class OverwideVisibilityIssuesTest {
         void reportsMethodsAnnotatedWithLombokNonNullAndJetbrainsNotNullAndFixesCleanly(@TempDir Path dir)
                 throws IOException {
             var mainSrc = dir.resolve("src/main/java");
-            writeSources(mainSrc, Map.of(
-                    "org/jetbrains/annotations/NotNull.java", """
+            writeSources(
+                    mainSrc,
+                    Map.of(
+                            "org/jetbrains/annotations/NotNull.java", """
                             package org.jetbrains.annotations;
                             import java.lang.annotation.*;
                             @Retention(RetentionPolicy.CLASS)
                             @Target({ElementType.METHOD, ElementType.FIELD, ElementType.PARAMETER, ElementType.TYPE_USE})
                             public @interface NotNull {}
                             """,
-                    "demo/app/Main.java", """
+                            "demo/app/Main.java", """
                             package demo.app;
 
                             import demo.store.Store;
@@ -540,7 +541,7 @@ final class OverwideVisibilityIssuesTest {
                                 }
                             }
                             """,
-                    "demo/store/Formatter.java", """
+                            "demo/store/Formatter.java", """
                             package demo.store;
 
                             import lombok.NonNull;
@@ -551,18 +552,16 @@ final class OverwideVisibilityIssuesTest {
                                     return String.join(",", args);
                                 }
 
-                                @NonNull
-                                public String lombokNonNull(String[] args) {
+                                @NonNull public String lombokNonNull(String[] args) {
                                     return String.join(";", args);
                                 }
 
-                                @NotNull
-                                public String jetbrainsNotNull(String[] args) {
+                                @NotNull public String jetbrainsNotNull(String[] args) {
                                     return String.join(":", args);
                                 }
                             }
                             """,
-                    "demo/store/Store.java", """
+                            "demo/store/Store.java", """
                             package demo.store;
 
                             public final class Store {
@@ -574,26 +573,40 @@ final class OverwideVisibilityIssuesTest {
                                             + formatter.jetbrainsNotNull(args);
                                 }
                             }
-                            """
-            ));
+                            """));
 
             var jars = List.of(lombokJar());
             var unit = new BuildModel.UnitModel(
-                    ":/main", ":", "main",
-                    false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                    jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-            );
+                    ":/main",
+                    ":",
+                    "main",
+                    false,
+                    false,
+                    List.of(mainSrc),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    jars,
+                    jars,
+                    List.of(),
+                    List.of(),
+                    21,
+                    "21",
+                    "21",
+                    "UTF-8",
+                    List.of());
             var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
 
-            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of()).report();
+            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of())
+                    .report();
             assertThat(report.findings())
                     .extracting(Finding.Item::key)
                     .containsExactlyInAnyOrder(
                             "demo.store.Formatter",
                             "demo.store.Formatter#plain(java.lang.String[])",
                             "demo.store.Formatter#lombokNonNull(java.lang.String[])",
-                            "demo.store.Formatter#jetbrainsNotNull(java.lang.String[])"
-                    );
+                            "demo.store.Formatter#jetbrainsNotNull(java.lang.String[])");
 
             var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(RULE), null, false, true);
             assertThat(summary.broken()).isEmpty();
@@ -603,8 +616,7 @@ final class OverwideVisibilityIssuesTest {
 
         @Test
         void ignoresInertNullabilityStaticAnalysisAndLombokAnnotationsWhileKeepingFrameworkAnnotationsProtected(
-                @TempDir Path dir
-        ) throws IOException {
+                @TempDir Path dir) throws IOException {
             var files = new LinkedHashMap<String, String>();
             // Inert annotation stubs
             addStubAnno(files, "org.jetbrains.annotations", "Nullable");
@@ -656,37 +668,30 @@ final class OverwideVisibilityIssuesTest {
                     @NullMarked
                     @Schema
                     public final class InertHolder {
-                        @org.jetbrains.annotations.NotNull
-                        public final String tag;
+                        @org.jetbrains.annotations.NotNull public final String tag;
 
                         @SuppressWarnings("unchecked")
                         public InertHolder(String tag) {
                             this.tag = tag;
                         }
 
-                        @org.jspecify.annotations.Nullable
-                        public String jspecify() { return tag; }
+                        @org.jspecify.annotations.Nullable public String jspecify() { return tag; }
 
                         @javax.annotation.Nonnull
                         public String jsr305() { return tag; }
 
-                        @jakarta.annotation.Nullable
-                        public String jakartaNullable() { return tag; }
+                        @jakarta.annotation.Nullable public String jakartaNullable() { return tag; }
 
-                        @org.checkerframework.checker.nullness.qual.NonNull
-                        public String checker() { return tag; }
+                        @org.checkerframework.checker.nullness.qual.NonNull public String checker() { return tag; }
 
                         @edu.umd.cs.findbugs.annotations.CheckForNull
                         public String spotbugs() { return tag; }
 
-                        @androidx.annotation.NonNull
-                        public String androidX() { return tag; }
+                        @androidx.annotation.NonNull public String androidX() { return tag; }
 
-                        @org.springframework.lang.Nullable
-                        public String springLang() { return tag; }
+                        @org.springframework.lang.Nullable public String springLang() { return tag; }
 
-                        @org.eclipse.jdt.annotation.NonNull
-                        public String eclipse() { return tag; }
+                        @org.eclipse.jdt.annotation.NonNull public String eclipse() { return tag; }
 
                         @Deprecated
                         @com.google.errorprone.annotations.CanIgnoreReturnValue
@@ -695,7 +700,8 @@ final class OverwideVisibilityIssuesTest {
                     }
                     """);
 
-            // Lombok @Getter, @Accessors, @Log on a type & explicit ctor/method (inert) + @NotNull exposing helper (#45 + #51)
+            // Lombok @Getter, @Accessors, @Log on a type & explicit ctor/method (inert) + @NotNull exposing helper (#45
+            // + #51)
             files.put("demo/store/InternalLombokBean.java", """
                     package demo.store;
 
@@ -729,8 +735,7 @@ final class OverwideVisibilityIssuesTest {
                             return helper().value() + new InternalLombokBean(1).twice();
                         }
 
-                        @NotNull
-                        public NotNullReturnHelper helper() {
+                        @NotNull public NotNullReturnHelper helper() {
                             return new NotNullReturnHelper(9);
                         }
                     }
@@ -763,8 +768,7 @@ final class OverwideVisibilityIssuesTest {
                         @JsonProperty
                         public String jsonField = "x";
 
-                        @jakarta.validation.constraints.NotNull
-                        public String validatedField = "y";
+                        @jakarta.validation.constraints.NotNull public String validatedField = "y";
 
                         @Inject
                         public ProtectedService() {}
@@ -775,8 +779,7 @@ final class OverwideVisibilityIssuesTest {
                         @Transactional
                         public String txMethod() { return jsonField; }
 
-                        @NotNull
-                        @Cacheable
+                        @NotNull @Cacheable
                         public String mixedCacheable() { return validatedField; }
 
                         @Async
@@ -875,8 +878,7 @@ final class OverwideVisibilityIssuesTest {
                             "demo.store.InternalLombokBean#<init>(int)",
                             "demo.store.InternalLombokBean#twice()",
                             "demo.store.ExposedFacade#helper()",
-                            "demo.store.NotNullReturnHelper"
-                    )
+                            "demo.store.NotNullReturnHelper")
                     .noneMatch(k -> k.startsWith("demo.store.ProtectedService"))
                     .noneMatch(k -> k.startsWith("demo.store.ProtectedEntity"))
                     .noneMatch(k -> k.startsWith("demo.store.JacksonizedDto"));

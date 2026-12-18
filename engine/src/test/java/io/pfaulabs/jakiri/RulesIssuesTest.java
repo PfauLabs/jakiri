@@ -2,7 +2,7 @@ package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
 import static io.pfaulabs.jakiri.TestModels.unit;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -28,22 +28,24 @@ final class RulesIssuesTest {
 
     @Test
     void passThroughSkipsOverriddenInterfaceDefaultMethod(@TempDir Path dir) throws IOException {
-        var report = analyzeSingleProject(dir, Map.of(
-                "demo/Loadable.java", """
+        var report = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Loadable.java", """
                         package demo;
                         public interface Loadable {
                             default void start() { load(); }
                             void load();
                         }
                         """,
-                "demo/EagerCache.java", """
+                        "demo/EagerCache.java", """
                         package demo;
                         class EagerCache implements Loadable {
                             @Override
                             public void load() { System.out.println("eager"); }
                         }
                         """,
-                "demo/LazyCache.java", """
+                        "demo/LazyCache.java", """
                         package demo;
                         class LazyCache implements Loadable {
                             @Override
@@ -52,21 +54,21 @@ final class RulesIssuesTest {
                             public void load() { System.out.println("load"); }
                         }
                         """,
-                "demo/Stoppable.java", """
+                        "demo/Stoppable.java", """
                         package demo;
                         public interface Stoppable {
                             default void stop() { unload(); }
                             void unload();
                         }
                         """,
-                "demo/Plain.java", """
+                        "demo/Plain.java", """
                         package demo;
                         public interface Plain {
                             default void run() { exec(); }
                             void exec();
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) {
@@ -88,8 +90,10 @@ final class RulesIssuesTest {
                                 p.run();
                             }
                         }
-                        """
-        ), Map.of(), false, "pass-through");
+                        """),
+                Map.of(),
+                false,
+                "pass-through");
 
         var keys = report.findings().stream().map(Finding.Item::key).toList();
         assertThat(keys)
@@ -144,7 +148,8 @@ final class RulesIssuesTest {
 
         var model = mainAndTestModel(dir, mainSrc, testSrc);
         var rules = new TreeSet<>(Set.of("overwide-visibility"));
-        var report = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of())
+                .report();
 
         assertThat(report.findings())
                 .filteredOn(f -> f.key().contains("Greeter#deliver"))
@@ -163,16 +168,16 @@ final class RulesIssuesTest {
         assertThat(summary.left().findings()).isEmpty();
 
         var after = Files.readString(greeterFile);
-        assertThat(after)
-                .contains("void deliver(String text)")
-                .doesNotContain("private void deliver");
+        assertThat(after).contains("void deliver(String text)").doesNotContain("private void deliver");
     }
 
     @Test
     void overwideVisibilityStaysSilentWhenCrossPackageTestOverridesInAnonymousSubclass(@TempDir Path dir)
             throws IOException {
-        var report = analyzeSingleProject(dir, Map.of(
-                "demo/Greeter.java", """
+        var report = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Greeter.java", """
                         package demo;
                         public class Greeter {
                             public void greet() {
@@ -183,7 +188,7 @@ final class RulesIssuesTest {
                             }
                         }
                         """,
-                "other/App.java", """
+                        "other/App.java", """
                         package other;
                         import demo.Greeter;
                         public class App {
@@ -191,9 +196,8 @@ final class RulesIssuesTest {
                                 new Greeter().greet();
                             }
                         }
-                        """
-        ), Map.of(
-                "other/GreeterTest.java", """
+                        """),
+                Map.of("other/GreeterTest.java", """
                         package other;
                         import demo.Greeter;
                         class GreeterTest {
@@ -207,11 +211,11 @@ final class RulesIssuesTest {
                                 g.greet();
                             }
                         }
-                        """
-        ), false, "overwide-visibility");
+                        """),
+                false,
+                "overwide-visibility");
 
-        assertThat(report.findings())
-                .noneMatch(f -> f.key().contains("Greeter#deliver"));
+        assertThat(report.findings()).noneMatch(f -> f.key().contains("Greeter#deliver"));
     }
 
     @Test
@@ -317,16 +321,24 @@ final class RulesIssuesTest {
                 }
                 """);
 
-        var model = new BuildModel(dir, List.of(
-                unit(":core/main", ":core", "main", false, coreSrc, List.of()),
-                unit(":adapter/main", ":adapter", "main", false, adapterSrc, List.of(":core/main")),
-                unit(":app/main", ":app", "main", false, appSrc, List.of(":core/main", ":adapter/main"))
-        ), Set.of(), List.of(), List.of());
+        var model = new BuildModel(
+                dir,
+                List.of(
+                        unit(":core/main", ":core", "main", false, coreSrc, List.of()),
+                        unit(":adapter/main", ":adapter", "main", false, adapterSrc, List.of(":core/main")),
+                        unit(":app/main", ":app", "main", false, appSrc, List.of(":core/main", ":adapter/main"))),
+                Set.of(),
+                List.of(),
+                List.of());
 
         var report = Analyzer.analyze(
-                model, Configuration.EMPTY, new TreeSet<>(Set.of("single-impl-abstraction")),
-                null, Map.of(), Set.of()
-        ).report();
+                        model,
+                        Configuration.EMPTY,
+                        new TreeSet<>(Set.of("single-impl-abstraction")),
+                        null,
+                        Map.of(),
+                        Set.of())
+                .report();
 
         assertThat(report.findings()).isEmpty();
         assertThat(TextRenderer.render(report, dir, false, false))
@@ -340,8 +352,10 @@ final class RulesIssuesTest {
 
     @Test
     void unwiredCodeKeepsMethodsWithReflectivelyQueriedRuntimeAnnotationAlive(@TempDir Path dir) throws IOException {
-        var report = analyzeSingleProject(dir, Map.of(
-                "demo/Action.java", """
+        var report = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Action.java", """
                         package demo;
                         import java.lang.annotation.ElementType;
                         import java.lang.annotation.Retention;
@@ -353,13 +367,13 @@ final class RulesIssuesTest {
                             String value();
                         }
                         """,
-                "demo/Formatter.java", """
+                        "demo/Formatter.java", """
                         package demo;
                         class Formatter {
                             String format(String s) { return "[" + s + "]"; }
                         }
                         """,
-                "demo/Greeter.java", """
+                        "demo/Greeter.java", """
                         package demo;
                         class Greeter {
                             private final Formatter formatter = new Formatter();
@@ -370,14 +384,14 @@ final class RulesIssuesTest {
                             String deadHelper() { return "unused"; }
                         }
                         """,
-                "demo/DeadGreeter.java", """
+                        "demo/DeadGreeter.java", """
                         package demo;
                         class DeadGreeter {
                             @Action("ghost")
                             public String ghost(String name) { return name; }
                         }
                         """,
-                "demo/Dispatcher.java", """
+                        "demo/Dispatcher.java", """
                         package demo;
                         class Dispatcher {
                             String dispatch(Object target, String cmd, String arg) throws Exception {
@@ -393,15 +407,17 @@ final class RulesIssuesTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) throws Exception {
                                 System.out.println(new Dispatcher().dispatch(new Greeter(), "hello", "world"));
                             }
                         }
-                        """
-        ), Map.of(), false, "unwired-code");
+                        """),
+                Map.of(),
+                false,
+                "unwired-code");
 
         var keys = report.findings().stream().map(Finding.Item::key).toList();
         assertThat(keys)
@@ -415,29 +431,31 @@ final class RulesIssuesTest {
     @Test
     void unwiredCodeStillFlagsDeadMethodsWithUnqueriedOrNonRuntimeProjectAnnotations(@TempDir Path dir)
             throws IOException {
-        var report = analyzeSingleProject(dir, Map.of(
-                "demo/UnqueriedAction.java", """
+        var report = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/UnqueriedAction.java", """
                         package demo;
                         import java.lang.annotation.Retention;
                         import java.lang.annotation.RetentionPolicy;
                         @Retention(RetentionPolicy.RUNTIME)
                         @interface UnqueriedAction {}
                         """,
-                "demo/ClassRetainedAction.java", """
+                        "demo/ClassRetainedAction.java", """
                         package demo;
                         import java.lang.annotation.Retention;
                         import java.lang.annotation.RetentionPolicy;
                         @Retention(RetentionPolicy.CLASS)
                         @interface ClassRetainedAction {}
                         """,
-                "demo/DeadQueriedAction.java", """
+                        "demo/DeadQueriedAction.java", """
                         package demo;
                         import java.lang.annotation.Retention;
                         import java.lang.annotation.RetentionPolicy;
                         @Retention(RetentionPolicy.RUNTIME)
                         @interface DeadQueriedAction {}
                         """,
-                "demo/Greeter.java", """
+                        "demo/Greeter.java", """
                         package demo;
                         class Greeter {
                             void live() { System.out.println("ok"); }
@@ -449,7 +467,7 @@ final class RulesIssuesTest {
                             void deadQueried() {}
                         }
                         """,
-                "demo/DeadDispatcher.java", """
+                        "demo/DeadDispatcher.java", """
                         package demo;
                         class DeadDispatcher {
                             void dispatch(Object target) {
@@ -461,7 +479,7 @@ final class RulesIssuesTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) {
@@ -474,8 +492,10 @@ final class RulesIssuesTest {
                                 }
                             }
                         }
-                        """
-        ), Map.of(), false, "unwired-code");
+                        """),
+                Map.of(),
+                false,
+                "unwired-code");
 
         var keys = report.findings().stream().map(Finding.Item::key).toList();
         assertThat(keys)
@@ -486,15 +506,17 @@ final class RulesIssuesTest {
 
     @Test
     void unwiredCodeKeepsMetaAnnotatedAndClassQueriedRuntimeAnnotationsAlive(@TempDir Path dir) throws IOException {
-        var report = analyzeSingleProject(dir, Map.of(
-                "demo/Action.java", """
+        var report = analyzeSingleProject(
+                dir,
+                Map.of(
+                        "demo/Action.java", """
                         package demo;
                         import java.lang.annotation.Retention;
                         import java.lang.annotation.RetentionPolicy;
                         @Retention(RetentionPolicy.RUNTIME)
                         @interface Action {}
                         """,
-                "demo/GreetingAction.java", """
+                        "demo/GreetingAction.java", """
                         package demo;
                         import java.lang.annotation.Retention;
                         import java.lang.annotation.RetentionPolicy;
@@ -502,7 +524,7 @@ final class RulesIssuesTest {
                         @Action
                         @interface GreetingAction {}
                         """,
-                "demo/Plugin.java", """
+                        "demo/Plugin.java", """
                         package demo;
                         import java.lang.annotation.ElementType;
                         import java.lang.annotation.Retention;
@@ -512,7 +534,7 @@ final class RulesIssuesTest {
                         @Target(ElementType.TYPE)
                         @interface Plugin {}
                         """,
-                "demo/MyPlugin.java", """
+                        "demo/MyPlugin.java", """
                         package demo;
                         @Plugin
                         class MyPlugin {
@@ -522,7 +544,7 @@ final class RulesIssuesTest {
                             void neverCalled() {}
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) throws Exception {
@@ -539,8 +561,10 @@ final class RulesIssuesTest {
                                 }
                             }
                         }
-                        """
-        ), Map.of(), false, "unwired-code");
+                        """),
+                Map.of(),
+                false,
+                "unwired-code");
 
         var keys = report.findings().stream().map(Finding.Item::key).toList();
         assertThat(keys)
@@ -558,9 +582,13 @@ final class RulesIssuesTest {
     }
 
     private static BuildModel mainAndTestModel(Path dir, Path mainSrc, Path testSrc) {
-        return new BuildModel(dir, List.of(
-                unit(":/main", ":", "main", false, mainSrc, List.of()),
-                unit(":/test", ":", "test", true, testSrc, List.of(":/main"))
-        ), Set.of(), List.of(), List.of());
+        return new BuildModel(
+                dir,
+                List.of(
+                        unit(":/main", ":", "main", false, mainSrc, List.of()),
+                        unit(":/test", ":", "test", true, testSrc, List.of(":/main"))),
+                Set.of(),
+                List.of(),
+                List.of());
     }
 }

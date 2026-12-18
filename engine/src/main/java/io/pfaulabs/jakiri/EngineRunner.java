@@ -31,8 +31,7 @@ public final class EngineRunner {
             var buildRoot = GradleModelLoader.findBuildRoot(startPath);
             var config = Config.resolve(buildRoot, request.dslConfig());
             var selectedRules = Config.selectRules(
-                    config, request.profile(), request.ignoreProfiles(), request.only(), request.ignore()
-            );
+                    config, request.profile(), request.ignoreProfiles(), request.only(), request.ignore());
             var excludedProjects = Config.effectiveExcludes(config, request.exclude());
             var baselineFps = request.baseline() != null
                     ? Baseline.readFingerprints(resolvePath(request.baseline(), buildRoot, fromPlugin))
@@ -46,11 +45,14 @@ public final class EngineRunner {
 
             if (fixing.enabled()) {
                 var summary = Fix.run(
-                        buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
-                );
+                        buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty());
                 var code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
                 var stderr = request.timings()
-                        ? formatFixTimings(modelMs, summary.timings(), elapsedMs(totalStart), model.units().size())
+                        ? formatFixTimings(
+                                modelMs,
+                                summary.timings(),
+                                elapsedMs(totalStart),
+                                model.units().size())
                         : "";
                 return new Outcome(code, Fix.render(summary), stderr);
             }
@@ -63,8 +65,12 @@ public final class EngineRunner {
                 var stderr = "jakiri: recorded " + written + " finding(s) in " + outPath + "\n";
                 if (request.timings()) {
                     stderr += formatCheckTimings(
-                            modelMs, res.extractMs(), res.analyzeMs(), 0, elapsedMs(totalStart), model.units().size()
-                    );
+                            modelMs,
+                            res.extractMs(),
+                            res.analyzeMs(),
+                            0,
+                            elapsedMs(totalStart),
+                            model.units().size());
                 }
                 return new Outcome(EXIT_CLEAN, "", stderr);
             }
@@ -74,8 +80,12 @@ public final class EngineRunner {
             var renderMs = elapsedMs(renderStart);
             var stderr = request.timings()
                     ? formatCheckTimings(
-                            modelMs, res.extractMs(), res.analyzeMs(), renderMs, elapsedMs(totalStart), model.units().size()
-                    )
+                            modelMs,
+                            res.extractMs(),
+                            res.analyzeMs(),
+                            renderMs,
+                            elapsedMs(totalStart),
+                            model.units().size())
                     : "";
             var exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
             return new Outcome(exit, rendered, stderr);
@@ -91,13 +101,17 @@ public final class EngineRunner {
         } catch (Throwable t) {
             var stack = t.getStackTrace();
             var top = stack.length > 0 ? " at " + stack[0] : "";
-            return new Outcome(EXIT_ERROR, "",
+            return new Outcome(
+                    EXIT_ERROR,
+                    "",
                     "jakiri: internal error: " + t.getClass().getSimpleName() + ": " + t.getMessage() + top + "\n");
         }
     }
 
     private static void validateRequest(Request request, Fixing fixing) {
-        if (!request.format().equals("text") && !request.format().equals("json") && !request.format().equals("sarif")) {
+        if (!request.format().equals("text")
+                && !request.format().equals("json")
+                && !request.format().equals("sarif")) {
             throw new ToolError("unknown format `" + request.format() + "`; expected text, json, or sarif");
         }
         if (fixing.enabled() && !request.format().equals("text")) {
@@ -115,12 +129,7 @@ public final class EngineRunner {
     }
 
     private static String renderReport(
-            String format,
-            Finding.Report report,
-            Path buildRoot,
-            boolean useColor,
-            boolean fromPlugin
-    ) {
+            String format, Finding.Report report, Path buildRoot, boolean useColor, boolean fromPlugin) {
         return switch (format) {
             case "text" -> TextRenderer.render(report, buildRoot, useColor, fromPlugin);
             case "json" -> JsonRenderer.render(report);
@@ -136,7 +145,8 @@ public final class EngineRunner {
             err.append("  ").append(e).append('\n');
         }
         err.append("jakiri: fix compiler errors before running jakiri (Java runtime: ")
-                .append(Runtime.version()).append(")\n");
+                .append(Runtime.version())
+                .append(")\n");
         return err.toString();
     }
 
@@ -153,8 +163,7 @@ public final class EngineRunner {
     }
 
     private static String formatCheckTimings(
-            long modelMs, long extractMs, long analyzeMs, long renderMs, long totalMs, int units
-    ) {
+            long modelMs, long extractMs, long analyzeMs, long renderMs, long totalMs, int units) {
         return "jakiri timings: model=%dms extract=%dms analyze=%dms render=%dms total=%dms (units=%d)%n"
                 .formatted(modelMs, extractMs, analyzeMs, renderMs, totalMs, units);
     }
@@ -162,12 +171,20 @@ public final class EngineRunner {
     private static String formatFixTimings(long modelMs, Fix.FixTimings t, long totalMs, int units) {
         var s = t.verifyStats();
         return ("jakiri timings: model=%dms extract=%dms analyze=%dms verify=%dms "
-                + "(compiles=%d, peels=%d, bisects=%d, retries=%d) reextract=%dms (compiles=%d) "
-                + "total=%dms (units=%d)%n")
+                        + "(compiles=%d, peels=%d, bisects=%d, retries=%d) reextract=%dms (compiles=%d) "
+                        + "total=%dms (units=%d)%n")
                 .formatted(
-                        modelMs, t.extractMs(), t.analyzeMs(), t.verifyMs(),
-                        t.verifyCompiles(), s.peelRounds(), s.bisectSplits(), s.retriedCandidates(),
-                        t.reextractMs(), t.reextractCompiles(), totalMs, units
-                );
+                        modelMs,
+                        t.extractMs(),
+                        t.analyzeMs(),
+                        t.verifyMs(),
+                        t.verifyCompiles(),
+                        s.peelRounds(),
+                        s.bisectSplits(),
+                        s.retriedCandidates(),
+                        t.reextractMs(),
+                        t.reextractCompiles(),
+                        totalMs,
+                        units);
     }
 }

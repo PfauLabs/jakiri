@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.lombokJar;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -23,15 +23,17 @@ final class LombokAndCacheIssuesTest {
     void issue47_lombokUtilityClassMembersAreNotRooted(@TempDir Path dir) throws IOException {
         var jars = List.of(lombokJar());
         var mainSrc = dir.resolve("src/main/java");
-        TestModels.writeSources(mainSrc, Map.of(
-                "javax/annotation/Nullable.java", """
+        TestModels.writeSources(
+                mainSrc,
+                Map.of(
+                        "javax/annotation/Nullable.java", """
                         package javax.annotation;
                         import java.lang.annotation.*;
                         @Retention(RetentionPolicy.CLASS)
                         @Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD})
                         public @interface Nullable {}
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             private static final int MAX = 10;
@@ -42,7 +44,7 @@ final class LombokAndCacheIssuesTest {
                             }
                         }
                         """,
-                "demo/Texts.java", """
+                        "demo/Texts.java", """
                         package demo;
                         import java.util.ArrayList;
                         import java.util.List;
@@ -60,8 +62,7 @@ final class LombokAndCacheIssuesTest {
                                 return out;
                             }
 
-                            @Nullable
-                            public String label() {
+                            @Nullable public String label() {
                                 return "x";
                             }
 
@@ -74,28 +75,43 @@ final class LombokAndCacheIssuesTest {
                                 return 2;
                             }
                         }
-                        """
-        ));
+                        """));
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                jars,
+                jars,
+                List.of(),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var result = Analyzer.analyze(
-                model, Configuration.EMPTY,
+                model,
+                Configuration.EMPTY,
                 new TreeSet<>(Set.of("overwide-contract", "unwired-code")),
-                null, Map.of(), Set.of()
-        );
+                null,
+                Map.of(),
+                Set.of());
 
         assertThat(result.program().rootKeys)
                 .doesNotContain(
                         "demo.Texts",
                         "demo.Texts#suffixes(java.lang.String,java.lang.Integer)",
                         "demo.Texts#label()",
-                        "demo.Texts#unusedHelper()"
-                )
+                        "demo.Texts#unusedHelper()")
                 .contains("demo.Texts#explicitlySuppressedHelper()");
 
         assertThat(result.report().findings())
@@ -103,11 +119,11 @@ final class LombokAndCacheIssuesTest {
                 .containsExactlyInAnyOrder(
                         "overwide-contract:demo.Texts#suffixes(java.lang.String,java.lang.Integer)#param:limit",
                         "overwide-contract:demo.Texts#label()#return",
-                        "unwired-code:demo.Texts#unusedHelper()"
-                );
+                        "unwired-code:demo.Texts#unusedHelper()");
     }
 
-    // Issue #47: Even when lombok.addLombokGeneratedAnnotation = false, @UtilityClass must not root members or flag synthetic ctor
+    // Issue #47: Even when lombok.addLombokGeneratedAnnotation = false, @UtilityClass must not root members or flag
+    // synthetic ctor
     @Test
     void issue47_lombokUtilityClassWithoutLombokGeneratedAnnotation(@TempDir Path dir) throws IOException {
         Files.writeString(dir.resolve("lombok.config"), """
@@ -115,15 +131,17 @@ final class LombokAndCacheIssuesTest {
                 lombok.addLombokGeneratedAnnotation = false
                 """);
         var jars = List.of(lombokJar());
-        var report = TestModels.analyzeSingleProject(dir, Map.of(
-                "javax/annotation/Nullable.java", """
+        var report = TestModels.analyzeSingleProject(
+                dir,
+                Map.of(
+                        "javax/annotation/Nullable.java", """
                         package javax.annotation;
                         import java.lang.annotation.*;
                         @Retention(RetentionPolicy.CLASS)
                         @Target({ElementType.METHOD, ElementType.PARAMETER, ElementType.FIELD})
                         public @interface Nullable {}
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public class Main {
                             public static void main(String[] args) {
@@ -131,15 +149,14 @@ final class LombokAndCacheIssuesTest {
                             }
                         }
                         """,
-                "demo/Texts.java", """
+                        "demo/Texts.java", """
                         package demo;
                         import javax.annotation.Nullable;
                         import lombok.experimental.UtilityClass;
 
                         @UtilityClass
                         public class Texts {
-                            @Nullable
-                            public String label() {
+                            @Nullable public String label() {
                                 return "x";
                             }
 
@@ -147,22 +164,27 @@ final class LombokAndCacheIssuesTest {
                                 return 1;
                             }
                         }
-                        """
-        ), Map.of(), false, jars, jars, 21, Set.of("overwide-contract", "unwired-code"));
+                        """),
+                Map.of(),
+                false,
+                jars,
+                jars,
+                21,
+                Set.of("overwide-contract", "unwired-code"));
 
         assertThat(report.findings())
                 .extracting(f -> f.rule().name() + ":" + f.key())
                 .containsExactlyInAnyOrder(
-                        "overwide-contract:demo.Texts#label()#return",
-                        "unwired-code:demo.Texts#unusedHelper()"
-                );
+                        "overwide-contract:demo.Texts#label()#return", "unwired-code:demo.Texts#unusedHelper()");
     }
 
     // Issue #48: Guava Cache / LoadingCache write-only fields must be reported, while read caches stay silent
     @Test
     void issue48_reportsWriteOnlyGuavaCacheAndSkipsReadGuavaCache(@TempDir Path dir) throws IOException {
-        var report = TestModels.analyzeSingleProject(dir, Map.of(
-                "com/google/common/cache/Cache.java", """
+        var report = TestModels.analyzeSingleProject(
+                dir,
+                Map.of(
+                        "com/google/common/cache/Cache.java", """
                         package com.google.common.cache;
                         import java.util.Map;
                         import java.util.concurrent.Callable;
@@ -182,14 +204,14 @@ final class LombokAndCacheIssuesTest {
                             void cleanUp();
                         }
                         """,
-                "com/google/common/cache/LoadingCache.java", """
+                        "com/google/common/cache/LoadingCache.java", """
                         package com.google.common.cache;
                         public interface LoadingCache<K, V> extends Cache<K, V> {
                             V getUnchecked(K key);
                             void refresh(K key);
                         }
                         """,
-                "com/google/common/cache/CacheBuilder.java", """
+                        "com/google/common/cache/CacheBuilder.java", """
                         package com.google.common.cache;
                         public final class CacheBuilder<K, V> {
                             public static CacheBuilder<Object, Object> newBuilder() { return new CacheBuilder<>(); }
@@ -197,7 +219,7 @@ final class LombokAndCacheIssuesTest {
                             public <K1 extends K, V1 extends V> LoadingCache<K1, V1> buildLoading() { return null; }
                         }
                         """,
-                "demo/Registry.java", """
+                        "demo/Registry.java", """
                         package demo;
                         import com.google.common.cache.Cache;
                         import com.google.common.cache.CacheBuilder;
@@ -236,7 +258,7 @@ final class LombokAndCacheIssuesTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         import java.util.List;
                         public final class Main {
@@ -245,22 +267,23 @@ final class LombokAndCacheIssuesTest {
                                 System.out.println(Registry.lookup("alice"));
                             }
                         }
-                        """
-        ), Map.of(), false, "write-only-state");
+                        """),
+                Map.of(),
+                false,
+                "write-only-state");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
-                .containsExactlyInAnyOrder(
-                        "demo.Registry#WRITE_ONLY_PUT",
-                        "demo.Registry#WRITE_ONLY_MULTI"
-                );
+                .containsExactlyInAnyOrder("demo.Registry#WRITE_ONLY_PUT", "demo.Registry#WRITE_ONLY_MULTI");
     }
 
     // Issue #48: Caffeine Cache / AsyncCache write-only fields must be reported, while read caches stay silent
     @Test
     void issue48_reportsWriteOnlyOwnedCaffeineCacheAndAsyncCache(@TempDir Path dir) throws IOException {
-        var report = TestModels.analyzeSingleProject(dir, Map.of(
-                "com/github/benmanes/caffeine/cache/Cache.java", """
+        var report = TestModels.analyzeSingleProject(
+                dir,
+                Map.of(
+                        "com/github/benmanes/caffeine/cache/Cache.java", """
                         package com.github.benmanes.caffeine.cache;
                         import java.util.Map;
                         public interface Cache<K, V> {
@@ -273,7 +296,7 @@ final class LombokAndCacheIssuesTest {
                             Object policy();
                         }
                         """,
-                "com/github/benmanes/caffeine/cache/AsyncCache.java", """
+                        "com/github/benmanes/caffeine/cache/AsyncCache.java", """
                         package com.github.benmanes.caffeine.cache;
                         import java.util.concurrent.CompletableFuture;
                         public interface AsyncCache<K, V> {
@@ -282,7 +305,7 @@ final class LombokAndCacheIssuesTest {
                             Cache<K, V> synchronous();
                         }
                         """,
-                "com/github/benmanes/caffeine/cache/Caffeine.java", """
+                        "com/github/benmanes/caffeine/cache/Caffeine.java", """
                         package com.github.benmanes.caffeine.cache;
                         public final class Caffeine<K, V> {
                             public static Caffeine<Object, Object> newBuilder() { return new Caffeine<>(); }
@@ -290,7 +313,7 @@ final class LombokAndCacheIssuesTest {
                             public <K1 extends K, V1 extends V> AsyncCache<K1, V1> buildAsync() { return null; }
                         }
                         """,
-                "demo/CaffeineRegistry.java", """
+                        "demo/CaffeineRegistry.java", """
                         package demo;
                         import com.github.benmanes.caffeine.cache.AsyncCache;
                         import com.github.benmanes.caffeine.cache.Cache;
@@ -315,21 +338,20 @@ final class LombokAndCacheIssuesTest {
                             }
                         }
                         """,
-                "demo/Main.java", """
+                        "demo/Main.java", """
                         package demo;
                         public final class Main {
                             public static void main(String[] args) {
                                 CaffeineRegistry.run("a", "b");
                             }
                         }
-                        """
-        ), Map.of(), false, "write-only-state");
+                        """),
+                Map.of(),
+                false,
+                "write-only-state");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
-                .containsExactlyInAnyOrder(
-                        "demo.CaffeineRegistry#DEAD_CACHE",
-                        "demo.CaffeineRegistry#DEAD_ASYNC"
-                );
+                .containsExactlyInAnyOrder("demo.CaffeineRegistry#DEAD_CACHE", "demo.CaffeineRegistry#DEAD_ASYNC");
     }
 }

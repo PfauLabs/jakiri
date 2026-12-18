@@ -40,11 +40,7 @@ import org.jspecify.annotations.Nullable;
 public final class JavacExtractor {
 
     public static ProgramFacts extract(
-            BuildModel model,
-            Map<Path, String> fileOverrides,
-            Set<Path> deletedFiles,
-            SemanticModels semanticModels
-    ) {
+            BuildModel model, Map<Path, String> fileOverrides, Set<Path> deletedFiles, SemanticModels semanticModels) {
         return extractWithCache(model, fileOverrides, deletedFiles, UnitCache.defaultInstance(), semanticModels);
     }
 
@@ -53,16 +49,14 @@ public final class JavacExtractor {
             Map<Path, String> fileOverrides,
             Set<Path> deletedFiles,
             UnitCache cache,
-            SemanticModels semanticModels
-    ) {
+            SemanticModels semanticModels) {
         var overlay = Overlay.of(fileOverrides, deletedFiles);
         var graph = UnitGraph.of(model.units());
         var activeCache = overlay.isEmpty() && cache != null && cache.isEnabled() ? cache : null;
         var env = buildEnv(model, activeCache, semanticModels);
 
-        var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                env, graph, graph.fullSubgraph(), Baseline.EMPTY, overlay, ExecutionMode.EXTRACT
-        ));
+        var batch = JavacBatchRunner.executeSubgraph(
+                new SubgraphRequest(env, graph, graph.fullSubgraph(), Baseline.EMPTY, overlay, ExecutionMode.EXTRACT));
         return assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
     }
 
@@ -82,11 +76,9 @@ public final class JavacExtractor {
         var env = buildEnv(model, activeCache, semanticModels);
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                env, graph, graph.fullSubgraph(), Baseline.EMPTY, Overlay.EMPTY, ExecutionMode.EXTRACT_BASELINE
-        ));
-        var initial = assembleProgramFacts(
-                model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes()
-        );
+                env, graph, graph.fullSubgraph(), Baseline.EMPTY, Overlay.EMPTY, ExecutionMode.EXTRACT_BASELINE));
+        var initial =
+                assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
         return new Session(model, env.withoutCache(), initial, graph, batch);
     }
 
@@ -97,9 +89,11 @@ public final class JavacExtractor {
     public static final class Session {
         private final BuildModel model;
         private final ExecutionEnv env;
+
         @Getter
         @Accessors(fluent = true)
         private final ProgramFacts initialFacts;
+
         private final UnitGraph graph;
         private final BatchResult baseline;
         private final Map<Path, Set<String>> pathToUnitIds;
@@ -109,20 +103,17 @@ public final class JavacExtractor {
         private final Map<String, Set<String>> checkpointLiterals;
         private final Map<String, List<String>> checkpointNotes;
         private Overlay checkpointOverlay = Overlay.EMPTY;
+
         @Getter
         @Accessors(fluent = true)
         private int diagnoseCompileCount;
+
         @Getter
         @Accessors(fluent = true)
         private int reextractCompileCount;
 
         private Session(
-                BuildModel model,
-                ExecutionEnv env,
-                ProgramFacts initialFacts,
-                UnitGraph graph,
-                BatchResult baseline
-        ) {
+                BuildModel model, ExecutionEnv env, ProgramFacts initialFacts, UnitGraph graph, BatchResult baseline) {
             this.model = model;
             this.env = env;
             this.initialFacts = initialFacts;
@@ -150,10 +141,7 @@ public final class JavacExtractor {
         }
 
         private List<String> diagnoseInternal(
-                Map<Path, String> fileOverrides,
-                Set<Path> deletedFiles,
-                boolean commitOnSuccess
-        ) {
+                Map<Path, String> fileOverrides, Set<Path> deletedFiles, boolean commitOnSuccess) {
             var overlay = Overlay.of(fileOverrides, deletedFiles);
             var changedPaths = overlay.diffPaths(checkpointOverlay);
             if (changedPaths.isEmpty()) {
@@ -175,8 +163,7 @@ public final class JavacExtractor {
                         graph.subgraph(affected),
                         new Baseline(checkpointIndices, baseline.sources()),
                         overlay,
-                        mode
-                ));
+                        mode));
                 if (commitOnSuccess) {
                     for (var id : affected) {
                         checkpointIndices.remove(id);
@@ -210,14 +197,12 @@ public final class JavacExtractor {
             var changedFromCheckpoint = overlay.diffPaths(checkpointOverlay);
             if (changedFromCheckpoint.isEmpty()) {
                 return assembleProgramFacts(
-                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes
-                );
+                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes);
             }
             var affected = findAffectedUnits(changedFromCheckpoint);
             if (affected.isEmpty()) {
                 return assembleProgramFacts(
-                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes
-                );
+                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes);
             }
             reextractCompileCount++;
             var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
@@ -226,8 +211,7 @@ public final class JavacExtractor {
                     graph.subgraph(affected),
                     new Baseline(checkpointIndices, baseline.sources()),
                     overlay,
-                    ExecutionMode.EXTRACT
-            ));
+                    ExecutionMode.EXTRACT));
 
             var mergedFacts = new TreeMap<>(checkpointUnitFacts);
             var mergedLiterals = new TreeMap<>(checkpointLiterals);
@@ -260,7 +244,8 @@ public final class JavacExtractor {
             return directlyAffected.isEmpty() ? Set.of() : graph.affectedClosure(directlyAffected);
         }
 
-        private static Map<Path, Set<String>> indexPathsToUnits(Map<String, List<UnitSourceLoader.SourceEntry>> sources) {
+        private static Map<Path, Set<String>> indexPathsToUnits(
+                Map<String, List<UnitSourceLoader.SourceEntry>> sources) {
             var map = new TreeMap<Path, Set<String>>();
             for (var e : sources.entrySet()) {
                 for (var se : e.getValue()) {
@@ -273,7 +258,8 @@ public final class JavacExtractor {
         private static Map<String, List<Path>> indexNormalizedSourceDirs(List<UnitModel> units) {
             var map = new TreeMap<String, List<Path>>();
             for (var u : units) {
-                var dirs = new ArrayList<Path>(u.javaDirs().size() + u.generatedDirs().size());
+                var dirs = new ArrayList<Path>(
+                        u.javaDirs().size() + u.generatedDirs().size());
                 for (var d : u.javaDirs()) {
                     dirs.add(d.toAbsolutePath().normalize());
                 }
@@ -295,7 +281,8 @@ public final class JavacExtractor {
         }
     }
 
-    private static ExecutionEnv buildEnv(BuildModel model, @Nullable UnitCache activeCache, SemanticModels semanticModels) {
+    private static ExecutionEnv buildEnv(
+            BuildModel model, @Nullable UnitCache activeCache, SemanticModels semanticModels) {
         var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
         return new ExecutionEnv(
                 requireCompiler(),
@@ -304,16 +291,13 @@ public final class JavacExtractor {
                 isFullApMode(),
                 models,
                 models.fingerprint(),
-                activeCache
-        );
+                activeCache);
     }
 
     private static JavaCompiler requireCompiler() {
         var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
-            throw new IllegalStateException(
-                    "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
-            );
+            throw new IllegalStateException("No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)");
         }
         return compiler;
     }
@@ -323,8 +307,7 @@ public final class JavacExtractor {
             List<UnitModel> ordered,
             Map<String, UnitFacts> factsByUnit,
             Map<String, Set<String>> literalsByUnit,
-            Map<String, List<String>> notesByUnit
-    ) {
+            Map<String, List<String>> notesByUnit) {
         var unitFacts = new ArrayList<UnitFacts>(ordered.size());
         var allStringLiteralFqNames = new TreeSet<String>();
         var allNotes = new ArrayList<String>();
@@ -351,8 +334,7 @@ public final class JavacExtractor {
                 model.mainClasses(),
                 model.manifestClasses(),
                 externalRefs,
-                allNotes
-        );
+                allNotes);
     }
 
     private static ExternalRefs scanExternalRefs(BuildModel model, Set<String> stringLiteralFqNames) {
@@ -365,8 +347,7 @@ public final class JavacExtractor {
             otherClassesDirs.addAll(unit.otherClassesDirs());
         }
         var scanned = ExternalResourceScanner.scan(
-                resourceDirs, otherSourceDirs, ExternalResourceScanner.JAVA_SIBLING_EXTENSIONS
-        );
+                resourceDirs, otherSourceDirs, ExternalResourceScanner.JAVA_SIBLING_EXTENSIONS);
         var resourceFqNames = new TreeSet<>(scanned.resourceFqNames());
         for (var manifestClass : model.manifestClasses()) {
             if (manifestClass.indexOf('$') >= 0) {
@@ -378,19 +359,19 @@ public final class JavacExtractor {
             normalizedLiterals.add(lit.indexOf('$') >= 0 ? lit.replace('$', '.') : lit);
         }
         var bytecode = BytecodeRefScanner.scanDirs(otherClassesDirs);
-        return new ExternalRefs(
-                resourceFqNames,
-                normalizedLiterals,
-                scanned.otherLangIdentifiers(),
-                scanned.serviceProviders(),
-                bytecode.types(),
-                bytecode.crossPackageTypes(),
-                bytecode.methods(),
-                bytecode.fields(),
-                bytecode.implementorsBySuperFq(),
-                bytecode.scannedOtherBytecode(),
-                scanned.graphqlTypeFields()
-        );
+        return ExternalRefs.builder()
+                .resourceFqNames(resourceFqNames)
+                .stringLiteralFqNames(normalizedLiterals)
+                .otherLangIdentifiers(scanned.otherLangIdentifiers())
+                .serviceProviders(scanned.serviceProviders())
+                .bytecodeTypes(bytecode.types())
+                .bytecodeCrossPackageTypes(bytecode.crossPackageTypes())
+                .bytecodeMethods(bytecode.methods())
+                .bytecodeFields(bytecode.fields())
+                .bytecodeImplementorsBySuperFq(bytecode.implementorsBySuperFq())
+                .scannedOtherBytecode(bytecode.scannedOtherBytecode())
+                .graphqlTypeFields(scanned.graphqlTypeFields())
+                .build();
     }
 
     private static boolean isFullApMode() {

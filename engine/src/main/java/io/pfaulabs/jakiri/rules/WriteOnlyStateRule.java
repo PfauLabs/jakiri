@@ -5,7 +5,12 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.TypeNames;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
+import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
@@ -46,8 +51,7 @@ public final class WriteOnlyStateRule {
                     List.of(summary.writes() + " write/mutation site(s) and 0 reads across all modules and tests"),
                     "delete field `" + d.name() + "` and its dead writes, or read the stored value where intended",
                     legitIf(program, d, rule),
-                    autofix
-            ));
+                    autofix));
         }
         return findings;
     }
@@ -86,7 +90,8 @@ public final class WriteOnlyStateRule {
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
                 if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
-                        && !md.isStatic() && md.fieldType() != null) {
+                        && !md.isStatic()
+                        && md.fieldType() != null) {
                     TypeNames.collectTypeNames(md.fieldType(), ft -> {
                         if ((program.declsByKey.containsKey(ft) || program.implementorsBySuperFq.containsKey(ft))
                                 && payloadTypes.add(ft)) {
@@ -99,14 +104,12 @@ public final class WriteOnlyStateRule {
         return Set.copyOf(payloadTypes);
     }
 
-    private static boolean isExemptField(
-            Program program,
-            DeclEntry entry,
-            Set<String> reflectivePayloadTypes
-    ) {
+    private static boolean isExemptField(Program program, DeclEntry entry, Set<String> reflectivePayloadTypes) {
         var d = entry.decl();
         return d.kind() != DeclKind.FIELD
-                || (d.ownerKey() != null && program.declsByKey.containsKey(d.ownerKey()) && !program.isLive(d.ownerKey()))
+                || (d.ownerKey() != null
+                        && program.declsByKey.containsKey(d.ownerKey())
+                        && !program.isLive(d.ownerKey()))
                 || program.isExternalApi(entry)
                 || d.isSerialVersionUid()
                 || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
@@ -166,17 +169,20 @@ public final class WriteOnlyStateRule {
             return true;
         }
         return program.hasMatchingAnnotation(od, program.models.reflection().serializerTypeAnnotations())
-                || program.hasMatchingAnnotation(od, program.models.boilerplate().entityAnnotations())
+                || program.hasMatchingAnnotation(
+                        od, program.models.boilerplate().entityAnnotations())
                 || program.hasMatchingAnnotation(od, program.models.roots().entryAnnotations());
     }
 
     private static String legitIf(Program program, DeclFact d, Rules.Rule rule) {
         var customAnnos = program.customAnnotations(d);
         if (!customAnnos.isEmpty()) {
-            var quoted = String.join(", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
+            var quoted = String.join(
+                    ", ", customAnnos.stream().map(a -> "\"" + a + "\"").toList());
             return "read reflectively via custom annotation (" + quoted + ") — add it to `[models.roots] "
                     + "binding_annotations` in `jakiri.toml`, or suppress with `" + rule.suppression() + "`";
         }
-        return "read reflectively by a serializer, ORM, or debugger/JMX tool — suppress with `" + rule.suppression() + "`";
+        return "read reflectively by a serializer, ORM, or debugger/JMX tool — suppress with `" + rule.suppression()
+                + "`";
     }
 }

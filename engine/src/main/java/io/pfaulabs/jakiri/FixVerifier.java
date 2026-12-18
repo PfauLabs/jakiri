@@ -32,15 +32,55 @@ final class FixVerifier {
                     + "|(?:\\b(?:constructor|method)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|interface|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b)"
                     + "|(?:\\bno suitable (?:constructor|method) found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b)"
                     + "|(?:\\bdoes not override abstract method\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\([^)]*\\)\\s+in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
-                    + "|(?:\\bclass\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+is public, should be declared in\\b)"
-    );
+                    + "|(?:\\bclass\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+is public, should be declared in\\b)");
     private static final Set<String> ERROR_NOISE_TOKENS = Set.of(
-            "error", "cannot", "find", "symbol", "location", "class", "interface", "enum", "record",
-            "method", "variable", "constructor", "package", "public", "private", "protected", "static",
-            "final", "abstract", "void", "return", "type", "types", "incompatible", "from", "outside",
-            "access", "has", "not", "is", "in", "be", "accessed", "override", "does", "java", "lang",
-            "util", "Object", "String", "Integer", "Long", "Boolean", "List", "Map", "Set", "Optional"
-    );
+            "error",
+            "cannot",
+            "find",
+            "symbol",
+            "location",
+            "class",
+            "interface",
+            "enum",
+            "record",
+            "method",
+            "variable",
+            "constructor",
+            "package",
+            "public",
+            "private",
+            "protected",
+            "static",
+            "final",
+            "abstract",
+            "void",
+            "return",
+            "type",
+            "types",
+            "incompatible",
+            "from",
+            "outside",
+            "access",
+            "has",
+            "not",
+            "is",
+            "in",
+            "be",
+            "accessed",
+            "override",
+            "does",
+            "java",
+            "lang",
+            "util",
+            "Object",
+            "String",
+            "Integer",
+            "Long",
+            "Boolean",
+            "List",
+            "Map",
+            "Set",
+            "Optional");
 
     record Candidate(
             int order,
@@ -48,8 +88,7 @@ final class FixVerifier {
             String label,
             boolean isSuppression,
             List<Span> spans,
-            Set<String> matchTokens
-    ) {}
+            Set<String> matchTokens) {}
 
     record RejectedCandidate(Candidate candidate, String error, int keptCountAtRejection) {}
 
@@ -91,7 +130,8 @@ final class FixVerifier {
                 verifyWithPeeling(retryBatch, kept, null, retryKept, retryRejected);
                 kept.addAll(retryKept);
                 permanentRejected.addAll(retryRejected);
-                permanentRejected.sort(Comparator.comparingInt(r -> r.candidate().order()));
+                permanentRejected.sort(
+                        Comparator.comparingInt(r -> r.candidate().order()));
                 rejected = permanentRejected;
             }
         }
@@ -132,15 +172,15 @@ final class FixVerifier {
             List<Candidate> committed,
             @Nullable List<String> knownFailure,
             List<Candidate> keptOut,
-            List<RejectedCandidate> rejectedOut
-    ) {
+            List<RejectedCandidate> rejectedOut) {
         var errors = knownFailure != null ? knownFailure : verifyCandidates(concat(committed, batch));
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
         }
         if (batch.size() == 1) {
-            rejectedOut.add(new RejectedCandidate(batch.getFirst(), errors.getFirst(), committed.size() + keptOut.size()));
+            rejectedOut.add(
+                    new RejectedCandidate(batch.getFirst(), errors.getFirst(), committed.size() + keptOut.size()));
             return;
         }
 
@@ -185,9 +225,8 @@ final class FixVerifier {
             // exact batch that already failed with initialErrors — no redundant compile needed.
             var exactUnionFailed = keptOut.size() == batch.size() - deferredSuspects.size();
             if (deferredSuspects.size() == 1 && exactUnionFailed) {
-                rejectedOut.add(new RejectedCandidate(
-                        deferredSuspects.getFirst(), initialErrors.getFirst(), withKept.size()
-                ));
+                rejectedOut.add(
+                        new RejectedCandidate(deferredSuspects.getFirst(), initialErrors.getFirst(), withKept.size()));
                 return;
             }
             var keptSuspects = new ArrayList<Candidate>();
@@ -202,15 +241,15 @@ final class FixVerifier {
             List<Candidate> committed,
             @Nullable List<String> knownFailure,
             List<Candidate> keptOut,
-            List<RejectedCandidate> rejectedOut
-    ) {
+            List<RejectedCandidate> rejectedOut) {
         var errors = knownFailure != null ? knownFailure : verifyCandidates(concat(committed, batch));
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;
         }
         if (batch.size() == 1) {
-            rejectedOut.add(new RejectedCandidate(batch.getFirst(), errors.getFirst(), committed.size() + keptOut.size()));
+            rejectedOut.add(
+                    new RejectedCandidate(batch.getFirst(), errors.getFirst(), committed.size() + keptOut.size()));
             return;
         }
         bisectSplits++;
@@ -302,10 +341,7 @@ final class FixVerifier {
     }
 
     private static List<Candidate> filterSuspects(
-            List<Candidate> candidates,
-            Set<String> errorFiles,
-            Set<String> errorTokens
-    ) {
+            List<Candidate> candidates, Set<String> errorFiles, Set<String> errorTokens) {
         var suspects = new ArrayList<Candidate>();
         for (var c : candidates) {
             if (matchesError(c, errorFiles, errorTokens)) {

@@ -1,6 +1,6 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Rules;
@@ -23,15 +23,13 @@ final class ModuleBoundaryAndDeterminismTest {
     @Test
     void onlySemanticImportsCompilerApis() throws IOException {
         var nonSemanticModules = List.of(
-                "engine-api/src/main/java",
-                "engine/src/main/java",
-                "cli/src/main/java",
-                "gradle-plugin/src/main/java"
-        );
+                "engine-api/src/main/java", "engine/src/main/java", "cli/src/main/java", "gradle-plugin/src/main/java");
         for (var module : nonSemanticModules) {
             var dir = repoRoot().resolve(module);
             try (var walk = Files.walk(dir)) {
-                var files = walk.filter(p -> p.toString().endsWith(".java")).sorted().toList();
+                var files = walk.filter(p -> p.toString().endsWith(".java"))
+                        .sorted()
+                        .toList();
                 assertThat(files).as("module %s", module).isNotEmpty();
                 for (var f : files) {
                     var text = Files.readString(f, StandardCharsets.UTF_8);
@@ -52,12 +50,13 @@ final class ModuleBoundaryAndDeterminismTest {
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
-                "gradle-plugin/src/main/java"
-        );
+                "gradle-plugin/src/main/java");
         for (var module : modules) {
             var dir = repoRoot().resolve(module);
             try (var walk = Files.walk(dir)) {
-                for (var f : walk.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                for (var f : walk.filter(p -> p.toString().endsWith(".java"))
+                        .sorted()
+                        .toList()) {
                     var lines = Files.readAllLines(f, StandardCharsets.UTF_8);
                     for (var i = 0; i < lines.size(); i++) {
                         var line = lines.get(i);
@@ -79,13 +78,14 @@ final class ModuleBoundaryAndDeterminismTest {
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
-                "gradle-plugin/src/main/java"
-        );
+                "gradle-plugin/src/main/java");
         for (var module : modules) {
             var dir = repoRoot().resolve(module);
             var pkgDirs = new TreeSet<Path>();
             try (var walk = Files.walk(dir)) {
-                for (var f : walk.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                for (var f : walk.filter(p -> p.toString().endsWith(".java"))
+                        .sorted()
+                        .toList()) {
                     var parent = f.getParent();
                     if (parent != null) {
                         pkgDirs.add(parent);
@@ -95,7 +95,9 @@ final class ModuleBoundaryAndDeterminismTest {
             assertThat(pkgDirs).as("packages in %s", module).isNotEmpty();
             for (var pkgDir : pkgDirs) {
                 var pkgInfo = pkgDir.resolve("package-info.java");
-                assertThat(pkgInfo).as("missing @NullMarked package-info.java in %s", pkgDir).isRegularFile();
+                assertThat(pkgInfo)
+                        .as("missing @NullMarked package-info.java in %s", pkgDir)
+                        .isRegularFile();
                 var text = Files.readString(pkgInfo, StandardCharsets.UTF_8);
                 assertThat(text)
                         .as("@NullMarked annotation in %s", pkgInfo)
@@ -131,11 +133,14 @@ final class ModuleBoundaryAndDeterminismTest {
         var model = TestModels.singleUnitModel(tempDir);
         var allRules = new TreeSet<>(Rules.BY_NAME.keySet());
 
-        var r1 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
-        var r2 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of()).report();
+        var r1 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of())
+                .report();
+        var r2 = Analyzer.analyze(model, Configuration.EMPTY, allRules, null, Map.of(), Set.of())
+                .report();
 
         assertThat(r1.findings()).isNotEmpty();
-        assertThat(TextRenderer.render(r1, tempDir, false, false)).isEqualTo(TextRenderer.render(r2, tempDir, false, false));
+        assertThat(TextRenderer.render(r1, tempDir, false, false))
+                .isEqualTo(TextRenderer.render(r2, tempDir, false, false));
         assertThat(JsonRenderer.render(r1)).isEqualTo(JsonRenderer.render(r2));
         assertThat(SarifRenderer.render(r1)).isEqualTo(SarifRenderer.render(r2));
     }

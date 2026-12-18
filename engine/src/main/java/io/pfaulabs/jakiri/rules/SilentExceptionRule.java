@@ -44,8 +44,7 @@ public final class SilentExceptionRule {
     }
 
     private static Finding.@Nullable Item evaluateCatch(
-            Program program, Rules.Rule rule, CatchFact c, OccurrenceCounter occurrences
-    ) {
+            Program program, Rules.Rule rule, CatchFact c, OccurrenceCounter occurrences) {
         if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
             return null;
         }
@@ -81,24 +80,22 @@ public final class SilentExceptionRule {
     }
 
     private static Finding.Item interruptedFinding(
-            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
-    ) {
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
         return new Finding.Item(
                 rule,
                 occurrences.nextKey(owner + "#interrupted"),
                 "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
                 c.pos(),
-                List.of("catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
+                List.of(
+                        "catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
                 "call `Thread.currentThread().interrupt()` before returning, or rethrow the exception",
                 "the thread is intentionally terminating immediately and nothing checks interruption — suppress with `"
                         + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 
     private static Finding.Item emptyCatchFinding(
-            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
-    ) {
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
         return new Finding.Item(
                 rule,
                 occurrences.nextKey(owner + "#empty-catch:" + caughtLabel),
@@ -108,19 +105,20 @@ public final class SilentExceptionRule {
                 "propagate the exception, wrap it in a domain error, or handle the failure explicitly",
                 "failure is genuinely benign (e.g. best-effort cleanup) — rename the variable to `ignored` or suppress with `"
                         + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 
     private static Finding.Item logSwallowFinding(
-            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
-    ) {
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
         var msg = c.printsToConsole()
-                ? "`catch (" + caughtLabel + " " + c.varName() + ")` only prints to stdout/stderr and swallows the exception"
-                : "`catch (" + caughtLabel + " " + c.varName() + ")` swallows the exception and logs without passing `" + c.varName() + "` (stack trace lost)";
+                ? "`catch (" + caughtLabel + " " + c.varName()
+                        + ")` only prints to stdout/stderr and swallows the exception"
+                : "`catch (" + caughtLabel + " " + c.varName() + ")` swallows the exception and logs without passing `"
+                        + c.varName() + "` (stack trace lost)";
         var evidence = c.printsToConsole()
                 ? "catch block only calls `printStackTrace()` / `System.err` / `System.out` and continues normally"
-                : "catch block swallows `" + caughtLabel + "` and logs without passing `" + c.varName() + "` as a throwable argument";
+                : "catch block swallows `" + caughtLabel + "` and logs without passing `" + c.varName()
+                        + "` as a throwable argument";
         var fix = c.printsToConsole()
                 ? "rethrow or handle the failure with a structured logger instead of printing to stderr/stdout"
                 : "rethrow the failure, or pass `" + c.varName() + "` to the logger so the stack trace is preserved";
@@ -133,23 +131,23 @@ public final class SilentExceptionRule {
                 fix,
                 "this is a top-level boundary where a message-only log is intentional — suppress with `"
                         + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 
     private static Finding.Item fallbackSwallowFinding(
-            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
-    ) {
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
         return new Finding.Item(
                 rule,
                 occurrences.nextKey(owner + "#fallback-swallow:" + caughtLabel),
-                "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
+                "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `"
+                        + c.fallbackText() + "`",
                 c.pos(),
-                List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText() + "` without propagating or logging"),
+                List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText()
+                        + "` without propagating or logging"),
                 "let the exception propagate, return an explicit error result, or log the failure before falling back",
-                "returning `" + c.fallbackText() + "` silently is the documented contract for this error — suppress with `"
+                "returning `" + c.fallbackText()
+                        + "` silently is the documented contract for this error — suppress with `"
                         + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 }

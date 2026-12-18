@@ -1,26 +1,41 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.ArrayAccessTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.CatchTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.ThrowTree;
+import com.sun.source.tree.TryTree;
+import com.sun.source.tree.TypeCastTree;
+import com.sun.source.tree.UnionTypeTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
-import io.pfaulabs.jakiri.semantic.Facts.MessageMatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
-import io.pfaulabs.jakiri.semantic.Facts.ThrowFact;
 import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.TreeSet;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
-import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -29,205 +44,12 @@ import org.jspecify.annotations.Nullable;
  */
 @RequiredArgsConstructor
 final class CatchAnalyzer {
-    private static final Set<String> MESSAGE_MATCH_METHODS = Set.of(
-            "contains", "startsWith", "endsWith", "equals", "equalsIgnoreCase",
-            "matches", "indexOf", "lastIndexOf"
-    );
-
-    private record PendingMessageMatch(Pos matchPos, String method, String needle, boolean caseInsensitive) {}
-
-    private record TryBodyInfo(List<String> directCallees, List<ThrowFact> directThrows) {}
-
     private record CaughtTypes(List<String> names, boolean isInterrupted, boolean allUnchecked) {}
 
     private final Trees trees;
     private final SymbolKeys symbols;
 
-    static @Nullable ThrowFact extractThrowFact(
-            ThrowTree node,
-            @Nullable String fromDeclKey,
-            SourceLocator locator
-    ) {
-        if (!(node.getExpression() instanceof NewClassTree nc)) {
-            return null;
-        }
-        var parts = new ArrayList<String>();
-        for (var arg : nc.getArguments()) {
-            CatchAstMatchers.collectStringLiterals(arg, parts);
-        }
-        return parts.isEmpty() ? null : new ThrowFact(fromDeclKey, locator.treePos(node), parts);
-    }
-
-    List<MessageMatchFact> analyzeTryMessageMatches(
-            TryTree tryNode,
-            TreePath tryPath,
-            @Nullable String fromDeclKey,
-            SourceLocator locator
-    ) {
-        if (tryNode.getCatches().isEmpty()) {
-            return List.of();
-        }
-        var pending = new ArrayList<PendingMessageMatch>();
-        for (var ct : tryNode.getCatches()) {
-            var param = ct.getParameter();
-            var block = ct.getBlock();
-            if (param == null || block == null) {
-                continue;
-            }
-            var catchVar = param.getName().toString();
-            if (catchVar.isEmpty() || catchVar.equals("_")) {
-                continue;
-            }
-            new CatchMessageMatchScanner(catchVar, locator, pending)
-                    .scan(new TreePath(new TreePath(tryPath, ct), block), null);
-        }
-        if (pending.isEmpty()) {
-            return List.of();
-        }
-
-        var tryInfo = scanTryBody(tryNode, tryPath, fromDeclKey, locator);
-        var results = new ArrayList<MessageMatchFact>(pending.size());
-        for (var pm : pending) {
-            results.add(new MessageMatchFact(
-                    fromDeclKey, pm.matchPos(), pm.method(), pm.needle(), pm.caseInsensitive(),
-                    tryInfo.directCallees(), tryInfo.directThrows()
-            ));
-        }
-        return List.copyOf(results);
-    }
-
-    private TryBodyInfo scanTryBody(
-            TryTree tryNode,
-            TreePath tryPath,
-            @Nullable String fromDeclKey,
-            SourceLocator locator
-    ) {
-        var directCallees = new TreeSet<String>();
-        var directThrows = new ArrayList<ThrowFact>();
-        var tryScanner = new TreePathScanner<Void, Void>() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
-                recordCallee(getCurrentPath(), directCallees);
-                return super.visitMethodInvocation(mi, null);
-            }
-
-            @Override
-            public Void visitNewClass(NewClassTree nc, Void p) {
-                recordCallee(getCurrentPath(), directCallees);
-                return super.visitNewClass(nc, null);
-            }
-
-            @Override
-            public Void visitThrow(ThrowTree tt, Void p) {
-                var tf = extractThrowFact(tt, fromDeclKey, locator);
-                if (tf != null) {
-                    directThrows.add(tf);
-                }
-                return super.visitThrow(tt, null);
-            }
-        };
-        for (var res : tryNode.getResources()) {
-            tryScanner.scan(new TreePath(tryPath, res), null);
-        }
-        if (tryNode.getBlock() != null) {
-            tryScanner.scan(new TreePath(tryPath, tryNode.getBlock()), null);
-        }
-        return new TryBodyInfo(List.copyOf(directCallees), directThrows);
-    }
-
-    private void recordCallee(TreePath path, Set<String> directCallees) {
-        if (trees.getElement(path) instanceof ExecutableElement ee) {
-            var key = symbols.symbolKey(ee);
-            if (key != null) {
-                directCallees.add(key);
-            }
-        }
-    }
-
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    private static final class CatchMessageMatchScanner extends TreePathScanner<Void, Void> {
-        private final String catchVar;
-        private final SourceLocator locator;
-        private final List<PendingMessageMatch> pending;
-        private final Set<String> messageVars = new TreeSet<>();
-        private final Set<String> caseFoldedVars = new TreeSet<>();
-
-        @Override
-        public Void visitVariable(VariableTree vt, Void p) {
-            var init = vt.getInitializer();
-            if (init != null && CatchAstMatchers.isExceptionMessageExpr(init, catchVar, messageVars)) {
-                var name = vt.getName().toString();
-                messageVars.add(name);
-                if (CatchAstMatchers.isCaseFolded(init, caseFoldedVars)) {
-                    caseFoldedVars.add(name);
-                }
-            }
-            return super.visitVariable(vt, null);
-        }
-
-        @Override
-        public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
-            checkMatchCall(mi, getCurrentPath());
-            return super.visitMethodInvocation(mi, null);
-        }
-
-        private void checkMatchCall(MethodInvocationTree mi, TreePath miPath) {
-            if (!(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
-                return;
-            }
-            var method = ms.getIdentifier().toString();
-            var args = mi.getArguments();
-            var recv = ms.getExpression();
-
-            ExpressionTree msgExpr = null;
-            String needle = null;
-            var caseInsensitive = false;
-
-            if (MESSAGE_MATCH_METHODS.contains(method) && args.size() == 1) {
-                if ((needle = stringLiteralIfMsg(recv, args.get(0))) != null) {
-                    msgExpr = recv;
-                } else if ((method.equals("equals") || method.equals("equalsIgnoreCase"))
-                        && (needle = stringLiteralIfMsg(args.get(0), recv)) != null) {
-                    msgExpr = args.get(0);
-                }
-                if (msgExpr != null) {
-                    caseInsensitive = method.equals("equalsIgnoreCase")
-                            || CatchAstMatchers.isCaseFolded(msgExpr, caseFoldedVars);
-                }
-            } else if (method.equals("equals") && args.size() == 2
-                    && CatchAstMatchers.receiverEndsWith(recv, "Objects")) {
-                if ((needle = stringLiteralIfMsg(args.get(0), args.get(1))) != null) {
-                    msgExpr = args.get(0);
-                } else if ((needle = stringLiteralIfMsg(args.get(1), args.get(0))) != null) {
-                    msgExpr = args.get(1);
-                }
-                if (msgExpr != null) {
-                    caseInsensitive = CatchAstMatchers.isCaseFolded(msgExpr, caseFoldedVars);
-                }
-            } else if (method.equals("matches") && args.size() == 2
-                    && CatchAstMatchers.receiverEndsWith(recv, "Pattern")) {
-                needle = stringLiteralIfMsg(args.get(1), args.get(0));
-            }
-
-            if (needle != null && needle.length() >= 2 && CatchAstMatchers.isInBranchingOrCondition(miPath)) {
-                pending.add(new PendingMessageMatch(locator.treePos(mi), method, needle, caseInsensitive));
-            }
-        }
-
-        private @Nullable String stringLiteralIfMsg(ExpressionTree candidateMsg, ExpressionTree candidateLit) {
-            return candidateLit instanceof LiteralTree lt
-                    && lt.getValue() instanceof String s
-                    && CatchAstMatchers.isExceptionMessageExpr(candidateMsg, catchVar, messageVars)
-                    ? s : null;
-        }
-    }
-
-    @Nullable CatchFact analyze(
-            CatchTree node,
-            TreePath catchPath,
-            @Nullable String fromDeclKey,
-            SourceLocator locator
-    ) {
+    @Nullable CatchFact analyze(CatchTree node, TreePath catchPath, @Nullable String fromDeclKey, SourceLocator locator) {
         var param = node.getParameter();
         var block = node.getBlock();
         if (param == null || block == null) {
@@ -239,9 +61,7 @@ final class CatchAnalyzer {
         var paramPath = new TreePath(catchPath, param);
         var caught = resolveCaughtTypes(param, paramPath);
         var catchEl = unnamedVar ? null : trees.getElement(paramPath);
-        var state = new CatchBlockState(
-                varName, unnamedVar, catchEl, block, catchPath, caught.allUnchecked(), locator
-        );
+        var state = new CatchBlockState(varName, unnamedVar, catchEl, block, catchPath, caught.allUnchecked(), locator);
         for (var st : block.getStatements()) {
             state.inspect(st);
         }
@@ -343,8 +163,7 @@ final class CatchAnalyzer {
                 BlockTree block,
                 TreePath catchPath,
                 boolean allUnchecked,
-                SourceLocator locator
-        ) {
+                SourceLocator locator) {
             this.varName = varName;
             this.unnamedVar = unnamedVar;
             this.block = block;
@@ -411,16 +230,20 @@ final class CatchAnalyzer {
             }
             var thrownPath = new TreePath(throwPath, expr);
             var passesVar = argsPassExceptionOrCause(nc.getArguments(), thrownPath, causeVars);
-            if (!passesVar && !nc.getArguments().isEmpty()
+            if (!passesVar
+                    && !nc.getArguments().isEmpty()
                     && (unnamedVar || !CatchAstMatchers.containsInitCause(blockPath, caughtVarSet::matchesIdent))) {
                 var thrownTm = trees.getTypeMirror(thrownPath);
                 if (symbols.hasThrowableCauseConstructor(thrownTm)) {
                     erasedThrowPos = locator.treePos(tt);
                     erasedThrownType = symbols.erasedTypeName(thrownTm);
                     erasedUsesMessage = !unnamedVar
-                            && CatchAstMatchers.argsReferenceIdent(nc.getArguments(), thrownPath, caughtVarSet::matchesIdent);
+                            && CatchAstMatchers.argsReferenceIdent(
+                                    nc.getArguments(), thrownPath, caughtVarSet::matchesIdent);
                 }
-            } else if (passesVar && allUnchecked && nc.getArguments().size() == 1
+            } else if (passesVar
+                    && allUnchecked
+                    && nc.getArguments().size() == 1
                     && nc.getArguments().get(0) instanceof IdentifierTree) {
                 var thrownTm = trees.getTypeMirror(thrownPath);
                 if ("java.lang.RuntimeException".equals(symbols.erasedTypeName(thrownTm))) {
@@ -452,7 +275,8 @@ final class CatchAnalyzer {
             if (cur instanceof MethodInvocationTree mi
                     && mi.getArguments().size() == 1
                     && isCompletedFutureOrStageCall(mi, unwrapped)) {
-                return isFallbackReturn(new TreePath(unwrapped, mi.getArguments().get(0)));
+                return isFallbackReturn(
+                        new TreePath(unwrapped, mi.getArguments().get(0)));
             }
             return false;
         }
@@ -476,7 +300,8 @@ final class CatchAnalyzer {
                 printsToConsole = true;
             } else if (CatchAstMatchers.isStructuredLogCall(expr)) {
                 hasLoggingCall = true;
-                if (!causeVars.isEmpty() && CatchAstMatchers.passesExceptionObjectToCall(exprPath, causeVars::matchesIdent)) {
+                if (!causeVars.isEmpty()
+                        && CatchAstMatchers.passesExceptionObjectToCall(exprPath, causeVars::matchesIdent)) {
                     logsExceptionObject = true;
                 }
             } else {
@@ -514,7 +339,8 @@ final class CatchAnalyzer {
                     && !hasObservableReceiver(new TreePath(new TreePath(miPath, ms), ms.getExpression()))) {
                 return false;
             }
-            if (!unnamedVar && !causeVars.isEmpty()
+            if (!unnamedVar
+                    && !causeVars.isEmpty()
                     && CatchAstMatchers.argsReferenceIdent(mi.getArguments(), miPath, causeVars::matchesIdent)) {
                 return true;
             }
@@ -527,7 +353,9 @@ final class CatchAnalyzer {
             if (CatchAstMatchers.isErrorReportingMethodName(methodName)) {
                 return true;
             }
-            if (owner != null && CatchAstMatchers.isErrorReportingCollaborator(owner.getSimpleName().toString())) {
+            if (owner != null
+                    && CatchAstMatchers.isErrorReportingCollaborator(
+                            owner.getSimpleName().toString())) {
                 return true;
             }
             if (methodSelect instanceof MemberSelectTree ms) {
@@ -548,8 +376,7 @@ final class CatchAnalyzer {
                 return true;
             }
             var type = owner.asType();
-            return symbols.isSubtypeOf(type, "java.util.Collection")
-                    || symbols.isSubtypeOf(type, "java.util.Map");
+            return symbols.isSubtypeOf(type, "java.util.Collection") || symbols.isSubtypeOf(type, "java.util.Map");
         }
 
         private boolean hasObservableReceiver(TreePath curPath) {
@@ -667,7 +494,8 @@ final class CatchAnalyzer {
                         if (CatchAstMatchers.isStructuredLogCall(expr)) {
                             hasLoggingCall = true;
                             if (!causeVars.isEmpty()
-                                    && CatchAstMatchers.passesExceptionObjectToCall(exprPath, causeVars::matchesIdent)) {
+                                    && CatchAstMatchers.passesExceptionObjectToCall(
+                                            exprPath, causeVars::matchesIdent)) {
                                 logsExceptionObject = true;
                             }
                             return null;
@@ -700,7 +528,9 @@ final class CatchAnalyzer {
         }
 
         CatchFact toFact(CatchTree node, @Nullable String fromDeclKey, CaughtTypes caught) {
-            if (caught.isInterrupted() && !rethrows && !restoresInterrupt
+            if (caught.isInterrupted()
+                    && !rethrows
+                    && !restoresInterrupt
                     && CatchAstMatchers.restoresInterruptInEnclosingMethod(catchPath, block)) {
                 restoresInterrupt = true;
             }
@@ -709,25 +539,42 @@ final class CatchAnalyzer {
             var caughtTypes = caught.names();
             var inParseProbe = CatchAstMatchers.isParseProbeContext(catchPath, caughtTypes, effectiveFallback)
                     || CatchAstMatchers.isCloneMethodCatch(catchPath, caughtTypes)
-                    || (onlyLogs && !printsToConsole && !caughtTypes.isEmpty()
-                    && caughtTypes.stream().allMatch(CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS::contains));
-            var inCleanupOrBoundary = onlyLogs
-                    && (printsToConsole || !logsExceptionObject)
-                    && isCleanupOrBoundaryContext(catchPath);
+                    || (onlyLogs
+                            && !printsToConsole
+                            && !caughtTypes.isEmpty()
+                            && caughtTypes.stream().allMatch(CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS::contains));
+            var inCleanupOrBoundary =
+                    onlyLogs && (printsToConsole || !logsExceptionObject) && isCleanupOrBoundaryContext(catchPath);
 
-            return new CatchFact(
-                    fromDeclKey, locator.treePos(node), caughtTypes, varName,
-                    isEmpty, emptyHasIntentComment, onlyLogs, hasLoggingCall, logsExceptionObject, printsToConsole,
-                    effectiveFallback, fallbackText, restoresInterrupt,
-                    rethrows, caught.isInterrupted(), erasedThrowPos, erasedThrownType, reWrapsUnchecked,
-                    inParseProbe, hasErrorHandlerCall, erasedUsesMessage, inCleanupOrBoundary
-            );
+            return CatchFact.builder()
+                    .fromDeclKey(fromDeclKey)
+                    .pos(locator.treePos(node))
+                    .caughtTypes(caughtTypes)
+                    .varName(varName)
+                    .isEmpty(isEmpty)
+                    .emptyHasIntentComment(emptyHasIntentComment)
+                    .onlyLogs(onlyLogs)
+                    .hasLoggingCall(hasLoggingCall)
+                    .logsExceptionObject(logsExceptionObject)
+                    .printsToConsole(printsToConsole)
+                    .returnsFallback(effectiveFallback)
+                    .fallbackText(fallbackText)
+                    .restoresInterrupt(restoresInterrupt)
+                    .rethrows(rethrows)
+                    .isInterruptedException(caught.isInterrupted())
+                    .erasedThrowPos(erasedThrowPos)
+                    .erasedThrownType(erasedThrownType)
+                    .reWrapsUnchecked(reWrapsUnchecked)
+                    .inParseProbeHelper(inParseProbe)
+                    .hasErrorHandlerCall(hasErrorHandlerCall)
+                    .erasedUsesMessage(erasedUsesMessage)
+                    .inCleanupOrBoundary(inCleanupOrBoundary)
+                    .build();
         }
 
         private static boolean hasNonTodoComment(BlockTree block, SourceLocator locator) {
             var blockSlice = locator.slice(locator.treePos(block));
-            return (blockSlice.contains("//") || blockSlice.contains("/*"))
-                    && !JavaLex.containsTodoMarker(blockSlice);
+            return (blockSlice.contains("//") || blockSlice.contains("/*")) && !JavaLex.containsTodoMarker(blockSlice);
         }
     }
 
@@ -783,7 +630,7 @@ final class CatchAnalyzer {
         var parentPath = lambdaPath.getParentPath();
         while (parentPath != null
                 && (parentPath.getLeaf() instanceof ParenthesizedTree
-                || parentPath.getLeaf() instanceof TypeCastTree)) {
+                        || parentPath.getLeaf() instanceof TypeCastTree)) {
             parentPath = parentPath.getParentPath();
         }
         if (parentPath == null) {
@@ -810,24 +657,21 @@ final class CatchAnalyzer {
             var ownerLower = owner.getSimpleName().toString().toLowerCase(Locale.ROOT);
             var methodLower = method.toLowerCase(Locale.ROOT);
             return (ownerLower.contains("executor")
-                    || ownerLower.contains("scheduler")
-                    || ownerLower.contains("threadpool")
-                    || ownerLower.contains("threadfactory"))
+                            || ownerLower.contains("scheduler")
+                            || ownerLower.contains("threadpool")
+                            || ownerLower.contains("threadfactory"))
                     && (methodLower.startsWith("execute")
-                    || methodLower.startsWith("submit")
-                    || methodLower.startsWith("schedule")
-                    || methodLower.startsWith("runtask")
-                    || methodLower.startsWith("runasync")
-                    || methodLower.startsWith("start"));
+                            || methodLower.startsWith("submit")
+                            || methodLower.startsWith("schedule")
+                            || methodLower.startsWith("runtask")
+                            || methodLower.startsWith("runasync")
+                            || methodLower.startsWith("start"));
         }
         return false;
     }
 
     private boolean argsPassExceptionOrCause(
-            List<? extends ExpressionTree> args,
-            TreePath newClassPath,
-            VarSet causeVars
-    ) {
+            List<? extends ExpressionTree> args, TreePath newClassPath, VarSet causeVars) {
         if (causeVars.isEmpty()) {
             return false;
         }

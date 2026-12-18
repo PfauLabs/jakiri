@@ -22,12 +22,10 @@ import org.jspecify.annotations.Nullable;
  */
 @UtilityClass
 public final class LombokConstructorRule {
-    private static final Set<String> OTHER_LOMBOK_CTORS = Set.of(
-            "AllArgsConstructor", "RequiredArgsConstructor", "Builder", "SuperBuilder"
-    );
-    private static final Set<String> REQUIRED_CTOR_BLOCKERS = Set.of(
-            "RequiredArgsConstructor", "AllArgsConstructor", "Data", "Value"
-    );
+    private static final Set<String> OTHER_LOMBOK_CTORS =
+            Set.of("AllArgsConstructor", "RequiredArgsConstructor", "Builder", "SuperBuilder");
+    private static final Set<String> REQUIRED_CTOR_BLOCKERS =
+            Set.of("RequiredArgsConstructor", "AllArgsConstructor", "Data", "Value");
     private static final Set<String> ALL_ARGS_BLOCKERS = Set.of("AllArgsConstructor", "Value");
 
     private record CtorSuggestion(String annotation, String reason) {}
@@ -53,21 +51,19 @@ public final class LombokConstructorRule {
                         ctor.pos(),
                         List.of(
                                 match.reason(),
-                                "no constructor/parameter annotations, validation logic, or `super(...)` delegation"
-                        ),
-                        "annotate `" + d.name() + "` with `" + match.annotation() + "` and delete the hand-written constructor",
+                                "no constructor/parameter annotations, validation logic, or `super(...)` delegation"),
+                        "annotate `" + d.name() + "` with `" + match.annotation()
+                                + "` and delete the hand-written constructor",
                         "explicit constructor is required for Javadoc, parameter names/annotations, or DI tooling — suppress with `"
                                 + rule.suppression() + "`",
-                        null
-                ));
+                        null));
             }
         });
         return findings;
     }
 
     private static @Nullable CtorSuggestion classifyConstructor(
-            Program program, DeclFact d, ClassStructureFact cs, CtorStructureFact ctor, boolean hasOtherLombokCtor
-    ) {
+            Program program, DeclFact d, ClassStructureFact cs, CtorStructureFact ctor, boolean hasOtherLombokCtor) {
         if (!ctor.isUnannotated() || ctor.callsSuperWithArgs() || ctor.callsThis()) return null;
         if (ctor.visibility() == Visibility.PRIVATE && !cs.builderCandidates().isEmpty()) return null;
 
@@ -76,29 +72,30 @@ public final class LombokConstructorRule {
             if (ctor.assignsAllRequiredFieldsInOrder() && !cs.hasAnyLombok(REQUIRED_CTOR_BLOCKERS)) {
                 return new CtorSuggestion(
                         "@RequiredArgsConstructor" + accessSuffix,
-                        "assigns all " + ctor.paramCount() + " uninitialized final/@NonNull field(s) in declaration order"
-                );
+                        "assigns all " + ctor.paramCount()
+                                + " uninitialized final/@NonNull field(s) in declaration order");
             }
             if (ctor.assignsAllLombokFieldsInOrder() && !cs.hasAnyLombok(ALL_ARGS_BLOCKERS)) {
                 return new CtorSuggestion(
                         "@AllArgsConstructor" + accessSuffix,
-                        "assigns all " + ctor.paramCount() + " non-final/uninitialized instance field(s) in declaration order"
-                );
+                        "assigns all " + ctor.paramCount()
+                                + " non-final/uninitialized instance field(s) in declaration order");
             }
             return null;
         }
-        if (ctor.paramCount() == 0 && ctor.isEmptyBody() && isNoArgCandidate(program, d, cs, ctor, hasOtherLombokCtor)) {
+        if (ctor.paramCount() == 0
+                && ctor.isEmptyBody()
+                && isNoArgCandidate(program, d, cs, ctor, hasOtherLombokCtor)) {
             return new CtorSuggestion(
                     "@NoArgsConstructor" + accessSuffix,
-                    "empty no-arg constructor with " + ctor.visibility().name().toLowerCase(Locale.ROOT) + " visibility"
-            );
+                    "empty no-arg constructor with " + ctor.visibility().name().toLowerCase(Locale.ROOT)
+                            + " visibility");
         }
         return null;
     }
 
     private static boolean isNoArgCandidate(
-            Program program, DeclFact d, ClassStructureFact cs, CtorStructureFact ctor, boolean hasOtherLombokCtor
-    ) {
+            Program program, DeclFact d, ClassStructureFact cs, CtorStructureFact ctor, boolean hasOtherLombokCtor) {
         if (cs.hasLombok("NoArgsConstructor") || BoilerplateRulesSupport.isThrowableSubclass(program, d)) {
             return false;
         }

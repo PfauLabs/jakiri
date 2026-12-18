@@ -34,7 +34,7 @@ public final class UnusedContractMemberRule {
         return findings;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class Solver {
         private final Program program;
         private final Map<String, Boolean> usedThroughContractCache = new HashMap<>();
@@ -48,7 +48,8 @@ public final class UnusedContractMemberRule {
                     || program.isExternalApi(entry)
                     || program.isMocked(iface.fqName())
                     || isSerializedInterface(entry)
-                    || (!ext.scannedOtherBytecode() && ext.otherLangIdentifiers().contains(iface.name()))) {
+                    || (!ext.scannedOtherBytecode()
+                            && ext.otherLangIdentifiers().contains(iface.name()))) {
                 return;
             }
             var impls = findConcreteImplementors(iface.fqName());
@@ -60,7 +61,10 @@ public final class UnusedContractMemberRule {
             var unusedMembers = new ArrayList<DeclFact>();
             for (var mEntry : program.declsByOwner.getOrDefault(iface.key(), List.of())) {
                 var m = mEntry.decl();
-                if (m.kind() != DeclKind.METHOD || m.isStatic() || m.isSynthetic() || m.isGenerated()
+                if (m.kind() != DeclKind.METHOD
+                        || m.isStatic()
+                        || m.isSynthetic()
+                        || m.isGenerated()
                         || declaresUsedSuperMember(m)) {
                     continue;
                 }
@@ -74,8 +78,8 @@ public final class UnusedContractMemberRule {
             }
 
             var implNames = impls.stream().limit(3).map(Program::simpleName).toList();
-            var implList = String.join(", ", implNames)
-                    + (impls.size() > 3 ? " (and " + (impls.size() - 3) + " more)" : "");
+            var implList =
+                    String.join(", ", implNames) + (impls.size() > 3 ? " (and " + (impls.size() - 3) + " more)" : "");
 
             if (unusedMembers.size() == checkableMembers.size()) {
                 findings.add(unusedInterfaceFinding(rule, iface, implList, checkableMembers.size()));
@@ -113,7 +117,8 @@ public final class UnusedContractMemberRule {
                 var ov = program.declsByKey.get(ovKey);
                 if (ov != null && ov.decl().ownerKey() != null) {
                     var owner = program.declsByKey.get(ov.decl().ownerKey());
-                    if (owner != null && owner.decl().kind() == DeclKind.INTERFACE
+                    if (owner != null
+                            && owner.decl().kind() == DeclKind.INTERFACE
                             && isUsedThroughContractDfs(ovKey, visited)) {
                         usedThroughContractCache.put(memberKey, true);
                         return true;
@@ -128,7 +133,8 @@ public final class UnusedContractMemberRule {
                     var sig = memberKey.substring(hash);
                     for (var subFq : program.implementorsBySuperFq.getOrDefault(ownerFq, Set.of())) {
                         var sub = program.declsByKey.get(subFq);
-                        if (sub != null && sub.decl().kind() == DeclKind.INTERFACE
+                        if (sub != null
+                                && sub.decl().kind() == DeclKind.INTERFACE
                                 && isUsedThroughContractDfs(subFq + sig, visited)) {
                             usedThroughContractCache.put(memberKey, true);
                             return true;
@@ -188,48 +194,37 @@ public final class UnusedContractMemberRule {
     }
 
     private static Finding.Item unusedInterfaceFinding(
-            Rules.Rule rule,
-            DeclFact iface,
-            String implList,
-            int memberCount
-    ) {
+            Rules.Rule rule, DeclFact iface, String implList, int memberCount) {
         return new Finding.Item(
                 rule,
                 iface.key(),
                 "no member of `" + iface.fqName() + "` is used through `" + iface.name() + "`",
                 iface.pos(),
                 List.of(
-                        "implemented by " + implList + ", but no code (tests included) calls any of its "
-                                + memberCount + " member(s) through `" + iface.name() + "`",
-                        "`" + iface.name() + "` is internal and not part of a published API"
-                ),
+                        "implemented by " + implList + ", but no code (tests included) calls any of its " + memberCount
+                                + " member(s) through `" + iface.name() + "`",
+                        "`" + iface.name() + "` is internal and not part of a published API"),
                 "remove `" + iface.name() + "` and its `implements` clauses, or use the concrete types directly",
-                "external callers or reflection invoke members through `" + iface.name()
-                        + "` — suppress with `" + rule.suppression() + "`",
-                null
-        );
+                "external callers or reflection invoke members through `" + iface.name() + "` — suppress with `"
+                        + rule.suppression() + "`",
+                null);
     }
 
-    private static Finding.Item unusedMemberFinding(
-            Rules.Rule rule,
-            DeclFact iface,
-            DeclFact member,
-            String implList
-    ) {
+    private static Finding.Item unusedMemberFinding(Rules.Rule rule, DeclFact iface, DeclFact member, String implList) {
         return new Finding.Item(
                 rule,
                 member.key(),
-                "contract member `" + iface.name() + "." + member.name() + "` is never used through `" + iface.name() + "`",
+                "contract member `" + iface.name() + "." + member.name() + "` is never used through `" + iface.name()
+                        + "`",
                 member.pos(),
                 List.of(
-                        "implemented by " + implList + ", but no call site (tests included) invokes `"
-                                + member.name() + "` through `" + iface.name() + "`",
-                        "implementations may still call `" + member.name() + "` directly on concrete classes"
-                ),
-                "remove `" + member.name() + "` from `" + iface.name() + "` (keep it on concrete classes if still needed)",
+                        "implemented by " + implList + ", but no call site (tests included) invokes `" + member.name()
+                                + "` through `" + iface.name() + "`",
+                        "implementations may still call `" + member.name() + "` directly on concrete classes"),
+                "remove `" + member.name() + "` from `" + iface.name()
+                        + "` (keep it on concrete classes if still needed)",
                 "external callers or reflection depend on `" + member.name() + "` on `" + iface.name()
                         + "` — suppress with `" + rule.suppression() + "`",
-                null
-        );
+                null);
     }
 }

@@ -19,12 +19,11 @@ public record Configuration(
         List<String> modelFiles,
         @Nullable String metaAnnotations,
         Map<String, Map<String, List<String>>> inlineModels,
-        Map<String, Boolean> inlineModelFlags
-) implements Serializable {
+        Map<String, Boolean> inlineModelFlags)
+        implements Serializable {
     public static final Configuration EMPTY = new Configuration(
-            null, List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(),
-            List.of(), List.of(), null, Map.of(), Map.of()
-    );
+            null, List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(), null, Map.of(),
+            Map.of());
 
     public Configuration {
         ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);
@@ -48,15 +47,22 @@ public record Configuration(
             }
             inlineModels = Collections.unmodifiableMap(copy);
         }
-        inlineModelFlags = inlineModelFlags == null
-                ? Map.of()
-                : Collections.unmodifiableMap(new TreeMap<>(inlineModelFlags));
+        inlineModelFlags =
+                inlineModelFlags == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(inlineModelFlags));
     }
 
     public boolean isEmpty() {
-        return profile == null && ignoreProfiles.isEmpty() && only.isEmpty() && ignore.isEmpty()
-                && exclude.isEmpty() && excludePaths.isEmpty() && ruleEnabled.isEmpty()
-                && disableModels.isEmpty() && modelFiles.isEmpty() && metaAnnotations == null
-                && inlineModels.isEmpty() && inlineModelFlags.isEmpty();
+        return profile == null
+                && ignoreProfiles.isEmpty()
+                && only.isEmpty()
+                && ignore.isEmpty()
+                && exclude.isEmpty()
+                && excludePaths.isEmpty()
+                && ruleEnabled.isEmpty()
+                && disableModels.isEmpty()
+                && modelFiles.isEmpty()
+                && metaAnnotations == null
+                && inlineModels.isEmpty()
+                && inlineModelFlags.isEmpty();
     }
 }

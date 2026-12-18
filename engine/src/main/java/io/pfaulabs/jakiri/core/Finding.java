@@ -36,8 +36,7 @@ public final class Finding {
             List<String> evidence,
             String fix,
             String legitIf,
-            @Nullable Autofix autofix
-    ) {
+            @Nullable Autofix autofix) {
         public Item {
             evidence = List.copyOf(evidence);
         }
@@ -52,21 +51,13 @@ public final class Finding {
     }
 
     public record Note(
-            String message,
-            @Nullable Pos pos,
-            @Nullable UnusedSuppression unusedSuppression
-    ) {
+            String message, @Nullable Pos pos, @Nullable UnusedSuppression unusedSuppression) {
         public Note(String message, @Nullable Pos pos) {
             this(message, pos, null);
         }
     }
 
-    public record Report(
-            List<Item> findings,
-            List<Note> notes,
-            int suppressed,
-            int baselined
-    ) {
+    public record Report(List<Item> findings, List<Note> notes, int suppressed, int baselined) {
         public Report {
             findings = List.copyOf(findings);
             notes = List.copyOf(notes);

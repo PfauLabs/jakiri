@@ -87,12 +87,26 @@ final class TextRenderer {
         }
 
         for (var ev : f.evidence()) {
-            sb.append("   ").append(paint(BOLD_CYAN, "= evidence:")).append(' ').append(ev).append('\n');
+            sb.append("   ")
+                    .append(paint(BOLD_CYAN, "= evidence:"))
+                    .append(' ')
+                    .append(ev)
+                    .append('\n');
         }
-        sb.append("   ").append(paint(BOLD_CYAN, "=")).append(' ')
-                .append(paint(BOLD_GREEN, "fix:")).append(' ').append(f.fix()).append('\n');
-        sb.append("   ").append(paint(BOLD_CYAN, "=")).append(' ')
-                .append(paint(YELLOW, "legit if:")).append(' ').append(f.legitIf()).append('\n');
+        sb.append("   ")
+                .append(paint(BOLD_CYAN, "="))
+                .append(' ')
+                .append(paint(BOLD_GREEN, "fix:"))
+                .append(' ')
+                .append(f.fix())
+                .append('\n');
+        sb.append("   ")
+                .append(paint(BOLD_CYAN, "="))
+                .append(' ')
+                .append(paint(YELLOW, "legit if:"))
+                .append(' ')
+                .append(f.legitIf())
+                .append('\n');
     }
 
     private void appendNotes(Finding.Report report) {
@@ -105,7 +119,9 @@ final class TextRenderer {
         for (var n : report.notes()) {
             sb.append(paint(BOLD_CYAN, "note")).append(": ").append(n.message()).append('\n');
             if (n.pos() != null) {
-                sb.append("  ").append(paint(BOLD_CYAN, "-->")).append(' ')
+                sb.append("  ")
+                        .append(paint(BOLD_CYAN, "-->"))
+                        .append(' ')
                         .append(n.pos().location())
                         .append('\n');
             }
@@ -125,18 +141,19 @@ final class TextRenderer {
             }
         }
         var count = report.findings().size();
-        var summary = count + (count == 1 ? " finding" : " findings")
+        var summary = count
+                + (count == 1 ? " finding" : " findings")
                 + (files.isEmpty() ? "" : " in " + files.size() + (files.size() == 1 ? " file" : " files"))
                 + tail;
         sb.append(paint(BOLD, summary)).append('\n');
     }
 
     private void appendAutofixHint(Finding.Report report) {
-        var fixableFindings = report.findings().stream().filter(Finding.Item::fixable).count();
+        var fixableFindings =
+                report.findings().stream().filter(Finding.Item::fixable).count();
         var removableNotes = report.notes().stream()
-                .filter(n -> n.unusedSuppression() != null
-                        && !n.unusedSuppression().isAnnotation()
-                        && n.pos() != null)
+                .filter(n ->
+                        n.unusedSuppression() != null && !n.unusedSuppression().isAnnotation() && n.pos() != null)
                 .count();
         if (fixableFindings == 0 && removableNotes == 0) {
             return;
@@ -144,13 +161,17 @@ final class TextRenderer {
         var cmd = fromPlugin ? "the `jakiriFix` task" : "`jakiri fix`";
         sb.append("jakiri: ").append(cmd).append(" can ");
         if (fixableFindings > 0 && removableNotes > 0) {
-            sb.append("fix ").append(fixableFindings).append(" of them and remove ")
-                    .append(removableNotes).append(removableNotes == 1 ? " unused suppression" : " unused suppressions");
+            sb.append("fix ")
+                    .append(fixableFindings)
+                    .append(" of them and remove ")
+                    .append(removableNotes)
+                    .append(removableNotes == 1 ? " unused suppression" : " unused suppressions");
         } else if (fixableFindings > 0) {
             var qty = fixableFindings == report.findings().size() ? "all" : Long.toString(fixableFindings);
             sb.append("fix ").append(qty).append(" of them");
         } else {
-            sb.append("remove ").append(removableNotes)
+            sb.append("remove ")
+                    .append(removableNotes)
                     .append(removableNotes == 1 ? " unused suppression" : " unused suppressions");
         }
         sb.append(" by itself\n");
@@ -193,9 +214,8 @@ final class TextRenderer {
         var visStart = 0;
         var visEnd = 0;
         var col1 = Math.max(1, pos.column());
-        var endCol1 = (pos.endLine() == pos.line() && pos.endColumn() > pos.column())
-                ? pos.endColumn()
-                : raw.length() + 1;
+        var endCol1 =
+                (pos.endLine() == pos.line() && pos.endColumn() > pos.column()) ? pos.endColumn() : raw.length() + 1;
 
         for (var i = 0; i < raw.length(); i++) {
             if (i == col1 - 1) visStart = expanded.length();

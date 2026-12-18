@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeSingleProject;
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
@@ -245,9 +245,7 @@ final class SilentExceptionIssuesTest {
                 }
                 """;
 
-        var report = analyzeSingleProject(
-                dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception"
-        );
+        var report = analyzeSingleProject(dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -267,8 +265,7 @@ final class SilentExceptionIssuesTest {
     }
 
     @Test
-    void issue31InterruptedExceptionRestoringInterruptFlagIsNotFlaggedOnAnyExit(@TempDir Path dir)
-            throws IOException {
+    void issue31InterruptedExceptionRestoringInterruptFlagIsNotFlaggedOnAnyExit(@TempDir Path dir) throws IOException {
         var code = """
                 package demo;
 
@@ -362,9 +359,7 @@ final class SilentExceptionIssuesTest {
                 }
                 """;
 
-        var report = analyzeSingleProject(
-                dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception"
-        );
+        var report = analyzeSingleProject(dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -378,8 +373,7 @@ final class SilentExceptionIssuesTest {
     }
 
     @Test
-    void issue32UnnamedCatchVariableInJavacAstIsIgnoredExceptInterrupted(@TempDir Path dir)
-            throws IOException {
+    void issue32UnnamedCatchVariableInJavacAstIsIgnoredExceptInterrupted(@TempDir Path dir) throws IOException {
         var code = """
                 package demo;
                 public class App {
@@ -427,70 +421,76 @@ final class SilentExceptionIssuesTest {
         var compilerArgs = feature >= 22 ? List.<String>of() : List.of("--enable-preview");
 
         var unit = new BuildModel.UnitModel(
-                ":/main", ":", "main",
-                false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), release, relStr, relStr, "UTF-8", compilerArgs
-        );
+                ":/main",
+                ":",
+                "main",
+                false,
+                false,
+                List.of(mainSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                release,
+                relStr,
+                relStr,
+                "UTF-8",
+                compilerArgs);
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
-                model, Configuration.EMPTY, new TreeSet<>(Set.of("silent-exception")), null, Map.of(), Set.of()
-        ).report();
+                        model, Configuration.EMPTY, new TreeSet<>(Set.of("silent-exception")), null, Map.of(), Set.of())
+                .report();
 
-        assertThat(report.findings())
-                .hasSize(1)
-                .first()
-                .satisfies(f -> {
-                    assertThat(f.key()).contains("badUnnamedInterruptedDropped");
-                    assertThat(f.message())
-                            .contains("`catch (java.lang.InterruptedException _)`")
-                            .doesNotContain("java.lang.InterruptedException )");
-                });
+        assertThat(report.findings()).hasSize(1).first().satisfies(f -> {
+            assertThat(f.key()).contains("badUnnamedInterruptedDropped");
+            assertThat(f.message())
+                    .contains("`catch (java.lang.InterruptedException _)`")
+                    .doesNotContain("java.lang.InterruptedException )");
+        });
     }
 
     @Test
     void issue32EmptyVarNameInCatchFactIsTreatedAsUnnamedAndFormattedAsUnderscore() {
         var file = "src/main/java/demo/App.java";
-        var ignoredEmpty = new CatchFact(
-                "demo.App#ok()", new Pos(file, 0, 10, 5, 1, 5, 11),
-                List.of("java.lang.IllegalArgumentException"), "",
-                true, false, false, false, false, false,
-                false, null, false, false, false,
-                null, null, false, false, false, false, false
-        );
-        var droppedInterrupt = new CatchFact(
-                "demo.App#bad()", new Pos(file, 20, 30, 10, 1, 10, 11),
-                List.of("java.lang.InterruptedException"), "",
-                true, false, false, false, false, false,
-                false, null, false, false, true,
-                null, null, false, false, false, false, false
-        );
-        var unit = new UnitFacts(
-                ":/main", ":", "main", false, false,
-                List.of(), List.of(), List.of(), false, 22, false, Set.of(), Set.of(),
-                List.of(new FileFact(file, "demo", 20, false, false, List.of(), List.of())),
-                List.of(), List.of(), List.of(),
-                List.of(ignoredEmpty, droppedInterrupt),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of()
-        );
-        var emptyRefs = new ExternalRefs(
-                Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
-                Map.of(), false, Map.of()
-        );
+        var ignoredEmpty = CatchFact.builder()
+                .fromDeclKey("demo.App#ok()")
+                .pos(new Pos(file, 0, 10, 5, 1, 5, 11))
+                .caughtTypes(List.of("java.lang.IllegalArgumentException"))
+                .varName("")
+                .isEmpty(true)
+                .build();
+        var droppedInterrupt = CatchFact.builder()
+                .fromDeclKey("demo.App#bad()")
+                .pos(new Pos(file, 20, 30, 10, 1, 10, 11))
+                .caughtTypes(List.of("java.lang.InterruptedException"))
+                .varName("")
+                .isEmpty(true)
+                .isInterruptedException(true)
+                .build();
+        var unit = UnitFacts.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .effectiveLanguageLevel(22)
+                .files(List.of(new FileFact(file, "demo", 20, false, false, List.of(), List.of())))
+                .catches(List.of(ignoredEmpty, droppedInterrupt))
+                .build();
+        var emptyRefs = ExternalRefs.builder().build();
         var program = Program.build(
                 new ProgramFacts(List.of(unit), Set.of(), List.of(), List.of(), emptyRefs, List.of()),
-                Config.resolveModels(Path.of("."), Configuration.EMPTY)
-        );
+                Config.resolveModels(Path.of("."), Configuration.EMPTY));
 
         var findings = SilentExceptionRule.check(program, Rules.require("silent-exception"));
-        assertThat(findings)
-                .hasSize(1)
-                .first()
-                .satisfies(f -> {
-                    assertThat(f.key()).contains("demo.App#bad()");
-                    assertThat(f.message())
-                            .contains("`catch (java.lang.InterruptedException _)`")
-                            .doesNotContain("java.lang.InterruptedException )");
-                });
+        assertThat(findings).hasSize(1).first().satisfies(f -> {
+            assertThat(f.key()).contains("demo.App#bad()");
+            assertThat(f.message())
+                    .contains("`catch (java.lang.InterruptedException _)`")
+                    .doesNotContain("java.lang.InterruptedException )");
+        });
     }
 
     @Test
@@ -666,9 +666,7 @@ final class SilentExceptionIssuesTest {
                 }
                 """;
 
-        var report = analyzeSingleProject(
-                dir, Map.of("demo/Parser.java", code), Map.of(), false, "silent-exception"
-        );
+        var report = analyzeSingleProject(dir, Map.of("demo/Parser.java", code), Map.of(), false, "silent-exception");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -833,9 +831,7 @@ final class SilentExceptionIssuesTest {
                 }
                 """;
 
-        var report = analyzeSingleProject(
-                dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception"
-        );
+        var report = analyzeSingleProject(dir, Map.of("demo/App.java", code), Map.of(), false, "silent-exception");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)
@@ -851,8 +847,7 @@ final class SilentExceptionIssuesTest {
     }
 
     @Test
-    void issue53CompletableFutureCompletedFutureAndStageFallbacksAreReported(@TempDir Path dir)
-            throws IOException {
+    void issue53CompletableFutureCompletedFutureAndStageFallbacksAreReported(@TempDir Path dir) throws IOException {
         var code = """
                 package demo;
                 import static java.util.concurrent.CompletableFuture.completedFuture;
@@ -996,9 +991,7 @@ final class SilentExceptionIssuesTest {
                 }
                 """;
 
-        var report = analyzeSingleProject(
-                dir, Map.of("demo/Client.java", code), Map.of(), false, "silent-exception"
-        );
+        var report = analyzeSingleProject(dir, Map.of("demo/Client.java", code), Map.of(), false, "silent-exception");
 
         assertThat(report.findings())
                 .extracting(Finding.Item::key)

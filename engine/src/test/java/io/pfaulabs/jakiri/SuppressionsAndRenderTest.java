@@ -1,6 +1,6 @@
 package io.pfaulabs.jakiri;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Rules;
@@ -41,7 +41,8 @@ final class SuppressionsAndRenderTest {
                 """);
 
         var model = TestModels.singleUnitModel(dir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
+        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
+                .report();
 
         assertThat(report.suppressed()).isEqualTo(2);
         assertThat(report.findings())
@@ -106,8 +107,8 @@ final class SuppressionsAndRenderTest {
 
         var model = TestModels.singleUnitModel(dir);
         var report = Analyzer.analyze(
-                model, Configuration.EMPTY, new TreeSet<>(Set.of("unwired-code")), null, Map.of(), Set.of()
-        ).report();
+                        model, Configuration.EMPTY, new TreeSet<>(Set.of("unwired-code")), null, Map.of(), Set.of())
+                .report();
 
         assertThat(report.findings()).isEmpty();
         assertThat(report.suppressed()).isGreaterThanOrEqualTo(1);

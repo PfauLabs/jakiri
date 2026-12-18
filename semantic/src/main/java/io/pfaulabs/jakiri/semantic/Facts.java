@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -17,14 +18,18 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 public final class Facts {
 
-    private static Set<String> sortedSet(Set<String> items) {
+    private static <T> List<T> immutableList(@Nullable List<T> items) {
+        return items == null || items.isEmpty() ? List.of() : List.copyOf(items);
+    }
+
+    private static Set<String> sortedSet(@Nullable Set<String> items) {
         if (items == null || items.isEmpty()) {
             return Set.of();
         }
         return Collections.unmodifiableSet(new TreeSet<>(items));
     }
 
-    private static Map<String, Set<String>> sortedSetMap(Map<String, Set<String>> map) {
+    private static Map<String, Set<String>> sortedSetMap(@Nullable Map<String, Set<String>> map) {
         if (map == null || map.isEmpty()) {
             return Map.of();
         }
@@ -41,8 +46,7 @@ public final class Facts {
             List<String> mainClasses,
             List<String> manifestClasses,
             ExternalRefs externalRefs,
-            List<String> notes
-    ) {
+            List<String> notes) {
         public ProgramFacts {
             units = List.copyOf(units);
             usedByExcluded = sortedSet(usedByExcluded);
@@ -52,15 +56,8 @@ public final class Facts {
         }
     }
 
-    public record Pos(
-            String file,
-            int startOffset,
-            int endOffset,
-            int line,
-            int column,
-            int endLine,
-            int endColumn
-    ) implements Comparable<Pos> {
+    public record Pos(String file, int startOffset, int endOffset, int line, int column, int endLine, int endColumn)
+            implements Comparable<Pos> {
         public String location() {
             return file + ":" + line + ":" + column;
         }
@@ -83,6 +80,7 @@ public final class Facts {
         }
     }
 
+    @Builder
     public record UnitFacts(
             String unitId,
             String projectPath,
@@ -107,25 +105,24 @@ public final class Facts {
             List<PackageDepFact> packageDeps,
             List<ThrowFact> throwSites,
             List<MessageMatchFact> messageMatches,
-            List<ClassStructureFact> classStructures
-    ) {
+            List<ClassStructureFact> classStructures) {
         public UnitFacts {
-            dependencies = dependencies == null ? List.of() : List.copyOf(dependencies);
-            externalArtifacts = externalArtifacts == null ? List.of() : List.copyOf(externalArtifacts);
-            classpathJarNames = classpathJarNames == null ? List.of() : List.copyOf(classpathJarNames);
+            dependencies = immutableList(dependencies);
+            externalArtifacts = immutableList(externalArtifacts);
+            classpathJarNames = immutableList(classpathJarNames);
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
             jpmsServiceProviders = sortedSet(jpmsServiceProviders);
-            files = List.copyOf(files);
-            declarations = List.copyOf(declarations);
-            references = List.copyOf(references);
-            calls = List.copyOf(calls);
-            catches = List.copyOf(catches);
-            blockingCalls = List.copyOf(blockingCalls);
-            timeCalls = List.copyOf(timeCalls);
-            packageDeps = List.copyOf(packageDeps);
-            throwSites = List.copyOf(throwSites);
-            messageMatches = List.copyOf(messageMatches);
-            classStructures = List.copyOf(classStructures);
+            files = immutableList(files);
+            declarations = immutableList(declarations);
+            references = immutableList(references);
+            calls = immutableList(calls);
+            catches = immutableList(catches);
+            blockingCalls = immutableList(blockingCalls);
+            timeCalls = immutableList(timeCalls);
+            packageDeps = immutableList(packageDeps);
+            throwSites = immutableList(throwSites);
+            messageMatches = immutableList(messageMatches);
+            classStructures = immutableList(classStructures);
         }
     }
 
@@ -136,8 +133,7 @@ public final class Facts {
             boolean isGenerated,
             boolean isTestFile,
             List<DirectiveFact> directives,
-            List<SuppressAnnotationFact> suppressAnnotations
-    ) {
+            List<SuppressAnnotationFact> suppressAnnotations) {
         public FileFact {
             directives = List.copyOf(directives);
             suppressAnnotations = List.copyOf(suppressAnnotations);
@@ -156,8 +152,7 @@ public final class Facts {
             int coversEndLine,
             List<String> rules,
             boolean malformed,
-            @Nullable String malformedNote
-    ) {
+            @Nullable String malformedNote) {
         public DirectiveFact {
             rules = List.copyOf(rules);
         }
@@ -167,8 +162,7 @@ public final class Facts {
             Pos pos,
             Pos coversPos,
             List<String> values,
-            @Nullable String adjacentReason
-    ) {
+            @Nullable String adjacentReason) {
         public SuppressAnnotationFact {
             values = List.copyOf(values);
         }
@@ -198,8 +192,7 @@ public final class Facts {
             String fqName,
             String simpleName,
             List<String> metaAnnotationFqNames,
-            Map<String, List<String>> attrStrings
-    ) {
+            Map<String, List<String>> attrStrings) {
         public AnnotationFact {
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
             if (attrStrings == null || attrStrings.isEmpty()) {
@@ -231,8 +224,7 @@ public final class Facts {
             boolean isNullableAnnotated,
             @Nullable Pos nullableAnnotationPos,
             boolean isOptional,
-            boolean isPrimitive
-    ) {}
+            boolean isPrimitive) {}
 
     public record ParamFact(
             String name,
@@ -240,8 +232,7 @@ public final class Facts {
             TypeFact type,
             Pos pos,
             List<String> annotationFqNames,
-            List<String> metaAnnotationFqNames
-    ) {
+            List<String> metaAnnotationFqNames) {
         public ParamFact {
             annotationFqNames = List.copyOf(annotationFqNames);
             metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
@@ -256,12 +247,7 @@ public final class Facts {
         UNKNOWN
     }
 
-    public record CloneFact(
-            String hash,
-            int nodeCount,
-            int statementCount,
-            Map<String, String> externalTypeOrigins
-    ) {
+    public record CloneFact(String hash, int nodeCount, int statementCount, Map<String, String> externalTypeOrigins) {
         public CloneFact {
             if (externalTypeOrigins == null || externalTypeOrigins.isEmpty()) {
                 externalTypeOrigins = Map.of();
@@ -271,6 +257,7 @@ public final class Facts {
         }
     }
 
+    @Builder
     public record BodyFact(
             boolean hasBody,
             boolean isPassThrough,
@@ -283,9 +270,13 @@ public final class Facts {
             boolean hasClockParam,
             boolean isTestMethod,
             boolean isMainMethod,
-            @Nullable CloneFact cloneFact
-    ) {}
+            @Nullable CloneFact cloneFact) {
+        public BodyFact {
+            returnNullability = returnNullability == null ? ReturnNullability.UNKNOWN : returnNullability;
+        }
+    }
 
+    @Builder
     public record DeclFact(
             String key,
             DeclKind kind,
@@ -311,13 +302,12 @@ public final class Facts {
             List<ParamFact> params,
             @Nullable TypeFact fieldType,
             boolean initializerPure,
-            @Nullable BodyFact body
-    ) {
+            @Nullable BodyFact body) {
         public DeclFact {
-            annotations = List.copyOf(annotations);
-            supertypes = List.copyOf(supertypes);
-            overriddenKeys = List.copyOf(overriddenKeys);
-            params = List.copyOf(params);
+            annotations = immutableList(annotations);
+            supertypes = immutableList(supertypes);
+            overriddenKeys = immutableList(overriddenKeys);
+            params = immutableList(params);
         }
 
         public boolean isSerialVersionUid() {
@@ -350,8 +340,7 @@ public final class Facts {
             RefKind kind,
             Pos pos,
             @Nullable Pos statementPos,
-            boolean writePure
-    ) {}
+            boolean writePure) {}
 
     public enum ArgNullability {
         NON_NULL,
@@ -362,13 +351,13 @@ public final class Facts {
     public record CallFact(
             String targetKey,
             List<ArgNullability> argNullabilities,
-            @Nullable String mockedTypeFqName
-    ) {
+            @Nullable String mockedTypeFqName) {
         public CallFact {
             argNullabilities = List.copyOf(argNullabilities);
         }
     }
 
+    @Builder
     public record CatchFact(
             @Nullable String fromDeclKey,
             Pos pos,
@@ -391,10 +380,9 @@ public final class Facts {
             boolean inParseProbeHelper,
             boolean hasErrorHandlerCall,
             boolean erasedUsesMessage,
-            boolean inCleanupOrBoundary
-    ) {
+            boolean inCleanupOrBoundary) {
         public CatchFact {
-            caughtTypes = List.copyOf(caughtTypes);
+            caughtTypes = immutableList(caughtTypes);
             varName = (varName == null || varName.isEmpty()) ? "_" : varName;
         }
 
@@ -423,33 +411,18 @@ public final class Facts {
             String calleeFqName,
             AsyncContext asyncContext,
             boolean onBlockingScheduler,
-            boolean onVirtualThread
-    ) {}
+            boolean onVirtualThread) {}
 
     public enum TimeCallKind {
         SLEEP,
         WALL_CLOCK
     }
 
-    public record TimeCallFact(
-            @Nullable String fromDeclKey,
-            Pos pos,
-            String calleeFqName,
-            TimeCallKind kind
-    ) {}
+    public record TimeCallFact(@Nullable String fromDeclKey, Pos pos, String calleeFqName, TimeCallKind kind) {}
 
-    public record PackageDepFact(
-            String fromPackage,
-            String toPackage,
-            String file,
-            int line
-    ) {}
+    public record PackageDepFact(String fromPackage, String toPackage, String file, int line) {}
 
-    public record ThrowFact(
-            @Nullable String fromDeclKey,
-            Pos pos,
-            List<String> literalParts
-    ) {
+    public record ThrowFact(@Nullable String fromDeclKey, Pos pos, List<String> literalParts) {
         public ThrowFact {
             literalParts = List.copyOf(literalParts);
         }
@@ -462,8 +435,7 @@ public final class Facts {
             String needle,
             boolean caseInsensitive,
             List<String> tryCalleeKeys,
-            List<ThrowFact> tryDirectThrows
-    ) {
+            List<ThrowFact> tryDirectThrows) {
         public MessageMatchFact {
             tryCalleeKeys = List.copyOf(tryCalleeKeys);
             tryDirectThrows = List.copyOf(tryDirectThrows);
@@ -526,8 +498,7 @@ public final class Facts {
             boolean isVolatile,
             boolean isTransient,
             boolean hasInitializer,
-            Set<String> lombokAnnotations
-    ) {
+            Set<String> lombokAnnotations) {
         public FieldStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
         }
@@ -537,13 +508,9 @@ public final class Facts {
         }
     }
 
-    public record LoggerFieldFact(
-            String fieldName,
-            String fieldKey,
-            LoggerKind kind,
-            Pos pos
-    ) {}
+    public record LoggerFieldFact(String fieldName, String fieldKey, LoggerKind kind, Pos pos) {}
 
+    @Builder
     public record CtorStructureFact(
             String key,
             Visibility visibility,
@@ -559,8 +526,7 @@ public final class Facts {
             boolean assignsAllRequiredFieldsInOrder,
             boolean assignsAllLombokFieldsInOrder,
             boolean recordCompatibleCanonical,
-            boolean recordCompatibleDelegating
-    ) {
+            boolean recordCompatibleDelegating) {
         public boolean isUnannotated() {
             return !hasAnnotations && !hasAnnotatedParams;
         }
@@ -575,26 +541,24 @@ public final class Facts {
             boolean hasAnnotations,
             boolean isSynchronized,
             boolean typeMatchesField,
-            Pos pos
-    ) {
+            Pos pos) {
         public boolean isGetter() {
             return style.isGetter();
         }
 
         public boolean isEligibleForLombok() {
-            return !isOverride && !hasAnnotations && !isSynchronized
-                    && typeMatchesField && visibility != Visibility.PRIVATE;
+            return !isOverride
+                    && !hasAnnotations
+                    && !isSynchronized
+                    && typeMatchesField
+                    && visibility != Visibility.PRIVATE;
         }
     }
 
     public record BuilderCandidateFact(
-            String builderClassKey,
-            String builderSimpleName,
-            Pos pos,
-            int matchingFieldCount,
-            int setterMethodCount
-    ) {}
+            String builderClassKey, String builderSimpleName, Pos pos, int matchingFieldCount, int setterMethodCount) {}
 
+    @Builder
     public record ClassStructureFact(
             String classKey,
             boolean extendsObject,
@@ -617,15 +581,14 @@ public final class Facts {
             boolean hasBoilerplateHashCode,
             boolean hasBoilerplateToString,
             @Nullable Pos toStringPos,
-            List<BuilderCandidateFact> builderCandidates
-    ) {
+            List<BuilderCandidateFact> builderCandidates) {
         public ClassStructureFact {
             lombokAnnotations = sortedSet(lombokAnnotations);
-            instanceFields = List.copyOf(instanceFields);
-            loggerFields = List.copyOf(loggerFields);
-            constructors = List.copyOf(constructors);
-            accessors = List.copyOf(accessors);
-            builderCandidates = List.copyOf(builderCandidates);
+            instanceFields = immutableList(instanceFields);
+            loggerFields = immutableList(loggerFields);
+            constructors = immutableList(constructors);
+            accessors = immutableList(accessors);
+            builderCandidates = immutableList(builderCandidates);
         }
 
         public boolean hasLombok(String annotation) {
@@ -640,8 +603,7 @@ public final class Facts {
         }
 
         public boolean hasSpecialJvmSemantics() {
-            return hasSynchronizedMembers || hasCustomSerialization
-                    || hasInstanceInitializerBlock || hasNativeMethods;
+            return hasSynchronizedMembers || hasCustomSerialization || hasInstanceInitializerBlock || hasNativeMethods;
         }
 
         public boolean hasAnyBoilerplateObjectMethod() {
@@ -649,6 +611,7 @@ public final class Facts {
         }
     }
 
+    @Builder
     public record ExternalRefs(
             Set<String> resourceFqNames,
             Set<String> stringLiteralFqNames,
@@ -660,8 +623,7 @@ public final class Facts {
             Set<String> bytecodeFields,
             Map<String, Set<String>> bytecodeImplementorsBySuperFq,
             boolean scannedOtherBytecode,
-            Map<String, Set<String>> graphqlTypeFields
-    ) {
+            Map<String, Set<String>> graphqlTypeFields) {
         public ExternalRefs {
             resourceFqNames = sortedSet(resourceFqNames);
             stringLiteralFqNames = sortedSet(stringLiteralFqNames);

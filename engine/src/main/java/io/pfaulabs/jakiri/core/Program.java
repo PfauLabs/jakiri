@@ -2,7 +2,18 @@ package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.deslop.jvm.model.FqMatcher;
 import io.pfaulabs.deslop.jvm.model.LibraryModels;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
+import io.pfaulabs.jakiri.semantic.Facts.CallFact;
+import io.pfaulabs.jakiri.semantic.Facts.ClassStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.FileFact;
+import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
+import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
+import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,8 +79,7 @@ public final class Program {
             Map<String, FileEntry> filesByPath,
             Map<String, DeclEntry> declsByKey,
             List<DeclEntry> prodDecls,
-            IndexAccumulator acc
-    ) {
+            IndexAccumulator acc) {
         this.facts = facts;
         this.models = models;
         this.filesByPath = filesByPath;
@@ -112,7 +122,9 @@ public final class Program {
             acc.indexUnit(u);
         }
         for (var e : facts.externalRefs().bytecodeImplementorsBySuperFq().entrySet()) {
-            acc.implementorsBySuperFq.computeIfAbsent(e.getKey(), k -> new TreeSet<>()).addAll(e.getValue());
+            acc.implementorsBySuperFq
+                    .computeIfAbsent(e.getKey(), k -> new TreeSet<>())
+                    .addAll(e.getValue());
         }
 
         var filesByPath = sortToLinkedMap(acc.tempFiles);
@@ -134,7 +146,8 @@ public final class Program {
                     }
                 }
             } else if (d.kind() == DeclKind.FIELD
-                    && d.fieldType() != null && !d.fieldType().fqName().isEmpty()
+                    && d.fieldType() != null
+                    && !d.fieldType().fqName().isEmpty()
                     && hasMatchingAnnotation(d, mockAnnos)) {
                 mockedTypeFqNames.add(d.fieldType().fqName());
             }
@@ -216,16 +229,12 @@ public final class Program {
 
     public boolean hasReflectiveSerializer(UnitFacts unit) {
         return reflectiveUnitCache.computeIfAbsent(
-                unit.unitId(),
-                k -> models.hasReflectiveSerializer(unit.externalArtifacts(), unit.classpathJarNames())
-        );
+                unit.unitId(), k -> models.hasReflectiveSerializer(unit.externalArtifacts(), unit.classpathJarNames()));
     }
 
     boolean hasDaggerOrGuice(UnitFacts unit) {
         return diUnitCache.computeIfAbsent(
-                unit.unitId(),
-                k -> models.hasDiContainer(unit.externalArtifacts(), unit.classpathJarNames())
-        );
+                unit.unitId(), k -> models.hasDiContainer(unit.externalArtifacts(), unit.classpathJarNames()));
     }
 
     public boolean hasMatchingAnnotation(DeclFact d, Set<String> targets) {
@@ -430,7 +439,9 @@ public final class Program {
             }
             for (var c : u.calls()) {
                 if (c.targetKey() != null) {
-                    callsByTarget.computeIfAbsent(c.targetKey(), k -> new ArrayList<>()).add(c);
+                    callsByTarget
+                            .computeIfAbsent(c.targetKey(), k -> new ArrayList<>())
+                            .add(c);
                 }
                 if (c.mockedTypeFqName() != null && !c.mockedTypeFqName().isEmpty()) {
                     mockedTypeFqNames.add(c.mockedTypeFqName());
@@ -447,14 +458,18 @@ public final class Program {
                 return;
             }
             if (d.ownerKey() != null) {
-                declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
+                declsByOwner
+                        .computeIfAbsent(d.ownerKey(), k -> new ArrayList<>())
+                        .add(entry);
                 if (d.kind() == DeclKind.METHOD && d.isNative()) {
                     nativeMethodOwnerKeys.add(d.ownerKey());
                 }
             }
             if (isTypeDecl(d.kind())) {
                 for (var sup : d.supertypes()) {
-                    implementorsBySuperFq.computeIfAbsent(sup, k -> new TreeSet<>()).add(d.fqName());
+                    implementorsBySuperFq
+                            .computeIfAbsent(sup, k -> new TreeSet<>())
+                            .add(d.fqName());
                 }
             }
             for (var ov : d.overriddenKeys()) {
@@ -464,23 +479,33 @@ public final class Program {
 
         private void indexRef(RefFact r) {
             if (r.targetKey() != null) {
-                refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
+                refsByTarget
+                        .computeIfAbsent(r.targetKey(), k -> new ArrayList<>())
+                        .add(r);
                 if (r.kind() == RefKind.ANONYMOUS_IMPL) {
                     var anonKey = "<anonymous>@" + r.pos().location();
-                    implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
+                    implementorsBySuperFq
+                            .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
+                            .add(anonKey);
                 }
                 if (r.kind() == RefKind.OVERRIDE) {
                     var anonKey = "<anonymous>@" + r.pos().location();
-                    overridesBySuperKey.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
+                    overridesBySuperKey
+                            .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
+                            .add(anonKey);
                 }
                 if ((r.kind() == RefKind.NEW
-                        || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
-                        && r.targetOwnerFqName() != null && !r.targetOwnerFqName().isEmpty()) {
+                                || (r.kind() == RefKind.METHOD_REF
+                                        && r.targetKey().contains("#<init>(")))
+                        && r.targetOwnerFqName() != null
+                        && !r.targetOwnerFqName().isEmpty()) {
                     instantiatedTypeFqNames.add(r.targetOwnerFqName());
                 }
             }
             if (r.fromDeclKey() != null) {
-                refsBySourceDecl.computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>()).add(r);
+                refsBySourceDecl
+                        .computeIfAbsent(r.fromDeclKey(), k -> new ArrayList<>())
+                        .add(r);
             }
         }
     }
@@ -496,9 +521,7 @@ public final class Program {
     }
 
     private static List<DeclEntry> collectProductionDecls(
-            Map<String, DeclEntry> declsByKey,
-            Map<String, FileEntry> filesByPath
-    ) {
+            Map<String, DeclEntry> declsByKey, Map<String, FileEntry> filesByPath) {
         var prod = new ArrayList<DeclEntry>(declsByKey.size());
         for (var entry : declsByKey.values()) {
             if (!entry.unit().isTest()

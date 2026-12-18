@@ -1,6 +1,6 @@
 package io.pfaulabs.jakiri.cli;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.Version;
 import java.io.IOException;
@@ -12,47 +12,43 @@ import org.junit.jupiter.api.io.TempDir;
 final class MainTest {
     @Test
     void helpAndVersionExitClean() {
-        var help = Main.execute(new String[]{"--help"}, null);
+        var help = Main.execute(new String[] {"--help"}, null);
         assertThat(help.exitCode()).isZero();
         assertThat(help.stdout()).contains("jakiri", "Usage:", "unwired-code", "Exit codes:");
 
-        var version = Main.execute(new String[]{"--version"}, null);
+        var version = Main.execute(new String[] {"--version"}, null);
         assertThat(version.exitCode()).isZero();
         assertThat(version.stdout().trim()).isEqualTo("jakiri " + Version.CURRENT);
 
-        var empty = Main.execute(new String[]{}, null);
+        var empty = Main.execute(new String[] {}, null);
         assertThat(empty.exitCode()).isZero();
         assertThat(empty.stdout()).contains("Usage:");
     }
 
     @Test
     void rejectsInvalidFlagCombinationsAndUnknownFlags() {
-        var badFlag = Main.execute(new String[]{"check", "--bogus"}, null);
+        var badFlag = Main.execute(new String[] {"check", "--bogus"}, null);
         assertThat(badFlag.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(badFlag.stderr()).contains("unknown option");
 
-        var bothBaselines = Main.execute(
-                new String[]{"check", "--baseline", "a.json", "--write-baseline", "b.json"},
-                null
-        );
+        var bothBaselines =
+                Main.execute(new String[] {"check", "--baseline", "a.json", "--write-baseline", "b.json"}, null);
         assertThat(bothBaselines.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(bothBaselines.stderr()).contains("cannot combine");
 
-        var dryOnCheck = Main.execute(new String[]{"check", "--dry-run"}, null);
+        var dryOnCheck = Main.execute(new String[] {"check", "--dry-run"}, null);
         assertThat(dryOnCheck.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(dryOnCheck.stderr()).contains("only valid with `jakiri fix`");
 
-        var writeBaselineOnFix = Main.execute(
-                new String[]{"fix", "--write-baseline", "b.json"}, null
-        );
+        var writeBaselineOnFix = Main.execute(new String[] {"fix", "--write-baseline", "b.json"}, null);
         assertThat(writeBaselineOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(writeBaselineOnFix.stderr()).contains("not valid with `jakiri fix`");
 
-        var badFormatOnFix = Main.execute(new String[]{"fix", "--format=bogus"}, null);
+        var badFormatOnFix = Main.execute(new String[] {"fix", "--format=bogus"}, null);
         assertThat(badFormatOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(badFormatOnFix.stderr()).contains("unknown format");
 
-        var jsonFormatOnFix = Main.execute(new String[]{"fix", "--format=json"}, null);
+        var jsonFormatOnFix = Main.execute(new String[] {"fix", "--format=json"}, null);
         assertThat(jsonFormatOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(jsonFormatOnFix.stderr()).contains("not supported with `jakiri fix`");
     }
@@ -63,13 +59,13 @@ final class MainTest {
         Files.createDirectories(mavenDir);
         Files.writeString(mavenDir.resolve("pom.xml"), "<project/>");
 
-        var mavenOutcome = Main.execute(new String[]{"check", mavenDir.toString()}, null);
+        var mavenOutcome = Main.execute(new String[] {"check", mavenDir.toString()}, null);
         assertThat(mavenOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(mavenOutcome.stderr()).contains("Maven (pom.xml) builds are not supported");
 
         var emptyDir = dir.resolve("empty");
         Files.createDirectories(emptyDir);
-        var emptyOutcome = Main.execute(new String[]{"check", emptyDir.toString()}, null);
+        var emptyOutcome = Main.execute(new String[] {"check", emptyDir.toString()}, null);
         assertThat(emptyOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(emptyOutcome.stderr()).contains("no Gradle build found");
     }
@@ -92,50 +88,46 @@ final class MainTest {
 
         // Check reports exit 1 with JSON output
         var check = Main.execute(
-                new String[]{"check", dir.toString(), "--only", "unwired-code", "--format", "json"},
-                modelDir.toString()
-        );
+                new String[] {"check", dir.toString(), "--only", "unwired-code", "--format", "json"},
+                modelDir.toString());
         assertThat(check.exitCode()).isEqualTo(Main.EXIT_FINDINGS);
         assertThat(check.stdout()).contains("\"unwired-code\"", "\"count\": 1");
 
         // --write-baseline records finding and exits 0; subsequent --baseline exits 0
         var baseline = dir.resolve("baseline.json");
         var write = Main.execute(
-                new String[]{"check", dir.toString(), "--only", "unwired-code", "--write-baseline", baseline.toString()},
-                modelDir.toString()
-        );
+                new String[] {"check", dir.toString(), "--only", "unwired-code", "--write-baseline", baseline.toString()
+                },
+                modelDir.toString());
         assertThat(write.exitCode()).isEqualTo(Main.EXIT_CLEAN);
         assertThat(write.stderr()).contains("recorded 1 finding(s)");
 
         var withBaseline = Main.execute(
-                new String[]{"check", dir.toString(), "--only", "unwired-code", "--baseline", baseline.toString()},
-                modelDir.toString()
-        );
+                new String[] {"check", dir.toString(), "--only", "unwired-code", "--baseline", baseline.toString()},
+                modelDir.toString());
         assertThat(withBaseline.exitCode()).isEqualTo(Main.EXIT_CLEAN);
         assertThat(withBaseline.stdout()).contains("jakiri: no findings (1 baselined)");
 
         // --timings writes per-phase timings to stderr without polluting JSON stdout
         var checkTimings = Main.execute(
-                new String[]{"check", dir.toString(), "--only", "unwired-code", "--format", "json", "--timings"},
-                modelDir.toString()
-        );
+                new String[] {"check", dir.toString(), "--only", "unwired-code", "--format", "json", "--timings"},
+                modelDir.toString());
         assertThat(checkTimings.exitCode()).isEqualTo(Main.EXIT_FINDINGS);
         assertThat(checkTimings.stdout()).startsWith("{");
-        assertThat(checkTimings.stderr()).contains("jakiri timings:", "model=", "extract=", "analyze=", "render=", "total=");
+        assertThat(checkTimings.stderr())
+                .contains("jakiri timings:", "model=", "extract=", "analyze=", "render=", "total=");
 
         var fixTimings = Main.execute(
-                new String[]{"fix", dir.toString(), "--only", "unwired-code", "--dry-run", "--allow-dirty", "--timings"},
-                modelDir.toString()
-        );
+                new String[] {"fix", dir.toString(), "--only", "unwired-code", "--dry-run", "--allow-dirty", "--timings"
+                },
+                modelDir.toString());
         assertThat(fixTimings.exitCode()).isEqualTo(Main.EXIT_CLEAN);
         assertThat(fixTimings.stderr()).contains("jakiri timings:", "verify=", "compiles=", "reextract=");
 
         // Compiler error aborts with exit 2 (no partial results)
         Files.writeString(srcDir.resolve("Main.java"), "package demo; public class Main { int x = \"bad\"; }\n");
-        var broken = Main.execute(
-                new String[]{"check", dir.toString(), "--only", "unwired-code"},
-                modelDir.toString()
-        );
+        var broken =
+                Main.execute(new String[] {"check", dir.toString(), "--only", "unwired-code"}, modelDir.toString());
         assertThat(broken.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(broken.stderr()).contains("javac failed", "fix compiler errors");
     }

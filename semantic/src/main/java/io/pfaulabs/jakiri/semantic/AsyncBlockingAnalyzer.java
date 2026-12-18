@@ -1,6 +1,12 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
 import io.pfaulabs.deslop.jvm.model.FqMatcher;
@@ -29,12 +35,8 @@ import org.jspecify.annotations.Nullable;
  * by {@link SemanticModels}.
  */
 final class AsyncBlockingAnalyzer {
-    private static final Set<String> DOWNSTREAM_SCHEDULER_METHODS = Set.of(
-            "publishOn", "observeOn", "emitOn"
-    );
-    private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of(
-            "submit", "execute", "invokeAll", "invokeAny"
-    );
+    private static final Set<String> DOWNSTREAM_SCHEDULER_METHODS = Set.of("publishOn", "observeOn", "emitOn");
+    private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of("submit", "execute", "invokeAll", "invokeAny");
 
     private final Trees trees;
     private final SymbolKeys symbols;
@@ -58,9 +60,8 @@ final class AsyncBlockingAnalyzer {
         this.asyncHandlerMatcher = FqMatcher.compile(m.asyncHandlerSupertypes());
         this.blockingOffloadMethods = m.blockingOffloadMethods();
         this.blockingSchedulerMethods = m.blockingSchedulerMethods();
-        this.blockingSchedulerTokens = m.blockingSchedulerTokens().stream()
-                .map(SchedulerToken::parse)
-                .toList();
+        this.blockingSchedulerTokens =
+                m.blockingSchedulerTokens().stream().map(SchedulerToken::parse).toList();
     }
 
     AsyncWalkState newWalkState() {
@@ -96,8 +97,7 @@ final class AsyncBlockingAnalyzer {
     record CallMatcher(
             Map<String, MethodRule> byOwner,
             Map<String, List<String>> subtypeOwnersByExactMethod,
-            List<SubtypeRule> wildcardSubtypeRules
-    ) {
+            List<SubtypeRule> wildcardSubtypeRules) {
         static CallMatcher compile(Iterable<String> specs) {
             var exactByOwner = new HashMap<String, Set<String>>();
             var prefixByOwner = new HashMap<String, Set<String>>();
@@ -115,7 +115,8 @@ final class AsyncBlockingAnalyzer {
                 if (method.equals("*")) {
                     allByOwner.add(owner);
                 } else if (method.endsWith("*")) {
-                    prefixByOwner.computeIfAbsent(owner, k -> new TreeSet<>())
+                    prefixByOwner
+                            .computeIfAbsent(owner, k -> new TreeSet<>())
                             .add(method.substring(0, method.length() - 1));
                 } else {
                     exactByOwner.computeIfAbsent(owner, k -> new TreeSet<>()).add(method);
@@ -132,7 +133,9 @@ final class AsyncBlockingAnalyzer {
                 var rule = new MethodRule(Set.copyOf(exactSet), prefixes, all);
                 byOwner.put(owner, rule);
                 for (var method : exactSet) {
-                    exactSubtypes.computeIfAbsent(method, k -> new ArrayList<>()).add(owner);
+                    exactSubtypes
+                            .computeIfAbsent(method, k -> new ArrayList<>())
+                            .add(owner);
                 }
                 if (all || !prefixes.isEmpty()) {
                     wildcardSubtypeRules.add(new SubtypeRule(owner, rule));
@@ -155,7 +158,8 @@ final class AsyncBlockingAnalyzer {
                 return true;
             }
             if ((subtypeOwnersByExactMethod.isEmpty() && wildcardSubtypeRules.isEmpty())
-                    || ee == null || !(ee.getEnclosingElement() instanceof TypeElement te)) {
+                    || ee == null
+                    || !(ee.getEnclosingElement() instanceof TypeElement te)) {
                 return false;
             }
             var tm = te.asType();
@@ -177,11 +181,7 @@ final class AsyncBlockingAnalyzer {
     }
 
     record InvocationFrame(
-            boolean pushedAsync,
-            boolean entersBlocking,
-            boolean entersVirtual,
-            boolean downstreamBlockingArgs
-    ) {
+            boolean pushedAsync, boolean entersBlocking, boolean entersVirtual, boolean downstreamBlockingArgs) {
         static final InvocationFrame NONE = new InvocationFrame(false, false, false, false);
     }
 
@@ -219,7 +219,8 @@ final class AsyncBlockingAnalyzer {
             }
         }
 
-        InvocationFrame enterInvocation(String ownerFq, String methodName, MethodInvocationTree node, TreePath callPath) {
+        InvocationFrame enterInvocation(
+                String ownerFq, String methodName, MethodInvocationTree node, TreePath callPath) {
             var lambdaAsync = detectInvocationAsyncContext(ownerFq, methodName, node);
             var entersBlocking = isUpstreamBlockingSchedulerSwitch(methodName, node);
             var downstreamBlockingArgs = !entersBlocking
@@ -254,8 +255,7 @@ final class AsyncBlockingAnalyzer {
                 String methodName,
                 ExecutableElement ee,
                 TreePath callPath,
-                Pos pos
-        ) {
+                Pos pos) {
             var activeAsync = asyncStack.peek();
             if (activeAsync == null
                     || !isBlockingCall(ownerFq, methodName, ee)
@@ -263,9 +263,12 @@ final class AsyncBlockingAnalyzer {
                 return null;
             }
             return new BlockingCallFact(
-                    fromDeclKey, pos, ownerFq + "." + methodName,
-                    activeAsync, blockingSchedulerDepth > 0, virtualThreadDepth > 0
-            );
+                    fromDeclKey,
+                    pos,
+                    ownerFq + "." + methodName,
+                    activeAsync,
+                    blockingSchedulerDepth > 0,
+                    virtualThreadDepth > 0);
         }
 
         private boolean isVirtualThreadExecutorCall(String methodName, MethodInvocationTree node, TreePath callPath) {
@@ -285,7 +288,8 @@ final class AsyncBlockingAnalyzer {
             var unwrapped = AstTrees.unwrapParensPath(exprPath);
             return unwrapped.getLeaf() instanceof MethodInvocationTree
                     && trees.getElement(unwrapped) instanceof ExecutableElement ee
-                    && isVirtualThreadExecutorFactory(SymbolKeys.enclosingTypeFq(ee), ee.getSimpleName().toString());
+                    && isVirtualThreadExecutorFactory(
+                            SymbolKeys.enclosingTypeFq(ee), ee.getSimpleName().toString());
         }
 
         private boolean isCompletedAllOfJoin(String ownerFq, String methodName, TreePath callPath) {
@@ -293,7 +297,8 @@ final class AsyncBlockingAnalyzer {
                     || (!methodName.equals("join") && !methodName.equals("get"))) {
                 return false;
             }
-            // Classic Java idiom: CompletableFuture.allOf(...).thenApply(v -> list.stream().map(CompletableFuture::join)...)
+            // Classic Java idiom: CompletableFuture.allOf(...).thenApply(v ->
+            // list.stream().map(CompletableFuture::join)...)
             var mt = AstTrees.enclosingMethod(callPath);
             if (mt == null || mt.getBody() == null) {
                 return false;
@@ -331,13 +336,18 @@ final class AsyncBlockingAnalyzer {
         return detectReactiveType(symbols.erasedTypeName(ee.getReturnType()));
     }
 
-    private @Nullable AsyncContext detectInvocationAsyncContext(String ownerFq, String methodName, MethodInvocationTree node) {
+    private @Nullable AsyncContext detectInvocationAsyncContext(
+            String ownerFq, String methodName, MethodInvocationTree node) {
         var reactive = detectReactiveType(ownerFq);
         if (reactive != null) return reactive;
-        if (ownerFq.equals("java.util.concurrent.CompletableFuture") && node.getArguments().size() == 1) {
-            if (methodName.equals("supplyAsync") || methodName.equals("runAsync")
-                    || methodName.startsWith("thenApply") || methodName.startsWith("thenAccept")
-                    || methodName.startsWith("thenCompose") || methodName.startsWith("thenRun")) {
+        if (ownerFq.equals("java.util.concurrent.CompletableFuture")
+                && node.getArguments().size() == 1) {
+            if (methodName.equals("supplyAsync")
+                    || methodName.equals("runAsync")
+                    || methodName.startsWith("thenApply")
+                    || methodName.startsWith("thenAccept")
+                    || methodName.startsWith("thenCompose")
+                    || methodName.startsWith("thenRun")) {
                 return AsyncContext.COMPLETABLE_FUTURE;
             }
         }
@@ -405,8 +415,7 @@ final class AsyncBlockingAnalyzer {
     }
 
     private static boolean isVirtualThreadExecutorFactory(String ownerFq, String methodName) {
-        return ownerFq.equals("java.util.concurrent.Executors")
-                && methodName.equals("newVirtualThreadPerTaskExecutor");
+        return ownerFq.equals("java.util.concurrent.Executors") && methodName.equals("newVirtualThreadPerTaskExecutor");
     }
 
     private static boolean containsCompletableFutureAllOf(BlockTree body) {
@@ -423,7 +432,8 @@ final class AsyncBlockingAnalyzer {
         }.matches(body);
     }
 
-    private static @Nullable MethodInvocationTree findReceiverCall(MethodInvocationTree node, Predicate<String> nameMatcher) {
+    private static @Nullable MethodInvocationTree findReceiverCall(
+            MethodInvocationTree node, Predicate<String> nameMatcher) {
         if (!(node.getMethodSelect() instanceof MemberSelectTree ms)) {
             return null;
         }

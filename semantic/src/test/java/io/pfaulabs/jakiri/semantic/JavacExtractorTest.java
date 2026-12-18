@@ -1,10 +1,15 @@
 package io.pfaulabs.jakiri.semantic;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.AsyncContext;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
+import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -27,20 +32,38 @@ import org.junit.jupiter.api.io.TempDir;
 final class JavacExtractorTest {
     private static final SemanticModels SLEEP_MODELS = new SemanticModels(
             Set.of("java.lang.Thread#sleep"),
-            Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of()
-    );
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of(),
+            Set.of());
+
     private static UnitModel unit(
-            String projectPath,
-            Path javaDir,
-            List<Path> resourceDirs,
-            List<Path> otherSourceDirs,
-            List<String> deps
-    ) {
+            String projectPath, Path javaDir, List<Path> resourceDirs, List<Path> otherSourceDirs, List<String> deps) {
         return new UnitModel(
-                projectPath + "/main", projectPath, "main",
-                false, false, List.of(javaDir), List.of(), otherSourceDirs, List.of(), resourceDirs,
-                List.of(), List.of(), deps, List.of(), 21, "21", "21", "UTF-8", List.of()
-        );
+                projectPath + "/main",
+                projectPath,
+                "main",
+                false,
+                false,
+                List.of(javaDir),
+                List.of(),
+                otherSourceDirs,
+                List.of(),
+                resourceDirs,
+                List.of(),
+                List.of(),
+                deps,
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
     }
 
     private static BuildModel singleUnitModel(Path root, Path javaDir) {
@@ -49,16 +72,14 @@ final class JavacExtractorTest {
 
     private static BuildModel singleUnitModel(Path root, Path javaDir, List<Path> resources, List<Path> otherSources) {
         return new BuildModel(
-                root,
-                List.of(unit(":", javaDir, resources, otherSources, List.of())),
-                Set.of(), List.of(), List.of()
-        );
+                root, List.of(unit(":", javaDir, resources, otherSources, List.of())), Set.of(), List.of(), List.of());
     }
 
     @Nested
     class MultiModuleAndJpms {
         @Test
-        void resolvesCrossUnitCallsAndImplicitOverridesInMemoryWithoutWritingClasses(@TempDir Path root) throws IOException {
+        void resolvesCrossUnitCallsAndImplicitOverridesInMemoryWithoutWritingClasses(@TempDir Path root)
+                throws IOException {
             var coreSrc = root.resolve("core/src/main/java");
             var appSrc = root.resolve("app/src/main/java");
             Files.createDirectories(coreSrc.resolve("demo/core"));
@@ -114,7 +135,8 @@ final class JavacExtractorTest {
             Files.createDirectories(src.resolve("demo/internal"));
 
             Files.writeString(src.resolve("demo/api/Spi.java"), "package demo.api; public interface Spi {}");
-            Files.writeString(src.resolve("demo/internal/SpiImpl.java"),
+            Files.writeString(
+                    src.resolve("demo/internal/SpiImpl.java"),
                     "package demo.internal; import demo.api.Spi; public class SpiImpl implements Spi {}");
             Files.writeString(src.resolve("module-info.java"), """
                     module demo.mod {
@@ -181,13 +203,10 @@ final class JavacExtractorTest {
                 assertThat(c.erasedThrownType()).isEqualTo("java.lang.IllegalStateException");
                 assertThat(c.erasedThrowPos()).isNotNull();
             });
-            assertThat(uf.blockingCalls())
-                    .hasSize(1)
-                    .first()
-                    .satisfies(b -> {
-                        assertThat(b.asyncContext()).isEqualTo(AsyncContext.COMPLETABLE_FUTURE);
-                        assertThat(b.onVirtualThread()).isFalse();
-                    });
+            assertThat(uf.blockingCalls()).hasSize(1).first().satisfies(b -> {
+                assertThat(b.asyncContext()).isEqualTo(AsyncContext.COMPLETABLE_FUTURE);
+                assertThat(b.onVirtualThread()).isFalse();
+            });
             assertThat(facts.externalRefs().serviceProviders()).contains("demo.Spi", "demo.ServiceImpl");
             assertThat(facts.externalRefs().resourceFqNames()).contains("com.demo.YamlHandler");
             assertThat(facts.externalRefs().otherLangIdentifiers()).contains("KotlinCalled");
@@ -204,15 +223,15 @@ final class JavacExtractorTest {
 
             assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY))
                     .isInstanceOf(CompilationException.class)
-                    .satisfies(ex -> assertThat(((CompilationException) ex).errors()).isNotEmpty());
+                    .satisfies(ex ->
+                            assertThat(((CompilationException) ex).errors()).isNotEmpty());
 
             // In-memory fix overlay resolves the compiler error without modifying disk
             var overlayFacts = JavacExtractor.extract(
                     model,
                     Map.of(file, "package demo; public class Broken { int x = 42; }\n"),
                     Set.of(),
-                    SemanticModels.EMPTY
-            );
+                    SemanticModels.EMPTY);
             assertThat(overlayFacts.units()).hasSize(1);
             assertThat(Files.readString(file)).contains("\"oops\"");
         }
@@ -243,7 +262,9 @@ final class JavacExtractorTest {
                     """);
 
             var model = singleUnitModel(root, root.resolve("src/main/java"));
-            var uf = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY).units().get(0);
+            var uf = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY)
+                    .units()
+                    .get(0);
 
             assertThat(uf.declarations())
                     .anySatisfy(d -> {
@@ -292,9 +313,12 @@ final class JavacExtractorTest {
                 var uri = java.net.URI.create("file:///abi-test/demo/Api.java");
                 var jfo = InMemoryFileManager.inMemorySource(uri, source);
                 var task = compiler.getTask(
-                        java.io.Writer.nullWriter(), fm, null, List.of("--release", "21", "-proc:none"),
-                        null, List.of(jfo)
-                );
+                        java.io.Writer.nullWriter(),
+                        fm,
+                        null,
+                        List.of("--release", "21", "-proc:none"),
+                        null,
+                        List.of(jfo));
                 assertThat(task.call()).isTrue();
                 return fm.compiledClasses();
             }
@@ -336,8 +360,7 @@ final class JavacExtractorTest {
                     // Changed static final ConstantValue
                     "public static final int VERSION = 2;\npublic String compute(int n) { return \"a\"; }",
                     // Added annotation
-                    "public static final int VERSION = 1;\n@Deprecated public String compute(int n) { return \"a\"; }"
-            );
+                    "public static final int VERSION = 1;\n@Deprecated public String compute(int n) { return \"a\"; }");
             for (var variant : variants) {
                 assertThat(AbiHasher.hash(compileApi(variant))).isNotEqualTo(baseHash);
             }
@@ -345,8 +368,8 @@ final class JavacExtractorTest {
 
         @Test
         void corruptOrUnknownClassBytesFallBackSafely() {
-            var h1 = AbiHasher.hash(Map.of("demo.Bad", new byte[]{1, 2, 3, 4}));
-            var h2 = AbiHasher.hash(Map.of("demo.Bad", new byte[]{1, 2, 3, 5}));
+            var h1 = AbiHasher.hash(Map.of("demo.Bad", new byte[] {1, 2, 3, 4}));
+            var h2 = AbiHasher.hash(Map.of("demo.Bad", new byte[] {1, 2, 3, 5}));
             assertThat(h1).hasSize(64).isNotEqualTo(h2);
         }
     }
@@ -410,12 +433,13 @@ final class JavacExtractorTest {
             assertThat(listCacheFiles(cacheDir)).hasSize(2);
 
             // Body-only edit in :core preserves compile ABI, so :app stays a cache hit!
-            Files.writeString(coreFile, coreSource.replace(
-                    "return label;",
-                    "String extra = \"new_local_literal\"; return x == 0 ? extra : label;"
-            ));
+            Files.writeString(
+                    coreFile,
+                    coreSource.replace(
+                            "return label;", "String extra = \"new_local_literal\"; return x == 0 ? extra : label;"));
             var afterBodyEditCached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
-            var afterBodyEditUncached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SLEEP_MODELS);
+            var afterBodyEditUncached =
+                    JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SLEEP_MODELS);
             assertThat(afterBodyEditCached).isEqualTo(afterBodyEditUncached);
 
             // Only :core produced a new cache entry (total 3 .jku files, not 4!)
@@ -424,7 +448,7 @@ final class JavacExtractorTest {
 
             // Corrupt all cache files and verify clean automatic recovery
             for (var f : afterBodyCacheFiles) {
-                Files.write(f, new byte[]{0x01, 0x02, 0x03});
+                Files.write(f, new byte[] {0x01, 0x02, 0x03});
             }
             var recovered = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
             assertThat(recovered).isEqualTo(afterBodyEditUncached);
@@ -451,10 +475,12 @@ final class JavacExtractorTest {
             Files.createDirectories(appSrc.resolve("demo/app"));
             Files.createDirectories(toolsSrc.resolve("demo/tools"));
 
-            var coreFile = coreSrc.resolve("demo/core/Core.java").toAbsolutePath().normalize();
+            var coreFile =
+                    coreSrc.resolve("demo/core/Core.java").toAbsolutePath().normalize();
             var svcFile = svcSrc.resolve("demo/svc/Svc.java").toAbsolutePath().normalize();
             var appFile = appSrc.resolve("demo/app/App.java").toAbsolutePath().normalize();
-            var toolsFile = toolsSrc.resolve("demo/tools/Tool.java").toAbsolutePath().normalize();
+            var toolsFile =
+                    toolsSrc.resolve("demo/tools/Tool.java").toAbsolutePath().normalize();
 
             Files.writeString(coreFile, """
                     package demo.core;
@@ -492,13 +518,14 @@ final class JavacExtractorTest {
                             unit(":app", appSrc, List.of(), List.of(), List.of(":svc/main", ":core/main")),
                             unit(":svc", svcSrc, List.of(), List.of(), List.of(":core/main")),
                             unit(":core", coreSrc, List.of(), List.of(), List.of()),
-                            unit(":tools", toolsSrc, List.of(), List.of(), List.of())
-                    ),
-                    Set.of(), List.of(), List.of()
-            );
+                            unit(":tools", toolsSrc, List.of(), List.of(), List.of())),
+                    Set.of(),
+                    List.of(),
+                    List.of());
 
             var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
-            var fullInitial = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var fullInitial = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(session.initialFacts()).isEqualTo(fullInitial);
             assertThat(session.diagnose(Map.of(), Set.of())).isEmpty();
 
@@ -525,17 +552,18 @@ final class JavacExtractorTest {
                     public class Svc {
                         public int call(Core c) { return c.value(); }
                     }
-                    """
-            );
+                    """);
             assertThat(session.diagnose(updatedOverlay, Set.of())).isEmpty();
             var reextracted = session.reextract(updatedOverlay, Set.of());
-            var fullUpdated = JavacExtractor.extractWithCache(model, updatedOverlay, Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var fullUpdated = JavacExtractor.extractWithCache(
+                    model, updatedOverlay, Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(reextracted).isEqualTo(fullUpdated);
             assertThat(reextracted.externalRefs().stringLiteralFqNames()).doesNotContain("com.example.CoreLit");
 
             // Deleting a file in independent :tools unit matches full extract
             var afterDelete = session.reextract(Map.of(), Set.of(toolsFile));
-            var fullDelete = JavacExtractor.extractWithCache(model, Map.of(), Set.of(toolsFile), UnitCache.at(null), SemanticModels.EMPTY);
+            var fullDelete = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(toolsFile), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(afterDelete).isEqualTo(fullDelete);
 
             // Committing updatedOverlay advances the checkpoint so an identical repeat does 0 compiles,
@@ -545,7 +573,8 @@ final class JavacExtractorTest {
             assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
             assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of())).isEmpty();
             assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 1);
-            assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of(toolsFile))).isEmpty();
+            assertThat(session.diagnoseAndCommit(updatedOverlay, Set.of(toolsFile)))
+                    .isEmpty();
             assertThat(session.diagnoseCompileCount()).isEqualTo(beforeCommit + 2);
         }
 
@@ -573,20 +602,36 @@ final class JavacExtractorTest {
             var units = new ArrayList<UnitModel>();
             var baseSrc = root.resolve("u0/src/main/java");
             Files.createDirectories(baseSrc.resolve("demo/u0"));
-            Files.writeString(baseSrc.resolve("demo/u0/Base.java"),
-                    "package demo.u0; public interface Base { int id(); }\n");
+            Files.writeString(
+                    baseSrc.resolve("demo/u0/Base.java"), "package demo.u0; public interface Base { int id(); }\n");
             var u0 = new UnitModel(
-                    ":u0/main", ":u0", "main", false, false,
-                    List.of(baseSrc), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(emptyApJar), List.of(), List.of(),
-                    21, "21", "21", "UTF-8", List.of()
-            );
+                    ":u0/main",
+                    ":u0",
+                    "main",
+                    false,
+                    false,
+                    List.of(baseSrc),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(emptyApJar),
+                    List.of(),
+                    List.of(),
+                    21,
+                    "21",
+                    "21",
+                    "UTF-8",
+                    List.of());
             var runCaches = new JavacOptions.RunCaches();
             // Directly assert zero-processor AP JAR resolves to -proc:none (including under forceFullAp=true)
-            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, false, new ArrayList<>()).options())
+            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, false, new ArrayList<>())
+                            .options())
                     .contains("-proc:none")
                     .doesNotContain("-processorpath");
-            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, true, new ArrayList<>()).options())
+            assertThat(JavacOptions.buildCompilerOptions(u0, false, List.of(), runCaches, true, new ArrayList<>())
+                            .options())
                     .contains("-proc:none")
                     .doesNotContain("-processorpath");
             units.add(u0);
@@ -594,20 +639,38 @@ final class JavacExtractorTest {
             for (int i = 1; i <= 5; i++) {
                 var src = root.resolve("u" + i + "/src/main/java");
                 Files.createDirectories(src.resolve("demo/u" + i));
-                Files.writeString(src.resolve("demo/u" + i + "/Impl" + i + ".java"),
+                Files.writeString(
+                        src.resolve("demo/u" + i + "/Impl" + i + ".java"),
                         "package demo.u" + i + "; import demo.u0.Base; "
-                                + "public class Impl" + i + " implements Base { public int id() { return " + i + "; } }\n");
+                                + "public class Impl" + i + " implements Base { public int id() { return " + i
+                                + "; } }\n");
                 units.add(new UnitModel(
-                        ":u" + i + "/main", ":u" + i, "main", false, false,
-                        List.of(src), List.of(), List.of(), List.of(), List.of(),
-                        List.of(), List.of(metadataApJar), List.of(":u0/main"), List.of(),
-                        21, "21", "21", "UTF-8", List.of()
-                ));
+                        ":u" + i + "/main",
+                        ":u" + i,
+                        "main",
+                        false,
+                        false,
+                        List.of(src),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(metadataApJar),
+                        List.of(":u0/main"),
+                        List.of(),
+                        21,
+                        "21",
+                        "21",
+                        "UTF-8",
+                        List.of()));
             }
 
             var model = new BuildModel(root, units, Set.of(), List.of(), List.of());
-            var r1 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
-            var r2 = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var r1 = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var r2 = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(r1).isEqualTo(r2);
             assertThat(r1.units()).hasSize(6);
         }
@@ -615,11 +678,11 @@ final class JavacExtractorTest {
         @Test
         void inMemoryFileManagerPackageIndexSupportsExactAndRecursivePrefixLookups() throws IOException {
             var classes = new TreeMap<String, byte[]>();
-            classes.put("RootClass", new byte[]{1});
-            classes.put("a.A1", new byte[]{2});
-            classes.put("a.b.B1", new byte[]{3});
-            classes.put("a.b.c.C1", new byte[]{4});
-            classes.put("a.bc.BC1", new byte[]{5});
+            classes.put("RootClass", new byte[] {1});
+            classes.put("a.A1", new byte[] {2});
+            classes.put("a.b.B1", new byte[] {3});
+            classes.put("a.b.c.C1", new byte[] {4});
+            classes.put("a.bc.BC1", new byte[] {5});
 
             var idx = InMemoryFileManager.UnitIndex.of(classes);
             var compiler = ToolProvider.getSystemJavaCompiler();
@@ -648,7 +711,8 @@ final class JavacExtractorTest {
         }
 
         @Test
-        void extractsAnnotationProcessorGeneratedCompilationUnitsAndTheirReferences(@TempDir Path root) throws IOException {
+        void extractsAnnotationProcessorGeneratedCompilationUnitsAndTheirReferences(@TempDir Path root)
+                throws IOException {
             var apJar = buildMapperApJar(root.resolve("ap-build"));
 
             var src = root.resolve("src/main/java");
@@ -680,41 +744,55 @@ final class JavacExtractorTest {
                     """);
 
             var unit = new UnitModel(
-                    ":/main", ":", "main", false, false,
-                    List.of(src), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(apJar), List.of(), List.of(),
-                    21, "21", "21", "UTF-8", List.of()
-            );
+                    ":/main",
+                    ":",
+                    "main",
+                    false,
+                    false,
+                    List.of(src),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(apJar),
+                    List.of(),
+                    List.of(),
+                    21,
+                    "21",
+                    "21",
+                    "UTF-8",
+                    List.of());
             var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
 
-            var facts = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            var facts = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             var uf = facts.units().get(0);
 
-            assertThat(uf.files())
-                    .anySatisfy(f -> {
-                        assertThat(f.path()).isEqualTo("generated/demo/mapper/GrantRepairCandidateMapperImpl.java");
-                        assertThat(f.isGenerated()).isTrue();
-                    });
-            assertThat(uf.declarations())
-                    .anySatisfy(d -> {
-                        assertThat(d.key()).isEqualTo("demo.mapper.GrantRepairCandidateMapperImpl");
-                        assertThat(d.isGenerated()).isTrue();
-                    });
+            assertThat(uf.files()).anySatisfy(f -> {
+                assertThat(f.path()).isEqualTo("generated/demo/mapper/GrantRepairCandidateMapperImpl.java");
+                assertThat(f.isGenerated()).isTrue();
+            });
+            assertThat(uf.declarations()).anySatisfy(d -> {
+                assertThat(d.key()).isEqualTo("demo.mapper.GrantRepairCandidateMapperImpl");
+                assertThat(d.isGenerated()).isTrue();
+            });
             assertThat(uf.references())
                     .anySatisfy(r -> {
                         assertThat(r.kind()).isEqualTo(RefKind.CALL);
                         assertThat(r.fromDeclKey()).startsWith("demo.mapper.GrantRepairCandidateMapperImpl#toRow(");
-                        assertThat(r.targetKey()).isEqualTo(
-                                "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getUserLogin()");
+                        assertThat(r.targetKey())
+                                .isEqualTo(
+                                        "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getUserLogin()");
                     })
                     .anySatisfy(r -> {
                         assertThat(r.kind()).isEqualTo(RefKind.CALL);
-                        assertThat(r.targetKey()).isEqualTo(
-                                "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getRealmId()");
+                        assertThat(r.targetKey())
+                                .isEqualTo(
+                                        "demo.mapper.GrantRepairCandidateMapper.GrantRepairCandidateProjection#getRealmId()");
                     });
             // Generated glue files must never contribute synthetic package dependencies
-            assertThat(uf.packageDeps())
-                    .noneMatch(pd -> pd.file().startsWith("generated/"));
+            assertThat(uf.packageDeps()).noneMatch(pd -> pd.file().startsWith("generated/"));
         }
 
         private Path buildMapperApJar(Path workDir) throws IOException {
@@ -766,9 +844,13 @@ final class JavacExtractorTest {
             var compiler = ToolProvider.getSystemJavaCompiler();
             try (var fm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
                 var ok = compiler.getTask(
-                        null, fm, null, List.of("-d", apClasses.toString(), "--release", "21"),
-                        null, fm.getJavaFileObjects(apJava)
-                ).call();
+                                null,
+                                fm,
+                                null,
+                                List.of("-d", apClasses.toString(), "--release", "21"),
+                                null,
+                                fm.getJavaFileObjects(apJava))
+                        .call();
                 assertThat(ok).isTrue();
             }
             var jar = workDir.resolve("mini-mapper-ap.jar");

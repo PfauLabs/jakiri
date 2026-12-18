@@ -1,9 +1,33 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.IfTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SynchronizedTree;
+import com.sun.source.tree.ThrowTree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.AccessorFact;
+import io.pfaulabs.jakiri.semantic.Facts.AccessorStyle;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
+import io.pfaulabs.jakiri.semantic.Facts.BuilderCandidateFact;
+import io.pfaulabs.jakiri.semantic.Facts.ClassStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.CtorStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
+import io.pfaulabs.jakiri.semantic.Facts.LoggerFieldFact;
+import io.pfaulabs.jakiri.semantic.Facts.LoggerKind;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
@@ -29,35 +53,66 @@ import org.jspecify.annotations.Nullable;
  * filtering out javac-synthesized and Lombok-generated AST nodes even without {@code lombok.config}.
  */
 final class ClassBoilerplateAnalyzer {
-    private static final Set<String> SERIALIZATION_METHODS = Set.of(
-            "readObject", "writeObject", "readResolve", "writeReplace", "readObjectNoData"
-    );
+    private static final Set<String> SERIALIZATION_METHODS =
+            Set.of("readObject", "writeObject", "readResolve", "writeReplace", "readObjectNoData");
     private static final Set<String> DEFENSIVE_COPY_METHODS = Set.of(
-            "requireNonNull", "copyOf", "unmodifiableList", "unmodifiableSet",
-            "unmodifiableMap", "unmodifiableCollection", "unmodifiableSortedSet",
-            "unmodifiableSortedMap", "unmodifiableNavigableSet", "unmodifiableNavigableMap",
-            "clone"
-    );
+            "requireNonNull",
+            "copyOf",
+            "unmodifiableList",
+            "unmodifiableSet",
+            "unmodifiableMap",
+            "unmodifiableCollection",
+            "unmodifiableSortedSet",
+            "unmodifiableSortedMap",
+            "unmodifiableNavigableSet",
+            "unmodifiableNavigableMap",
+            "clone");
     private static final Set<String> VALIDATION_OWNERS = Set.of(
             "java.util.Objects",
             "com.google.common.base.Preconditions",
             "org.springframework.util.Assert",
-            "org.apache.commons.lang3.Validate"
-    );
+            "org.apache.commons.lang3.Validate");
 
-    private enum LoggerArgKind { CLASS_LITERAL, CLASS_LITERAL_OR_EMPTY, CLASS_GET_NAME }
+    private enum LoggerArgKind {
+        CLASS_LITERAL,
+        CLASS_LITERAL_OR_EMPTY,
+        CLASS_GET_NAME
+    }
 
     private record LoggerSpec(
-            LoggerKind kind, String fieldType, String factoryOwner, String factoryMethod, LoggerArgKind argKind
-    ) {}
+            LoggerKind kind, String fieldType, String factoryOwner, String factoryMethod, LoggerArgKind argKind) {}
 
     private static final List<LoggerSpec> LOGGER_SPECS = List.of(
-            new LoggerSpec(LoggerKind.SLF4J, "org.slf4j.Logger", "org.slf4j.LoggerFactory", "getLogger", LoggerArgKind.CLASS_LITERAL),
-            new LoggerSpec(LoggerKind.LOG4J2, "org.apache.logging.log4j.Logger", "org.apache.logging.log4j.LogManager", "getLogger", LoggerArgKind.CLASS_LITERAL_OR_EMPTY),
-            new LoggerSpec(LoggerKind.JUL, "java.util.logging.Logger", "java.util.logging.Logger", "getLogger", LoggerArgKind.CLASS_GET_NAME),
-            new LoggerSpec(LoggerKind.COMMONS_LOG, "org.apache.commons.logging.Log", "org.apache.commons.logging.LogFactory", "getLog", LoggerArgKind.CLASS_LITERAL),
-            new LoggerSpec(LoggerKind.JBOSS_LOG, "org.jboss.logging.Logger", "org.jboss.logging.Logger", "getLogger", LoggerArgKind.CLASS_LITERAL)
-    );
+            new LoggerSpec(
+                    LoggerKind.SLF4J,
+                    "org.slf4j.Logger",
+                    "org.slf4j.LoggerFactory",
+                    "getLogger",
+                    LoggerArgKind.CLASS_LITERAL),
+            new LoggerSpec(
+                    LoggerKind.LOG4J2,
+                    "org.apache.logging.log4j.Logger",
+                    "org.apache.logging.log4j.LogManager",
+                    "getLogger",
+                    LoggerArgKind.CLASS_LITERAL_OR_EMPTY),
+            new LoggerSpec(
+                    LoggerKind.JUL,
+                    "java.util.logging.Logger",
+                    "java.util.logging.Logger",
+                    "getLogger",
+                    LoggerArgKind.CLASS_GET_NAME),
+            new LoggerSpec(
+                    LoggerKind.COMMONS_LOG,
+                    "org.apache.commons.logging.Log",
+                    "org.apache.commons.logging.LogFactory",
+                    "getLog",
+                    LoggerArgKind.CLASS_LITERAL),
+            new LoggerSpec(
+                    LoggerKind.JBOSS_LOG,
+                    "org.jboss.logging.Logger",
+                    "org.jboss.logging.Logger",
+                    "getLogger",
+                    LoggerArgKind.CLASS_LITERAL));
 
     private final Trees trees;
     private final Types types;
@@ -77,42 +132,40 @@ final class ClassBoilerplateAnalyzer {
             TypeElement te,
             String classKey,
             List<AnnotationFact> classAnnos,
-            SourceLocator locator
-    ) {
+            SourceLocator locator) {
         var fields = scanFieldsAndInitBlocks(node, classPath, te, locator);
         var members = scanMembers(node, classPath, te, fields, locator);
-        var isInnerNonStatic = te.getNestingKind() == NestingKind.MEMBER
-                && !te.getModifiers().contains(Modifier.STATIC);
+        var isInnerNonStatic =
+                te.getNestingKind() == NestingKind.MEMBER && !te.getModifiers().contains(Modifier.STATIC);
 
-        return new ClassStructureFact(
-                classKey,
-                isExtendsObject(te),
-                isInnerNonStatic,
-                te.getModifiers().contains(Modifier.SEALED),
-                fields.hasSynchronized || members.hasSynchronized,
-                implementsExternalizable(te) || members.hasCustomSerialization,
-                fields.hasInstanceInitBlock,
-                members.hasNative,
-                extractLombokSimpleNames(classAnnos),
-                fields.instanceFields,
-                fields.staticFieldCount,
-                members.staticMethodCount,
-                members.instanceMethodCount,
-                fields.loggerFields,
-                members.constructors,
-                members.accessors,
-                members.hasBoilerplateEquals,
-                members.equalsPos,
-                members.hasBoilerplateHashCode,
-                members.hasBoilerplateToString,
-                members.toStringPos,
-                members.builderCandidates
-        );
+        return ClassStructureFact.builder()
+                .classKey(classKey)
+                .extendsObject(isExtendsObject(te))
+                .isInnerNonStatic(isInnerNonStatic)
+                .isSealed(te.getModifiers().contains(Modifier.SEALED))
+                .hasSynchronizedMembers(fields.hasSynchronized || members.hasSynchronized)
+                .hasCustomSerialization(implementsExternalizable(te) || members.hasCustomSerialization)
+                .hasInstanceInitializerBlock(fields.hasInstanceInitBlock)
+                .hasNativeMethods(members.hasNative)
+                .lombokAnnotations(extractLombokSimpleNames(classAnnos))
+                .instanceFields(fields.instanceFields)
+                .staticFieldCount(fields.staticFieldCount)
+                .staticMethodCount(members.staticMethodCount)
+                .instanceMethodCount(members.instanceMethodCount)
+                .loggerFields(fields.loggerFields)
+                .constructors(members.constructors)
+                .accessors(members.accessors)
+                .hasBoilerplateEquals(members.hasBoilerplateEquals)
+                .equalsPos(members.equalsPos)
+                .hasBoilerplateHashCode(members.hasBoilerplateHashCode)
+                .hasBoilerplateToString(members.hasBoilerplateToString)
+                .toStringPos(members.toStringPos)
+                .builderCandidates(members.builderCandidates)
+                .build();
     }
 
     private FieldScan scanFieldsAndInitBlocks(
-            ClassTree node, TreePath classPath, TypeElement te, SourceLocator locator
-    ) {
+            ClassTree node, TreePath classPath, TypeElement te, SourceLocator locator) {
         var scan = new FieldScan();
         for (var member : node.getMembers()) {
             if (member instanceof BlockTree bt) {
@@ -126,8 +179,7 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private void recordField(
-            VariableTree vt, TreePath memberPath, TypeElement te, SourceLocator locator, FieldScan scan
-    ) {
+            VariableTree vt, TreePath memberPath, TypeElement te, SourceLocator locator, FieldScan scan) {
         if (!(trees.getElement(memberPath) instanceof VariableElement ve) || ve.getKind() != ElementKind.FIELD) {
             return;
         }
@@ -136,13 +188,13 @@ final class ClassBoilerplateAnalyzer {
 
         if (ve.getModifiers().contains(Modifier.STATIC)) {
             scan.staticFieldCount++;
-            if (ve.getModifiers().contains(Modifier.PRIVATE) && ve.getModifiers().contains(Modifier.FINAL)) {
+            if (ve.getModifiers().contains(Modifier.PRIVATE)
+                    && ve.getModifiers().contains(Modifier.FINAL)) {
                 var lk = detectLoggerKind(vt, memberPath, ve, te);
                 if (lk != null) {
                     var fieldName = ve.getSimpleName().toString();
-                    scan.loggerFields.add(new LoggerFieldFact(
-                            fieldName, symbols.memberKey(ve), lk, locator.namePos(vt, fieldName)
-                    ));
+                    scan.loggerFields.add(
+                            new LoggerFieldFact(fieldName, symbols.memberKey(ve), lk, locator.namePos(vt, fieldName)));
                 }
             }
             return;
@@ -162,16 +214,20 @@ final class ClassBoilerplateAnalyzer {
         if (!(isFinal && hasInit)) scan.allLombokFieldNames.add(fieldName);
         if (!isTransient) scan.nonTransientFieldNames.add(fieldName);
         scan.instanceFields.add(new FieldStructureFact(
-                fieldName, symbols.memberKey(ve), symbols.erasedTypeName(ve.asType()),
-                SymbolKeys.visibilityOf(ve.getModifiers()), isFinal,
-                ve.getModifiers().contains(Modifier.VOLATILE), isTransient, hasInit, fieldLombok
-        ));
+                fieldName,
+                symbols.memberKey(ve),
+                symbols.erasedTypeName(ve.asType()),
+                SymbolKeys.visibilityOf(ve.getModifiers()),
+                isFinal,
+                ve.getModifiers().contains(Modifier.VOLATILE),
+                isTransient,
+                hasInit,
+                fieldLombok));
         scan.instanceFieldEls.put(fieldName, ve);
     }
 
     private MemberScan scanMembers(
-            ClassTree node, TreePath classPath, TypeElement te, FieldScan fields, SourceLocator locator
-    ) {
+            ClassTree node, TreePath classPath, TypeElement te, FieldScan fields, SourceLocator locator) {
         var scan = new MemberScan();
         for (var member : node.getMembers()) {
             if (member instanceof MethodTree mt) {
@@ -180,8 +236,7 @@ final class ClassBoilerplateAnalyzer {
                 var nestedPath = new TreePath(classPath, nestedCt);
                 if (trees.getElement(nestedPath) instanceof TypeElement nestedTe) {
                     var bc = methodMatcher.detectBuilderCandidate(
-                            nestedCt, nestedPath, nestedTe, te, fields.instanceFields, locator
-                    );
+                            nestedCt, nestedPath, nestedTe, te, fields.instanceFields, locator);
                     if (bc != null) scan.builderCandidates.add(bc);
                 }
             }
@@ -190,12 +245,17 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private void recordMethodOrCtor(
-            MethodTree mt, TreePath memberPath, TypeElement te, FieldScan fields, SourceLocator locator, MemberScan scan
-    ) {
+            MethodTree mt,
+            TreePath memberPath,
+            TypeElement te,
+            FieldScan fields,
+            SourceLocator locator,
+            MemberScan scan) {
         if (!(trees.getElement(memberPath) instanceof ExecutableElement ee)) return;
         var annos = symbols.extractAnnotations(mt.getModifiers(), ee, memberPath);
         var isCtor = ee.getKind() == ElementKind.CONSTRUCTOR;
-        var displayName = isCtor ? te.getSimpleName().toString() : ee.getSimpleName().toString();
+        var displayName =
+                isCtor ? te.getSimpleName().toString() : ee.getSimpleName().toString();
         if (!methodMatcher.isHandWrittenMethodOrCtor(mt, ee, annos, displayName, locator)) return;
 
         if (ee.getModifiers().contains(Modifier.SYNCHRONIZED) || containsSynchronizedBlock(mt.getBody())) {
@@ -224,9 +284,13 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private void recordObjectBoilerplate(
-            MethodTree mt, TreePath memberPath, ExecutableElement ee, TypeElement te,
-            Set<String> expectedFields, SourceLocator locator, MemberScan scan
-    ) {
+            MethodTree mt,
+            TreePath memberPath,
+            ExecutableElement ee,
+            TypeElement te,
+            Set<String> expectedFields,
+            SourceLocator locator,
+            MemberScan scan) {
         if (methodMatcher.isEqualsSignature(ee)
                 && methodMatcher.isBoilerplateEquals(mt, memberPath, te, expectedFields)) {
             scan.hasBoilerplateEquals = true;
@@ -241,7 +305,8 @@ final class ClassBoilerplateAnalyzer {
         }
     }
 
-    private @Nullable LoggerKind detectLoggerKind(VariableTree vt, TreePath varPath, VariableElement ve, TypeElement enclosing) {
+    private @Nullable LoggerKind detectLoggerKind(
+            VariableTree vt, TreePath varPath, VariableElement ve, TypeElement enclosing) {
         if (!(vt.getInitializer() instanceof MethodInvocationTree call)) return null;
         var callPath = new TreePath(varPath, call);
         if (!(trees.getElement(callPath) instanceof ExecutableElement callee)) {
@@ -268,12 +333,11 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private boolean matchesLoggerArgs(
-            LoggerArgKind argKind, List<? extends ExpressionTree> args, TreePath callPath, String enclosingFq
-    ) {
+            LoggerArgKind argKind, List<? extends ExpressionTree> args, TreePath callPath, String enclosingFq) {
         return switch (argKind) {
             case CLASS_LITERAL -> args.size() == 1 && isClassLiteralOf(args.get(0), callPath, enclosingFq);
-            case CLASS_LITERAL_OR_EMPTY -> args.isEmpty()
-                    || (args.size() == 1 && isClassLiteralOf(args.get(0), callPath, enclosingFq));
+            case CLASS_LITERAL_OR_EMPTY ->
+                args.isEmpty() || (args.size() == 1 && isClassLiteralOf(args.get(0), callPath, enclosingFq));
             case CLASS_GET_NAME -> args.size() == 1 && isClassGetNameOf(args.get(0), callPath, enclosingFq);
         };
     }
@@ -284,7 +348,8 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private boolean isClassGetNameOf(ExpressionTree expr, TreePath parentPath, String targetFq) {
-        if (!(expr instanceof MethodInvocationTree mi) || !mi.getArguments().isEmpty()
+        if (!(expr instanceof MethodInvocationTree mi)
+                || !mi.getArguments().isEmpty()
                 || !(mi.getMethodSelect() instanceof MemberSelectTree ms)
                 || !ms.getIdentifier().contentEquals("getName")) {
             return false;
@@ -293,47 +358,61 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private CtorStructureFact analyzeConstructor(
-            MethodTree mt, TreePath ctorPath, ExecutableElement ee, TypeElement owner,
-            List<AnnotationFact> annos, FieldScan fields, SourceLocator locator
-    ) {
+            MethodTree mt,
+            TreePath ctorPath,
+            ExecutableElement ee,
+            TypeElement owner,
+            List<AnnotationFact> annos,
+            FieldScan fields,
+            SourceLocator locator) {
         var paramEls = ee.getParameters();
         var paramCount = paramEls.size();
         var hasAnnotatedParams = mt.getParameters().stream()
-                .anyMatch(pt -> pt.getModifiers() != null && !pt.getModifiers().getAnnotations().isEmpty());
+                .anyMatch(pt -> pt.getModifiers() != null
+                        && !pt.getModifiers().getAnnotations().isEmpty());
 
         var header = parseCtorHeader(mt);
         var bodyPath = mt.getBody() != null ? new TreePath(ctorPath, mt.getBody()) : ctorPath;
-        var isEmptyBody = !header.callsSuperWithArgs() && !header.callsThis() && header.remaining().isEmpty();
-        var isUnsupportedThrowOnly = !header.callsSuperWithArgs() && !header.callsThis()
+        var isEmptyBody = !header.callsSuperWithArgs()
+                && !header.callsThis()
+                && header.remaining().isEmpty();
+        var isUnsupportedThrowOnly = !header.callsSuperWithArgs()
+                && !header.callsThis()
                 && header.remaining().size() == 1
                 && isUnsupportedThrowStmt(header.remaining().get(0), bodyPath);
 
         var match = matchConstructorAssignments(header, bodyPath, paramEls, owner, fields.instanceFields.size());
+        var assignsAllRequired = match.pureOk()
+                && !fields.requiredFieldNames.isEmpty()
+                && match.pureFieldNames().equals(fields.requiredFieldNames);
+        var assignsAllLombok = match.pureOk()
+                && !fields.allLombokFieldNames.isEmpty()
+                && match.pureFieldNames().equals(fields.allLombokFieldNames);
+        var recordDelegating = header.callsThis() && header.remaining().isEmpty();
 
-        return new CtorStructureFact(
-                symbols.executableKey(ee),
-                SymbolKeys.visibilityOf(ee.getModifiers()),
-                locator.namePos(mt, owner.getSimpleName().toString()),
-                paramCount,
-                !annos.isEmpty(),
-                hasAnnotatedParams,
-                header.callsSuperWithArgs(),
-                header.callsThis(),
-                isEmptyBody,
-                isUnsupportedThrowOnly,
-                match.pureOk(),
-                match.pureOk() && !fields.requiredFieldNames.isEmpty()
-                        && match.pureFieldNames().equals(fields.requiredFieldNames),
-                match.pureOk() && !fields.allLombokFieldNames.isEmpty()
-                        && match.pureFieldNames().equals(fields.allLombokFieldNames),
-                match.recordCanonical(),
-                header.callsThis() && header.remaining().isEmpty()
-        );
+        return CtorStructureFact.builder()
+                .key(symbols.executableKey(ee))
+                .visibility(SymbolKeys.visibilityOf(ee.getModifiers()))
+                .pos(locator.namePos(mt, owner.getSimpleName().toString()))
+                .paramCount(paramCount)
+                .hasAnnotations(!annos.isEmpty())
+                .hasAnnotatedParams(hasAnnotatedParams)
+                .callsSuperWithArgs(header.callsSuperWithArgs())
+                .callsThis(header.callsThis())
+                .isEmptyBody(isEmptyBody)
+                .isUnsupportedThrowOnly(isUnsupportedThrowOnly)
+                .isPureFieldAssignment(match.pureOk())
+                .assignsAllRequiredFieldsInOrder(assignsAllRequired)
+                .assignsAllLombokFieldsInOrder(assignsAllLombok)
+                .recordCompatibleCanonical(match.recordCanonical())
+                .recordCompatibleDelegating(recordDelegating)
+                .build();
     }
 
     private static CtorHeader parseCtorHeader(MethodTree mt) {
         var stmts = mt.getBody() != null ? mt.getBody().getStatements() : List.<StatementTree>of();
-        if (!stmts.isEmpty() && stmts.get(0) instanceof ExpressionStatementTree est
+        if (!stmts.isEmpty()
+                && stmts.get(0) instanceof ExpressionStatementTree est
                 && est.getExpression() instanceof MethodInvocationTree mi
                 && mi.getMethodSelect() instanceof IdentifierTree id) {
             var name = id.getName().toString();
@@ -348,14 +427,20 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private CtorAssignmentMatch matchConstructorAssignments(
-            CtorHeader header, TreePath bodyPath, List<? extends VariableElement> paramEls,
-            TypeElement owner, int instanceFieldCount
-    ) {
+            CtorHeader header,
+            TreePath bodyPath,
+            List<? extends VariableElement> paramEls,
+            TypeElement owner,
+            int instanceFieldCount) {
         var paramCount = paramEls.size();
-        var pureOk = !header.callsSuperWithArgs() && !header.callsThis()
-                && paramCount > 0 && header.remaining().size() == paramCount;
-        var recordOk = !header.callsSuperWithArgs() && !header.callsThis()
-                && paramCount > 0 && paramCount == instanceFieldCount;
+        var pureOk = !header.callsSuperWithArgs()
+                && !header.callsThis()
+                && paramCount > 0
+                && header.remaining().size() == paramCount;
+        var recordOk = !header.callsSuperWithArgs()
+                && !header.callsThis()
+                && paramCount > 0
+                && paramCount == instanceFieldCount;
         if (!pureOk && !recordOk) {
             return new CtorAssignmentMatch(false, List.of(), false);
         }
@@ -413,9 +498,13 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private @Nullable AccessorFact detectAccessor(
-            MethodTree mt, TreePath methodPath, ExecutableElement ee, TypeElement owner,
-            List<AnnotationFact> annos, Map<String, VariableElement> instanceFieldEls, SourceLocator locator
-    ) {
+            MethodTree mt,
+            TreePath methodPath,
+            ExecutableElement ee,
+            TypeElement owner,
+            List<AnnotationFact> annos,
+            Map<String, VariableElement> instanceFieldEls,
+            SourceLocator locator) {
         if (mt.getBody() == null) return null;
         var stmts = mt.getBody().getStatements();
         var bodyPath = new TreePath(methodPath, mt.getBody());
@@ -430,9 +519,14 @@ final class ClassBoilerplateAnalyzer {
     }
 
     private @Nullable AccessorFact detectGetter(
-            MethodTree mt, TreePath bodyPath, List<? extends StatementTree> stmts, ExecutableElement ee,
-            TypeElement owner, List<AnnotationFact> annos, Map<String, VariableElement> instanceFieldEls, SourceLocator locator
-    ) {
+            MethodTree mt,
+            TreePath bodyPath,
+            List<? extends StatementTree> stmts,
+            ExecutableElement ee,
+            TypeElement owner,
+            List<AnnotationFact> annos,
+            Map<String, VariableElement> instanceFieldEls,
+            SourceLocator locator) {
         if (stmts.size() != 1 || !(stmts.get(0) instanceof ReturnTree rt) || rt.getExpression() == null) return null;
         var fieldEl = methodMatcher.resolveOwnInstanceField(rt.getExpression(), new TreePath(bodyPath, rt), owner);
         if (fieldEl == null) return null;
@@ -442,14 +536,26 @@ final class ClassBoilerplateAnalyzer {
         var methodName = ee.getSimpleName().toString();
         var style = classifyGetterStyle(methodName, fieldName, fieldEl);
         if (style == null) return null;
-        return buildAccessorFact(mt, ee, annos, methodName, fieldName, style,
-                types.isSameType(ee.getReturnType(), fieldEl.asType()), locator);
+        return buildAccessorFact(
+                mt,
+                ee,
+                annos,
+                methodName,
+                fieldName,
+                style,
+                types.isSameType(ee.getReturnType(), fieldEl.asType()),
+                locator);
     }
 
     private @Nullable AccessorFact detectSetter(
-            MethodTree mt, TreePath bodyPath, List<? extends StatementTree> stmts, ExecutableElement ee,
-            TypeElement owner, List<AnnotationFact> annos, Map<String, VariableElement> instanceFieldEls, SourceLocator locator
-    ) {
+            MethodTree mt,
+            TreePath bodyPath,
+            List<? extends StatementTree> stmts,
+            ExecutableElement ee,
+            TypeElement owner,
+            List<AnnotationFact> annos,
+            Map<String, VariableElement> instanceFieldEls,
+            SourceLocator locator) {
         if ((stmts.size() != 1 && stmts.size() != 2)
                 || !(stmts.get(0) instanceof ExpressionStatementTree est)
                 || !(est.getExpression() instanceof AssignmentTree at)) {
@@ -468,44 +574,70 @@ final class ClassBoilerplateAnalyzer {
         var methodName = ee.getSimpleName().toString();
         var style = classifySetterStyle(stmts, ee, owner, methodName, fieldName);
         if (style == null) return null;
-        return buildAccessorFact(mt, ee, annos, methodName, fieldName, style,
-                types.isSameType(paramEl.asType(), fieldEl.asType()), locator);
+        return buildAccessorFact(
+                mt,
+                ee,
+                annos,
+                methodName,
+                fieldName,
+                style,
+                types.isSameType(paramEl.asType(), fieldEl.asType()),
+                locator);
     }
 
     private AccessorFact buildAccessorFact(
-            MethodTree mt, ExecutableElement ee, List<AnnotationFact> annos,
-            String methodName, String fieldName, AccessorStyle style, boolean typeMatches, SourceLocator locator
-    ) {
-        var isOverride = !symbols.collectOverriddenKeys(ee).isEmpty()
-                || SymbolKeys.hasAnnotation(annos, "java.lang.Override");
+            MethodTree mt,
+            ExecutableElement ee,
+            List<AnnotationFact> annos,
+            String methodName,
+            String fieldName,
+            AccessorStyle style,
+            boolean typeMatches,
+            SourceLocator locator) {
+        var isOverride =
+                !symbols.collectOverriddenKeys(ee).isEmpty() || SymbolKeys.hasAnnotation(annos, "java.lang.Override");
         return new AccessorFact(
-                methodName, fieldName, style, SymbolKeys.visibilityOf(ee.getModifiers()),
-                isOverride, hasNonOverrideAnnotation(annos), ee.getModifiers().contains(Modifier.SYNCHRONIZED),
-                typeMatches, locator.namePos(mt, methodName)
-        );
+                methodName,
+                fieldName,
+                style,
+                SymbolKeys.visibilityOf(ee.getModifiers()),
+                isOverride,
+                hasNonOverrideAnnotation(annos),
+                ee.getModifiers().contains(Modifier.SYNCHRONIZED),
+                typeMatches,
+                locator.namePos(mt, methodName));
     }
 
     private @Nullable AccessorStyle classifySetterStyle(
-            List<? extends StatementTree> stmts, ExecutableElement ee, TypeElement owner,
-            String methodName, String fieldName
-    ) {
+            List<? extends StatementTree> stmts,
+            ExecutableElement ee,
+            TypeElement owner,
+            String methodName,
+            String fieldName) {
         if (stmts.size() == 1 && ee.getReturnType().getKind() == TypeKind.VOID) {
             return methodName.equals("set" + capitalize(fieldName)) ? AccessorStyle.STANDARD_SET : null;
         }
-        if (stmts.size() == 2 && stmts.get(1) instanceof ReturnTree rt
-                && rt.getExpression() instanceof IdentifierTree id && id.getName().contentEquals("this")
-                && symbols.erasedTypeName(ee.getReturnType()).equals(owner.getQualifiedName().toString())) {
+        if (stmts.size() == 2
+                && stmts.get(1) instanceof ReturnTree rt
+                && rt.getExpression() instanceof IdentifierTree id
+                && id.getName().contentEquals("this")
+                && symbols.erasedTypeName(ee.getReturnType())
+                        .equals(owner.getQualifiedName().toString())) {
             if (methodName.equals("set" + capitalize(fieldName))) return AccessorStyle.CHAINED_SET;
             if (methodName.equals(fieldName)) return AccessorStyle.FLUENT_SET;
         }
         return null;
     }
 
-    private static @Nullable AccessorStyle classifyGetterStyle(String methodName, String fieldName, VariableElement fieldEl) {
+    private static @Nullable AccessorStyle classifyGetterStyle(
+            String methodName, String fieldName, VariableElement fieldEl) {
         var isPrimitiveBoolean = fieldEl.asType().getKind() == TypeKind.BOOLEAN;
         // Lombok standard @Getter generates `isFoo()` (not `isIsFoo()`) for `boolean isFoo` fields.
-        if (isPrimitiveBoolean && fieldName.length() > 2 && fieldName.startsWith("is")
-                && Character.isUpperCase(fieldName.charAt(2)) && methodName.equals(fieldName)) {
+        if (isPrimitiveBoolean
+                && fieldName.length() > 2
+                && fieldName.startsWith("is")
+                && Character.isUpperCase(fieldName.charAt(2))
+                && methodName.equals(fieldName)) {
             return AccessorStyle.STANDARD_IS;
         }
         if (methodName.equals(fieldName)) return AccessorStyle.FLUENT_GET;
@@ -532,14 +664,15 @@ final class ClassBoilerplateAnalyzer {
                 && trees.getElement(unwrapped) instanceof ExecutableElement callee) {
             var name = callee.getSimpleName().toString();
             if (!DEFENSIVE_COPY_METHODS.contains(name)) return null;
-            if (name.equals("clone") && mi.getArguments().isEmpty()
+            if (name.equals("clone")
+                    && mi.getArguments().isEmpty()
                     && mi.getMethodSelect() instanceof MemberSelectTree ms) {
                 return resolveValidatedOrCopiedParam(
-                        new TreePath(new TreePath(unwrapped, ms), ms.getExpression()), paramIndexByEl
-                );
+                        new TreePath(new TreePath(unwrapped, ms), ms.getExpression()), paramIndexByEl);
             }
             if (!mi.getArguments().isEmpty()) {
-                return resolveValidatedOrCopiedParam(new TreePath(unwrapped, mi.getArguments().get(0)), paramIndexByEl);
+                return resolveValidatedOrCopiedParam(
+                        new TreePath(unwrapped, mi.getArguments().get(0)), paramIndexByEl);
             }
         }
         return null;
@@ -550,7 +683,8 @@ final class ClassBoilerplateAnalyzer {
             return trees.getElement(new TreePath(stmtPath, mi)) instanceof ExecutableElement callee
                     && VALIDATION_OWNERS.contains(SymbolKeys.enclosingTypeFq(callee));
         }
-        return stmt instanceof IfTree it && it.getElseStatement() == null
+        return stmt instanceof IfTree it
+                && it.getElseStatement() == null
                 && AstTrees.isSingleThrow(it.getThenStatement());
     }
 
@@ -638,9 +772,11 @@ final class ClassBoilerplateAnalyzer {
         boolean hasCustomSerialization;
         boolean hasNative;
         boolean hasBoilerplateEquals;
-        @Nullable Pos equalsPos;
         boolean hasBoilerplateHashCode;
         boolean hasBoilerplateToString;
+
+        @Nullable Pos equalsPos;
+
         @Nullable Pos toStringPos;
     }
 }

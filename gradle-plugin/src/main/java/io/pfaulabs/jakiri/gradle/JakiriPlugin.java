@@ -46,11 +46,13 @@ public final class JakiriPlugin implements Plugin<Settings> {
 
         // Unpack the init script and embedded engine JARs through a ValueSource so the first build
         // never invalidates the Configuration Cache entry it stores and needs no network access.
-        var runtimeDir = settings.getProviders().of(BundledRuntimeSource.class, spec ->
-                spec.getParameters().getDir().set(
-                        new File(gradle.getGradleUserHomeDir(), "jakiri/" + version).getAbsolutePath()
-                )
-        ).get();
+        var runtimeDir = settings.getProviders()
+                .of(
+                        BundledRuntimeSource.class,
+                        spec -> spec.getParameters()
+                                .getDir()
+                                .set(new File(gradle.getGradleUserHomeDir(), "jakiri/" + version).getAbsolutePath()))
+                .get();
 
         gradle.settingsEvaluated(evaluated -> {
             var modelTasks = new ArrayList<String>();
@@ -73,14 +75,14 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 }
             }
             gradle.apply(spec -> spec.from(new File(runtimeDir, "jakiri-model.init.gradle")));
-            gradle.getLifecycle().beforeProject(new AddTasks(
-                    buildRoot.getAbsolutePath(),
-                    modelDir.getAbsolutePath(),
-                    runtimeDir,
-                    modelTasks.toArray(String[]::new),
-                    config,
-                    maxHeapSize
-            ));
+            gradle.getLifecycle()
+                    .beforeProject(new AddTasks(
+                            buildRoot.getAbsolutePath(),
+                            modelDir.getAbsolutePath(),
+                            runtimeDir,
+                            modelTasks.toArray(String[]::new),
+                            config,
+                            maxHeapSize));
         });
     }
 
@@ -125,8 +127,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 String bundledHome,
                 String[] modelTasks,
                 @Nullable Configuration dslConfig,
-                @Nullable String maxHeapSize
-        ) {
+                @Nullable String maxHeapSize) {
             this.buildRoot = buildRoot;
             this.modelDir = modelDir;
             this.bundledHome = bundledHome;
@@ -164,9 +165,14 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 var rootPath = buildRoot;
                 t.getSourceInputs().from(project.fileTree(new File(rootPath), tree -> {
                     tree.include(
-                            "**/*.java", "**/*.kt", "**/*.groovy", "**/*.scala",
-                            "**/src/*/resources/**", "jakiri.toml", "**/jakiri.toml", "**/jakiri-models/**/*.toml"
-                    );
+                            "**/*.java",
+                            "**/*.kt",
+                            "**/*.groovy",
+                            "**/*.scala",
+                            "**/src/*/resources/**",
+                            "jakiri.toml",
+                            "**/jakiri.toml",
+                            "**/jakiri-models/**/*.toml");
                     if (dslConfig != null) {
                         for (var mf : dslConfig.modelFiles()) {
                             tree.include(mf);

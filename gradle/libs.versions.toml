@@ -9,6 +9,7 @@ nullaway-plugin = "3.3.0"
 errorprone = "2.54.0"
 nullaway = "0.14.4"
 jspecify = "1.0.1"
+spotless-plugin = "8.12.0"
 
 [libraries]
 deslop-jvm-core = { module = "io.pfaulabs:deslop-jvm-core", version.ref = "deslop-jvm-core" }
@@ -19,6 +20,7 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 lombok-gradle-plugin = { module = "io.freefair.gradle:lombok-plugin", version.ref = "lombok-plugin" }
 errorprone-gradle-plugin = { module = "net.ltgt.errorprone:net.ltgt.errorprone.gradle.plugin", version.ref = "errorprone-plugin" }
 nullaway-gradle-plugin = { module = "net.ltgt.nullaway:net.ltgt.nullaway.gradle.plugin", version.ref = "nullaway-plugin" }
+spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless-plugin" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }

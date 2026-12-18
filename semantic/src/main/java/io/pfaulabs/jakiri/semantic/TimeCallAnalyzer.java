@@ -1,6 +1,23 @@
 package io.pfaulabs.jakiri.semantic;
 
-import com.sun.source.tree.*;
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.tree.AssertTree;
+import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.BreakTree;
+import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.DoWhileLoopTree;
+import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ReturnTree;
+import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
 import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.jakiri.semantic.AsyncBlockingAnalyzer.CallMatcher;
@@ -19,25 +36,34 @@ import org.jspecify.annotations.Nullable;
  * by {@link SemanticModels}.
  */
 final class TimeCallAnalyzer {
-    private static final List<String> ASSERT_PREFIXES = List.of(
-            "assert", "expect", "should", "verify"
-    );
+    private static final List<String> ASSERT_PREFIXES = List.of("assert", "expect", "should", "verify");
     private static final Set<String> ASSERT_MATCHER_EXACT = Set.of(
-            "isbefore", "isafter", "isbetween", "isequalto", "isnotequalto",
-            "iscloseto", "isbeforeorequalto", "isafterorequalto"
-    );
-    private static final List<String> ASSERT_MATCHER_PREFIXES = List.of(
-            "islessthan", "isgreaterthan"
-    );
+            "isbefore",
+            "isafter",
+            "isbetween",
+            "isequalto",
+            "isnotequalto",
+            "iscloseto",
+            "isbeforeorequalto",
+            "isafterorequalto");
+    private static final List<String> ASSERT_MATCHER_PREFIXES = List.of("islessthan", "isgreaterthan");
     private static final Set<String> TIME_OR_MATCHER_EXACT = Set.of(
-            "compareto", "between", "toepochmilli", "getepochsecond",
-            "gettime", "gettimeinmillis", "millis", "instant",
-            "truncatedto", "atzone", "atoffset", "toinstant",
-            "equalto", "within"
-    );
-    private static final List<String> TIME_OR_MATCHER_PREFIXES = List.of(
-            "plus", "minus", "tolocaldate", "lessthan", "greaterthan"
-    );
+            "compareto",
+            "between",
+            "toepochmilli",
+            "getepochsecond",
+            "gettime",
+            "gettimeinmillis",
+            "millis",
+            "instant",
+            "truncatedto",
+            "atzone",
+            "atoffset",
+            "toinstant",
+            "equalto",
+            "within");
+    private static final List<String> TIME_OR_MATCHER_PREFIXES =
+            List.of("plus", "minus", "tolocaldate", "lessthan", "greaterthan");
 
     private final CallMatcher sleepMatcher;
     private final Set<String> wallClockZeroArgTypes;
@@ -65,8 +91,7 @@ final class TimeCallAnalyzer {
             String methodName,
             MethodInvocationTree node,
             TreePath callPath,
-            Pos pos
-    ) {
+            Pos pos) {
         var argCount = node.getArguments().size();
         TimeCallKind kind = null;
         if (sleepMatcher.matchesDirect(ownerFq, methodName)) {
@@ -81,19 +106,16 @@ final class TimeCallAnalyzer {
         if (kind == null) return null;
         if (kind == TimeCallKind.WALL_CLOCK) {
             if (!isInsideAssertion(callPath)) return null;
-        } else if (isInsidePollingLoop(callPath) || isInsideWorkerTask(callPath) || isInTimeoutOrNoAssertTest(callPath)) {
+        } else if (isInsidePollingLoop(callPath)
+                || isInsideWorkerTask(callPath)
+                || isInTimeoutOrNoAssertTest(callPath)) {
             return null;
         }
         return new TimeCallFact(fromDeclKey, pos, ownerFq + "." + methodName, kind);
     }
 
     @Nullable TimeCallFact detectTimeConstructor(
-            @Nullable String fromDeclKey,
-            String ownerFq,
-            NewClassTree node,
-            TreePath callPath,
-            Pos pos
-    ) {
+            @Nullable String fromDeclKey, String ownerFq, NewClassTree node, TreePath callPath, Pos pos) {
         if (node.getArguments().isEmpty()
                 && wallClockCallMatcher.matchesDirect(ownerFq, "<init>")
                 && isInsideAssertion(callPath)) {

@@ -40,7 +40,12 @@ final class JsonRenderer {
 
         var root = Json.obj()
                 .put("schema_version", SCHEMA_VERSION)
-                .put("tool", Json.obj().put("name", "jakiri").put("version", Version.CURRENT).build())
+                .put(
+                        "tool",
+                        Json.obj()
+                                .put("name", "jakiri")
+                                .put("version", Version.CURRENT)
+                                .build())
                 .put("count", report.findings().size())
                 .put("suppressed", report.suppressed())
                 .put("baselined", report.baselined())

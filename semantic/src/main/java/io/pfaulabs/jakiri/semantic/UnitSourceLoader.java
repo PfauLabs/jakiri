@@ -25,13 +25,7 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 final class UnitSourceLoader {
 
-    record SourceEntry(
-            Path path,
-            String relPath,
-            String content,
-            boolean generated,
-            JavaFileObject fileObject
-    ) {}
+    record SourceEntry(Path path, String relPath, String content, boolean generated, JavaFileObject fileObject) {}
 
     /** Normalized in-memory overlay of edited/added and deleted file paths. */
     record Overlay(Map<Path, String> overrides, Set<Path> deleted) {
@@ -83,11 +77,7 @@ final class UnitSourceLoader {
     }
 
     static List<SourceEntry> applyOverlayToBaseline(
-            Path normRootDir,
-            UnitModel unit,
-            List<SourceEntry> base,
-            Overlay overlay
-    ) {
+            Path normRootDir, UnitModel unit, List<SourceEntry> base, Overlay overlay) {
         if (overlay.isEmpty()) {
             return base;
         }
@@ -96,8 +86,10 @@ final class UnitSourceLoader {
             existingPaths.add(se.path());
         }
         var extraEntries = findNewOverlayEntries(unit, existingPaths, overlay);
-        var anyChanged = !extraEntries.isEmpty() || base.stream()
-                .anyMatch(se -> overlay.deleted().contains(se.path()) || overlay.overrides().containsKey(se.path()));
+        var anyChanged = !extraEntries.isEmpty()
+                || base.stream()
+                        .anyMatch(se -> overlay.deleted().contains(se.path())
+                                || overlay.overrides().containsKey(se.path()));
         if (!anyChanged) {
             return base;
         }
@@ -164,10 +156,7 @@ final class UnitSourceLoader {
     }
 
     static boolean hasAnyModuleInfo(
-            List<UnitModel> units,
-            Overlay overlay,
-            @Nullable Map<String, List<SourceEntry>> baselineSources
-    ) {
+            List<UnitModel> units, Overlay overlay, @Nullable Map<String, List<SourceEntry>> baselineSources) {
         for (var p : overlay.overrides().keySet()) {
             if (!overlay.deleted().contains(p) && isModuleInfo(p)) {
                 return true;
@@ -221,11 +210,7 @@ final class UnitSourceLoader {
         return new SourceEntry(abs, rel, content, generated, jfo);
     }
 
-    private static Map<Path, Boolean> findNewOverlayEntries(
-            UnitModel unit,
-            Set<Path> existingPaths,
-            Overlay overlay
-    ) {
+    private static Map<Path, Boolean> findNewOverlayEntries(UnitModel unit, Set<Path> existingPaths, Overlay overlay) {
         var extraEntries = new TreeMap<Path, Boolean>();
         for (var overridePath : overlay.overrides().keySet()) {
             if (overlay.deleted().contains(overridePath)

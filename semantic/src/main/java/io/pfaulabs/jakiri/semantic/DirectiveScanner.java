@@ -24,15 +24,16 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 final class DirectiveScanner {
     private static final Pattern RULE_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
-    private static final Pattern DIRECTIVE_PREFIX = Pattern.compile(
-            "^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^\\]]*)\\])?(.*)$"
-    );
+    private static final Pattern DIRECTIVE_PREFIX =
+            Pattern.compile("^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^\\]]*)\\])?(.*)$");
 
     private record LineSpan(int start, int end) {}
 
     private sealed interface ParsedRules permits ParsedRules.Ok, ParsedRules.Placeholder, ParsedRules.Invalid {
         record Ok(List<String> rules) implements ParsedRules {}
+
         record Placeholder() implements ParsedRules {}
+
         record Invalid(String message) implements ParsedRules {}
     }
 
@@ -75,10 +76,13 @@ final class DirectiveScanner {
             var startLine = lineOf(s);
             var endLine = lineOf(e);
             return new Pos(
-                    file, s, e,
-                    startLine, (s - lineStarts[startLine - 1]) + 1,
-                    endLine, (e - lineStarts[endLine - 1]) + 1
-            );
+                    file,
+                    s,
+                    e,
+                    startLine,
+                    (s - lineStarts[startLine - 1]) + 1,
+                    endLine,
+                    (e - lineStarts[endLine - 1]) + 1);
         }
     }
 
@@ -87,8 +91,7 @@ final class DirectiveScanner {
             List<String> lines,
             int codeLines,
             boolean isGenerated,
-            List<DirectiveFact> directives
-    ) {}
+            List<DirectiveFact> directives) {}
 
     static ScanResult scan(String relPath, String text) {
         var lines = text.split("\n", -1);
@@ -126,7 +129,7 @@ final class DirectiveScanner {
         return false;
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class SourceLineScanner {
         private final String relPath;
         private final String text;
@@ -190,14 +193,19 @@ final class DirectiveScanner {
                 }
 
                 if (c == '/' && next == '/') {
-                    recordDirectiveIfPresent(line.substring(i + 2), lineOffset + i, lineOffset + len, lineNum, lineHasCode);
+                    recordDirectiveIfPresent(
+                            line.substring(i + 2), lineOffset + i, lineOffset + len, lineNum, lineHasCode);
                     break;
                 }
                 if (c == '/' && next == '*') {
                     var close = line.indexOf("*/", i + 2);
                     if (close >= 0) {
                         recordDirectiveIfPresent(
-                                line.substring(i + 2, close), lineOffset + i, lineOffset + close + 2, lineNum, lineHasCode);
+                                line.substring(i + 2, close),
+                                lineOffset + i,
+                                lineOffset + close + 2,
+                                lineNum,
+                                lineHasCode);
                         i = close + 1;
                     } else {
                         recordDirectiveIfPresent(
@@ -225,12 +233,7 @@ final class DirectiveScanner {
         }
 
         private void recordDirectiveIfPresent(
-                String body,
-                int startOff,
-                int endOff,
-                int lineNum,
-                boolean codeBeforeComment
-        ) {
+                String body, int startOff, int endOff, int lineNum, boolean codeBeforeComment) {
             var parsed = tryParseComment(relPath, text, body, startOff, endOff, lineNum, codeBeforeComment, table);
             if (parsed != null) {
                 directives.add(parsed);
@@ -246,8 +249,7 @@ final class DirectiveScanner {
             int endOff,
             int lineNum,
             boolean codeBeforeComment,
-            LineTable table
-    ) {
+            LineTable table) {
         var trimmed = body.stripLeading();
         if (!startsWithDirectiveKeyword(trimmed)) {
             return null;
@@ -276,17 +278,25 @@ final class DirectiveScanner {
         }
         if (rules.isEmpty()) {
             return new DirectiveFact(
-                    kind, pos, lineNum, lineNum, List.of(), true,
-                    tag + " names no rule and is ignored; write `// " + tag + "[<rule>]: <reason>`"
-            );
+                    kind,
+                    pos,
+                    lineNum,
+                    lineNum,
+                    List.of(),
+                    true,
+                    tag + " names no rule and is ignored; write `// " + tag + "[<rule>]: <reason>`");
         }
 
         var reason = rest.startsWith(":") ? rest.substring(1).trim() : "";
         if (reason.isEmpty()) {
             return new DirectiveFact(
-                    kind, pos, lineNum, lineNum, rules, true,
-                    tag + "[" + String.join(", ", rules) + "] has no reason and is ignored; write `: <why>` after it"
-            );
+                    kind,
+                    pos,
+                    lineNum,
+                    lineNum,
+                    rules,
+                    true,
+                    tag + "[" + String.join(", ", rules) + "] has no reason and is ignored; write `: <why>` after it");
         }
 
         var span = resolveCoverageSpan(isFile, codeBeforeComment, text, table, startOff, lineNum);
@@ -298,9 +308,8 @@ final class DirectiveScanner {
             return false;
         }
         // Ignore prose mentioning jakiri-ignore followed by non-delimiter letters.
-        var afterMarker = trimmed.startsWith("jakiri-ignore-file")
-                ? "jakiri-ignore-file".length()
-                : "jakiri-ignore".length();
+        var afterMarker =
+                trimmed.startsWith("jakiri-ignore-file") ? "jakiri-ignore-file".length() : "jakiri-ignore".length();
         if (afterMarker < trimmed.length()) {
             var ch = trimmed.charAt(afterMarker);
             return !(Character.isLetterOrDigit(ch) || ch == '-' || ch == '_');
@@ -323,8 +332,7 @@ final class DirectiveScanner {
                     return new ParsedRules.Placeholder();
                 }
                 return new ParsedRules.Invalid(
-                        tag + "[" + bracketed.trim() + "] has invalid rule name `" + r + "` and is ignored"
-                );
+                        tag + "[" + bracketed.trim() + "] has invalid rule name `" + r + "` and is ignored");
             }
             out.add(r);
         }
@@ -332,13 +340,7 @@ final class DirectiveScanner {
     }
 
     private static LineSpan resolveCoverageSpan(
-            boolean isFile,
-            boolean codeBeforeComment,
-            String text,
-            LineTable table,
-            int startOff,
-            int lineNum
-    ) {
+            boolean isFile, boolean codeBeforeComment, String text, LineTable table, int startOff, int lineNum) {
         if (isFile) {
             return new LineSpan(1, Integer.MAX_VALUE);
         }

@@ -36,12 +36,8 @@ import org.jspecify.annotations.Nullable;
  */
 @UtilityClass
 final class Fix {
-    private static final List<String> FIX_ORDER = List.of(
-            Rules.UNWIRED_CODE,
-            Rules.WRITE_ONLY_STATE,
-            Rules.OVERWIDE_CONTRACT,
-            Rules.OVERWIDE_VISIBILITY
-    );
+    private static final List<String> FIX_ORDER =
+            List.of(Rules.UNWIRED_CODE, Rules.WRITE_ONLY_STATE, Rules.OVERWIDE_CONTRACT, Rules.OVERWIDE_VISIBILITY);
 
     private enum Conflict {
         COMPATIBLE,
@@ -58,8 +54,7 @@ final class Fix {
             long reextractMs,
             int verifyCompiles,
             int reextractCompiles,
-            FixVerifier.Stats verifyStats
-    ) {}
+            FixVerifier.Stats verifyStats) {}
 
     record FixSummary(
             boolean dryRun,
@@ -70,8 +65,7 @@ final class Fix {
             List<BrokenCandidate> broken,
             List<String> unmatched,
             Finding.Report left,
-            FixTimings timings
-    ) {}
+            FixTimings timings) {}
 
     static FixSummary run(
             Path projectRoot,
@@ -80,8 +74,7 @@ final class Fix {
             Set<String> selectedRules,
             @Nullable Set<String> baselineFingerprints,
             boolean dryRun,
-            boolean allowDirty
-    ) {
+            boolean allowDirty) {
         if (!allowDirty) {
             GitWorktreeGuard.requireCleanTree(projectRoot);
         }
@@ -92,9 +85,8 @@ final class Fix {
         var extractMs = elapsedMs(extractStart);
 
         var analyzeStart = System.nanoTime();
-        var initial = Analyzer.analyzeFacts(
-                session.initialFacts(), models, config, selectedRules, baselineFingerprints
-        );
+        var initial =
+                Analyzer.analyzeFacts(session.initialFacts(), models, config, selectedRules, baselineFingerprints);
         var analyzeMs = elapsedMs(analyzeStart);
 
         var sourceCache = new SourceCache(projectRoot, buildFileCharsets(model, initial.program()));
@@ -113,9 +105,13 @@ final class Fix {
                 .toList();
         if (kept.isEmpty()) {
             var timings = new FixTimings(
-                    extractMs, analyzeMs, verifyMs, 0,
-                    session.diagnoseCompileCount(), session.reextractCompileCount(), verification.stats()
-            );
+                    extractMs,
+                    analyzeMs,
+                    verifyMs,
+                    0,
+                    session.diagnoseCompileCount(),
+                    session.reextractCompileCount(),
+                    verification.stats());
             return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
         }
 
@@ -128,13 +124,19 @@ final class Fix {
         var reextractStart = System.nanoTime();
         var after = Analyzer.analyzeFacts(
                 session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
-                models, config, selectedRules, baselineFingerprints
-        );
+                models,
+                config,
+                selectedRules,
+                baselineFingerprints);
         var reextractMs = elapsedMs(reextractStart);
         var timings = new FixTimings(
-                extractMs, analyzeMs, verifyMs, reextractMs,
-                session.diagnoseCompileCount(), session.reextractCompileCount(), verification.stats()
-        );
+                extractMs,
+                analyzeMs,
+                verifyMs,
+                reextractMs,
+                session.diagnoseCompileCount(),
+                session.reextractCompileCount(),
+                verification.stats());
         return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report(), timings);
     }
 
@@ -150,7 +152,9 @@ final class Fix {
                 case COMPATIBLE -> {
                     chosen.add(c);
                     for (var sp : c.spans()) {
-                        takenByFile.computeIfAbsent(sp.relPath(), k -> new ArrayList<>()).add(sp);
+                        takenByFile
+                                .computeIfAbsent(sp.relPath(), k -> new ArrayList<>())
+                                .add(sp);
                     }
                 }
                 case CONTAINED -> {
@@ -178,8 +182,7 @@ final class Fix {
             List<BrokenCandidate> broken,
             List<String> unmatched,
             Finding.Report leftReport,
-            FixTimings timings
-    ) {
+            FixTimings timings) {
         var fixedByRule = new TreeMap<String, Integer>();
         var fixedCount = 0;
         var removedSup = 0;
@@ -191,8 +194,10 @@ final class Fix {
                 fixedByRule.merge(c.ruleName(), 1, Integer::sum);
             }
         }
-        var touchedFiles = finalDraft.overrides().size() + finalDraft.deletedFiles().size();
-        return new FixSummary(dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, leftReport, timings);
+        var touchedFiles =
+                finalDraft.overrides().size() + finalDraft.deletedFiles().size();
+        return new FixSummary(
+                dryRun, fixedCount, removedSup, touchedFiles, fixedByRule, broken, unmatched, leftReport, timings);
     }
 
     static String render(FixSummary summary) {
@@ -201,27 +206,36 @@ final class Fix {
         var remVerb = summary.dryRun() ? "would remove" : "removed";
 
         if (summary.fixedFindings() > 0) {
-            sb.append("jakiri: ").append(verb).append(' ').append(summary.fixedFindings())
+            sb.append("jakiri: ")
+                    .append(verb)
+                    .append(' ')
+                    .append(summary.fixedFindings())
                     .append(summary.fixedFindings() == 1 ? " finding" : " findings")
-                    .append(" in ").append(summary.touchedFiles())
+                    .append(" in ")
+                    .append(summary.touchedFiles())
                     .append(summary.touchedFiles() == 1 ? " file" : " files")
                     .append('\n');
             appendRuleCounts(sb, summary.fixedByRule());
         }
         if (summary.removedSuppressions() > 0) {
-            sb.append("jakiri: ").append(remVerb).append(' ').append(summary.removedSuppressions())
+            sb.append("jakiri: ")
+                    .append(remVerb)
+                    .append(' ')
+                    .append(summary.removedSuppressions())
                     .append(summary.removedSuppressions() == 1 ? " unused suppression" : " unused suppressions")
                     .append('\n');
         }
         if (!summary.broken().isEmpty()) {
-            sb.append("jakiri: left ").append(summary.broken().size())
+            sb.append("jakiri: left ")
+                    .append(summary.broken().size())
                     .append(" fixable finding(s) as they were: the fix broke the build\n");
             for (var b : summary.broken()) {
                 sb.append("  ").append(b.label()).append(": ").append(b.error()).append('\n');
             }
         }
         if (!summary.unmatched().isEmpty()) {
-            sb.append("jakiri: left ").append(summary.unmatched().size())
+            sb.append("jakiri: left ")
+                    .append(summary.unmatched().size())
                     .append(" fixable finding(s) as they were: overlapping edits or unsupported shape\n");
             for (var u : summary.unmatched()) {
                 sb.append("  ").append(u).append('\n');
@@ -232,7 +246,9 @@ final class Fix {
         if (leftCount == 0) {
             sb.append("jakiri: no findings left\n");
         } else {
-            sb.append("jakiri: ").append(leftCount).append(leftCount == 1 ? " finding" : " findings")
+            sb.append("jakiri: ")
+                    .append(leftCount)
+                    .append(leftCount == 1 ? " finding" : " findings")
                     .append(" left that jakiri could not fix by itself; `jakiri check` lists them\n");
             var leftByRule = new TreeMap<String, Integer>();
             for (var f : summary.left().findings()) {
@@ -247,7 +263,11 @@ final class Fix {
         counts.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue(Comparator.reverseOrder())
                         .thenComparing(Map.Entry.comparingByKey()))
-                .forEach(e -> sb.append("  ").append(e.getKey()).append(": ").append(e.getValue()).append('\n'));
+                .forEach(e -> sb.append("  ")
+                        .append(e.getKey())
+                        .append(": ")
+                        .append(e.getValue())
+                        .append('\n'));
     }
 
     private static Map<String, Charset> buildFileCharsets(BuildModel model, Program program) {
@@ -281,16 +301,14 @@ final class Fix {
             Finding.Report report,
             SourceCache sourceCache,
             List<Candidate> planned,
-            List<String> unmatched
-    ) {
+            List<String> unmatched) {
         var fixable = new ArrayList<Finding.Item>();
         for (var f : report.findings()) {
             if (f.autofix() != null) {
                 fixable.add(f);
             }
         }
-        fixable.sort(Comparator
-                .comparingInt((Finding.Item f) -> {
+        fixable.sort(Comparator.comparingInt((Finding.Item f) -> {
                     var idx = FIX_ORDER.indexOf(f.rule().name());
                     return idx >= 0 ? idx : FIX_ORDER.size();
                 })
@@ -299,7 +317,8 @@ final class Fix {
 
         var order = 0;
         for (var f : fixable) {
-            var label = (f.pos() != null ? f.pos().location() + ": " : "") + f.rule().name() + " `" + f.key() + "`";
+            var label = (f.pos() != null ? f.pos().location() + ": " : "")
+                    + f.rule().name() + " `" + f.key() + "`";
             try {
                 var spans = buildSpansForFinding(program, sourceCache, f);
                 if (spans.isEmpty()) {
@@ -330,18 +349,16 @@ final class Fix {
         }
     }
 
-    private static List<Span> buildSpansForFinding(
-            Program program,
-            SourceCache sourceCache,
-            Finding.Item f
-    ) throws IOException {
+    private static List<Span> buildSpansForFinding(Program program, SourceCache sourceCache, Finding.Item f)
+            throws IOException {
         return switch (f.autofix()) {
             case Finding.DeleteDecl del -> {
                 var de = program.declsByKey.get(del.declKey());
                 if (de == null) yield List.of();
                 var rel = de.decl().declPos().file();
                 var sf = sourceCache.load(rel);
-                yield List.of(FixEdits.expandDeclarationDelete(rel, sf.lfText(), de.decl().declPos(), true));
+                yield List.of(FixEdits.expandDeclarationDelete(
+                        rel, sf.lfText(), de.decl().declPos(), true));
             }
             case Finding.DeleteWriteOnly dwo -> {
                 var de = program.declsByKey.get(dwo.fieldKey());
@@ -349,7 +366,8 @@ final class Fix {
                 var spans = new ArrayList<Span>();
                 var fieldFile = de.decl().declPos().file();
                 var fieldSf = sourceCache.load(fieldFile);
-                spans.add(FixEdits.expandDeclarationDelete(fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
+                spans.add(FixEdits.expandDeclarationDelete(
+                        fieldFile, fieldSf.lfText(), de.decl().declPos(), true));
                 for (var wp : dwo.writeStatementPositions()) {
                     var wsf = sourceCache.load(wp.file());
                     spans.add(FixEdits.expandDeclarationDelete(wp.file(), wsf.lfText(), wp, false));
