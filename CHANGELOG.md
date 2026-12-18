@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-18
+
 ### Changed
 
 - Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.4` (refined Kora model classifications, hardened TOML/bytecode/resource scanners, and JSpecify `@NullMarked` bytecode nullability annotations).
