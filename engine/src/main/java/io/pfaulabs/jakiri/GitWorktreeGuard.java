@@ -81,7 +81,7 @@ final class GitWorktreeGuard {
                     continue;
                 }
                 for (var candidate : List.of("git.exe", "git.cmd", "git.bat")) {
-                    var found = probeExecutable(entry, candidate);
+                    var found = probeRegularFile(entry, candidate);
                     if (found != null) {
                         return found;
                     }
@@ -136,18 +136,9 @@ final class GitWorktreeGuard {
         return value;
     }
 
-    private static String probeExecutable(String dir, String name) {
+    private static String probeRegularFile(String first, String... more) {
         try {
-            var p = Path.of(dir, name);
-            return Files.isRegularFile(p) ? p.toString() : null;
-        } catch (InvalidPathException ignored) {
-            return null;
-        }
-    }
-
-    private static String probeRegularFile(String rawPath) {
-        try {
-            var p = Path.of(rawPath);
+            var p = Path.of(first, more);
             return Files.isRegularFile(p) ? p.toString() : null;
         } catch (InvalidPathException ignored) {
             return null;

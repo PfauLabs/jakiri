@@ -8,7 +8,6 @@ import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.CloneFact;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.HexFormat;
@@ -52,7 +51,7 @@ final class CloneFingerprinter {
             "equals", "hashCode", "toString", "compareTo"
     );
     private static final HexFormat HEX = HexFormat.of();
-    private static final ThreadLocal<MessageDigest> SHA256 = ThreadLocal.withInitial(CloneFingerprinter::createSha256);
+    private static final ThreadLocal<MessageDigest> SHA256 = ThreadLocal.withInitial(Sha256Writer::newSha256);
 
     private final Trees trees;
     private final SourcePositions positions;
@@ -533,13 +532,5 @@ final class CloneFingerprinter {
         sha256.reset();
         var digest = sha256.digest(input.getBytes(StandardCharsets.UTF_8));
         return HEX.formatHex(digest, 0, 16);
-    }
-
-    private static MessageDigest createSha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
     }
 }

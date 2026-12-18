@@ -379,10 +379,10 @@ final class ClassBoilerplateAnalyzer {
                 return new CtorAssignmentMatch(false, List.of(), false);
             }
             var rhsPath = new TreePath(atPath, at.getExpression());
-            var paramIdx = resolveDirectParam(at.getExpression(), rhsPath, paramIndexByEl);
+            var paramIdx = resolveDirectParam(rhsPath, paramIndexByEl);
             if (paramIdx == null) {
                 pureOk = false;
-                paramIdx = recordOk ? resolveValidatedOrCopiedParam(at.getExpression(), rhsPath, paramIndexByEl) : null;
+                paramIdx = recordOk ? resolveValidatedOrCopiedParam(rhsPath, paramIndexByEl) : null;
             }
             var fieldName = fieldEl.getSimpleName().toString();
             if (paramIdx == null || slots[paramIdx] != null || !seenFields.add(fieldName)) {
@@ -507,32 +507,29 @@ final class ClassBoilerplateAnalyzer {
         return null;
     }
 
-    private Integer resolveDirectParam(ExpressionTree expr, TreePath exprPath, Map<Element, Integer> paramIndexByEl) {
+    private Integer resolveDirectParam(TreePath exprPath, Map<Element, Integer> paramIndexByEl) {
         var unwrapped = AstTrees.unwrapParensPath(exprPath);
         if (!(unwrapped.getLeaf() instanceof IdentifierTree)) return null;
         var el = trees.getElement(unwrapped);
         return el == null ? null : paramIndexByEl.get(el);
     }
 
-    private Integer resolveValidatedOrCopiedParam(
-            ExpressionTree expr, TreePath exprPath, Map<Element, Integer> paramIndexByEl
-    ) {
+    private Integer resolveValidatedOrCopiedParam(TreePath exprPath, Map<Element, Integer> paramIndexByEl) {
         var unwrapped = AstTrees.unwrapParensPath(exprPath);
-        var leaf = (ExpressionTree) unwrapped.getLeaf();
-        var direct = resolveDirectParam(leaf, unwrapped, paramIndexByEl);
+        var direct = resolveDirectParam(unwrapped, paramIndexByEl);
         if (direct != null) return direct;
-        if (leaf instanceof MethodInvocationTree mi && trees.getElement(unwrapped) instanceof ExecutableElement callee) {
+        if (unwrapped.getLeaf() instanceof MethodInvocationTree mi
+                && trees.getElement(unwrapped) instanceof ExecutableElement callee) {
             var name = callee.getSimpleName().toString();
             if (!DEFENSIVE_COPY_METHODS.contains(name)) return null;
             if (name.equals("clone") && mi.getArguments().isEmpty()
                     && mi.getMethodSelect() instanceof MemberSelectTree ms) {
                 return resolveValidatedOrCopiedParam(
-                        ms.getExpression(), new TreePath(new TreePath(unwrapped, ms), ms.getExpression()), paramIndexByEl
+                        new TreePath(new TreePath(unwrapped, ms), ms.getExpression()), paramIndexByEl
                 );
             }
             if (!mi.getArguments().isEmpty()) {
-                var arg0 = mi.getArguments().get(0);
-                return resolveValidatedOrCopiedParam(arg0, new TreePath(unwrapped, arg0), paramIndexByEl);
+                return resolveValidatedOrCopiedParam(new TreePath(unwrapped, mi.getArguments().get(0)), paramIndexByEl);
             }
         }
         return null;

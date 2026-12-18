@@ -4,10 +4,8 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -82,28 +80,10 @@ final class Baseline {
                 .put("findings", arr.build())
                 .build();
         try {
-            writeAtomic(path, Json.stringifyPretty(root));
+            GradleModelCache.writeAtomic(path, Json.stringifyPretty(root).getBytes(StandardCharsets.UTF_8));
             return written;
         } catch (IOException e) {
             throw new ToolError("cannot write baseline " + path + ": " + e.getMessage(), e);
-        }
-    }
-
-    private static void writeAtomic(Path path, String content) throws IOException {
-        var parent = path.toAbsolutePath().normalize().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        var tmp = Files.createTempFile(parent, path.getFileName() + ".", ".tmp");
-        try {
-            Files.writeString(tmp, content, StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(tmp);
         }
     }
 }

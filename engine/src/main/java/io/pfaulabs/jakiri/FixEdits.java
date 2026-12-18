@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
+import io.pfaulabs.jakiri.semantic.JavaLex;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -164,7 +165,7 @@ final class FixEdits {
                 var close = lfText.indexOf("*/", i + 2);
                 i = close >= 0 ? Math.min(end, close + 2) : end;
             } else if (c == '"' || c == '\'') {
-                i = skipStringOrChar(lfText, i, end);
+                i = JavaLex.skipQuotedLiteral(lfText, i, end);
             } else if (c == '(') {
                 parenDepth++;
                 i++;
@@ -180,47 +181,6 @@ final class FixEdits {
             }
         }
         return null;
-    }
-
-    static int skipStringOrChar(String text, int quotePos, int end) {
-        var quote = text.charAt(quotePos);
-        if (quote == '"' && quotePos + 2 < end
-                && text.charAt(quotePos + 1) == '"' && text.charAt(quotePos + 2) == '"') {
-            return skipTextBlock(text, quotePos + 3, end);
-        }
-        return skipQuotedLiteral(text, quotePos + 1, end, quote);
-    }
-
-    private static int skipQuotedLiteral(String text, int i, int end, char quote) {
-        while (i < end) {
-            var c = text.charAt(i);
-            if (c == '\\') {
-                i = Math.min(end, i + 2);
-            } else {
-                i++;
-                if (c == quote) {
-                    return i;
-                }
-            }
-        }
-        return end;
-    }
-
-    private static int skipTextBlock(String text, int i, int end) {
-        while (i < end) {
-            var c = text.charAt(i);
-            if (c == '\\') {
-                i = Math.min(end, i + 2);
-            } else if (c == '"' && i + 2 < end && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"') {
-                while (i + 3 < end && text.charAt(i + 3) == '"') {
-                    i++;
-                }
-                return i + 3;
-            } else {
-                i++;
-            }
-        }
-        return end;
     }
 
     private static boolean isPublicKeywordAt(String text, int start, int end, int i) {
@@ -304,7 +264,7 @@ final class FixEdits {
                 }
                 i = commentEnd;
             } else if (c == '"' || c == '\'') {
-                i = skipStringOrChar(text, i, targetEnd);
+                i = JavaLex.skipQuotedLiteral(text, i, targetEnd);
             } else {
                 i++;
             }
@@ -532,7 +492,7 @@ final class FixEdits {
                 }
             } else if (c == '"' || c == '\'') {
                 sb.append(c == '\'' ? "''" : "\"\"");
-                i = skipStringOrChar(text, i, n);
+                i = JavaLex.skipQuotedLiteral(text, i, n);
             } else {
                 sb.append(c);
                 i++;

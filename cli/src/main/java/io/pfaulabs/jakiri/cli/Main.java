@@ -39,44 +39,13 @@ public final class Main {
             if (args.length == 0 || args[0].equals("help")) {
                 return new Outcome(EXIT_CLEAN, helpText(), "");
             }
-            var parsed = parseArgs(args);
-            if (parsed.showHelp()) {
-                return new Outcome(EXIT_CLEAN, helpText(), "");
-            }
-            if (parsed.showVersion()) {
-                return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
-            }
-            var request = new Request(
-                    parsed.targetPath(), prebuiltModelDir, parsed.format(), parsed.profile(),
-                    parsed.ignoreProfiles(), parsed.only(), parsed.ignore(), parsed.exclude(),
-                    parsed.baseline(), parsed.writeBaseline(), null,
-                    new Fixing(parsed.isFix(), parsed.dryRun(), parsed.allowDirty())
-            );
-            return EngineRunner.execute(request, resolveColor(parsed.color()), false);
+            return parseAndExecute(args, prebuiltModelDir);
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         }
     }
 
-    private record CliOptions(
-            boolean showHelp,
-            boolean showVersion,
-            boolean isFix,
-            String targetPath,
-            String format,
-            String color,
-            String profile,
-            List<String> ignoreProfiles,
-            List<String> only,
-            List<String> ignore,
-            List<String> exclude,
-            String baseline,
-            String writeBaseline,
-            boolean dryRun,
-            boolean allowDirty
-    ) {}
-
-    private static CliOptions parseArgs(String[] args) {
+    private static Outcome parseAndExecute(String[] args, String prebuiltModelDir) {
         var showHelp = false;
         var showVersion = false;
         var isFix = args[0].equals("fix");
@@ -146,13 +115,22 @@ public final class Main {
             }
         }
 
+        if (showHelp) {
+            return new Outcome(EXIT_CLEAN, helpText(), "");
+        }
+        if (showVersion) {
+            return new Outcome(EXIT_CLEAN, "jakiri " + Version.CURRENT + "\n", "");
+        }
         if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
         }
-        return new CliOptions(
-                showHelp, showVersion, isFix, targetPath, format, color, profile,
-                ignoreProfiles, only, ignore, exclude, baseline, writeBaseline, dryRun, allowDirty
+        var request = new Request(
+                targetPath, prebuiltModelDir, format, profile,
+                ignoreProfiles, only, ignore, exclude,
+                baseline, writeBaseline, null,
+                new Fixing(isFix, dryRun, allowDirty)
         );
+        return EngineRunner.execute(request, resolveColor(color), false);
     }
 
     private static String nextArg(String[] args, int idx, String flag) {

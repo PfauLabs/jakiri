@@ -433,14 +433,14 @@ final class CatchAnalyzer {
         private void inspectReturn(ReturnTree rt, TreePath rtPath) {
             var expr = rt.getExpression();
             var exprPath = expr == null ? null : new TreePath(rtPath, expr);
-            if (isFallbackReturn(expr, exprPath)) {
+            if (isFallbackReturn(exprPath)) {
                 returnsFallback = true;
                 fallbackText = expr == null ? "void" : expr.toString();
             }
         }
 
-        private boolean isFallbackReturn(ExpressionTree expr, TreePath exprPath) {
-            if (expr == null) {
+        private boolean isFallbackReturn(TreePath exprPath) {
+            if (exprPath == null) {
                 return true;
             }
             var unwrapped = AstTrees.unwrapParensPath(exprPath);
@@ -451,8 +451,7 @@ final class CatchAnalyzer {
             if (cur instanceof MethodInvocationTree mi
                     && mi.getArguments().size() == 1
                     && isCompletedFutureOrStageCall(mi, unwrapped)) {
-                var arg = mi.getArguments().get(0);
-                return isFallbackReturn(arg, new TreePath(unwrapped, arg));
+                return isFallbackReturn(new TreePath(unwrapped, mi.getArguments().get(0)));
             }
             return false;
         }
@@ -511,7 +510,7 @@ final class CatchAnalyzer {
                 return false;
             }
             if (methodSelect instanceof MemberSelectTree ms
-                    && !hasObservableReceiver(ms.getExpression(), new TreePath(new TreePath(miPath, ms), ms.getExpression()))) {
+                    && !hasObservableReceiver(new TreePath(new TreePath(miPath, ms), ms.getExpression()))) {
                 return false;
             }
             if (!unnamedVar && !causeVars.isEmpty()
@@ -552,7 +551,8 @@ final class CatchAnalyzer {
                     || symbols.isSubtypeOf(type, "java.util.Map");
         }
 
-        private boolean hasObservableReceiver(ExpressionTree cur, TreePath curPath) {
+        private boolean hasObservableReceiver(TreePath curPath) {
+            ExpressionTree cur;
             while (true) {
                 curPath = AstTrees.unwrapParensPath(curPath);
                 cur = (ExpressionTree) curPath.getLeaf();
@@ -562,8 +562,7 @@ final class CatchAnalyzer {
                         return true;
                     }
                     if (innerSel instanceof MemberSelectTree innerMs) {
-                        cur = innerMs.getExpression();
-                        curPath = new TreePath(new TreePath(curPath, innerMs), cur);
+                        curPath = new TreePath(new TreePath(curPath, innerMs), innerMs.getExpression());
                     } else {
                         return false;
                     }
@@ -571,8 +570,7 @@ final class CatchAnalyzer {
                     if (trees.getElement(curPath) instanceof TypeElement) {
                         return true;
                     }
-                    cur = innerMs.getExpression();
-                    curPath = new TreePath(curPath, cur);
+                    curPath = new TreePath(curPath, innerMs.getExpression());
                 } else {
                     break;
                 }

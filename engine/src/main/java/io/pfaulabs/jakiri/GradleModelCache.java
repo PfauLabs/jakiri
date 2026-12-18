@@ -191,7 +191,7 @@ final class GradleModelCache {
     }
 
     static void writeAtomic(Path target, byte[] bytes) throws IOException {
-        var parent = target.getParent();
+        var parent = target.toAbsolutePath().normalize().getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }

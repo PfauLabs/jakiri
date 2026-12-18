@@ -8,7 +8,7 @@ import lombok.experimental.UtilityClass;
  * {@link DirectiveScanner}, {@link MethodBodyAnalyzer}, and {@link CatchAnalyzer}.
  */
 @UtilityClass
-final class JavaLex {
+public final class JavaLex {
 
     static int skipLineComment(String text, int i, int n) {
         while (i < n && text.charAt(i) != '\n') {
@@ -28,7 +28,7 @@ final class JavaLex {
         return i + 2 < n && text.charAt(i) == '"' && text.charAt(i + 1) == '"' && text.charAt(i + 2) == '"';
     }
 
-    static int skipQuotedLiteral(String text, int i, int n) {
+    public static int skipQuotedLiteral(String text, int i, int n) {
         var quote = text.charAt(i);
         if (quote == '"' && isTripleQuote(text, i, n)) {
             return skipTextBlock(text, i + 3, n);

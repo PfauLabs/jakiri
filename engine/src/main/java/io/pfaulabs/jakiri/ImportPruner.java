@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.FixEdits.DeletionSeam;
+import io.pfaulabs.jakiri.semantic.JavaLex;
 import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -137,7 +138,7 @@ final class ImportPruner {
             }
             if (c == '"' || c == '\'') {
                 atLineStart = false;
-                i = FixEdits.skipStringOrChar(text, i, len);
+                i = JavaLex.skipQuotedLiteral(text, i, len);
                 continue;
             }
             if (atLineStart && (startsKeyword(text, i, "import") || startsKeyword(text, i, "package"))) {
