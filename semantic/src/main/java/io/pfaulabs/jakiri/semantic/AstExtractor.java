@@ -182,7 +182,6 @@ final class AstExtractor {
                 return super.visitClass(node, null);
             }
 
-            var key = symbols.typeKey(te);
             var kind = declKindOf(te);
             var annos = symbols.extractAnnotations(node.getModifiers(), te, getCurrentPath());
             var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
@@ -195,15 +194,14 @@ final class AstExtractor {
             var nPos = locator.namePos(node, te.getSimpleName().toString());
             var supers = symbols.directSupertypesOf(te);
             for (var s : supers) {
-                out.references.add(new RefFact(key, s, s, RefKind.SUPER, nPos, null, false));
+                out.references.add(new RefFact(fqName, s, s, RefKind.SUPER, nPos, null, false));
                 recordPackageDep(s, nPos.line());
             }
 
             var ownerType = typeStack.peek();
-            var ownerKey = ownerType == null ? null : symbols.typeKey(ownerType);
             var ownerFqName = ownerType == null ? null : ownerType.getQualifiedName().toString();
             out.declarations.add(new DeclFact(
-                    key, kind, te.getSimpleName().toString(), fqName, ownerKey, ownerFqName, packageName,
+                    fqName, kind, te.getSimpleName().toString(), fqName, ownerFqName, ownerFqName, packageName,
                     nPos, declPos, SymbolKeys.visibilityOf(te.getModifiers()),
                     te.getModifiers().contains(Modifier.STATIC),
                     te.getModifiers().contains(Modifier.ABSTRACT) || kind == DeclKind.INTERFACE,
@@ -214,10 +212,10 @@ final class AstExtractor {
             if (kind == DeclKind.CLASS && !te.getModifiers().contains(Modifier.ABSTRACT) && !synthetic && !generated
                     && (te.getNestingKind() == NestingKind.TOP_LEVEL || te.getNestingKind() == NestingKind.MEMBER)) {
                 out.classStructures.add(
-                        boilerplateAnalyzer.analyzeClass(node, getCurrentPath(), te, key, annos, locator));
+                        boilerplateAnalyzer.analyzeClass(node, getCurrentPath(), te, fqName, annos, locator));
             }
 
-            declKeyStack.push(key);
+            declKeyStack.push(fqName);
             typeStack.push(te);
             try {
                 super.visitClass(node, null);
@@ -226,7 +224,7 @@ final class AstExtractor {
                 declKeyStack.pop();
             }
             if (kind == DeclKind.RECORD) {
-                recordMissingRecordComponents(te, key, fqName, nPos, declPos, generated);
+                recordMissingRecordComponents(te, fqName, nPos, declPos, generated);
             }
             return null;
         }
@@ -242,7 +240,7 @@ final class AstExtractor {
         }
 
         private void recordMissingRecordComponents(
-                TypeElement te, String ownerKey, String fqName, Pos nPos, Pos declPos, boolean generated
+                TypeElement te, String fqName, Pos nPos, Pos declPos, boolean generated
         ) {
             for (var rc : te.getRecordComponents()) {
                 var rcKey = symbols.memberKey(rc);
@@ -251,7 +249,7 @@ final class AstExtractor {
                 }
                 out.declarations.add(new DeclFact(
                         rcKey, DeclKind.RECORD_COMPONENT, rc.getSimpleName().toString(),
-                        fqName + "." + rc.getSimpleName(), ownerKey, fqName, packageName, nPos, declPos,
+                        fqName + "." + rc.getSimpleName(), fqName, fqName, packageName, nPos, declPos,
                         Visibility.PRIVATE, false, false, true, false, false, generated, false,
                         List.of(), List.of(), List.of(), null, List.of(),
                         symbols.toTypeFact(rc.asType(), null, locator), true, null
@@ -303,7 +301,7 @@ final class AstExtractor {
 
             out.declarations.add(new DeclFact(
                     key, isCtor ? DeclKind.CONSTRUCTOR : DeclKind.METHOD, displayName,
-                    ownerFq + "." + displayName, symbols.typeKey(owner), ownerFq, packageName, nPos, declPos,
+                    ownerFq + "." + displayName, ownerFq, ownerFq, packageName, nPos, declPos,
                     SymbolKeys.visibilityOf(ee.getModifiers()),
                     ee.getModifiers().contains(Modifier.STATIC),
                     ee.getModifiers().contains(Modifier.ABSTRACT),
@@ -401,7 +399,7 @@ final class AstExtractor {
                 out.declarations.add(new DeclFact(
                         key, declKind,
                         ve.getSimpleName().toString(), ownerFq + "." + ve.getSimpleName(),
-                        symbols.typeKey(owner), ownerFq, packageName,
+                        ownerFq, ownerFq, packageName,
                         locator.namePos(node, ve.getSimpleName().toString()), locator.treePos(node),
                         SymbolKeys.visibilityOf(ve.getModifiers()),
                         ve.getModifiers().contains(Modifier.STATIC), false,

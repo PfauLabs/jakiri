@@ -71,28 +71,12 @@ final class SymbolKeys {
         return elements.getOrigin(el) == Elements.Origin.EXPLICIT;
     }
 
-    String typeKey(TypeElement te) {
-        return te.getQualifiedName().toString();
-    }
-
     String executableKey(ExecutableElement ee) {
-        var cached = symbolKeyCache.get(ee);
-        if (cached != null && !cached.equals(NULL_SYMBOL_KEY)) {
-            return cached;
-        }
-        var computed = formatExecutableKey(ee);
-        symbolKeyCache.put(ee, computed);
-        return computed;
+        return symbolKeyCache.computeIfAbsent(ee, k -> formatExecutableKey(ee));
     }
 
     String memberKey(Element el) {
-        var cached = symbolKeyCache.get(el);
-        if (cached != null && !cached.equals(NULL_SYMBOL_KEY)) {
-            return cached;
-        }
-        var computed = enclosingTypeFq(el) + "#" + el.getSimpleName();
-        symbolKeyCache.put(el, computed);
-        return computed;
+        return symbolKeyCache.computeIfAbsent(el, k -> enclosingTypeFq(el) + "#" + el.getSimpleName());
     }
 
     @Nullable String symbolKey(Element el) {

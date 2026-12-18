@@ -74,7 +74,7 @@ final class GradleModelLoader {
 
             return GradleModelCache.withBuildLock(tmpBase, rootHash, () ->
                     loadLockedFromGradle(
-                            buildRoot, excludedProjects, tmpBase, rootHash, cacheEnabled, cacheDir, fingerprint
+                            buildRoot, excludedProjects, tmpBase, rootHash, cacheDir, fingerprint
                     ));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -97,11 +97,10 @@ final class GradleModelLoader {
             Set<String> excludedProjects,
             Path tmpBase,
             String rootHash,
-            boolean cacheEnabled,
             @Nullable Path cacheDir,
             @Nullable String fingerprint
     ) throws IOException, InterruptedException {
-        if (cacheEnabled && cacheDir != null && fingerprint != null) {
+        if (cacheDir != null && fingerprint != null) {
             var cached = GradleModelCache.tryLoadCachedModel(buildRoot, excludedProjects, cacheDir, fingerprint);
             if (cached != null) {
                 return cached;
@@ -124,7 +123,7 @@ final class GradleModelLoader {
         }
 
         var loaded = GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects);
-        if (cacheEnabled && cacheDir != null && fingerprint != null && loaded.cacheable()) {
+        if (cacheDir != null && fingerprint != null && loaded.cacheable()) {
             GradleModelCache.saveCachedModel(modelDir, cacheDir, fingerprint);
         }
         return loaded.model();

@@ -122,7 +122,7 @@ final class BoilerplateMethodMatcher {
 
         var builderName = nestedTe.getSimpleName().toString();
         return new BuilderCandidateFact(
-                symbols.typeKey(nestedTe), builderName, locator.namePos(nestedCt, builderName),
+                nestedTe.getQualifiedName().toString(), builderName, locator.namePos(nestedCt, builderName),
                 fieldMatch.matchingCount(), methodMatch.setterCount()
         );
     }

@@ -419,12 +419,9 @@ final class JakiriPluginFunctionalTest {
                 """);
 
         var run1 = runner(projectDir, CHECK_ARGS).build();
-        assertThat(run1.task(":app:vendorJar")).isNotNull();
-        assertThat(run1.task(":app:vendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-        assertThat(run1.task(":app:setupMapped")).isNotNull();
-        assertThat(run1.task(":app:setupMapped").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-        assertThat(run1.task(":app:testVendorJar")).isNotNull();
-        assertThat(run1.task(":app:testVendorJar").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:vendorJar")).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:setupMapped")).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(taskOutcome(run1, ":app:testVendorJar")).isEqualTo(TaskOutcome.SUCCESS);
         assertThat(run1.task(":lib:compileJava")).isNull();
         assertThat(run1.task(":app:compileJava")).isNull();
         assertThat(taskOutcome(run1, ":jakiriCheck")).isEqualTo(TaskOutcome.SUCCESS);
