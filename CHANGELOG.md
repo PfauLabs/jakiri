@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-18
+
 ### Added
 
 - Add `--timings` flag to CLI (`jakiri check`/`jakiri fix`) and Gradle tasks (`jakiriCheck`/`jakiriFix`) to print per-phase wall-clock timings (`model`, `extract`, `analyze`, `verify` compile/peel/bisect/retry counts, `reextract`, and `total`) to `stderr`.
