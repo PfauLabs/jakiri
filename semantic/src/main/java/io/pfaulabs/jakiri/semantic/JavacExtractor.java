@@ -102,7 +102,10 @@ public final class JavacExtractor {
         private final Map<String, UnitFacts> checkpointUnitFacts;
         private final Map<String, Set<String>> checkpointLiterals;
         private final Map<String, List<String>> checkpointNotes;
+        private final UnitGraph.FileDepIndex fileDepIndex;
+        private final Set<String> partialCommittedUnits = new TreeSet<>();
         private Overlay checkpointOverlay = Overlay.EMPTY;
+        private boolean incrementalVerifyEnabled = true;
 
         @Getter
         @Accessors(fluent = true)
@@ -111,6 +114,10 @@ public final class JavacExtractor {
         @Getter
         @Accessors(fluent = true)
         private int reextractCompileCount;
+
+        @Getter
+        @Accessors(fluent = true)
+        private int lastDiagnoseCompiledFiles;
 
         private Session(
                 BuildModel model, ExecutionEnv env, ProgramFacts initialFacts, UnitGraph graph, BatchResult baseline) {
@@ -123,8 +130,27 @@ public final class JavacExtractor {
             this.checkpointUnitFacts = new TreeMap<>(baseline.unitFacts());
             this.checkpointLiterals = new TreeMap<>(baseline.stringLiterals());
             this.checkpointNotes = new TreeMap<>(baseline.notes());
+            this.fileDepIndex = UnitGraph.FileDepIndex.build(baseline.unitFacts(), baseline.sources());
             this.pathToUnitIds = indexPathsToUnits(baseline.sources());
             this.normalizedSourceDirs = indexNormalizedSourceDirs(graph.ordered());
+        }
+
+        /**
+         * Disables file-level incremental compilation for subsequent verify rounds and resets the
+         * checkpoint to the baseline snapshot so fallback verification runs full-unit compiles.
+         */
+        public void disableIncrementalVerify() {
+            this.incrementalVerifyEnabled = false;
+            this.checkpointIndices.clear();
+            this.checkpointIndices.putAll(baseline.indices());
+            this.checkpointUnitFacts.clear();
+            this.checkpointUnitFacts.putAll(baseline.unitFacts());
+            this.checkpointLiterals.clear();
+            this.checkpointLiterals.putAll(baseline.stringLiterals());
+            this.checkpointNotes.clear();
+            this.checkpointNotes.putAll(baseline.notes());
+            this.partialCommittedUnits.clear();
+            this.checkpointOverlay = Overlay.EMPTY;
         }
 
         List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
@@ -154,27 +180,59 @@ public final class JavacExtractor {
                 }
                 return List.of();
             }
+            var subgraph = graph.subgraph(affected);
+            var partialPlans = incrementalVerifyEnabled
+                    ? fileDepIndex.plan(subgraph, changedPaths, overlay.deleted(), checkpointIndices)
+                    : Map.<String, UnitGraph.PartialUnitPlan>of();
+            var compiledFiles = 0;
+            for (var id : affected) {
+                var plan = partialPlans.get(id);
+                compiledFiles += plan != null
+                        ? plan.compileRelPaths().size()
+                        : baseline.sources().getOrDefault(id, List.of()).size();
+            }
+            lastDiagnoseCompiledFiles = compiledFiles;
             diagnoseCompileCount++;
             try {
                 var mode = commitOnSuccess ? ExecutionMode.DIAGNOSE_COMMIT : ExecutionMode.DIAGNOSE;
                 var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                         env,
                         graph,
-                        graph.subgraph(affected),
+                        subgraph,
                         new Baseline(checkpointIndices, baseline.sources()),
                         overlay,
-                        mode));
+                        mode,
+                        partialPlans));
                 if (commitOnSuccess) {
                     for (var id : affected) {
-                        checkpointIndices.remove(id);
-                        checkpointUnitFacts.remove(id);
-                        checkpointLiterals.remove(id);
-                        checkpointNotes.remove(id);
+                        var plan = partialPlans.get(id);
+                        if (plan != null) {
+                            var updatedIdx = batch.indices().get(id);
+                            if (updatedIdx != null && !updatedIdx.isEmpty()) {
+                                checkpointIndices.put(id, updatedIdx);
+                            } else if (!plan.baseCheckpointIndex().isEmpty()) {
+                                checkpointIndices.remove(id);
+                            }
+                            if (!plan.compileRelPaths().isEmpty()
+                                    || !plan.excludedBinaryNames().isEmpty()) {
+                                partialCommittedUnits.add(id);
+                            }
+                        } else {
+                            checkpointIndices.remove(id);
+                            checkpointUnitFacts.remove(id);
+                            checkpointLiterals.remove(id);
+                            checkpointNotes.remove(id);
+                            partialCommittedUnits.remove(id);
+                            var fullIdx = batch.indices().get(id);
+                            if (fullIdx != null) checkpointIndices.put(id, fullIdx);
+                            var fullFacts = batch.unitFacts().get(id);
+                            if (fullFacts != null) checkpointUnitFacts.put(id, fullFacts);
+                            var fullLits = batch.stringLiterals().get(id);
+                            if (fullLits != null) checkpointLiterals.put(id, fullLits);
+                            var fullNotes = batch.notes().get(id);
+                            if (fullNotes != null) checkpointNotes.put(id, fullNotes);
+                        }
                     }
-                    checkpointIndices.putAll(batch.indices());
-                    checkpointUnitFacts.putAll(batch.unitFacts());
-                    checkpointLiterals.putAll(batch.stringLiterals());
-                    checkpointNotes.putAll(batch.notes());
                     checkpointOverlay = overlay;
                 }
                 return List.of();
@@ -191,19 +249,17 @@ public final class JavacExtractor {
 
         public ProgramFacts reextract(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
             var overlay = Overlay.of(fileOverrides, deletedFiles);
-            if (overlay.isEmpty()) {
+            if (overlay.isEmpty() && partialCommittedUnits.isEmpty()) {
                 return initialFacts;
             }
             var changedFromCheckpoint = overlay.diffPaths(checkpointOverlay);
-            if (changedFromCheckpoint.isEmpty()) {
+            var seeds = new TreeSet<>(findAffectedUnits(changedFromCheckpoint));
+            seeds.addAll(partialCommittedUnits);
+            if (seeds.isEmpty()) {
                 return assembleProgramFacts(
                         model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes);
             }
-            var affected = findAffectedUnits(changedFromCheckpoint);
-            if (affected.isEmpty()) {
-                return assembleProgramFacts(
-                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes);
-            }
+            var affected = graph.affectedClosure(seeds);
             reextractCompileCount++;
             var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                     env,

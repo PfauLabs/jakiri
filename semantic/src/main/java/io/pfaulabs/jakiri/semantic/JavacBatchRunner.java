@@ -13,6 +13,7 @@ import io.pfaulabs.jakiri.semantic.JavacOptions.CompilerOptions;
 import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
 import io.pfaulabs.jakiri.semantic.UnitCache.CachedUnit;
 import io.pfaulabs.jakiri.semantic.UnitCache.SourceInput;
+import io.pfaulabs.jakiri.semantic.UnitGraph.PartialUnitPlan;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
 import java.io.IOException;
@@ -27,12 +28,9 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
@@ -119,7 +117,18 @@ final class JavacBatchRunner {
             UnitGraph.Subgraph target,
             Baseline baseline,
             Overlay overlay,
-            ExecutionMode mode) {}
+            ExecutionMode mode,
+            Map<String, PartialUnitPlan> partialPlans) {
+        SubgraphRequest(
+                ExecutionEnv env,
+                UnitGraph graph,
+                UnitGraph.Subgraph target,
+                Baseline baseline,
+                Overlay overlay,
+                ExecutionMode mode) {
+            this(env, graph, target, baseline, overlay, mode, Map.of());
+        }
+    }
 
     private record UnitOutcome(
             String unitId,
@@ -196,8 +205,10 @@ final class JavacBatchRunner {
         var failuresByUnit = new TreeMap<String, Throwable>();
         var workers = (req.graph().hasCycle() || isSequentialChain(req.target()))
                 ? 1
-                : resolveWorkerCount(req.target().ordered().size());
-        var cacheWriter = (req.env().unitCache() != null && req.mode().extractFacts()) ? createCacheWriter() : null;
+                : JavacOptions.resolveWorkerCount(req.target().ordered().size());
+        var cacheWriter = (req.env().unitCache() != null && req.mode().extractFacts())
+                ? JavacOptions.createCacheWriter(CACHE_WRITER_QUEUE_CAPACITY)
+                : null;
 
         JavacBatchRunner runner;
         try {
@@ -218,7 +229,7 @@ final class JavacBatchRunner {
             });
         } finally {
             if (cacheWriter != null) {
-                drainCacheWriter(cacheWriter);
+                JavacOptions.drainCacheWriter(cacheWriter);
             }
         }
 
@@ -243,21 +254,6 @@ final class JavacBatchRunner {
             }
         }
         return true;
-    }
-
-    private static ExecutorService createCacheWriter() {
-        return new ThreadPoolExecutor(
-                1,
-                1,
-                0L,
-                TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(CACHE_WRITER_QUEUE_CAPACITY),
-                r -> {
-                    var t = new Thread(r, "jakiri-cache-writer");
-                    t.setDaemon(true);
-                    return t;
-                },
-                new ThreadPoolExecutor.CallerRunsPolicy());
     }
 
     private void runSerial(Map<String, Throwable> failuresByUnit) {
@@ -320,7 +316,7 @@ final class JavacBatchRunner {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted during javac extraction", ie);
         } finally {
-            shutdownExecutor(executor);
+            JavacOptions.shutdownExecutor(executor);
         }
     }
 
@@ -369,36 +365,6 @@ final class JavacBatchRunner {
 
     private boolean needsBytecode(String unitId) {
         return !req.target().reverseDeps().getOrDefault(unitId, Set.of()).isEmpty();
-    }
-
-    private static void shutdownExecutor(ExecutorService executor) {
-        executor.shutdownNow();
-        var wasInterrupted = Thread.interrupted();
-        try {
-            executor.awaitTermination(5, TimeUnit.SECONDS);
-        } catch (InterruptedException ie) {
-            wasInterrupted = true;
-        } finally {
-            if (wasInterrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private static void drainCacheWriter(ExecutorService cacheWriter) {
-        if (Thread.currentThread().isInterrupted()) {
-            cacheWriter.shutdownNow();
-            return;
-        }
-        cacheWriter.shutdown();
-        try {
-            if (!cacheWriter.awaitTermination(30, TimeUnit.SECONDS)) {
-                cacheWriter.shutdownNow();
-            }
-        } catch (InterruptedException ie) {
-            cacheWriter.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
     }
 
     private UpstreamSnapshot buildUpstreamSnapshot(String unitId) {
@@ -487,6 +453,11 @@ final class JavacBatchRunner {
         var unitSources = partitionSources(unit, sources);
         if (unitSources.compile().isEmpty()) {
             return emptyOutcome(unit, sources);
+        }
+
+        var plan = req.partialPlans().get(unit.unitId());
+        if (plan != null) {
+            return compilePartialUnit(unit, unitSources, upstream, needBytecode, plan);
         }
 
         var unitCache = req.env().unitCache();
@@ -611,8 +582,56 @@ final class JavacBatchRunner {
         return new UnitSources(sources, compile, moduleInfos, false);
     }
 
+    private UnitOutcome compilePartialUnit(
+            UnitModel unit,
+            UnitSources unitSources,
+            UpstreamSnapshot upstream,
+            boolean needBytecode,
+            PartialUnitPlan plan) {
+        if (plan.compileRelPaths().isEmpty()) {
+            var updatedIdx =
+                    needBytecode ? plan.baseCheckpointIndex().excluding(plan.excludedBinaryNames()) : UnitIndex.EMPTY;
+            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Set.of(), List.of(), List.of(), null);
+        }
+        var filteredCompile = new ArrayList<SourceEntry>(plan.compileRelPaths().size());
+        for (var se : unitSources.compile()) {
+            if (plan.compileRelPaths().contains(se.relPath())) {
+                filteredCompile.add(se);
+            }
+        }
+        if (filteredCompile.isEmpty()) {
+            var updatedIdx =
+                    needBytecode ? plan.baseCheckpointIndex().excluding(plan.excludedBinaryNames()) : UnitIndex.EMPTY;
+            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Set.of(), List.of(), List.of(), null);
+        }
+        var partialSources = new UnitSources(unitSources.all(), filteredCompile, unitSources.moduleInfos(), false);
+        var indices = upstream.indices();
+        if (!plan.selfClasspathIndex().isEmpty()) {
+            var withSelf = new ArrayList<UnitIndex>(indices.size() + 1);
+            withSelf.addAll(indices);
+            withSelf.add(plan.selfClasspathIndex());
+            indices = withSelf;
+        }
+        var partialUpstream = new UpstreamSnapshot(indices, upstream.classDirs(), upstream.abiHashes());
+        var compiled = compileWithJavac(unit, partialSources, partialUpstream, needBytecode, false);
+        var mergedIdx = needBytecode
+                ? plan.baseCheckpointIndex().merge(plan.excludedBinaryNames(), compiled.bytecode())
+                : UnitIndex.EMPTY;
+        return new UnitOutcome(unit.unitId(), null, mergedIdx, null, "", Set.of(), List.of(), List.of(), null);
+    }
+
     private CompiledUnit compileWithJavac(
             UnitModel unit, UnitSources unitSources, UpstreamSnapshot upstream, boolean needBytecode) {
+        return compileWithJavac(
+                unit, unitSources, upstream, needBytecode, req.mode().extractFacts());
+    }
+
+    private CompiledUnit compileWithJavac(
+            UnitModel unit,
+            UnitSources unitSources,
+            UpstreamSnapshot upstream,
+            boolean needBytecode,
+            boolean extractFacts) {
         var unitNotes = new ArrayList<String>();
         var opts = JavacOptions.buildCompilerOptions(
                 unit,
@@ -622,7 +641,7 @@ final class JavacBatchRunner {
                 req.env().fullApMode(),
                 unitNotes);
         try {
-            return invokeJavac(unit, unitSources, upstream.indices(), needBytecode, opts, unitNotes);
+            return invokeJavac(unit, unitSources, upstream.indices(), needBytecode, extractFacts, opts, unitNotes);
         } catch (CompilationException ce) {
             if (opts.apFiltered() && !req.env().fullApMode()) {
                 var retryNotes = new ArrayList<String>();
@@ -633,7 +652,8 @@ final class JavacBatchRunner {
                         req.env().runCaches(),
                         true,
                         retryNotes);
-                return invokeJavac(unit, unitSources, upstream.indices(), needBytecode, fullOpts, retryNotes);
+                return invokeJavac(
+                        unit, unitSources, upstream.indices(), needBytecode, extractFacts, fullOpts, retryNotes);
             }
             throw ce;
         }
@@ -644,6 +664,7 @@ final class JavacBatchRunner {
             UnitSources unitSources,
             List<UnitIndex> upstreamIndices,
             boolean needBytecode,
+            boolean extractFacts,
             CompilerOptions opts,
             List<String> unitNotes) {
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
@@ -662,7 +683,7 @@ final class JavacBatchRunner {
                     .getTask(java.io.Writer.nullWriter(), fm, diagnostics, opts.options(), null, compilationUnits);
 
             var analyzedCus = new TreeMap<String, CompilationUnitTree>();
-            if (req.mode().extractFacts()) {
+            if (extractFacts) {
                 task.addTaskListener(new TaskListener() {
                     @Override
                     public void finished(TaskEvent e) {
@@ -686,7 +707,7 @@ final class JavacBatchRunner {
             }
 
             // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
-            var extracted = req.mode().extractFacts()
+            var extracted = extractFacts
                     ? extractUnitFacts(unit, unitSources, task, fm, parsed, analyzedCus)
                     : new ExtractedUnit(null, Set.of());
 
@@ -768,7 +789,7 @@ final class JavacBatchRunner {
             if (se != null) {
                 extractor.extractFile(cu, se.relPath(), se.content(), unit.isTest(), se.generated(), collector);
             } else {
-                var genContent = readCharContentSafe(cu.getSourceFile());
+                var genContent = JavacOptions.readCharContentSafe(cu.getSourceFile());
                 extractor.extractFile(
                         cu,
                         InMemoryFileManager.generatedRelPath(cu.getSourceFile()),
@@ -841,29 +862,5 @@ final class JavacBatchRunner {
         }
         cache.put(te, origin == null ? "" : origin);
         return origin;
-    }
-
-    private static int resolveWorkerCount(int unitCount) {
-        if (unitCount <= 1) return 1;
-        var env = System.getenv("JAKIRI_JOBS");
-        if (env != null && !env.isBlank()) {
-            try {
-                int parsed = Integer.parseInt(env.trim());
-                if (parsed > 0) return Math.min(parsed, unitCount);
-            } catch (NumberFormatException ignored) {
-                // ignore invalid JAKIRI_JOBS value and fall back to default worker count
-            }
-        }
-        int defaultWorkers = Math.min(Math.max(2, Runtime.getRuntime().availableProcessors() / 2), 6);
-        return Math.min(defaultWorkers, unitCount);
-    }
-
-    private static String readCharContentSafe(JavaFileObject jfo) {
-        try {
-            var cs = jfo.getCharContent(true);
-            return cs == null ? "" : UnitSourceLoader.normalizeContent(cs.toString());
-        } catch (IOException ignored) {
-            return "";
-        }
     }
 }

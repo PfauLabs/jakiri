@@ -10,6 +10,8 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import io.pfaulabs.jakiri.semantic.CompilationException;
+import io.pfaulabs.jakiri.semantic.Facts;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -100,9 +102,10 @@ final class Fix {
         var verifyMs = elapsedMs(verifyStart);
 
         var kept = verification.kept();
-        var broken = verification.rejected().stream()
+        var broken = new ArrayList<>(verification.rejected().stream()
                 .map(r -> new BrokenCandidate(r.candidate().label(), r.error()))
-                .toList();
+                .toList());
+        var verifyStats = verification.stats();
         if (kept.isEmpty()) {
             var timings = new FixTimings(
                     extractMs,
@@ -111,24 +114,50 @@ final class Fix {
                     0,
                     session.diagnoseCompileCount(),
                     session.reextractCompileCount(),
-                    verification.stats());
+                    verifyStats);
             return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
         }
 
+        // Re-extract (and full-unit verify) BEFORE writing to disk. If file-level incremental
+        // verification ever missed an exotic whole-unit error, fall back to full-unit verification.
         var finalDraft = applyKeptEdits(sourceCache, kept);
+        var reextractStart = System.nanoTime();
+        Facts.ProgramFacts afterFacts;
+        try {
+            afterFacts = session.reextract(finalDraft.overrides(), finalDraft.deletedFiles());
+        } catch (CompilationException ignored) {
+            session.disableIncrementalVerify();
+            var fallbackStart = System.nanoTime();
+            var fallback = new FixVerifier(session, sourceCache).verify(kept);
+            verifyMs += elapsedMs(fallbackStart);
+            verifyStats = new FixVerifier.Stats(
+                    verifyStats.peelRounds() + fallback.stats().peelRounds(),
+                    verifyStats.bisectSplits() + fallback.stats().bisectSplits(),
+                    verifyStats.retriedCandidates() + fallback.stats().retriedCandidates());
+            kept = fallback.kept();
+            for (var r : fallback.rejected()) {
+                broken.add(new BrokenCandidate(r.candidate().label(), r.error()));
+            }
+            if (kept.isEmpty()) {
+                var timings = new FixTimings(
+                        extractMs,
+                        analyzeMs,
+                        verifyMs,
+                        0,
+                        session.diagnoseCompileCount(),
+                        session.reextractCompileCount(),
+                        verifyStats);
+                return new FixSummary(dryRun, 0, 0, 0, Map.of(), broken, unmatched, initial.report(), timings);
+            }
+            finalDraft = applyKeptEdits(sourceCache, kept);
+            reextractStart = System.nanoTime();
+            afterFacts = session.reextract(finalDraft.overrides(), finalDraft.deletedFiles());
+        }
+        var after = Analyzer.analyzeFacts(afterFacts, models, config, selectedRules, baselineFingerprints);
+        var reextractMs = elapsedMs(reextractStart);
         if (!dryRun) {
             writeDraftToDisk(finalDraft);
         }
-
-        // Re-analyze final state via incremental session (reuses checkpoint facts when unchanged)
-        var reextractStart = System.nanoTime();
-        var after = Analyzer.analyzeFacts(
-                session.reextract(finalDraft.overrides(), finalDraft.deletedFiles()),
-                models,
-                config,
-                selectedRules,
-                baselineFingerprints);
-        var reextractMs = elapsedMs(reextractStart);
         var timings = new FixTimings(
                 extractMs,
                 analyzeMs,
@@ -136,7 +165,7 @@ final class Fix {
                 reextractMs,
                 session.diagnoseCompileCount(),
                 session.reextractCompileCount(),
-                verification.stats());
+                verifyStats);
         return buildSummary(dryRun, kept, finalDraft, broken, unmatched, after.report(), timings);
     }
 
@@ -324,8 +353,8 @@ final class Fix {
                 if (spans.isEmpty()) {
                     unmatched.add(label);
                 } else {
-                    var tokens = FixVerifier.collectMatchTokens(program, f, spans);
-                    planned.add(new Candidate(order++, f.rule().name(), label, false, spans, tokens));
+                    var profile = FixVerifier.buildMatchProfile(program, f, spans);
+                    planned.add(new Candidate(order++, f.rule().name(), label, false, spans, profile));
                 }
             } catch (IOException e) {
                 unmatched.add(label);
@@ -342,7 +371,8 @@ final class Fix {
             try {
                 var sf = sourceCache.load(pos.file());
                 var sp = FixEdits.deleteCommentDirective(pos.file(), sf.lfText(), pos);
-                planned.add(new Candidate(order++, "unused-suppression", label, true, List.of(sp), Set.of()));
+                planned.add(new Candidate(
+                        order++, "unused-suppression", label, true, List.of(sp), FixVerifier.MatchProfile.SUPPRESSION));
             } catch (IOException e) {
                 unmatched.add(label);
             }
