@@ -80,7 +80,7 @@ public final class Facts {
         }
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     public record UnitFacts(
             String unitId,
             String projectPath,
@@ -351,7 +351,8 @@ public final class Facts {
     public record CallFact(
             String targetKey,
             List<ArgNullability> argNullabilities,
-            @Nullable String mockedTypeFqName) {
+            @Nullable String mockedTypeFqName,
+            String file) {
         public CallFact {
             argNullabilities = List.copyOf(argNullabilities);
         }

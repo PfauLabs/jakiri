@@ -35,7 +35,13 @@ final class UnitFactsCodec {
         var w = new BodyWriter(new DataOutputStream(bodyBytes));
 
         writeUnitFacts(w, entry.facts());
-        w.strSet(entry.stringLiteralFqNames());
+        var lits = entry.stringLiteralsByFile();
+        var sortedLits = lits instanceof TreeMap<String, Set<String>> tm ? tm : new TreeMap<>(lits);
+        w.i32(sortedLits.size());
+        for (var e : sortedLits.entrySet()) {
+            w.str(e.getKey());
+            w.strSet(e.getValue());
+        }
         w.list(entry.notes(), BodyWriter::str);
         w.str(entry.abiHash());
 
@@ -82,7 +88,11 @@ final class UnitFactsCodec {
 
         var r = new BodyReader(in, table);
         var facts = readUnitFacts(r);
-        var literals = r.strSet();
+        int litCount = readBoundedCount(in, MAX_COLLECTION_SIZE);
+        var literals = new TreeMap<String, Set<String>>();
+        for (int i = 0; i < litCount; i++) {
+            literals.put(r.reqStr(), r.strSet());
+        }
         var notes = r.list(BodyReader::reqStr);
         var abiHash = r.str();
         if (abiHash == null) {
@@ -422,10 +432,11 @@ final class UnitFactsCodec {
         w.str(c.targetKey());
         w.list(c.argNullabilities(), BodyWriter::enm);
         w.str(c.mockedTypeFqName());
+        w.str(c.file());
     }
 
     private static Facts.CallFact readCallFact(BodyReader r) throws IOException {
-        return new Facts.CallFact(r.reqStr(), r.list(br -> br.enm(Facts.ArgNullability.class)), r.str());
+        return new Facts.CallFact(r.reqStr(), r.list(br -> br.enm(Facts.ArgNullability.class)), r.str(), r.reqStr());
     }
 
     private static void writeCatchFact(BodyWriter w, Facts.CatchFact c) throws IOException {

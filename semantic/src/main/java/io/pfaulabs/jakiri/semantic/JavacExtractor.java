@@ -9,11 +9,14 @@ import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.Baseline;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BatchOutcome;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BatchResult;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.ExecutionEnv;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.ExecutionMode;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.SubgraphRequest;
 import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
+import io.pfaulabs.jakiri.semantic.UnitGraph.PartialUnitPlan;
+import io.pfaulabs.jakiri.semantic.UnitGraph.UpstreamDelta;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -58,7 +61,8 @@ public final class JavacExtractor {
 
         var batch = JavacBatchRunner.executeSubgraph(
                 new SubgraphRequest(env, graph, graph.fullSubgraph(), Baseline.EMPTY, overlay, ExecutionMode.EXTRACT));
-        return assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
+        return assembleProgramFacts(
+                model, graph.ordered(), batch.unitFacts(), batch.stringLiteralsByFile(), batch.notes());
     }
 
     /**
@@ -78,8 +82,8 @@ public final class JavacExtractor {
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                 env, graph, graph.fullSubgraph(), Baseline.EMPTY, Overlay.EMPTY, ExecutionMode.EXTRACT_BASELINE));
-        var initial =
-                assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
+        var initial = assembleProgramFacts(
+                model, graph.ordered(), batch.unitFacts(), batch.stringLiteralsByFile(), batch.notes());
         return new Session(model, env.withoutCache(), initial, graph, batch);
     }
 
@@ -101,16 +105,33 @@ public final class JavacExtractor {
         private final Map<String, List<Path>> normalizedSourceDirs;
         private final Map<String, UnitIndex> checkpointIndices;
         private final Map<String, UnitFacts> checkpointUnitFacts;
-        private final Map<String, Set<String>> checkpointLiterals;
+        private final Map<String, Map<String, Set<String>>> checkpointLiteralsByFile;
         private final Map<String, List<String>> checkpointNotes;
         private final UnitGraph.FileDepIndex fileDepIndex;
+        private final Map<String, Overlay> unitOverlays = new TreeMap<>();
+        private final Map<String, UpstreamDelta> pendingUpstreamByUnit = new TreeMap<>();
         private final Set<String> partialCommittedUnits = new TreeSet<>();
-        private Overlay checkpointOverlay = Overlay.EMPTY;
         private boolean incrementalVerifyEnabled = true;
 
         @Getter
         @Accessors(fluent = true)
         private int diagnoseCompileCount;
+
+        @Getter
+        @Accessors(fluent = true)
+        private int diagnosePartialUnitCount;
+
+        @Getter
+        @Accessors(fluent = true)
+        private int diagnoseFullUnitCount;
+
+        @Getter
+        @Accessors(fluent = true)
+        private int diagnoseCompiledFileCount;
+
+        @Getter
+        @Accessors(fluent = true)
+        private int diagnoseTotalFileCount;
 
         @Getter
         @Accessors(fluent = true)
@@ -129,7 +150,7 @@ public final class JavacExtractor {
             this.baseline = baseline;
             this.checkpointIndices = new TreeMap<>(baseline.indices());
             this.checkpointUnitFacts = new TreeMap<>(baseline.unitFacts());
-            this.checkpointLiterals = new TreeMap<>(baseline.stringLiterals());
+            this.checkpointLiteralsByFile = new TreeMap<>(baseline.stringLiteralsByFile());
             this.checkpointNotes = new TreeMap<>(baseline.notes());
             this.fileDepIndex = UnitGraph.FileDepIndex.build(baseline.unitFacts(), baseline.sources());
             this.pathToUnitIds = indexPathsToUnits(baseline.sources());
@@ -146,12 +167,13 @@ public final class JavacExtractor {
             this.checkpointIndices.putAll(baseline.indices());
             this.checkpointUnitFacts.clear();
             this.checkpointUnitFacts.putAll(baseline.unitFacts());
-            this.checkpointLiterals.clear();
-            this.checkpointLiterals.putAll(baseline.stringLiterals());
+            this.checkpointLiteralsByFile.clear();
+            this.checkpointLiteralsByFile.putAll(baseline.stringLiteralsByFile());
             this.checkpointNotes.clear();
             this.checkpointNotes.putAll(baseline.notes());
+            this.unitOverlays.clear();
+            this.pendingUpstreamByUnit.clear();
             this.partialCommittedUnits.clear();
-            this.checkpointOverlay = Overlay.EMPTY;
         }
 
         List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
@@ -159,9 +181,9 @@ public final class JavacExtractor {
         }
 
         /**
-         * Verifies the candidate overlay against the current committed checkpoint; when compilation
-         * succeeds, advances the checkpoint's in-memory bytecode indices so subsequent calls only
-         * recompile units changed relative to this checkpoint.
+         * Verifies the candidate overlay against the current committed checkpoint; when units compile
+         * successfully, advances their per-unit checkpoints so subsequent rounds only recompile the
+         * delta relative to the latest verified state.
          */
         public List<String> diagnoseAndCommit(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
             return diagnoseInternal(fileOverrides, deletedFiles, true);
@@ -170,95 +192,170 @@ public final class JavacExtractor {
         private List<String> diagnoseInternal(
                 Map<Path, String> fileOverrides, Set<Path> deletedFiles, boolean commitOnSuccess) {
             var overlay = Overlay.of(fileOverrides, deletedFiles);
-            var changedPaths = overlay.diffPaths(checkpointOverlay);
-            if (changedPaths.isEmpty()) {
+            var slicedByUnit = new TreeMap<String, Overlay>();
+            var changedPathsByUnit = diffUnitsAgainstCheckpoint(overlay, slicedByUnit);
+            var directlyAffected = new TreeSet<>(changedPathsByUnit.keySet());
+            directlyAffected.addAll(pendingUpstreamByUnit.keySet());
+            if (directlyAffected.isEmpty()) {
                 return List.of();
             }
-            var affected = findAffectedUnits(changedPaths);
-            if (affected.isEmpty()) {
-                if (commitOnSuccess) {
-                    checkpointOverlay = overlay;
-                }
-                return List.of();
-            }
+            var affected = graph.affectedClosure(directlyAffected);
             var subgraph = graph.subgraph(affected);
-            var partialPlans = incrementalVerifyEnabled
+            var planResult = incrementalVerifyEnabled
                     ? fileDepIndex.plan(
-                            subgraph, changedPaths, overlay.deleted(), normalizedSourceDirs, checkpointIndices)
-                    : Map.<String, UnitGraph.PartialUnitPlan>of();
+                            graph,
+                            subgraph,
+                            changedPathsByUnit,
+                            pendingUpstreamByUnit,
+                            overlay.deleted(),
+                            normalizedSourceDirs,
+                            checkpointIndices)
+                    : new UnitGraph.PlanResult(Map.of(), Map.of());
+            var partialPlans = planResult.partialPlans();
+
             var compiledFiles = 0;
+            var totalFiles = 0;
             for (var id : affected) {
+                var unitTotal = baseline.sources().getOrDefault(id, List.of()).size();
+                totalFiles += unitTotal;
                 var plan = partialPlans.get(id);
-                compiledFiles += plan != null
-                        ? plan.compileRelPaths().size()
-                        : baseline.sources().getOrDefault(id, List.of()).size();
+                if (plan != null) {
+                    compiledFiles += plan.compileRelPaths().size();
+                    diagnosePartialUnitCount++;
+                } else {
+                    compiledFiles += unitTotal;
+                    diagnoseFullUnitCount++;
+                }
             }
             lastDiagnoseCompiledFiles = compiledFiles;
+            diagnoseCompiledFileCount += compiledFiles;
+            diagnoseTotalFileCount += totalFiles;
             diagnoseCompileCount++;
-            try {
-                var mode = commitOnSuccess ? ExecutionMode.DIAGNOSE_COMMIT : ExecutionMode.DIAGNOSE;
-                var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                        env,
-                        graph,
-                        subgraph,
-                        new Baseline(checkpointIndices, baseline.sources()),
-                        overlay,
-                        mode,
-                        partialPlans));
-                if (commitOnSuccess) {
-                    for (var id : affected) {
-                        var plan = partialPlans.get(id);
-                        if (plan != null) {
-                            var updatedIdx = batch.indices().get(id);
-                            if (updatedIdx != null && !updatedIdx.isEmpty()) {
-                                checkpointIndices.put(id, updatedIdx);
+
+            var mode = commitOnSuccess ? ExecutionMode.DIAGNOSE_COMMIT : ExecutionMode.DIAGNOSE;
+            var outcome = JavacBatchRunner.executeSubgraphOutcome(new SubgraphRequest(
+                    env,
+                    graph,
+                    subgraph,
+                    new Baseline(checkpointIndices, baseline.sources()),
+                    overlay,
+                    mode,
+                    partialPlans));
+
+            if (commitOnSuccess && (outcome.failure() == null || incrementalVerifyEnabled)) {
+                commitCompletedUnits(slicedByUnit, outcome, partialPlans, planResult.exportedDeltas());
+            }
+
+            var failure = outcome.failure();
+            if (failure == null) {
+                return List.of();
+            }
+            if (failure instanceof CompilationException ce) {
+                return ce.errors();
+            }
+            if (failure instanceof IllegalStateException ise && ise.getCause() instanceof IOException) {
+                var msg = ise.getMessage();
+                return List.of(msg != null ? msg : ise.toString());
+            }
+            JavacOptions.rethrowFailure(failure);
+            return List.of();
+        }
+
+        private void commitCompletedUnits(
+                Map<String, Overlay> slicedByUnit,
+                BatchOutcome outcome,
+                Map<String, PartialUnitPlan> partialPlans,
+                Map<String, UpstreamDelta> exportedDeltas) {
+            var completed = outcome.completedUnitIds();
+            if (completed.isEmpty()) {
+                return;
+            }
+            var batch = outcome.result();
+            for (var id : completed) {
+                unitOverlays.put(id, slicedByUnit.getOrDefault(id, Overlay.EMPTY));
+                pendingUpstreamByUnit.remove(id);
+                var plan = partialPlans.get(id);
+                if (plan != null) {
+                    var updatedIdx = batch.indices().get(id);
+                    if (updatedIdx != null && !updatedIdx.isEmpty()) {
+                        checkpointIndices.put(id, updatedIdx);
+                    } else {
+                        checkpointIndices.remove(id);
+                    }
+                    var partialFacts = batch.unitFacts().get(id);
+                    if (JavacOptions.hasUnexpectedGenerated(partialFacts)) {
+                        partialCommittedUnits.add(id);
+                    } else {
+                        var replacedFiles = new TreeSet<>(plan.compileRelPaths());
+                        replacedFiles.addAll(plan.deletedRelPaths());
+                        if (!replacedFiles.isEmpty()) {
+                            var baseFacts = checkpointUnitFacts.get(id);
+                            if (baseFacts != null) {
+                                checkpointUnitFacts.put(
+                                        id, JavacOptions.mergeUnitFacts(baseFacts, partialFacts, replacedFiles));
                             } else {
-                                checkpointIndices.remove(id);
-                            }
-                            if (!plan.compileRelPaths().isEmpty() || plan.hasDeletedFiles()) {
                                 partialCommittedUnits.add(id);
+                                continue;
                             }
-                        } else {
-                            checkpointIndices.remove(id);
-                            checkpointUnitFacts.remove(id);
-                            checkpointLiterals.remove(id);
-                            checkpointNotes.remove(id);
-                            partialCommittedUnits.remove(id);
-                            var fullIdx = batch.indices().get(id);
-                            if (fullIdx != null) checkpointIndices.put(id, fullIdx);
-                            var fullFacts = batch.unitFacts().get(id);
-                            if (fullFacts != null) checkpointUnitFacts.put(id, fullFacts);
-                            var fullLits = batch.stringLiterals().get(id);
-                            if (fullLits != null) checkpointLiterals.put(id, fullLits);
-                            var fullNotes = batch.notes().get(id);
-                            if (fullNotes != null) checkpointNotes.put(id, fullNotes);
+                            var baseLits = checkpointLiteralsByFile.getOrDefault(id, Map.of());
+                            checkpointLiteralsByFile.put(
+                                    id,
+                                    JavacOptions.mergeStringLiterals(
+                                            baseLits,
+                                            batch.stringLiteralsByFile().get(id),
+                                            replacedFiles));
+                        }
+                        partialCommittedUnits.remove(id);
+                    }
+                } else {
+                    checkpointIndices.remove(id);
+                    checkpointUnitFacts.remove(id);
+                    checkpointLiteralsByFile.remove(id);
+                    checkpointNotes.remove(id);
+                    partialCommittedUnits.remove(id);
+                    var fullIdx = batch.indices().get(id);
+                    if (fullIdx != null) checkpointIndices.put(id, fullIdx);
+                    var fullFacts = batch.unitFacts().get(id);
+                    if (fullFacts != null) checkpointUnitFacts.put(id, fullFacts);
+                    var fullLits = batch.stringLiteralsByFile().get(id);
+                    if (fullLits != null) checkpointLiteralsByFile.put(id, fullLits);
+                    var fullNotes = batch.notes().get(id);
+                    if (fullNotes != null) checkpointNotes.put(id, fullNotes);
+                }
+            }
+            if (outcome.failure() != null) {
+                for (var id : completed) {
+                    var delta = exportedDeltas.getOrDefault(id, UpstreamDelta.EMPTY);
+                    if (delta.isEmpty()) {
+                        continue;
+                    }
+                    for (var u : graph.ordered()) {
+                        var depId = u.unitId();
+                        if (!completed.contains(depId)
+                                && graph.transDeps()
+                                        .getOrDefault(depId, Set.of())
+                                        .contains(id)) {
+                            pendingUpstreamByUnit.merge(depId, delta, UpstreamDelta::merge);
                         }
                     }
-                    checkpointOverlay = overlay;
                 }
-                return List.of();
-            } catch (CompilationException ce) {
-                return ce.errors();
-            } catch (IllegalStateException ise) {
-                if (ise.getCause() instanceof IOException) {
-                    var msg = ise.getMessage();
-                    return List.of(msg != null ? msg : ise.toString());
-                }
-                throw ise;
             }
         }
 
         public ProgramFacts reextract(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
             var overlay = Overlay.of(fileOverrides, deletedFiles);
-            if (overlay.isEmpty() && partialCommittedUnits.isEmpty()) {
+            if (overlay.isEmpty()
+                    && unitOverlays.isEmpty()
+                    && pendingUpstreamByUnit.isEmpty()
+                    && partialCommittedUnits.isEmpty()) {
                 return initialFacts;
             }
-            var changedFromCheckpoint = overlay.diffPaths(checkpointOverlay);
-            var seeds = new TreeSet<>(findAffectedUnits(changedFromCheckpoint));
-            seeds.addAll(partialCommittedUnits);
+            var seeds = new TreeSet<String>(partialCommittedUnits);
+            seeds.addAll(pendingUpstreamByUnit.keySet());
+            seeds.addAll(diffUnitsAgainstCheckpoint(overlay, null).keySet());
             if (seeds.isEmpty()) {
                 return assembleProgramFacts(
-                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes);
+                        model, graph.ordered(), checkpointUnitFacts, checkpointLiteralsByFile, checkpointNotes);
             }
             var affected = graph.affectedClosure(seeds);
             reextractCompileCount++;
@@ -271,7 +368,7 @@ public final class JavacExtractor {
                     ExecutionMode.EXTRACT));
 
             var mergedFacts = new TreeMap<>(checkpointUnitFacts);
-            var mergedLiterals = new TreeMap<>(checkpointLiterals);
+            var mergedLiterals = new TreeMap<>(checkpointLiteralsByFile);
             var mergedNotes = new TreeMap<>(checkpointNotes);
             for (var id : affected) {
                 mergedFacts.remove(id);
@@ -279,26 +376,57 @@ public final class JavacExtractor {
                 mergedNotes.remove(id);
             }
             mergedFacts.putAll(batch.unitFacts());
-            mergedLiterals.putAll(batch.stringLiterals());
+            mergedLiterals.putAll(batch.stringLiteralsByFile());
             mergedNotes.putAll(batch.notes());
 
             return assembleProgramFacts(model, graph.ordered(), mergedFacts, mergedLiterals, mergedNotes);
         }
 
-        private Set<String> findAffectedUnits(Set<Path> changedPaths) {
-            var directlyAffected = new TreeSet<String>();
-            for (var p : changedPaths) {
-                var known = pathToUnitIds.get(p);
-                if (known != null) {
-                    directlyAffected.addAll(known);
+        private Map<String, Set<Path>> diffUnitsAgainstCheckpoint(
+                Overlay overlay, @Nullable Map<String, Overlay> slicedOut) {
+            var changed = new TreeMap<String, Set<Path>>();
+            for (var u : graph.ordered()) {
+                var id = u.unitId();
+                var sliced = sliceOverlayForUnit(overlay, id);
+                if (slicedOut != null) {
+                    slicedOut.put(id, sliced);
                 }
-                for (var e : normalizedSourceDirs.entrySet()) {
-                    if (!directlyAffected.contains(e.getKey()) && isUnderAnyDir(p, e.getValue())) {
-                        directlyAffected.add(e.getKey());
-                    }
+                var delta = sliced.diffPaths(unitOverlays.getOrDefault(id, Overlay.EMPTY));
+                if (!delta.isEmpty()) {
+                    changed.put(id, delta);
                 }
             }
-            return directlyAffected.isEmpty() ? Set.of() : graph.affectedClosure(directlyAffected);
+            return changed;
+        }
+
+        private Overlay sliceOverlayForUnit(Overlay overlay, String unitId) {
+            if (overlay.isEmpty()) {
+                return Overlay.EMPTY;
+            }
+            var unitDirs = normalizedSourceDirs.getOrDefault(unitId, List.of());
+            var subOverrides = new TreeMap<Path, String>();
+            for (var e : overlay.overrides().entrySet()) {
+                if (belongsToUnit(e.getKey(), unitId, unitDirs)) {
+                    subOverrides.put(e.getKey(), e.getValue());
+                }
+            }
+            var subDeleted = new TreeSet<Path>();
+            for (var p : overlay.deleted()) {
+                if (belongsToUnit(p, unitId, unitDirs)) {
+                    subDeleted.add(p);
+                }
+            }
+            return subOverrides.isEmpty() && subDeleted.isEmpty()
+                    ? Overlay.EMPTY
+                    : new Overlay(subOverrides, subDeleted);
+        }
+
+        private boolean belongsToUnit(Path path, String unitId, List<Path> unitDirs) {
+            var known = pathToUnitIds.get(path);
+            if (known != null && known.contains(unitId)) {
+                return true;
+            }
+            return isUnderAnyDir(path, unitDirs);
         }
 
         private static Map<Path, Set<String>> indexPathsToUnits(
@@ -363,7 +491,7 @@ public final class JavacExtractor {
             BuildModel model,
             List<UnitModel> ordered,
             Map<String, UnitFacts> factsByUnit,
-            Map<String, Set<String>> literalsByUnit,
+            Map<String, Map<String, Set<String>>> literalsByUnit,
             Map<String, List<String>> notesByUnit) {
         var unitFacts = new ArrayList<UnitFacts>(ordered.size());
         var allStringLiteralFqNames = new TreeSet<String>();
@@ -374,9 +502,11 @@ public final class JavacExtractor {
             if (uf != null) {
                 unitFacts.add(uf);
             }
-            var lits = literalsByUnit.get(id);
-            if (lits != null) {
-                allStringLiteralFqNames.addAll(lits);
+            var litsByFile = literalsByUnit.get(id);
+            if (litsByFile != null) {
+                for (var fileLits : litsByFile.values()) {
+                    allStringLiteralFqNames.addAll(fileLits);
+                }
             }
             var unitNotes = notesByUnit.get(id);
             if (unitNotes != null) {

@@ -28,12 +28,12 @@ import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.Function;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.util.Elements;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -106,10 +106,15 @@ final class JavacBatchRunner {
 
     record BatchResult(
             Map<String, UnitFacts> unitFacts,
-            Map<String, Set<String>> stringLiterals,
+            Map<String, Map<String, Set<String>>> stringLiteralsByFile,
             Map<String, List<String>> notes,
             Map<String, UnitIndex> indices,
             Map<String, List<SourceEntry>> sources) {}
+
+    record BatchOutcome(
+            BatchResult result,
+            Set<String> completedUnitIds,
+            @Nullable Throwable failure) {}
 
     record SubgraphRequest(
             ExecutionEnv env,
@@ -136,12 +141,12 @@ final class JavacBatchRunner {
             UnitIndex index,
             @Nullable Path classDir,
             String abiHash,
-            Set<String> stringLiteralFqNames,
+            Map<String, Set<String>> stringLiteralsByFile,
             List<String> notes,
             List<SourceEntry> sources,
             @Nullable Throwable failure) {
         static UnitOutcome failed(String unitId, Throwable failure) {
-            return new UnitOutcome(unitId, null, UnitIndex.EMPTY, null, "", Set.of(), List.of(), List.of(), failure);
+            return new UnitOutcome(unitId, null, UnitIndex.EMPTY, null, "", Map.of(), List.of(), List.of(), failure);
         }
     }
 
@@ -156,10 +161,10 @@ final class JavacBatchRunner {
     private record CompiledUnit(
             @Nullable UnitFacts facts,
             Map<String, byte[]> bytecode,
-            Set<String> stringLiteralFqNames,
+            Map<String, Set<String>> stringLiteralsByFile,
             List<String> notes) {}
 
-    private record ExtractedUnit(@Nullable UnitFacts facts, Set<String> stringLiteralFqNames) {}
+    private record ExtractedUnit(@Nullable UnitFacts facts, Map<String, Set<String>> stringLiteralsByFile) {}
 
     // Immutable per-run configuration (safe to read from worker threads).
     private final SubgraphRequest req;
@@ -168,8 +173,9 @@ final class JavacBatchRunner {
     private final @Nullable ExecutorService cacheWriter;
 
     // Coordinator-thread-only accumulated state.
+    private final Set<String> completedUnitIds = new TreeSet<>();
     private final Map<String, UnitFacts> unitFacts = new TreeMap<>();
-    private final Map<String, Set<String>> stringLiterals = new TreeMap<>();
+    private final Map<String, Map<String, Set<String>>> stringLiteralsByFile = new TreeMap<>();
     private final Map<String, List<String>> unitNotes = new TreeMap<>();
     private final Map<String, UnitIndex> unitIndices = new TreeMap<>();
     private final Map<String, Path> unitClassDirs = new TreeMap<>();
@@ -202,6 +208,14 @@ final class JavacBatchRunner {
     }
 
     static BatchResult executeSubgraph(SubgraphRequest req) {
+        var outcome = executeSubgraphOutcome(req);
+        if (outcome.failure() != null) {
+            JavacOptions.rethrowFailure(outcome.failure());
+        }
+        return outcome.result();
+    }
+
+    static BatchOutcome executeSubgraphOutcome(SubgraphRequest req) {
         var failuresByUnit = new TreeMap<String, Throwable>();
         var workers = (req.graph().hasCycle() || isSequentialChain(req.target()))
                 ? 1
@@ -233,16 +247,23 @@ final class JavacBatchRunner {
             }
         }
 
+        Throwable firstFailure = null;
         if (!failuresByUnit.isEmpty()) {
             for (var u : req.target().ordered()) {
                 var failure = failuresByUnit.get(u.unitId());
                 if (failure != null) {
-                    rethrowFailure(failure);
+                    firstFailure = failure;
+                    break;
                 }
             }
         }
-        return new BatchResult(
-                runner.unitFacts, runner.stringLiterals, runner.unitNotes, runner.unitIndices, runner.retainedSources);
+        var result = new BatchResult(
+                runner.unitFacts,
+                runner.stringLiteralsByFile,
+                runner.unitNotes,
+                runner.unitIndices,
+                runner.retainedSources);
+        return new BatchOutcome(result, runner.completedUnitIds, firstFailure);
     }
 
     private static boolean isSequentialChain(UnitGraph.Subgraph target) {
@@ -409,8 +430,9 @@ final class JavacBatchRunner {
 
     private void recordOutcome(UnitOutcome out, boolean needBytecode) {
         var id = out.unitId();
+        completedUnitIds.add(id);
         if (out.facts() != null) unitFacts.put(id, out.facts());
-        stringLiterals.put(id, out.stringLiteralFqNames());
+        stringLiteralsByFile.put(id, out.stringLiteralsByFile());
         unitNotes.put(id, out.notes());
         if (needBytecode && !out.index().isEmpty()) unitIndices.put(id, out.index());
         if (out.classDir() != null) unitClassDirs.put(id, out.classDir());
@@ -428,13 +450,6 @@ final class JavacBatchRunner {
                 }
             }
         }
-    }
-
-    private static void rethrowFailure(Throwable failure) {
-        if (failure instanceof CompilationException ce) throw ce;
-        if (failure instanceof RuntimeException re) throw re;
-        if (failure instanceof Error err) throw err;
-        throw new IllegalStateException("Unit extraction failed: " + failure.getMessage(), failure);
     }
 
     private UnitOutcome compileOneUnit(UnitModel unit, UpstreamSnapshot upstream, boolean needBytecode) {
@@ -470,7 +485,7 @@ final class JavacBatchRunner {
                         hit.facts(),
                         hit.bytecode(),
                         hit.abiHash(),
-                        hit.stringLiteralFqNames(),
+                        hit.stringLiteralsByFile(),
                         hit.notes(),
                         sources,
                         needBytecode);
@@ -484,7 +499,7 @@ final class JavacBatchRunner {
 
         if (cacheKey != null && unitCache != null && cacheWriter != null && compiled.facts() != null) {
             var entry = new CachedUnit(
-                    compiled.facts(), compiled.stringLiteralFqNames(), compiled.notes(), abiHash, bytecode);
+                    compiled.facts(), compiled.stringLiteralsByFile(), compiled.notes(), abiHash, bytecode);
             cacheWriter.execute(() -> unitCache.put(cacheKey, entry));
         }
         return buildUnitOutcome(
@@ -492,7 +507,7 @@ final class JavacBatchRunner {
                 compiled.facts(),
                 bytecode,
                 abiHash,
-                compiled.stringLiteralFqNames(),
+                compiled.stringLiteralsByFile(),
                 compiled.notes(),
                 sources,
                 needBytecode);
@@ -526,7 +541,7 @@ final class JavacBatchRunner {
             @Nullable UnitFacts facts,
             Map<String, byte[]> bytecode,
             String abiHash,
-            Set<String> stringLiterals,
+            Map<String, Set<String>> stringLiterals,
             List<String> notes,
             List<SourceEntry> sources,
             boolean needBytecode) {
@@ -556,7 +571,7 @@ final class JavacBatchRunner {
                 UnitIndex.EMPTY,
                 null,
                 "",
-                Set.of(),
+                Map.of(),
                 List.of(),
                 req.mode().retainSources() ? sources : List.of(),
                 null);
@@ -599,7 +614,7 @@ final class JavacBatchRunner {
         }
         if (filteredCompile.isEmpty()) {
             var updatedIdx = needBytecode ? plan.selfClasspathIndex() : UnitIndex.EMPTY;
-            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Set.of(), List.of(), List.of(), null);
+            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Map.of(), List.of(), List.of(), null);
         }
         var partialSources = new UnitSources(unitSources.all(), filteredCompile, unitSources.moduleInfos(), false);
         var indices = upstream.indices();
@@ -610,9 +625,19 @@ final class JavacBatchRunner {
             indices = withSelf;
         }
         var partialUpstream = new UpstreamSnapshot(indices, upstream.classDirs(), upstream.abiHashes());
-        var compiled = compileWithJavac(unit, partialSources, partialUpstream, needBytecode, false);
+        var compiled = compileWithJavac(
+                unit, partialSources, partialUpstream, needBytecode, req.mode().extractFacts());
         var mergedIdx = needBytecode ? plan.selfClasspathIndex().withAdditional(compiled.bytecode()) : UnitIndex.EMPTY;
-        return new UnitOutcome(unit.unitId(), null, mergedIdx, null, "", Set.of(), List.of(), List.of(), null);
+        return new UnitOutcome(
+                unit.unitId(),
+                compiled.facts(),
+                mergedIdx,
+                null,
+                "",
+                compiled.stringLiteralsByFile(),
+                compiled.notes(),
+                List.of(),
+                null);
     }
 
     private CompiledUnit compileWithJavac(
@@ -698,7 +723,7 @@ final class JavacBatchRunner {
             // Extract AST facts BEFORE task.generate(), which closes javac's internal Context.
             var extracted = extractFacts
                     ? extractUnitFacts(unit, unitSources, task, fm, parsed, analyzedCus)
-                    : new ExtractedUnit(null, Set.of());
+                    : new ExtractedUnit(null, Map.of());
 
             Map<String, byte[]> bytecode = Map.of();
             if (needBytecode) {
@@ -709,7 +734,7 @@ final class JavacBatchRunner {
                 }
                 bytecode = fm.compiledClasses();
             }
-            return new CompiledUnit(extracted.facts(), bytecode, extracted.stringLiteralFqNames(), unitNotes);
+            return new CompiledUnit(extracted.facts(), bytecode, extracted.stringLiteralsByFile(), unitNotes);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to compile unit " + unit.unitId() + ": " + e.getMessage(), e);
         }
@@ -763,8 +788,8 @@ final class JavacBatchRunner {
         var originCache = new HashMap<TypeElement, String>();
         var scratchRoot = jpmsScratch != null ? jpmsScratch.rootDir() : null;
         var hasModuleInfo = unitSources.compileModuleInfo();
-        Function<TypeElement, @Nullable String> externalOriginResolver =
-                te -> resolveExternalTypeOrigin(te, trees, elements, fm, hasModuleInfo, scratchRoot, originCache);
+        Function<TypeElement, @Nullable String> externalOriginResolver = te -> JavacOptions.resolveExternalTypeOrigin(
+                te, trees, elements, fm, hasModuleInfo, scratchRoot, originCache);
         var extractor =
                 new AstExtractor(trees, elements, task.getTypes(), req.env().semanticModels(), externalOriginResolver);
         var collector = new AstExtractor.Collector();
@@ -820,36 +845,6 @@ final class JavacBatchRunner {
                 .messageMatches(collector.messageMatches)
                 .classStructures(collector.classStructures)
                 .build();
-        return new ExtractedUnit(uf, collector.stringLiteralFqNames);
-    }
-
-    private static @Nullable String resolveExternalTypeOrigin(
-            TypeElement te,
-            Trees trees,
-            Elements elements,
-            InMemoryFileManager fm,
-            boolean hasModuleInfo,
-            @Nullable Path jpmsScratch,
-            Map<TypeElement, String> cache) {
-        var cached = cache.get(te);
-        if (cached != null) {
-            return cached.isEmpty() ? null : cached;
-        }
-        String origin = null;
-        if (trees.getPath(te) == null) {
-            var mod = elements.getModuleOf(te);
-            var modName =
-                    mod != null && !mod.isUnnamed() ? mod.getQualifiedName().toString() : "";
-            var isJdkModule =
-                    !modName.isEmpty() && (!hasModuleInfo || modName.startsWith("java.") || modName.startsWith("jdk."));
-            if (!isJdkModule) {
-                var binaryName = elements.getBinaryName(te);
-                if (binaryName != null && !binaryName.isEmpty()) {
-                    origin = fm.resolveExternalClassOrigin(binaryName.toString(), modName, hasModuleInfo, jpmsScratch);
-                }
-            }
-        }
-        cache.put(te, origin == null ? "" : origin);
-        return origin;
+        return new ExtractedUnit(uf, collector.stringLiteralsByFile);
     }
 }

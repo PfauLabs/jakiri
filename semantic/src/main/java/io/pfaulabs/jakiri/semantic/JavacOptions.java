@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.UnitCache.FileMeta;
@@ -12,17 +13,23 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.zip.ZipFile;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
@@ -537,5 +544,154 @@ final class JavacOptions {
     private static int resolveLanguageLevel(UnitModel unit) {
         var rel = effectiveRelease(unit);
         return rel != null ? rel : HOST_JAVA_FEATURE;
+    }
+
+    static boolean hasUnexpectedGenerated(@Nullable UnitFacts partial) {
+        if (partial == null) return false;
+        for (var f : partial.files()) {
+            if (f.isGenerated() && f.path().startsWith("generated/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static UnitFacts mergeUnitFacts(UnitFacts base, @Nullable UnitFacts partial, Set<String> replacedFiles) {
+        var removedClassKeys = new TreeSet<String>();
+        for (var d : base.declarations()) {
+            if (replacedFiles.contains(d.pos().file())) {
+                removedClassKeys.add(d.key());
+            }
+        }
+        return base.toBuilder()
+                .files(mergeByFile(base, partial, replacedFiles, UnitFacts::files, Facts.FileFact::path))
+                .declarations(mergeByKey(
+                        base.declarations(),
+                        partial != null ? partial.declarations() : List.of(),
+                        replacedFiles,
+                        d -> d.pos().file(),
+                        Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos)))
+                .references(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::references,
+                        r -> r.pos().file()))
+                .calls(mergeByFile(base, partial, replacedFiles, UnitFacts::calls, Facts.CallFact::file))
+                .catches(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::catches,
+                        c -> c.pos().file()))
+                .blockingCalls(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::blockingCalls,
+                        b -> b.pos().file()))
+                .timeCalls(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::timeCalls,
+                        t -> t.pos().file()))
+                .packageDeps(
+                        mergeByFile(base, partial, replacedFiles, UnitFacts::packageDeps, Facts.PackageDepFact::file))
+                .throwSites(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::throwSites,
+                        t -> t.pos().file()))
+                .messageMatches(mergeByFile(
+                        base,
+                        partial,
+                        replacedFiles,
+                        UnitFacts::messageMatches,
+                        m -> m.matchPos().file()))
+                .classStructures(mergeByKey(
+                        base.classStructures(),
+                        partial != null ? partial.classStructures() : List.of(),
+                        removedClassKeys,
+                        Facts.ClassStructureFact::classKey,
+                        Comparator.comparing(Facts.ClassStructureFact::classKey)))
+                .build();
+    }
+
+    static Map<String, Set<String>> mergeStringLiterals(
+            Map<String, Set<String>> base, @Nullable Map<String, Set<String>> partial, Set<String> replacedFiles) {
+        var merged = new TreeMap<>(base);
+        for (var f : replacedFiles) {
+            merged.remove(f);
+        }
+        if (partial != null) {
+            merged.putAll(partial);
+        }
+        return merged;
+    }
+
+    private static <T> List<T> mergeByFile(
+            UnitFacts base,
+            @Nullable UnitFacts partial,
+            Set<String> replacedFiles,
+            Function<UnitFacts, List<T>> getter,
+            Function<T, String> fileOf) {
+        return mergeByKey(
+                getter.apply(base),
+                partial != null ? getter.apply(partial) : List.of(),
+                replacedFiles,
+                fileOf,
+                Comparator.comparing(fileOf));
+    }
+
+    private static <T> List<T> mergeByKey(
+            List<T> base, List<T> partial, Set<String> removedKeys, Function<T, String> keyOf, Comparator<T> order) {
+        var out = new ArrayList<T>(base.size() + partial.size());
+        for (var item : base) {
+            if (!removedKeys.contains(keyOf.apply(item))) {
+                out.add(item);
+            }
+        }
+        out.addAll(partial);
+        out.sort(order);
+        return out;
+    }
+
+    static void rethrowFailure(Throwable failure) {
+        if (failure instanceof CompilationException ce) throw ce;
+        if (failure instanceof RuntimeException re) throw re;
+        if (failure instanceof Error err) throw err;
+        throw new IllegalStateException("Unit extraction failed: " + failure.getMessage(), failure);
+    }
+
+    static @Nullable String resolveExternalTypeOrigin(
+            TypeElement te,
+            Trees trees,
+            Elements elements,
+            InMemoryFileManager fm,
+            boolean hasModuleInfo,
+            @Nullable Path jpmsScratch,
+            Map<TypeElement, String> cache) {
+        var cached = cache.get(te);
+        if (cached != null) {
+            return cached.isEmpty() ? null : cached;
+        }
+        String origin = null;
+        if (trees.getPath(te) == null) {
+            var mod = elements.getModuleOf(te);
+            var modName =
+                    mod != null && !mod.isUnnamed() ? mod.getQualifiedName().toString() : "";
+            var isJdkModule =
+                    !modName.isEmpty() && (!hasModuleInfo || modName.startsWith("java.") || modName.startsWith("jdk."));
+            if (!isJdkModule) {
+                var binaryName = elements.getBinaryName(te);
+                if (binaryName != null && !binaryName.isEmpty()) {
+                    origin = fm.resolveExternalClassOrigin(binaryName.toString(), modName, hasModuleInfo, jpmsScratch);
+                }
+            }
+        }
+        cache.put(te, origin == null ? "" : origin);
+        return origin;
     }
 }
