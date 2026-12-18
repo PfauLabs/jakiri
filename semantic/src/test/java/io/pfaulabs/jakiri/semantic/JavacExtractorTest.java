@@ -66,6 +66,29 @@ final class JavacExtractorTest {
                 List.of());
     }
 
+    private static UnitModel testUnit(Path testSrc) {
+        return new UnitModel(
+                ":/test",
+                ":",
+                "test",
+                true,
+                false,
+                List.of(testSrc),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(":/main"),
+                List.of(),
+                21,
+                "21",
+                "21",
+                "UTF-8",
+                List.of());
+    }
+
     private static BuildModel singleUnitModel(Path root, Path javaDir) {
         return singleUnitModel(root, javaDir, List.of(), List.of());
     }
@@ -904,26 +927,7 @@ final class JavacExtractorTest {
             }
 
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
-            var testUnit = new UnitModel(
-                    ":/test",
-                    ":",
-                    "test",
-                    true,
-                    false,
-                    List.of(testSrc),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(":/main"),
-                    List.of(),
-                    21,
-                    "21",
-                    "21",
-                    "UTF-8",
-                    List.of());
+            var testUnit = testUnit(testSrc);
             var model = new BuildModel(root, List.of(mainUnit, testUnit), Set.of(), List.of(), List.of());
 
             var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
@@ -993,26 +997,7 @@ final class JavacExtractorTest {
                     "package demo; class VaultTest { Vault make() { return new Vault(1, 2); } }\n");
 
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
-            var testUnit = new UnitModel(
-                    ":/test",
-                    ":",
-                    "test",
-                    true,
-                    false,
-                    List.of(testSrc),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(":/main"),
-                    List.of(),
-                    21,
-                    "21",
-                    "21",
-                    "UTF-8",
-                    List.of());
+            var testUnit = testUnit(testSrc);
             var model = new BuildModel(root, List.of(mainUnit, testUnit), Set.of(), List.of(), List.of());
             var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
 
@@ -1075,37 +1060,16 @@ final class JavacExtractorTest {
                     .build();
             var genRef = new Facts.RefFact(
                     "demo.UserMapperImpl", "demo.UserDto", "demo.UserDto", Facts.RefKind.TYPE, genPos, null, false);
-            var filesWithGen = new java.util.ArrayList<>(baseUf.files());
+            var filesWithGen = new ArrayList<>(baseUf.files());
             filesWithGen.add(genFile);
-            var declsWithGen = new java.util.ArrayList<>(baseUf.declarations());
+            var declsWithGen = new ArrayList<>(baseUf.declarations());
             declsWithGen.add(genDecl);
-            var refsWithGen = new java.util.ArrayList<>(baseUf.references());
+            var refsWithGen = new ArrayList<>(baseUf.references());
             refsWithGen.add(genRef);
-            var ufWithGen = Facts.UnitFacts.builder()
-                    .unitId(baseUf.unitId())
-                    .projectPath(baseUf.projectPath())
-                    .sourceSet(baseUf.sourceSet())
-                    .isTest(baseUf.isTest())
-                    .isLibrary(baseUf.isLibrary())
-                    .dependencies(baseUf.dependencies())
-                    .externalArtifacts(baseUf.externalArtifacts())
-                    .classpathJarNames(baseUf.classpathJarNames())
-                    .hasLombok(baseUf.hasLombok())
-                    .effectiveLanguageLevel(baseUf.effectiveLanguageLevel())
-                    .hasModuleInfo(baseUf.hasModuleInfo())
-                    .jpmsExportedPackages(baseUf.jpmsExportedPackages())
-                    .jpmsServiceProviders(baseUf.jpmsServiceProviders())
+            var ufWithGen = baseUf.toBuilder()
                     .files(filesWithGen)
                     .declarations(declsWithGen)
                     .references(refsWithGen)
-                    .calls(baseUf.calls())
-                    .catches(baseUf.catches())
-                    .blockingCalls(baseUf.blockingCalls())
-                    .timeCalls(baseUf.timeCalls())
-                    .packageDeps(baseUf.packageDeps())
-                    .throwSites(baseUf.throwSites())
-                    .messageMatches(baseUf.messageMatches())
-                    .classStructures(baseUf.classStructures())
                     .build();
 
             var sources = UnitSourceLoader.collectUnitSources(

@@ -80,7 +80,7 @@ public final class Facts {
         }
     }
 
-    @Builder
+    @Builder(toBuilder = true)
     public record UnitFacts(
             String unitId,
             String projectPath,

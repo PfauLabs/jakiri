@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -310,13 +311,7 @@ record UnitGraph(
                             globalTypeOwnerUnit.put(d.fqName(), unitId);
                             for (var st : d.supertypes()) addTypeName(generatedRefs, st);
                         }
-                        if (d.returnType() != null)
-                            addTypeName(generatedRefs, d.returnType().fqName());
-                        if (d.fieldType() != null)
-                            addTypeName(generatedRefs, d.fieldType().fqName());
-                        for (var p : d.params())
-                            addTypeName(generatedRefs, p.type().fqName());
-                        for (var a : d.annotations()) addTypeName(generatedRefs, a.fqName());
+                        addDeclTypeRefs(d, generatedRefs);
                         continue;
                     }
                     if (isTypeDecl(d.kind())) {
@@ -333,12 +328,7 @@ record UnitGraph(
                             addRef(superRefsByFile, file, st);
                         }
                     }
-                    if (d.returnType() != null)
-                        addRef(refsByFile, file, d.returnType().fqName());
-                    if (d.fieldType() != null)
-                        addRef(refsByFile, file, d.fieldType().fqName());
-                    for (var p : d.params()) addRef(refsByFile, file, p.type().fqName());
-                    for (var a : d.annotations()) addRef(refsByFile, file, a.fqName());
+                    addDeclTypeRefs(d, refsByFile.computeIfAbsent(file, k -> new TreeSet<>()));
                 }
                 for (var r : uf.references()) {
                     var file = r.pos().file();
@@ -361,14 +351,14 @@ record UnitGraph(
                     scanImports(se.relPath(), se.content(), refsByFile, wildcardsByPkg);
                 }
                 var generatedTriggerFiles = new TreeSet<String>();
-                if (!generatedTypes.isEmpty() || !generatedRefs.isEmpty()) {
-                    for (var typeFq : generatedRefs) {
-                        var known = resolveKnownType(typeFq, fileByType.keySet());
-                        if (known != null) {
-                            var srcFile = fileByType.get(known);
-                            if (srcFile != null) generatedTriggerFiles.add(srcFile);
-                        }
+                for (var typeFq : generatedRefs) {
+                    var known = resolveKnownType(typeFq, fileByType.keySet());
+                    if (known != null) {
+                        var srcFile = fileByType.get(known);
+                        if (srcFile != null) generatedTriggerFiles.add(srcFile);
                     }
+                }
+                if (!generatedTypes.isEmpty()) {
                     for (var re : refsByFile.entrySet()) {
                         for (var typeFq : re.getValue()) {
                             if (resolveKnownType(typeFq, generatedTypes) != null) {
@@ -514,7 +504,8 @@ record UnitGraph(
                 for (var f : exportedAffectedFiles) {
                     exportedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
                 }
-                if (intersects(localChanged, ug.generatedTriggerFiles)) {
+                var hitsGeneratedTrigger = !Collections.disjoint(localChanged, ug.generatedTriggerFiles);
+                if (hitsGeneratedTrigger) {
                     exportedTypes.addAll(ug.generatedTypes);
                 }
                 var exportedDeletedPkgs = new TreeSet<String>();
@@ -531,7 +522,7 @@ record UnitGraph(
                         || hasUnknownOrDescriptor
                         || ug.hasModuleInfo
                         || ug.totalFiles < 2
-                        || intersects(localChanged, ug.generatedTriggerFiles)) {
+                        || hitsGeneratedTrigger) {
                     continue;
                 }
 
@@ -582,9 +573,8 @@ record UnitGraph(
                     compileFiles = forwardClosed;
                 }
 
-                if (intersects(compileFiles, ug.generatedTriggerFiles)) {
+                if (!Collections.disjoint(compileFiles, ug.generatedTriggerFiles)) {
                     exportedTypes.addAll(ug.generatedTypes);
-                    exportedDeltas.put(id, new UpstreamDelta(exportedTypes, exportedDeletedPkgs, exportedOpaque));
                     continue;
                 }
 
@@ -597,7 +587,6 @@ record UnitGraph(
                 for (var f : compileFiles) {
                     exportedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
                 }
-                exportedDeltas.put(id, new UpstreamDelta(exportedTypes, exportedDeletedPkgs, exportedOpaque));
 
                 var excludedTypes = new TreeSet<String>();
                 for (var f : compileFiles) {
@@ -612,14 +601,11 @@ record UnitGraph(
             return new PlanResult(plans, exportedDeltas);
         }
 
-        private static boolean intersects(Set<String> a, Set<String> b) {
-            if (a.isEmpty() || b.isEmpty()) return false;
-            var smaller = a.size() <= b.size() ? a : b;
-            var larger = a.size() <= b.size() ? b : a;
-            for (var s : smaller) {
-                if (larger.contains(s)) return true;
-            }
-            return false;
+        private static void addDeclTypeRefs(Facts.DeclFact d, Set<String> target) {
+            if (d.returnType() != null) addTypeName(target, d.returnType().fqName());
+            if (d.fieldType() != null) addTypeName(target, d.fieldType().fqName());
+            for (var p : d.params()) addTypeName(target, p.type().fqName());
+            for (var a : d.annotations()) addTypeName(target, a.fqName());
         }
 
         private static void addTypeName(Set<String> target, @Nullable String fqName) {
@@ -637,10 +623,9 @@ record UnitGraph(
         }
 
         private static void addRef(Map<String, Set<String>> map, String file, @Nullable String fqName) {
-            if (fqName == null || fqName.isEmpty() || fqName.startsWith("java.")) {
-                return;
+            if (fqName != null && !fqName.isEmpty() && !fqName.startsWith("java.")) {
+                map.computeIfAbsent(file, k -> new TreeSet<>()).add(fqName);
             }
-            map.computeIfAbsent(file, k -> new TreeSet<>()).add(fqName);
         }
 
         private static @Nullable String resolveKnownType(String fqName, Set<String> knownTypes) {

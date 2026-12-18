@@ -557,104 +557,65 @@ final class JavacOptions {
     }
 
     static UnitFacts mergeUnitFacts(UnitFacts base, @Nullable UnitFacts partial, Set<String> replacedFiles) {
-        if (replacedFiles.isEmpty() && partial == null) {
-            return base;
-        }
         var removedClassKeys = new TreeSet<String>();
         for (var d : base.declarations()) {
             if (replacedFiles.contains(d.pos().file())) {
                 removedClassKeys.add(d.key());
             }
         }
-        var files = mergeByFile(
-                base.files(),
-                partial != null ? partial.files() : List.of(),
-                replacedFiles,
-                Facts.FileFact::path,
-                Comparator.comparing(Facts.FileFact::path));
-        var declarations = mergeByFile(
-                base.declarations(),
-                partial != null ? partial.declarations() : List.of(),
-                replacedFiles,
-                d -> d.pos().file(),
-                Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos));
-        var classStructures =
-                new ArrayList<Facts.ClassStructureFact>(base.classStructures().size());
-        for (var cs : base.classStructures()) {
-            if (!removedClassKeys.contains(cs.classKey())) {
-                classStructures.add(cs);
-            }
-        }
-        if (partial != null) {
-            classStructures.addAll(partial.classStructures());
-        }
-        classStructures.sort(Comparator.comparing(Facts.ClassStructureFact::classKey));
-
-        return UnitFacts.builder()
-                .unitId(base.unitId())
-                .projectPath(base.projectPath())
-                .sourceSet(base.sourceSet())
-                .isTest(base.isTest())
-                .isLibrary(base.isLibrary())
-                .dependencies(base.dependencies())
-                .externalArtifacts(base.externalArtifacts())
-                .classpathJarNames(base.classpathJarNames())
-                .hasLombok(base.hasLombok())
-                .effectiveLanguageLevel(base.effectiveLanguageLevel())
-                .hasModuleInfo(base.hasModuleInfo())
-                .jpmsExportedPackages(base.jpmsExportedPackages())
-                .jpmsServiceProviders(base.jpmsServiceProviders())
-                .files(files)
-                .declarations(declarations)
+        return base.toBuilder()
+                .files(mergeByFile(base, partial, replacedFiles, UnitFacts::files, Facts.FileFact::path))
+                .declarations(mergeByKey(
+                        base.declarations(),
+                        partial != null ? partial.declarations() : List.of(),
+                        replacedFiles,
+                        d -> d.pos().file(),
+                        Comparator.comparing(Facts.DeclFact::key).thenComparing(Facts.DeclFact::pos)))
                 .references(mergeByFile(
-                        base.references(),
-                        partial != null ? partial.references() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        r -> r.pos().file(),
-                        Comparator.comparing(r -> r.pos().file())))
-                .calls(mergeByFile(
-                        base.calls(),
-                        partial != null ? partial.calls() : List.of(),
-                        replacedFiles,
-                        Facts.CallFact::file,
-                        Comparator.comparing(Facts.CallFact::file)))
+                        UnitFacts::references,
+                        r -> r.pos().file()))
+                .calls(mergeByFile(base, partial, replacedFiles, UnitFacts::calls, Facts.CallFact::file))
                 .catches(mergeByFile(
-                        base.catches(),
-                        partial != null ? partial.catches() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        c -> c.pos().file(),
-                        Comparator.comparing(c -> c.pos().file())))
+                        UnitFacts::catches,
+                        c -> c.pos().file()))
                 .blockingCalls(mergeByFile(
-                        base.blockingCalls(),
-                        partial != null ? partial.blockingCalls() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        b -> b.pos().file(),
-                        Comparator.comparing(b -> b.pos().file())))
+                        UnitFacts::blockingCalls,
+                        b -> b.pos().file()))
                 .timeCalls(mergeByFile(
-                        base.timeCalls(),
-                        partial != null ? partial.timeCalls() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        t -> t.pos().file(),
-                        Comparator.comparing(t -> t.pos().file())))
-                .packageDeps(mergeByFile(
-                        base.packageDeps(),
-                        partial != null ? partial.packageDeps() : List.of(),
-                        replacedFiles,
-                        Facts.PackageDepFact::file,
-                        Comparator.comparing(Facts.PackageDepFact::file)))
+                        UnitFacts::timeCalls,
+                        t -> t.pos().file()))
+                .packageDeps(
+                        mergeByFile(base, partial, replacedFiles, UnitFacts::packageDeps, Facts.PackageDepFact::file))
                 .throwSites(mergeByFile(
-                        base.throwSites(),
-                        partial != null ? partial.throwSites() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        t -> t.pos().file(),
-                        Comparator.comparing(t -> t.pos().file())))
+                        UnitFacts::throwSites,
+                        t -> t.pos().file()))
                 .messageMatches(mergeByFile(
-                        base.messageMatches(),
-                        partial != null ? partial.messageMatches() : List.of(),
+                        base,
+                        partial,
                         replacedFiles,
-                        m -> m.matchPos().file(),
-                        Comparator.comparing(m -> m.matchPos().file())))
-                .classStructures(classStructures)
+                        UnitFacts::messageMatches,
+                        m -> m.matchPos().file()))
+                .classStructures(mergeByKey(
+                        base.classStructures(),
+                        partial != null ? partial.classStructures() : List.of(),
+                        removedClassKeys,
+                        Facts.ClassStructureFact::classKey,
+                        Comparator.comparing(Facts.ClassStructureFact::classKey)))
                 .build();
     }
 
@@ -671,10 +632,24 @@ final class JavacOptions {
     }
 
     private static <T> List<T> mergeByFile(
-            List<T> base, List<T> partial, Set<String> replacedFiles, Function<T, String> fileOf, Comparator<T> order) {
+            UnitFacts base,
+            @Nullable UnitFacts partial,
+            Set<String> replacedFiles,
+            Function<UnitFacts, List<T>> getter,
+            Function<T, String> fileOf) {
+        return mergeByKey(
+                getter.apply(base),
+                partial != null ? getter.apply(partial) : List.of(),
+                replacedFiles,
+                fileOf,
+                Comparator.comparing(fileOf));
+    }
+
+    private static <T> List<T> mergeByKey(
+            List<T> base, List<T> partial, Set<String> removedKeys, Function<T, String> keyOf, Comparator<T> order) {
         var out = new ArrayList<T>(base.size() + partial.size());
         for (var item : base) {
-            if (!replacedFiles.contains(fileOf.apply(item))) {
+            if (!removedKeys.contains(keyOf.apply(item))) {
                 out.add(item);
             }
         }
