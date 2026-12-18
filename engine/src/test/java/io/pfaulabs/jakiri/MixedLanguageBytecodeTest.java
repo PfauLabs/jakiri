@@ -257,27 +257,13 @@ final class MixedLanguageBytecodeTest {
             otherClassesDirs = List.of(appOtherClasses);
         }
 
-        var bridgeUnit = BuildModel.UnitModel.builder()
-                .unitId(":bridge/main")
-                .projectPath(":bridge")
-                .sourceSet("main")
+        var bridgeUnit = TestModels.unitBuilder(":bridge", "main")
                 .javaDirs(List.of(bridgeSrc))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
-        var appUnit = BuildModel.UnitModel.builder()
-                .unitId(":app/main")
-                .projectPath(":app")
-                .sourceSet("main")
+        var appUnit = TestModels.unitBuilder(":app", "main")
                 .otherSourceDirs(appOtherSrc.isEmpty() ? List.of() : List.of(appOtherSrcDir))
                 .otherClassesDirs(otherClassesDirs)
                 .dependencies(List.of(":bridge/main"))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(root, List.of(bridgeUnit, appUnit), Set.of(), List.of(), List.of());
         return Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of())

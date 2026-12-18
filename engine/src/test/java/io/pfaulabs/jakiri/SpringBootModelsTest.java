@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
-import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -577,16 +576,9 @@ final class SpringBootModelsTest {
 
     private static Finding.Report analyzeWithArtifacts(
             Path dir, Path src, List<String> externalArtifacts, String rule) {
-        var unit = UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(src))
                 .externalArtifacts(externalArtifacts)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
         return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of())

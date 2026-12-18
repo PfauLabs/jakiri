@@ -362,17 +362,10 @@ final class FixTest {
                             }
                         }
                         """));
-        var unit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(jars)
                 .annotationProcessorPath(jars)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
@@ -449,17 +442,10 @@ final class FixTest {
                             }
                         }
                         """));
-        var unit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(jars)
                 .annotationProcessorPath(jars)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
@@ -623,31 +609,17 @@ final class FixTest {
         TestModels.writeSources(mainSrc, mainFiles);
         TestModels.writeSources(testSrc, testFiles);
 
-        var mainUnit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var mainUnit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(List.of(lombokJar))
                 .annotationProcessorPath(List.of(lombokJar))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
-        var testUnit = BuildModel.UnitModel.builder()
-                .unitId(":/test")
-                .projectPath(":")
-                .sourceSet("test")
+        var testUnit = TestModels.unitBuilder(":", "test")
                 .isTest(true)
                 .javaDirs(List.of(testSrc))
                 .classpath(List.of(lombokJar))
                 .annotationProcessorPath(List.of(lombokJar))
                 .dependencies(List.of(":/main"))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         return new BuildModel(dir, List.of(mainUnit, testUnit), new TreeSet<>(), List.of("demo.App"), List.of());
     }

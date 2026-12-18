@@ -5,7 +5,7 @@ import java.util.List;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-@Builder(toBuilder = true)
+@Builder
 public record Request(
         @Nullable String projectRoot,
         @Nullable String modelDir,

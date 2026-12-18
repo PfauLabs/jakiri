@@ -25,7 +25,7 @@ public record BuildModel(
         manifestClasses = List.copyOf(manifestClasses);
     }
 
-    @Builder(toBuilder = true)
+    @Builder
     public record UnitModel(
             String unitId,
             String projectPath,

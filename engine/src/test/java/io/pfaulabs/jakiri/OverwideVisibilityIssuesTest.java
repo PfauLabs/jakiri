@@ -576,17 +576,10 @@ final class OverwideVisibilityIssuesTest {
                             """));
 
             var jars = List.of(lombokJar());
-            var unit = BuildModel.UnitModel.builder()
-                    .unitId(":/main")
-                    .projectPath(":")
-                    .sourceSet("main")
+            var unit = TestModels.unitBuilder(":", "main")
                     .javaDirs(List.of(mainSrc))
                     .classpath(jars)
                     .annotationProcessorPath(jars)
-                    .release(21)
-                    .sourceCompatibility("21")
-                    .targetCompatibility("21")
-                    .encoding("UTF-8")
                     .build();
             var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
 

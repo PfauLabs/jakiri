@@ -42,35 +42,32 @@ final class JavacExtractorTest {
             Set.of(),
             Set.of());
 
+    private static UnitModel.UnitModelBuilder unitBuilder(String projectPath, String sourceSet) {
+        return UnitModel.builder()
+                .unitId(projectPath + "/" + sourceSet)
+                .projectPath(projectPath)
+                .sourceSet(sourceSet)
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8");
+    }
+
     private static UnitModel unit(
             String projectPath, Path javaDir, List<Path> resourceDirs, List<Path> otherSourceDirs, List<String> deps) {
-        return UnitModel.builder()
-                .unitId(projectPath + "/main")
-                .projectPath(projectPath)
-                .sourceSet("main")
+        return unitBuilder(projectPath, "main")
                 .javaDirs(List.of(javaDir))
                 .otherSourceDirs(otherSourceDirs)
                 .resourceDirs(resourceDirs)
                 .dependencies(deps)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
     }
 
     private static UnitModel testUnit(Path testSrc) {
-        return UnitModel.builder()
-                .unitId(":/test")
-                .projectPath(":")
-                .sourceSet("test")
+        return unitBuilder(":", "test")
                 .isTest(true)
                 .javaDirs(List.of(testSrc))
                 .dependencies(List.of(":/main"))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
     }
 
@@ -612,16 +609,9 @@ final class JavacExtractorTest {
             Files.createDirectories(baseSrc.resolve("demo/u0"));
             Files.writeString(
                     baseSrc.resolve("demo/u0/Base.java"), "package demo.u0; public interface Base { int id(); }\n");
-            var u0 = UnitModel.builder()
-                    .unitId(":u0/main")
-                    .projectPath(":u0")
-                    .sourceSet("main")
+            var u0 = unitBuilder(":u0", "main")
                     .javaDirs(List.of(baseSrc))
                     .annotationProcessorPath(List.of(emptyApJar))
-                    .release(21)
-                    .sourceCompatibility("21")
-                    .targetCompatibility("21")
-                    .encoding("UTF-8")
                     .build();
             var runCaches = new JavacOptions.RunCaches();
             // Directly assert zero-processor AP JAR resolves to -proc:none (including under forceFullAp=true)
@@ -643,17 +633,10 @@ final class JavacExtractorTest {
                         "package demo.u" + i + "; import demo.u0.Base; "
                                 + "public class Impl" + i + " implements Base { public int id() { return " + i
                                 + "; } }\n");
-                units.add(UnitModel.builder()
-                        .unitId(":u" + i + "/main")
-                        .projectPath(":u" + i)
-                        .sourceSet("main")
+                units.add(unitBuilder(":u" + i, "main")
                         .javaDirs(List.of(src))
                         .annotationProcessorPath(List.of(metadataApJar))
                         .dependencies(List.of(":u0/main"))
-                        .release(21)
-                        .sourceCompatibility("21")
-                        .targetCompatibility("21")
-                        .encoding("UTF-8")
                         .build());
             }
 
@@ -734,16 +717,9 @@ final class JavacExtractorTest {
                     }
                     """);
 
-            var unit = UnitModel.builder()
-                    .unitId(":/main")
-                    .projectPath(":")
-                    .sourceSet("main")
+            var unit = unitBuilder(":", "main")
                     .javaDirs(List.of(src))
                     .annotationProcessorPath(List.of(apJar))
-                    .release(21)
-                    .sourceCompatibility("21")
-                    .targetCompatibility("21")
-                    .encoding("UTF-8")
                     .build();
             var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
 

@@ -365,18 +365,12 @@ final class SemanticCloneIssuesTest {
             List<Path> classpath,
             List<String> deps,
             List<String> externalArtifacts) {
-        return BuildModel.UnitModel.builder()
+        return TestModels.unitBuilder(projectPath, "main")
                 .unitId(unitId)
-                .projectPath(projectPath)
-                .sourceSet("main")
                 .javaDirs(List.of(srcDir))
                 .classpath(classpath)
                 .dependencies(deps)
                 .externalArtifacts(externalArtifacts)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
     }
 

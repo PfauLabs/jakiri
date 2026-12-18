@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.pfaulabs.jakiri.api.Configuration;
-import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
@@ -674,7 +673,6 @@ final class RecordAndLombokRulesTest {
                             .format(format)
                             .ignoreProfiles(ignoreProfiles)
                             .only(only)
-                            .fixing(new Fixing(false, false, false))
                             .build(),
                     useColor,
                     false);

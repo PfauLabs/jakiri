@@ -8,7 +8,7 @@ import java.util.TreeMap;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-@Builder(toBuilder = true)
+@Builder
 public record Configuration(
         @Nullable String profile,
         List<String> ignoreProfiles,

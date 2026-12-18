@@ -747,16 +747,9 @@ final class RulesSuiteTest {
             zos.closeEntry();
         }
 
-        var unit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(List.of(fakeDaggerJar))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
@@ -1469,16 +1462,9 @@ final class RulesSuiteTest {
                     static void trulyDeadHelper() {}
                 }
                 """);
-        var apUnit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var apUnit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(apSrc))
                 .annotationProcessorPath(List.of(apJar))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
         var apReport = Analyzer.analyze(
@@ -1542,27 +1528,13 @@ final class RulesSuiteTest {
             zos.write("Manifest-Version: 1.0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        var modelUnit = BuildModel.UnitModel.builder()
-                .unitId(":model/main")
-                .projectPath(":model")
-                .sourceSet("main")
+        var modelUnit = TestModels.unitBuilder(":model", "main")
                 .javaDirs(List.of(modelSrc))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
-        var appUnit = BuildModel.UnitModel.builder()
-                .unitId(":app/main")
-                .projectPath(":app")
-                .sourceSet("main")
+        var appUnit = TestModels.unitBuilder(":app", "main")
                 .javaDirs(List.of(appSrc))
                 .classpath(List.of(fakeSpringDataJar))
                 .dependencies(List.of(":model/main"))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
         var projReport = Analyzer.analyze(
@@ -1721,16 +1693,9 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(src))
                 .resourceDirs(List.of(root.resolve("src/main/resources")))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
@@ -1814,16 +1779,9 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = BuildModel.UnitModel.builder()
-                .unitId(":/main")
-                .projectPath(":")
-                .sourceSet("main")
+        var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(src))
                 .resourceDirs(List.of(root.resolve("src/main/resources")))
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8")
                 .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
