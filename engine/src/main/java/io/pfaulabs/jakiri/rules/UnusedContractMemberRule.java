@@ -14,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -22,68 +24,166 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class UnusedContractMemberRule {
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("unused-contract-member");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
-        var usedThroughContractCache = new HashMap<String, Boolean>();
-        var concreteImplsCache = new HashMap<String, Set<String>>();
+        var solver = new Solver(program);
 
         for (var entry : program.prodDecls) {
-            checkInterface(program, rule, entry, usedThroughContractCache, concreteImplsCache, findings);
+            solver.checkInterface(rule, entry, findings);
         }
         return findings;
     }
 
-    private static void checkInterface(
-            Program program,
-            Rules.Rule rule,
-            DeclEntry entry,
-            Map<String, Boolean> usedThroughContractCache,
-            Map<String, Set<String>> concreteImplsCache,
-            List<Finding.Item> findings
-    ) {
-        var iface = entry.decl();
-        var ext = program.facts.externalRefs();
-        if (iface.kind() != DeclKind.INTERFACE
-                || !program.isLive(iface.key())
-                || program.isExternalApi(entry)
-                || program.mockedTypeFqNames.contains(iface.fqName())
-                || isSerializedInterface(program, entry)
-                || (!ext.scannedOtherBytecode() && ext.otherLangIdentifiers().contains(iface.name()))) {
-            return;
-        }
-        var impls = findConcreteImplementors(program, iface.fqName(), concreteImplsCache);
-        if (impls.isEmpty()) {
-            return;
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class Solver {
+        private final Program program;
+        private final Map<String, Boolean> usedThroughContractCache = new HashMap<>();
+        private final Map<String, Set<String>> concreteImplsCache = new HashMap<>();
+
+        void checkInterface(Rules.Rule rule, DeclEntry entry, List<Finding.Item> findings) {
+            var iface = entry.decl();
+            var ext = program.facts.externalRefs();
+            if (iface.kind() != DeclKind.INTERFACE
+                    || !program.isLive(iface.key())
+                    || program.isExternalApi(entry)
+                    || program.isMocked(iface.fqName())
+                    || isSerializedInterface(entry)
+                    || (!ext.scannedOtherBytecode() && ext.otherLangIdentifiers().contains(iface.name()))) {
+                return;
+            }
+            var impls = findConcreteImplementors(iface.fqName());
+            if (impls.isEmpty()) {
+                return;
+            }
+
+            var checkableMembers = new ArrayList<DeclFact>();
+            var unusedMembers = new ArrayList<DeclFact>();
+            for (var mEntry : program.declsByOwner.getOrDefault(iface.key(), List.of())) {
+                var m = mEntry.decl();
+                if (m.kind() != DeclKind.METHOD || m.isStatic() || m.isSynthetic() || m.isGenerated()
+                        || declaresUsedSuperMember(m)) {
+                    continue;
+                }
+                checkableMembers.add(m);
+                if (!isUsedThroughContract(m.key())) {
+                    unusedMembers.add(m);
+                }
+            }
+            if (checkableMembers.isEmpty() || unusedMembers.isEmpty()) {
+                return;
+            }
+
+            var implNames = impls.stream().limit(3).map(Program::simpleName).toList();
+            var implList = String.join(", ", implNames)
+                    + (impls.size() > 3 ? " (and " + (impls.size() - 3) + " more)" : "");
+
+            if (unusedMembers.size() == checkableMembers.size()) {
+                findings.add(unusedInterfaceFinding(rule, iface, implList, checkableMembers.size()));
+            } else {
+                for (var m : unusedMembers) {
+                    findings.add(unusedMemberFinding(rule, iface, m, implList));
+                }
+            }
         }
 
-        var checkableMembers = new ArrayList<DeclFact>();
-        var unusedMembers = new ArrayList<DeclFact>();
-        for (var mEntry : program.declsByOwner.getOrDefault(iface.key(), List.of())) {
-            var m = mEntry.decl();
-            if (m.kind() != DeclKind.METHOD || m.isStatic() || m.isSynthetic() || m.isGenerated()
-                    || declaresUsedSuperMember(program, m, usedThroughContractCache)) {
-                continue;
-            }
-            checkableMembers.add(m);
-            if (!isUsedThroughContract(program, m.key(), usedThroughContractCache)) {
-                unusedMembers.add(m);
-            }
-        }
-        if (checkableMembers.isEmpty() || unusedMembers.isEmpty()) {
-            return;
+        private boolean isUsedThroughContract(String memberKey) {
+            var cached = usedThroughContractCache.get(memberKey);
+            if (cached != null) return cached;
+            return isUsedThroughContractDfs(memberKey, new HashSet<>());
         }
 
-        var implNames = impls.stream().limit(3).map(Program::simpleName).toList();
-        var implList = String.join(", ", implNames)
-                + (impls.size() > 3 ? " (and " + (impls.size() - 3) + " more)" : "");
-
-        if (unusedMembers.size() == checkableMembers.size()) {
-            findings.add(unusedInterfaceFinding(rule, iface, implList, checkableMembers.size()));
-        } else {
-            for (var m : unusedMembers) {
-                findings.add(unusedMemberFinding(rule, iface, m, implList));
+        private boolean isUsedThroughContractDfs(String memberKey, Set<String> visited) {
+            var cached = usedThroughContractCache.get(memberKey);
+            if (cached != null) return cached;
+            if (!visited.add(memberKey)) return false;
+            var bytecodeMethods = program.facts.externalRefs().bytecodeMethods();
+            if (bytecodeMethods.contains(memberKey)) {
+                usedThroughContractCache.put(memberKey, true);
+                return true;
             }
+            for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
+                var kind = r.kind();
+                if (kind == RefKind.CALL || kind == RefKind.METHOD_REF) {
+                    usedThroughContractCache.put(memberKey, true);
+                    return true;
+                }
+            }
+            // Check sub-interfaces that redeclare this contract method
+            for (var ovKey : program.overridesBySuperKey.getOrDefault(memberKey, Set.of())) {
+                var ov = program.declsByKey.get(ovKey);
+                if (ov != null && ov.decl().ownerKey() != null) {
+                    var owner = program.declsByKey.get(ov.decl().ownerKey());
+                    if (owner != null && owner.decl().kind() == DeclKind.INTERFACE
+                            && isUsedThroughContractDfs(ovKey, visited)) {
+                        usedThroughContractCache.put(memberKey, true);
+                        return true;
+                    }
+                }
+            }
+            // Check bytecode calls dispatched through sub-interfaces inheriting this method without redeclaring it
+            if (!bytecodeMethods.isEmpty()) {
+                var hash = memberKey.indexOf('#');
+                if (hash > 0) {
+                    var ownerFq = memberKey.substring(0, hash);
+                    var sig = memberKey.substring(hash);
+                    for (var subFq : program.implementorsBySuperFq.getOrDefault(ownerFq, Set.of())) {
+                        var sub = program.declsByKey.get(subFq);
+                        if (sub != null && sub.decl().kind() == DeclKind.INTERFACE
+                                && isUsedThroughContractDfs(subFq + sig, visited)) {
+                            usedThroughContractCache.put(memberKey, true);
+                            return true;
+                        }
+                    }
+                }
+            }
+            usedThroughContractCache.put(memberKey, false);
+            return false;
+        }
+
+        private boolean declaresUsedSuperMember(DeclFact m) {
+            for (var supKey : m.overriddenKeys()) {
+                // External super-interface method (e.g. AutoCloseable#close, Runnable#run)
+                if (!program.declsByKey.containsKey(supKey)) {
+                    return true;
+                }
+                if (isUsedThroughContract(supKey)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Set<String> findConcreteImplementors(String ifaceFq) {
+            var cached = concreteImplsCache.get(ifaceFq);
+            if (cached != null) return cached;
+            var result = new TreeSet<String>();
+            collectImplementors(ifaceFq, new HashSet<>(), result);
+            concreteImplsCache.put(ifaceFq, result);
+            return result;
+        }
+
+        private void collectImplementors(String superFq, Set<String> visited, Set<String> out) {
+            if (!visited.add(superFq)) return;
+            var cached = concreteImplsCache.get(superFq);
+            if (cached != null) {
+                out.addAll(cached);
+                return;
+            }
+            for (var subFq : program.implementorsBySuperFq.getOrDefault(superFq, Set.of())) {
+                var sub = program.declsByKey.get(subFq);
+                if (sub == null) continue;
+                if (sub.decl().kind() == DeclKind.INTERFACE) {
+                    collectImplementors(subFq, visited, out);
+                } else {
+                    out.add(subFq);
+                }
+            }
+        }
+
+        private boolean isSerializedInterface(DeclEntry entry) {
+            return program.hasReflectiveSerializer(entry.unit())
+                    && program.hasMatchingAnnotation(
+                            entry.decl(), program.models.reflection().serializerTypeAnnotations());
         }
     }
 
@@ -131,129 +231,5 @@ public final class UnusedContractMemberRule {
                         + "` — suppress with `" + rule.suppression() + "`",
                 null
         );
-    }
-
-    private static boolean isUsedThroughContract(
-            Program program,
-            String memberKey,
-            Map<String, Boolean> cache
-    ) {
-        Boolean cached = cache.get(memberKey);
-        if (cached != null) return cached;
-        return isUsedThroughContractDfs(program, memberKey, new HashSet<>(), cache);
-    }
-
-    private static boolean isUsedThroughContractDfs(
-            Program program,
-            String memberKey,
-            Set<String> visited,
-            Map<String, Boolean> cache
-    ) {
-        Boolean cached = cache.get(memberKey);
-        if (cached != null) return cached;
-        if (!visited.add(memberKey)) return false;
-        var bytecodeMethods = program.facts.externalRefs().bytecodeMethods();
-        if (bytecodeMethods.contains(memberKey)) {
-            cache.put(memberKey, true);
-            return true;
-        }
-        for (var r : program.refsByTarget.getOrDefault(memberKey, List.of())) {
-            var kind = r.kind();
-            if (kind == RefKind.CALL || kind == RefKind.METHOD_REF) {
-                cache.put(memberKey, true);
-                return true;
-            }
-        }
-        // Check sub-interfaces that redeclare this contract method
-        for (var ovKey : program.overridesBySuperKey.getOrDefault(memberKey, Set.of())) {
-            var ov = program.declsByKey.get(ovKey);
-            if (ov != null && ov.decl().ownerKey() != null) {
-                var owner = program.declsByKey.get(ov.decl().ownerKey());
-                if (owner != null && owner.decl().kind() == DeclKind.INTERFACE
-                        && isUsedThroughContractDfs(program, ovKey, visited, cache)) {
-                    cache.put(memberKey, true);
-                    return true;
-                }
-            }
-        }
-        // Check bytecode calls dispatched through sub-interfaces inheriting this method without redeclaring it
-        if (!bytecodeMethods.isEmpty()) {
-            var hash = memberKey.indexOf('#');
-            if (hash > 0) {
-                var ownerFq = memberKey.substring(0, hash);
-                var sig = memberKey.substring(hash);
-                for (var subFq : program.implementorsBySuperFq.getOrDefault(ownerFq, Set.of())) {
-                    var sub = program.declsByKey.get(subFq);
-                    if (sub != null && sub.decl().kind() == DeclKind.INTERFACE
-                            && isUsedThroughContractDfs(program, subFq + sig, visited, cache)) {
-                        cache.put(memberKey, true);
-                        return true;
-                    }
-                }
-            }
-        }
-        cache.put(memberKey, false);
-        return false;
-    }
-
-    private static boolean declaresUsedSuperMember(
-            Program program,
-            DeclFact m,
-            Map<String, Boolean> usedThroughContractCache
-    ) {
-        for (var supKey : m.overriddenKeys()) {
-            // External super-interface method (e.g. AutoCloseable#close, Runnable#run)
-            if (!program.declsByKey.containsKey(supKey)) {
-                return true;
-            }
-            if (isUsedThroughContract(program, supKey, usedThroughContractCache)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static Set<String> findConcreteImplementors(
-            Program program,
-            String ifaceFq,
-            Map<String, Set<String>> implsCache
-    ) {
-        var cached = implsCache.get(ifaceFq);
-        if (cached != null) return cached;
-        var result = new TreeSet<String>();
-        var visited = new HashSet<String>();
-        collectImplementors(program, ifaceFq, visited, result, implsCache);
-        implsCache.put(ifaceFq, result);
-        return result;
-    }
-
-    private static void collectImplementors(
-            Program program,
-            String superFq,
-            Set<String> visited,
-            Set<String> out,
-            Map<String, Set<String>> implsCache
-    ) {
-        if (!visited.add(superFq)) return;
-        var cached = implsCache.get(superFq);
-        if (cached != null) {
-            out.addAll(cached);
-            return;
-        }
-        for (var subFq : program.implementorsBySuperFq.getOrDefault(superFq, Set.of())) {
-            var sub = program.declsByKey.get(subFq);
-            if (sub == null) continue;
-            if (sub.decl().kind() == DeclKind.INTERFACE) {
-                collectImplementors(program, subFq, visited, out, implsCache);
-            } else {
-                out.add(subFq);
-            }
-        }
-    }
-
-    private static boolean isSerializedInterface(Program program, DeclEntry entry) {
-        return program.hasReflectiveSerializer(entry.unit())
-                && program.hasMatchingAnnotation(
-                        entry.decl(), program.models.reflection().serializerTypeAnnotations());
     }
 }

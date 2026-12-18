@@ -27,8 +27,13 @@ final class DirectiveScanner {
             "^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^\\]]*)\\])?(.*)$"
     );
 
-
     private record LineSpan(int start, int end) {}
+
+    private sealed interface ParsedRules permits ParsedRules.Ok, ParsedRules.Placeholder, ParsedRules.Invalid {
+        record Ok(List<String> rules) implements ParsedRules {}
+        record Placeholder() implements ParsedRules {}
+        record Invalid(String message) implements ParsedRules {}
+    }
 
     record LineTable(int[] lineStarts, int textLength) {
         private static LineTable of(String[] lines, int textLength) {
@@ -80,7 +85,7 @@ final class DirectiveScanner {
         var lines = text.split("\n", -1);
         var table = LineTable.of(lines, text.length());
         var generated = isGeneratedPath(relPath) || hasGeneratedHeader(lines);
-        return new SourceLineScanner(relPath, lines, table, generated).scan();
+        return new SourceLineScanner(relPath, text, lines, table, generated).scan();
     }
 
     private static boolean isGeneratedPath(String relPath) {
@@ -115,6 +120,7 @@ final class DirectiveScanner {
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class SourceLineScanner {
         private final String relPath;
+        private final String text;
         private final String[] lines;
         private final LineTable table;
         private final boolean generated;
@@ -157,7 +163,7 @@ final class DirectiveScanner {
                     lineHasCode = true;
                     if (c == '\\' && i + 1 < len) {
                         i++;
-                    } else if (isTripleQuote(line, i, len)) {
+                    } else if (JavaLex.isTripleQuote(line, i, len)) {
                         inTextBlock = false;
                         i += 2;
                     }
@@ -185,12 +191,14 @@ final class DirectiveScanner {
                                 line.substring(i + 2, close), lineOffset + i, lineOffset + close + 2, lineNum, lineHasCode);
                         i = close + 1;
                     } else {
+                        recordDirectiveIfPresent(
+                                line.substring(i + 2), lineOffset + i, lineOffset + len, lineNum, lineHasCode);
                         inBlockComment = true;
                         break;
                     }
                     continue;
                 }
-                if (isTripleQuote(line, i, len)) {
+                if (JavaLex.isTripleQuote(line, i, len)) {
                     inTextBlock = true;
                     lineHasCode = true;
                     i += 2;
@@ -214,25 +222,21 @@ final class DirectiveScanner {
                 int lineNum,
                 boolean codeBeforeComment
         ) {
-            var parsed = tryParseComment(relPath, body, startOff, endOff, lineNum, codeBeforeComment, lines, table);
+            var parsed = tryParseComment(relPath, text, body, startOff, endOff, lineNum, codeBeforeComment, table);
             if (parsed != null) {
                 directives.add(parsed);
             }
         }
     }
 
-    private static boolean isTripleQuote(String line, int i, int len) {
-        return i + 2 < len && line.charAt(i) == '"' && line.charAt(i + 1) == '"' && line.charAt(i + 2) == '"';
-    }
-
     private static DirectiveFact tryParseComment(
             String relPath,
+            String text,
             String body,
             int startOff,
             int endOff,
             int lineNum,
             boolean codeBeforeComment,
-            String[] lines,
             LineTable table
     ) {
         var trimmed = body.stripLeading();
@@ -251,12 +255,15 @@ final class DirectiveScanner {
         var kind = isFile ? DirectiveKind.FILE : DirectiveKind.LINE;
         var tag = isFile ? "jakiri-ignore-file" : "jakiri-ignore";
 
-        var rules = new ArrayList<String>();
-        var invalidWarning = parseBracketedRules(bracketed, tag, rules);
-        if (invalidWarning != null) {
-            return invalidWarning.isEmpty()
-                    ? null
-                    : new DirectiveFact(kind, pos, lineNum, lineNum, List.of(), true, invalidWarning);
+        List<String> rules;
+        switch (parseBracketedRules(bracketed, tag)) {
+            case ParsedRules.Placeholder() -> {
+                return null;
+            }
+            case ParsedRules.Invalid(var warning) -> {
+                return new DirectiveFact(kind, pos, lineNum, lineNum, List.of(), true, warning);
+            }
+            case ParsedRules.Ok(var parsed) -> rules = parsed;
         }
         if (rules.isEmpty()) {
             return new DirectiveFact(
@@ -273,7 +280,7 @@ final class DirectiveScanner {
             );
         }
 
-        var span = resolveCoverageSpan(isFile, codeBeforeComment, lines, lineNum);
+        var span = resolveCoverageSpan(isFile, codeBeforeComment, text, table, startOff, lineNum);
         return new DirectiveFact(kind, pos, span.start(), span.end(), rules, false, null);
     }
 
@@ -292,15 +299,11 @@ final class DirectiveScanner {
         return true;
     }
 
-    /**
-     * Parses comma-separated rule names into {@code out}. Returns {@code null} on success,
-     * empty string when a documentation placeholder like {@code <rule>} should be silently skipped,
-     * or a warning message for invalid rule tokens.
-     */
-    private static String parseBracketedRules(String bracketed, String tag, List<String> out) {
+    private static ParsedRules parseBracketedRules(String bracketed, String tag) {
         if (bracketed == null) {
-            return null;
+            return new ParsedRules.Ok(List.of());
         }
+        var out = new ArrayList<String>();
         for (var part : bracketed.split(",")) {
             var r = part.trim();
             if (r.isEmpty()) {
@@ -308,19 +311,23 @@ final class DirectiveScanner {
             }
             if (!RULE_TOKEN.matcher(r).matches()) {
                 if (r.startsWith("<") && r.endsWith(">")) {
-                    return "";
+                    return new ParsedRules.Placeholder();
                 }
-                return tag + "[" + bracketed.trim() + "] has invalid rule name `" + r + "` and is ignored";
+                return new ParsedRules.Invalid(
+                        tag + "[" + bracketed.trim() + "] has invalid rule name `" + r + "` and is ignored"
+                );
             }
             out.add(r);
         }
-        return null;
+        return new ParsedRules.Ok(out);
     }
 
     private static LineSpan resolveCoverageSpan(
             boolean isFile,
             boolean codeBeforeComment,
-            String[] lines,
+            String text,
+            LineTable table,
+            int startOff,
             int lineNum
     ) {
         if (isFile) {
@@ -329,122 +336,24 @@ final class DirectiveScanner {
         if (codeBeforeComment) {
             return new LineSpan(lineNum, lineNum);
         }
-        return computeCoveredLines(lines, lineNum);
+        return computeCoveredLines(text, table, startOff, lineNum);
     }
 
-    private static LineSpan computeCoveredLines(String[] lines, int directiveLine) {
-        var idx = skipBlankAndCommentLines(lines, directiveLine);
-        if (idx >= lines.length) {
+    private static LineSpan computeCoveredLines(String text, LineTable table, int startOff, int directiveLine) {
+        var n = text.length();
+        var i = JavaLex.skipSpacesAndComments(text, startOff, n);
+        if (i >= n) {
             return new LineSpan(directiveLine, directiveLine);
         }
-        var startLine = idx + 1;
-        // Walk down through stacked annotations (including multi-line annotation arguments) to the declaration line.
-        var parenDepth = 0;
-        var inBlockComment = false;
-        var inTextBlock = false;
-        while (idx < lines.length) {
-            var t = lines[idx].trim();
-            if (!inBlockComment && !inTextBlock && parenDepth == 0) {
-                if (t.isEmpty() || t.startsWith("//")) {
-                    idx++;
-                    continue;
-                }
-                if (!t.startsWith("@")) {
-                    break;
-                }
-            }
-            var startedWithAt = !inBlockComment && !inTextBlock && parenDepth == 0 && t.startsWith("@");
-            var inStr = false;
-            var inChar = false;
-            var len = t.length();
-            for (var i = 0; i < len; i++) {
-                var c = t.charAt(i);
-                var next = i + 1 < len ? t.charAt(i + 1) : '\0';
-                if (inBlockComment) {
-                    if (c == '*' && next == '/') {
-                        inBlockComment = false;
-                        i++;
-                    }
-                    continue;
-                }
-                if (inTextBlock) {
-                    if (c == '\\' && i + 1 < len) {
-                        i++;
-                    } else if (isTripleQuote(t, i, len)) {
-                        inTextBlock = false;
-                        i += 2;
-                    }
-                    continue;
-                }
-                if (inStr || inChar) {
-                    if (c == '\\' && i + 1 < len) {
-                        i++;
-                    } else if ((inStr && c == '"') || (inChar && c == '\'')) {
-                        inStr = false;
-                        inChar = false;
-                    }
-                    continue;
-                }
-                if (c == '/' && next == '/') {
-                    break;
-                }
-                if (c == '/' && next == '*') {
-                    inBlockComment = true;
-                    i++;
-                } else if (isTripleQuote(t, i, len)) {
-                    inTextBlock = true;
-                    i += 2;
-                } else if (c == '"') {
-                    inStr = true;
-                } else if (c == '\'') {
-                    inChar = true;
-                } else if (c == '(') {
-                    parenDepth++;
-                } else if (c == ')') {
-                    parenDepth = Math.max(0, parenDepth - 1);
-                }
-            }
-            if (parenDepth == 0 && !inBlockComment && !inTextBlock && startedWithAt && hasCodeAfterAnnotation(t)) {
-                break;
-            }
-            idx++;
+        var startLine = table.lineOf(i);
+        // Walk past stacked annotations (including multi-line arguments) to the declaration line,
+        // without skipping past `@interface` annotation type declarations.
+        while (i < n && text.charAt(i) == '@' && !JavaLex.isAnnotationInterfaceDecl(text, i, n)) {
+            i = JavaLex.skipAnnotationHeader(text, i, n);
+            i = JavaLex.skipSpacesAndComments(text, i, n);
         }
-        var endLine = Math.min(idx + 1, lines.length);
+        var endLine = i < n ? table.lineOf(i) : table.lineStarts().length;
         return new LineSpan(startLine, Math.max(startLine, endLine));
-    }
-
-    private static int skipBlankAndCommentLines(String[] lines, int startIdx) {
-        var idx = startIdx;
-        var inBlock = false;
-        while (idx < lines.length) {
-            var t = lines[idx].trim();
-            if (inBlock) {
-                if (t.contains("*/")) {
-                    inBlock = false;
-                }
-                idx++;
-            } else if (t.isEmpty() || t.startsWith("//")) {
-                idx++;
-            } else if (t.startsWith("/*")) {
-                if (!t.contains("*/")) {
-                    inBlock = true;
-                }
-                idx++;
-            } else {
-                break;
-            }
-        }
-        return idx;
-    }
-
-    private static boolean hasCodeAfterAnnotation(String trimmed) {
-        var n = trimmed.length();
-        var i = 0;
-        while (i < n && trimmed.charAt(i) == '@') {
-            i = SourceLocator.skipAnnotationHeader(trimmed, i, n);
-            i = SourceLocator.skipSpacesAndComments(trimmed, i, n);
-        }
-        return i < n;
     }
 
     /**
@@ -455,47 +364,23 @@ final class DirectiveScanner {
         if (lineNum < 1 || lineNum > lines.length) {
             return null;
         }
-        String current = lines[lineNum - 1];
-        int trailing = findLineCommentStart(current);
+        var current = lines[lineNum - 1];
+        var trailing = JavaLex.findLineCommentStart(current);
         if (trailing >= 0) {
-            String comment = current.substring(trailing + 2).trim();
+            var comment = current.substring(trailing + 2).trim();
             if (!comment.isEmpty() && !comment.startsWith("jakiri-ignore")) {
                 return comment;
             }
         }
         if (lineNum >= 2) {
-            String above = lines[lineNum - 2].trim();
+            var above = lines[lineNum - 2].trim();
             if (above.startsWith("//")) {
-                String comment = above.substring(2).trim();
+                var comment = above.substring(2).trim();
                 if (!comment.isEmpty() && !comment.startsWith("jakiri-ignore")) {
                     return comment;
                 }
             }
         }
         return null;
-    }
-
-    private static int findLineCommentStart(String line) {
-        var inStr = false;
-        var inChar = false;
-        var len = line.length();
-        for (var i = 0; i < len - 1; i++) {
-            var c = line.charAt(i);
-            if (inStr || inChar) {
-                if (c == '\\') {
-                    i++;
-                } else if ((inStr && c == '"') || (inChar && c == '\'')) {
-                    inStr = false;
-                    inChar = false;
-                }
-            } else if (c == '"') {
-                inStr = true;
-            } else if (c == '\'') {
-                inChar = true;
-            } else if (c == '/' && line.charAt(i + 1) == '/') {
-                return i;
-            }
-        }
-        return -1;
     }
 }

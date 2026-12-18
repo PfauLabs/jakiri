@@ -11,16 +11,22 @@ import lombok.experimental.UtilityClass;
 
 /**
  * Versioned, pointer-free, totally ordered semantic facts extracted by the frontend.
- * Only {@code semantic/} constructs these from javac trees; {@code cli/} consumes them purely.
+ * Only {@code :semantic} constructs these from javac trees; {@code :engine} consumes them purely.
  */
 @UtilityClass
 public final class Facts {
 
     private static Set<String> sortedSet(Set<String> items) {
+        if (items == null || items.isEmpty()) {
+            return Set.of();
+        }
         return Collections.unmodifiableSet(new TreeSet<>(items));
     }
 
     private static Map<String, Set<String>> sortedSetMap(Map<String, Set<String>> map) {
+        if (map == null || map.isEmpty()) {
+            return Map.of();
+        }
         var copy = new TreeMap<String, Set<String>>();
         for (var e : map.entrySet()) {
             copy.put(e.getKey(), sortedSet(e.getValue()));
@@ -54,6 +60,10 @@ public final class Facts {
             int endLine,
             int endColumn
     ) implements Comparable<Pos> {
+        public String location() {
+            return file + ":" + line + ":" + column;
+        }
+
         @Override
         public int compareTo(Pos other) {
             int c = file.compareTo(other.file);
@@ -64,7 +74,11 @@ public final class Facts {
             if (c != 0) return c;
             c = Integer.compare(endLine, other.endLine);
             if (c != 0) return c;
-            return Integer.compare(endColumn, other.endColumn);
+            c = Integer.compare(endColumn, other.endColumn);
+            if (c != 0) return c;
+            c = Integer.compare(startOffset, other.startOffset);
+            if (c != 0) return c;
+            return Integer.compare(endOffset, other.endOffset);
         }
     }
 
@@ -304,6 +318,10 @@ public final class Facts {
             overriddenKeys = List.copyOf(overriddenKeys);
             params = List.copyOf(params);
         }
+
+        public boolean isSerialVersionUid() {
+            return kind == DeclKind.FIELD && isStatic && isFinal && "serialVersionUID".equals(name);
+        }
     }
 
     public enum RefKind {
@@ -377,6 +395,14 @@ public final class Facts {
         public CatchFact {
             caughtTypes = List.copyOf(caughtTypes);
             varName = (varName == null || varName.isEmpty()) ? "_" : varName;
+        }
+
+        public String caughtLabel() {
+            return caughtTypes.isEmpty() ? "Exception" : String.join(" | ", caughtTypes);
+        }
+
+        public boolean isIgnoredVarName() {
+            return varName.equals("ignored") || varName.equals("ignore") || varName.equals("_");
         }
     }
 

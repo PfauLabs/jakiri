@@ -6,26 +6,33 @@ import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Deque;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
  * Order-sensitive collections use sorted {@link LinkedHashMap}/{@link TreeSet} for byte-identical
- * ordering while pure lookup tables use {@link HashMap}/{@link HashSet} for O(1) access.
+ * ordering while pure lookup tables use encapsulated {@link HashMap}/{@link HashSet} for O(1) access.
  */
 public final class Program {
     public record DeclEntry(UnitFacts unit, DeclFact decl) {}
 
     public record FileEntry(UnitFacts unit, FileFact file) {}
+
+    public enum BoilerplateTier {
+        NONE,
+        RECORD,
+        UTILITY,
+        VALUE,
+        DATA
+    }
 
     public final ProgramFacts facts;
     public final LibraryModels models;
@@ -38,19 +45,22 @@ public final class Program {
     public final Map<String, Set<String>> implementorsBySuperFq;
     public final Map<String, Set<String>> overridesBySuperKey;
     public final Map<String, ClassStructureFact> classStructuresByKey;
-    public final Set<String> instantiatedTypeFqNames;
-    public final Set<String> mockedTypeFqNames;
     public final Set<String> allProdPackages;
-    public final Set<String> configClassFqNames = new TreeSet<>();
-    private final Set<String> directConfigClassFqNames = new HashSet<>();
-    private final Set<String> liveKeys = new HashSet<>();
-    public final Set<String> rootKeys = new LinkedHashSet<>();
+    public final Set<String> configClassFqNames;
+    public final Set<String> rootKeys;
+
+    private final AnnotationMatcher annotations;
+    private final Set<String> instantiatedTypeFqNames;
+    private final Set<String> mockedTypeFqNames;
+    private final Set<String> nativeMethodOwnerKeys;
+    private final Set<String> directConfigClassFqNames;
+    private final Set<String> liveKeys;
     private final Map<String, Boolean> externalApiCache = new HashMap<>();
     private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
     private final Map<String, String> topLevelOwnerCache = new HashMap<>();
     private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
     private final Map<String, Boolean> diUnitCache = new HashMap<>();
-    private final Map<String, Set<String>> projectMetaCache = new HashMap<>();
+    private final Map<String, BoilerplateTier> boilerplateTierCache = new HashMap<>();
 
     private Program(
             ProgramFacts facts,
@@ -58,34 +68,39 @@ public final class Program {
             Map<String, FileEntry> filesByPath,
             Map<String, DeclEntry> declsByKey,
             List<DeclEntry> prodDecls,
-            Map<String, List<DeclEntry>> declsByOwner,
-            Map<String, List<RefFact>> refsByTarget,
-            Map<String, List<CallFact>> callsByTarget,
-            Map<String, Set<String>> implementorsBySuperFq,
-            Map<String, Set<String>> overridesBySuperKey,
-            Map<String, ClassStructureFact> classStructuresByKey,
-            Set<String> instantiatedTypeFqNames,
-            Set<String> mockedTypeFqNames,
-            Set<String> allProdPackages
+            IndexAccumulator acc
     ) {
         this.facts = facts;
         this.models = models;
         this.filesByPath = filesByPath;
         this.declsByKey = declsByKey;
         this.prodDecls = prodDecls;
-        this.declsByOwner = declsByOwner;
-        this.refsByTarget = refsByTarget;
-        this.callsByTarget = callsByTarget;
-        this.implementorsBySuperFq = implementorsBySuperFq;
-        this.overridesBySuperKey = overridesBySuperKey;
-        this.classStructuresByKey = classStructuresByKey;
-        this.instantiatedTypeFqNames = instantiatedTypeFqNames;
-        this.mockedTypeFqNames = mockedTypeFqNames;
-        this.allProdPackages = allProdPackages;
+        this.declsByOwner = acc.declsByOwner;
+        this.refsByTarget = acc.refsByTarget;
+        this.callsByTarget = acc.callsByTarget;
+        this.implementorsBySuperFq = acc.implementorsBySuperFq;
+        this.overridesBySuperKey = acc.overridesBySuperKey;
+        this.classStructuresByKey = acc.classStructuresByKey;
+        this.allProdPackages = Collections.unmodifiableSet(acc.prodPackages);
+        this.annotations = new AnnotationMatcher(models, declsByKey);
+        this.instantiatedTypeFqNames = acc.instantiatedTypeFqNames;
+        this.mockedTypeFqNames = acc.mockedTypeFqNames;
+        this.nativeMethodOwnerKeys = acc.nativeMethodOwnerKeys;
+
+        var directConfigs = new HashSet<String>();
+        var prodConfigs = new TreeSet<String>();
+        populateModelDerivedIndices(directConfigs, prodConfigs);
+        this.directConfigClassFqNames = directConfigs;
+        this.configClassFqNames = Collections.unmodifiableSet(prodConfigs);
+
+        var initialRoots = UnwiredRoots.computeRoots(this);
+        var liveness = LivenessAnalyzer.compute(this, initialRoots, acc.refsBySourceDecl);
+        this.rootKeys = liveness.rootKeys();
+        this.liveKeys = liveness.liveKeys();
     }
 
     public static Program build(ProgramFacts facts, LibraryModels models) {
-        var resolvedModels = java.util.Objects.requireNonNull(models, "models");
+        var resolvedModels = Objects.requireNonNull(models, "models");
         var fileEstimate = 0;
         var declEstimate = 0;
         for (var u : facts.units()) {
@@ -102,57 +117,33 @@ public final class Program {
 
         var filesByPath = sortToLinkedMap(acc.tempFiles);
         var declsByKey = sortToLinkedMap(acc.tempDecls);
-        var prod = collectProductionDecls(declsByKey, filesByPath);
-
-        var p = new Program(
-                facts,
-                resolvedModels,
-                filesByPath,
-                declsByKey,
-                Collections.unmodifiableList(prod),
-                acc.declsByOwner,
-                acc.refsByTarget,
-                acc.callsByTarget,
-                acc.implementorsBySuperFq,
-                acc.overridesBySuperKey,
-                acc.classStructuresByKey,
-                acc.instantiatedTypeFqNames,
-                acc.mockedTypeFqNames,
-                acc.prodPackages
-        );
-
-        p.populateModelDerivedIndices();
-
-        // Compute liveness from closed-world entry roots
-        p.rootKeys.addAll(UnwiredRoots.computeRoots(p));
-        p.computeLiveness(acc.refsBySourceDecl);
-        return p;
+        var prod = Collections.unmodifiableList(collectProductionDecls(declsByKey, filesByPath));
+        return new Program(facts, resolvedModels, filesByPath, declsByKey, prod, acc);
     }
 
-    private void populateModelDerivedIndices() {
+    private void populateModelDerivedIndices(Set<String> directConfigs, Set<String> prodConfigs) {
         var cfg = models.config();
         var mockAnnos = models.test().mockAnnotations();
         for (var entry : declsByKey.values()) {
             var d = entry.decl();
             if (isTypeDecl(d.kind())) {
                 if (isDirectConfigType(d, cfg)) {
-                    directConfigClassFqNames.add(d.fqName());
+                    directConfigs.add(d.fqName());
                     if (!entry.unit().isTest()) {
-                        configClassFqNames.add(d.fqName());
+                        prodConfigs.add(d.fqName());
                     }
                 }
-            } else if (d.kind() == DeclKind.FIELD) {
-                if (d.fieldType() != null && !d.fieldType().fqName().isEmpty()
-                        && hasMatchingAnnotation(d, mockAnnos)) {
-                    mockedTypeFqNames.add(d.fieldType().fqName());
-                }
+            } else if (d.kind() == DeclKind.FIELD
+                    && d.fieldType() != null && !d.fieldType().fqName().isEmpty()
+                    && hasMatchingAnnotation(d, mockAnnos)) {
+                mockedTypeFqNames.add(d.fieldType().fqName());
             }
         }
-        if (!directConfigClassFqNames.isEmpty()) {
+        if (!directConfigs.isEmpty()) {
             for (var entry : declsByKey.values()) {
                 var d = entry.decl();
-                if (isTypeDecl(d.kind()) && !entry.unit().isTest() && isNestedInConfigClass(d)) {
-                    configClassFqNames.add(d.fqName());
+                if (isTypeDecl(d.kind()) && !entry.unit().isTest() && isNestedInAnyConfig(d, directConfigs)) {
+                    prodConfigs.add(d.fqName());
                 }
             }
         }
@@ -167,8 +158,56 @@ public final class Program {
                 && hasMatchingAnnotation(d, cfg.namedComponentAnnotations());
     }
 
+    public boolean isInstantiated(String fqName) {
+        return instantiatedTypeFqNames.contains(fqName);
+    }
+
+    public boolean isMocked(String fqName) {
+        return mockedTypeFqNames.contains(fqName);
+    }
+
+    public boolean hasNativeMethod(String typeKey) {
+        return nativeMethodOwnerKeys.contains(typeKey);
+    }
+
+    public boolean hasMethodRef(String declKey) {
+        for (var r : refsByTarget.getOrDefault(declKey, List.of())) {
+            if (r.kind() == RefKind.METHOD_REF) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean hasNarrowerVisibility(DeclFact target, Visibility wrapperVis) {
+        var wrapperRank = visibilityRank(wrapperVis);
+        if (visibilityRank(target.visibility()) < wrapperRank) {
+            return true;
+        }
+        var cur = target.ownerKey();
+        while (cur != null) {
+            var ownerEntry = declsByKey.get(cur);
+            if (ownerEntry == null) {
+                break;
+            }
+            if (visibilityRank(ownerEntry.decl().visibility()) < wrapperRank) {
+                return true;
+            }
+            cur = ownerEntry.decl().ownerKey();
+        }
+        return false;
+    }
+
+    public BoilerplateTier boilerplateTier(String classKey, Supplier<BoilerplateTier> classifier) {
+        return boilerplateTierCache.computeIfAbsent(classKey, k -> classifier.get());
+    }
+
     public boolean isConfigClass(DeclFact d) {
         return d != null && directConfigClassFqNames.contains(d.fqName());
+    }
+
+    boolean isNestedInConfigClass(DeclFact d) {
+        return isNestedInAnyConfig(d, directConfigClassFqNames);
     }
 
     public boolean hasConfigFieldAnnotation(DeclFact field) {
@@ -189,158 +228,170 @@ public final class Program {
         );
     }
 
-    private static final FqMatcher DIAGNOSTIC_IGNORED_ANNOTATIONS = FqMatcher.compile(Set.of(
-            "java.lang.*",
-            "javax.annotation.Nullable",
-            "javax.annotation.Nonnull",
-            "javax.annotation.CheckForNull",
-            "jakarta.annotation.Nullable",
-            "jakarta.annotation.Nonnull",
-            "org.jspecify.annotations.*",
-            "org.jetbrains.annotations.*",
-            "edu.umd.cs.findbugs.annotations.*",
-            "org.checkerframework.*",
-            "com.google.errorprone.annotations.*",
-            "lombok.*",
-            "org.springframework.lang.*",
-            "jakarta.validation.constraints.*",
-            "javax.validation.constraints.*",
-            "io.swagger.*",
-            "io.micrometer.core.annotation.*",
-            "io.micrometer.observation.annotation.*",
-            "io.opentelemetry.instrumentation.annotations.*",
-            "org.springframework.transaction.annotation.*",
-            "org.springframework.cache.annotation.*",
-            "org.springframework.security.access.*"
-    ));
-
-    private static final Set<String> DIAGNOSTIC_IGNORED_SIMPLE_NAMES = Set.of(
-            "Override", "Deprecated", "SuppressWarnings", "SafeVarargs", "FunctionalInterface",
-            "Nullable", "NonNull", "Nonnull", "NotNull", "CheckForNull", "VisibleForTesting", "Beta"
-    );
-
     public boolean hasMatchingAnnotation(DeclFact d, Set<String> targets) {
-        if (targets.isEmpty() || d.annotations().isEmpty()) {
-            return false;
-        }
-        for (var a : d.annotations()) {
-            if (annotationMatchesAny(a, targets)) {
-                return true;
-            }
-        }
-        return false;
+        return annotations.hasMatchingAnnotation(d, targets);
     }
 
     public boolean hasMatchingAnnotation(DeclFact d, FqMatcher matcher) {
-        if (matcher.isEmpty() || d.annotations().isEmpty()) {
-            return false;
-        }
-        for (var a : d.annotations()) {
-            if (annotationMatchesAny(a, matcher)) {
-                return true;
-            }
-        }
-        return false;
+        return annotations.hasMatchingAnnotation(d, matcher);
     }
 
     public boolean annotationMatchesAny(AnnotationFact a, Set<String> targets) {
-        return targets.contains(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), targets::contains);
+        return annotations.annotationMatchesAny(a, targets);
     }
 
     boolean annotationMatchesAny(AnnotationFact a, FqMatcher matcher) {
-        return matcher.matches(a.fqName()) || matchesMeta(List.of(a.fqName()), a.metaAnnotationFqNames(), matcher::matches);
+        return annotations.annotationMatchesAny(a, matcher);
     }
 
     public boolean hasMatchingParamAnnotation(ParamFact p, Set<String> targets) {
-        if (targets.isEmpty() || p.annotationFqNames().isEmpty()) {
-            return false;
-        }
-        for (var fq : p.annotationFqNames()) {
-            if (targets.contains(fq)) {
-                return true;
-            }
-        }
-        return matchesMeta(p.annotationFqNames(), p.metaAnnotationFqNames(), targets::contains);
+        return annotations.hasMatchingParamAnnotation(p, targets);
     }
 
     public List<String> customAnnotations(DeclFact d) {
-        if (d.annotations().isEmpty()) {
-            return List.of();
-        }
-        var entryAnnotations = models.roots().entryAnnotations();
-        var instantiatedAnnotations = models.roots().instantiatedAnnotations();
-        var proxyAnnotations = models.reflection().proxyTypeAnnotations();
-        var found = new TreeSet<String>();
-        for (var a : d.annotations()) {
-            var fq = a.fqName();
-            if (fq != null && !fq.isEmpty()
-                    && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
-                    && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(simpleName(fq))
-                    && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))
-                    && (instantiatedAnnotations.isEmpty() || !annotationMatchesAny(a, instantiatedAnnotations))
-                    && (proxyAnnotations.isEmpty() || !annotationMatchesAny(a, proxyAnnotations))) {
-                found.add(fq);
-            }
-        }
-        return List.copyOf(found);
-    }
-
-    private boolean matchesMeta(List<String> directFqs, List<String> metaFqs, Predicate<String> matcher) {
-        return switch (models.metaAnnotationMode()) {
-            case OFF -> false;
-            case ALL -> {
-                for (var meta : metaFqs) {
-                    if (matcher.test(meta)) {
-                        yield true;
-                    }
-                }
-                yield false;
-            }
-            case PROJECT -> {
-                for (var fq : directFqs) {
-                    for (var resolved : projectMetaClosure(fq)) {
-                        if (matcher.test(resolved)) {
-                            yield true;
-                        }
-                    }
-                }
-                yield false;
-            }
-        };
+        return annotations.customAnnotations(d);
     }
 
     Set<String> projectMetaClosure(String startFq) {
-        var cached = projectMetaCache.get(startFq);
+        return annotations.projectMetaClosure(startFq);
+    }
+
+    public boolean hasFrameworkBindingAnnotation(DeclFact member) {
+        var roots = models.roots();
+        return hasMatchingAnnotation(member, roots.bindingAnnotations())
+                || hasMatchingAnnotation(member, roots.entryAnnotations());
+    }
+
+    public boolean isLive(String declKey) {
+        return liveKeys.contains(declKey);
+    }
+
+    public boolean isExternalApi(DeclEntry entry) {
+        var key = entry.decl().key();
+        var cached = externalApiCache.get(key);
         if (cached != null) {
             return cached;
         }
-        var declEntry = declsByKey.get(startFq);
-        if (declEntry == null || declEntry.decl().kind() != DeclKind.ANNOTATION
-                || declEntry.decl().annotations().isEmpty()) {
-            var single = Set.of(startFq);
-            projectMetaCache.put(startFq, single);
-            return single;
+        var result = UnwiredRoots.isPublishedApi(this, entry);
+        externalApiCache.put(key, result);
+        return result;
+    }
+
+    public static boolean isProductionFile(FileEntry fe) {
+        return !fe.unit().isTest() && !fe.file().isTestFile() && !fe.file().isGenerated();
+    }
+
+    public boolean isProductionFile(String path) {
+        var fe = filesByPath.get(path);
+        return fe == null || isProductionFile(fe);
+    }
+
+    public Set<String> supertypeClosure(String startKey) {
+        var cached = supertypeClosureCache.get(startKey);
+        if (cached != null) {
+            return cached;
         }
-        var visited = new HashSet<String>();
+        var visited = new TreeSet<String>();
         var queue = new ArrayDeque<String>();
-        visited.add(startFq);
-        queue.add(startFq);
+        visited.add(startKey);
+        queue.add(startKey);
         while (!queue.isEmpty()) {
             var cur = queue.poll();
-            var entry = declsByKey.get(cur);
-            if (entry == null || entry.decl().kind() != DeclKind.ANNOTATION) {
-                continue;
-            }
-            for (var meta : entry.decl().annotations()) {
-                var mfq = meta.fqName();
-                if (!mfq.startsWith("java.lang.annotation.") && visited.add(mfq)) {
-                    queue.add(mfq);
+            var typeEntry = declsByKey.get(cur);
+            if (typeEntry == null) continue;
+            for (var sup : typeEntry.decl().supertypes()) {
+                if (visited.add(sup)) {
+                    queue.add(sup);
                 }
             }
         }
         var result = Collections.unmodifiableSet(visited);
-        projectMetaCache.put(startFq, result);
+        supertypeClosureCache.put(startKey, result);
         return result;
+    }
+
+    public String topLevelOwner(String declKey) {
+        var cached = topLevelOwnerCache.get(declKey);
+        if (cached != null) {
+            return cached;
+        }
+        var cur = declKey;
+        while (true) {
+            var de = declsByKey.get(cur);
+            if (de == null || de.decl().ownerKey() == null) {
+                topLevelOwnerCache.put(declKey, cur);
+                return cur;
+            }
+            var next = de.decl().ownerKey();
+            var nextCached = topLevelOwnerCache.get(next);
+            if (nextCached != null) {
+                topLevelOwnerCache.put(declKey, nextCached);
+                return nextCached;
+            }
+            cur = next;
+        }
+    }
+
+    public static boolean isTypeDecl(DeclKind kind) {
+        return switch (kind) {
+            case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION -> true;
+            default -> false;
+        };
+    }
+
+    public static boolean isStandardObjectMethod(DeclFact d) {
+        if (d.kind() != DeclKind.METHOD) return false;
+        var params = d.params();
+        return switch (d.name()) {
+            case "equals" -> params.size() == 1 && hasParamType(params.getFirst(), "java.lang.Object");
+            case "hashCode", "toString", "clone", "close" -> params.isEmpty();
+            case "compareTo" -> params.size() == 1;
+            default -> false;
+        };
+    }
+
+    private static boolean isSerializationMethod(DeclFact d) {
+        if (d.kind() != DeclKind.METHOD) return false;
+        var params = d.params();
+        return switch (d.name()) {
+            case "readResolve", "writeReplace" -> params.isEmpty();
+            case "readObject" -> params.size() == 1 && hasParamType(params.getFirst(), "java.io.ObjectInputStream");
+            case "writeObject" -> params.size() == 1 && hasParamType(params.getFirst(), "java.io.ObjectOutputStream");
+            default -> false;
+        };
+    }
+
+    public static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
+        return isStandardObjectMethod(d) || isSerializationMethod(d);
+    }
+
+    private static boolean hasParamType(ParamFact param, String expectedFqName) {
+        return param.type() != null && expectedFqName.equals(param.type().fqName());
+    }
+
+    public static int visibilityRank(Visibility v) {
+        return switch (v) {
+            case PRIVATE -> 0;
+            case PACKAGE -> 1;
+            case PROTECTED -> 2;
+            case PUBLIC -> 3;
+        };
+    }
+
+    public static String simpleName(String fq) {
+        var dot = fq.lastIndexOf('.');
+        return dot >= 0 ? fq.substring(dot + 1) : fq;
+    }
+
+    private boolean isNestedInAnyConfig(DeclFact d, Set<String> directConfigs) {
+        var ownerKey = d.ownerKey();
+        while (ownerKey != null) {
+            var owner = declsByKey.get(ownerKey);
+            if (owner == null) return false;
+            if (directConfigs.contains(owner.decl().fqName())) return true;
+            ownerKey = owner.decl().ownerKey();
+        }
+        return false;
     }
 
     private static final class IndexAccumulator {
@@ -355,6 +406,7 @@ public final class Program {
         final Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
         final Set<String> instantiatedTypeFqNames = new HashSet<>();
         final Set<String> mockedTypeFqNames = new HashSet<>();
+        final Set<String> nativeMethodOwnerKeys = new HashSet<>();
         final Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
 
         IndexAccumulator(int fileEstimate, int declEstimate) {
@@ -396,6 +448,9 @@ public final class Program {
             }
             if (d.ownerKey() != null) {
                 declsByOwner.computeIfAbsent(d.ownerKey(), k -> new ArrayList<>()).add(entry);
+                if (d.kind() == DeclKind.METHOD && d.isNative()) {
+                    nativeMethodOwnerKeys.add(d.ownerKey());
+                }
             }
             if (isTypeDecl(d.kind())) {
                 for (var sup : d.supertypes()) {
@@ -411,11 +466,11 @@ public final class Program {
             if (r.targetKey() != null) {
                 refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
                 if (r.kind() == RefKind.ANONYMOUS_IMPL) {
-                    var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
+                    var anonKey = "<anonymous>@" + r.pos().location();
                     implementorsBySuperFq.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                 }
                 if (r.kind() == RefKind.OVERRIDE) {
-                    var anonKey = "<anonymous>@" + r.pos().file() + ":" + r.pos().line() + ":" + r.pos().column();
+                    var anonKey = "<anonymous>@" + r.pos().location();
                     overridesBySuperKey.computeIfAbsent(r.targetKey(), k -> new TreeSet<>()).add(anonKey);
                 }
                 if ((r.kind() == RefKind.NEW
@@ -456,380 +511,5 @@ public final class Program {
             }
         }
         return prod;
-    }
-
-    private void computeLiveness(Map<String, List<RefFact>> refsBySourceDecl) {
-        var allGraphqlFields = collectAllGraphqlFields();
-        Map<String, Set<String>> beanTargetsByName = null;
-        Map<String, List<DeclEntry>> declsByAnnotation = null;
-        var queriedMemberAnnos = new HashSet<String>();
-        var queriedTypeAnnos = new HashSet<String>();
-        Deque<String> queue = new ArrayDeque<>(rootKeys);
-        liveKeys.addAll(rootKeys);
-
-        while (!queue.isEmpty()) {
-            var cur = queue.poll();
-            var entry = declsByKey.get(cur);
-            if (entry == null) {
-                continue;
-            }
-            var d = entry.decl();
-
-            // If a member is live, its enclosing owner type is live
-            enqueueIfPresent(d.ownerKey(), queue);
-            if (isTypeDecl(d.kind())) {
-                enqueueLiveTypeMembers(cur, entry, allGraphqlFields, queriedMemberAnnos, queue);
-            }
-
-            // Bidirectional override propagation
-            for (var ovKey : overridesBySuperKey.getOrDefault(cur, Set.of())) {
-                enqueueIfPresent(ovKey, queue);
-            }
-            for (var supKey : d.overriddenKeys()) {
-                enqueueIfPresent(supKey, queue);
-            }
-
-            // Follow all outgoing references from this declaration
-            for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
-                enqueueIfPresent(r.targetKey(), queue);
-                enqueueIfPresent(r.targetOwnerFqName(), queue);
-                declsByAnnotation = AnnotationRefResolver.activateReflectiveQuery(
-                        this, r, queriedMemberAnnos, queriedTypeAnnos, declsByAnnotation, queue);
-            }
-
-            // Follow reflective member & expression references declared in annotation attributes
-            if (!d.annotations().isEmpty()) {
-                AnnotationRefResolver.enqueueMemberRefs(this, d, queue);
-                beanTargetsByName = AnnotationRefResolver.enqueueExprRefs(this, d, beanTargetsByName, queue);
-            }
-        }
-    }
-
-    void enqueueMatchingMembers(String ownerKey, String memberName, Deque<String> queue) {
-        if (ownerKey == null || memberName.isEmpty()) {
-            return;
-        }
-        for (var cur : supertypeClosure(ownerKey)) {
-            for (var member : declsByOwner.getOrDefault(cur, List.of())) {
-                var md = member.decl();
-                if ((md.kind() == DeclKind.METHOD || md.kind() == DeclKind.FIELD)
-                        && md.name().equals(memberName)
-                        && declsByKey.containsKey(md.key())) {
-                    rootKeys.add(md.key());
-                    enqueueIfPresent(md.key(), queue);
-                }
-            }
-        }
-    }
-
-    void enqueueIfPresent(String key, Deque<String> queue) {
-        if (key != null && declsByKey.containsKey(key) && liveKeys.add(key)) {
-            queue.add(key);
-        }
-    }
-
-    private Set<String> collectAllGraphqlFields() {
-        var schema = facts.externalRefs().graphqlTypeFields();
-        if (schema.isEmpty()) {
-            return Set.of();
-        }
-        var all = new HashSet<String>();
-        for (var fields : schema.values()) {
-            all.addAll(fields);
-        }
-        return all;
-    }
-
-    private void enqueueLiveTypeMembers(
-            String typeKey,
-            DeclEntry entry,
-            Set<String> allGraphqlFields,
-            Set<String> queriedMemberAnnos,
-            Deque<String> queue
-    ) {
-        var d = entry.decl();
-        for (var sup : d.supertypes()) {
-            enqueueIfPresent(sup, queue);
-        }
-        var members = declsByOwner.getOrDefault(typeKey, List.of());
-        var hasFrameworkAnnotatedField = false;
-        var hasNativeMethod = false;
-        for (var member : members) {
-            var md = member.decl();
-            if (md.isNative()) {
-                hasNativeMethod = true;
-            }
-            if (!hasFrameworkAnnotatedField && md.kind() == DeclKind.FIELD && hasFrameworkBindingAnnotation(md)) {
-                hasFrameworkAnnotatedField = true;
-            }
-        }
-        var isConfigHolder = isConfigClass(d) || isNestedInConfigClass(d);
-        var hasReflectiveSerializer = hasReflectiveSerializer(entry.unit());
-        var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
-        var directGraphqlFields = facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
-        for (var member : members) {
-            var md = member.decl();
-            var reflectivelyActivated = !isTypeDecl(md.kind())
-                    && !queriedMemberAnnos.isEmpty()
-                    && hasMatchingAnnotation(md, queriedMemberAnnos);
-            if (reflectivelyActivated) {
-                rootKeys.add(md.key());
-            }
-            if ((reflectivelyActivated
-                    || shouldKeepTypeMemberLive(
-                            d, md, isConfigHolder, hasFrameworkAnnotatedField,
-                            hasReflectiveSerializer, hasNativeMethod, isReflectiveProjection)
-                    || hasFrameworkBindingAnnotation(md)
-                    || (!allGraphqlFields.isEmpty() && matchesGraphqlField(md, allGraphqlFields, directGraphqlFields)))
-                    && liveKeys.add(md.key())) {
-                queue.add(md.key());
-            }
-        }
-    }
-
-    private static boolean matchesGraphqlField(
-            DeclFact member,
-            Set<String> allGraphqlFields,
-            Set<String> directGraphqlFields
-    ) {
-        if (member.isStatic()) {
-            return false;
-        }
-        var name = member.name();
-        if (member.kind() == DeclKind.FIELD) {
-            return directGraphqlFields.contains(name)
-                    || (member.visibility() == Visibility.PUBLIC && allGraphqlFields.contains(name));
-        }
-        if (member.kind() != DeclKind.METHOD || member.visibility() != Visibility.PUBLIC) {
-            return false;
-        }
-        // graphql-java's PropertyDataFetcher resolves fields by property name on whatever Java type
-        // the parent resolver returned, even when the GraphQL type name differs from the Java class name.
-        if (member.params().isEmpty() && member.returnType() != null && !"void".equals(member.returnType().fqName())) {
-            return allGraphqlFields.contains(name)
-                    || matchesPrefixedProperty(name, "get", allGraphqlFields)
-                    || matchesPrefixedProperty(name, "is", allGraphqlFields);
-        }
-        return member.params().size() == 1 && matchesPrefixedProperty(name, "set", allGraphqlFields);
-    }
-
-    private static boolean matchesPrefixedProperty(String methodName, String prefix, Set<String> fieldNames) {
-        var pLen = prefix.length();
-        if (methodName.length() <= pLen || !methodName.startsWith(prefix)) {
-            return false;
-        }
-        var first = methodName.charAt(pLen);
-        if (!Character.isUpperCase(first)) {
-            return false;
-        }
-        var prop = Character.toLowerCase(first) + methodName.substring(pLen + 1);
-        return fieldNames.contains(prop) || fieldNames.contains(methodName.substring(pLen));
-    }
-
-    private boolean isReflectiveInterfaceProjection(String typeKey, DeclEntry entry) {
-        if (entry.decl().kind() != DeclKind.INTERFACE) {
-            return false;
-        }
-        var visited = new HashSet<String>();
-        var stack = new ArrayDeque<String>();
-        visited.add(typeKey);
-        stack.push(typeKey);
-        var anyReflective = false;
-        while (!stack.isEmpty()) {
-            var cur = stack.pop();
-            var curEntry = declsByKey.get(cur);
-            if (!anyReflective && curEntry != null && isInOrReferencedByReflectiveUnit(cur, curEntry)) {
-                anyReflective = true;
-            }
-            for (var subFq : implementorsBySuperFq.getOrDefault(cur, Set.of())) {
-                var sub = declsByKey.get(subFq);
-                if (sub == null || sub.decl().kind() != DeclKind.INTERFACE) {
-                    return false;
-                }
-                if (visited.add(subFq)) {
-                    stack.push(subFq);
-                }
-            }
-        }
-        return anyReflective;
-    }
-
-    private boolean isInOrReferencedByReflectiveUnit(String typeKey, DeclEntry entry) {
-        if (hasReflectiveSerializer(entry.unit())) {
-            return true;
-        }
-        for (var r : refsByTarget.getOrDefault(typeKey, List.of())) {
-            if (r.fromDeclKey() != null) {
-                var caller = declsByKey.get(r.fromDeclKey());
-                if (caller != null && hasReflectiveSerializer(caller.unit())) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    public boolean hasFrameworkBindingAnnotation(DeclFact member) {
-        var roots = models.roots();
-        return hasMatchingAnnotation(member, roots.bindingAnnotations())
-                || hasMatchingAnnotation(member, roots.entryAnnotations());
-    }
-
-    private static boolean shouldKeepTypeMemberLive(
-            DeclFact owner,
-            DeclFact member,
-            boolean isConfigHolder,
-            boolean hasFrameworkAnnotatedField,
-            boolean hasReflectiveSerializer,
-            boolean hasNativeMethod,
-            boolean isReflectiveProjection
-    ) {
-        return member.isOverride()
-                || member.kind() == DeclKind.RECORD_COMPONENT
-                || member.kind() == DeclKind.ENUM_CONSTANT
-                || (owner.kind() == DeclKind.ANNOTATION && member.kind() == DeclKind.METHOD)
-                || (isConfigHolder
-                        && ((member.visibility() == Visibility.PUBLIC
-                                && member.kind() == DeclKind.METHOD
-                                && member.name().startsWith("set")
-                                && member.params().size() == 1)
-                        || (member.kind() == DeclKind.CONSTRUCTOR
-                                && (member.visibility() == Visibility.PUBLIC
-                                        || member.visibility() == Visibility.PACKAGE))))
-                || (hasFrameworkAnnotatedField && member.kind() == DeclKind.CONSTRUCTOR && member.params().isEmpty())
-                || isStandardObjectOrSerializationMethod(member)
-                || (hasReflectiveSerializer
-                        && ((member.kind() == DeclKind.FIELD && !member.isStatic())
-                                || member.kind() == DeclKind.CONSTRUCTOR))
-                || (isReflectiveProjection && isProjectionAccessorMethod(member))
-                || (hasNativeMethod && member.kind() == DeclKind.FIELD);
-    }
-
-    private static boolean isProjectionAccessorMethod(DeclFact member) {
-        return member.kind() == DeclKind.METHOD
-                && member.isAbstract()
-                && !member.isStatic()
-                && member.params().isEmpty()
-                && member.returnType() != null
-                && !"void".equals(member.returnType().fqName());
-    }
-
-    public boolean isLive(String declKey) {
-        return liveKeys.contains(declKey);
-    }
-
-    public boolean isExternalApi(DeclEntry entry) {
-        String key = entry.decl().key();
-        Boolean cached = externalApiCache.get(key);
-        if (cached != null) {
-            return cached;
-        }
-        boolean result = UnwiredRoots.isPublishedApi(this, entry);
-        externalApiCache.put(key, result);
-        return result;
-    }
-
-    public static boolean isProductionFile(FileEntry fe) {
-        return !fe.unit().isTest() && !fe.file().isTestFile() && !fe.file().isGenerated();
-    }
-
-    public boolean isProductionFile(String path) {
-        var fe = filesByPath.get(path);
-        return fe == null || isProductionFile(fe);
-    }
-
-    public Set<String> supertypeClosure(String startKey) {
-        Set<String> cached = supertypeClosureCache.get(startKey);
-        if (cached != null) {
-            return cached;
-        }
-        var visited = new TreeSet<String>();
-        var queue = new ArrayDeque<String>();
-        visited.add(startKey);
-        queue.add(startKey);
-        while (!queue.isEmpty()) {
-            var cur = queue.poll();
-            var typeEntry = declsByKey.get(cur);
-            if (typeEntry == null) continue;
-            for (var sup : typeEntry.decl().supertypes()) {
-                if (visited.add(sup)) {
-                    queue.add(sup);
-                }
-            }
-        }
-        Set<String> result = Collections.unmodifiableSet(visited);
-        supertypeClosureCache.put(startKey, result);
-        return result;
-    }
-
-    public String topLevelOwner(String declKey) {
-        var cached = topLevelOwnerCache.get(declKey);
-        if (cached != null) {
-            return cached;
-        }
-        var cur = declKey;
-        while (true) {
-            var de = declsByKey.get(cur);
-            if (de == null || de.decl().ownerKey() == null) {
-                topLevelOwnerCache.put(declKey, cur);
-                return cur;
-            }
-            var next = de.decl().ownerKey();
-            var nextCached = topLevelOwnerCache.get(next);
-            if (nextCached != null) {
-                topLevelOwnerCache.put(declKey, nextCached);
-                return nextCached;
-            }
-            cur = next;
-        }
-    }
-
-    public static boolean isTypeDecl(DeclKind kind) {
-        return switch (kind) {
-            case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION -> true;
-            default -> false;
-        };
-    }
-
-    private boolean isNestedInConfigClass(DeclFact d) {
-        String ownerKey = d.ownerKey();
-        while (ownerKey != null) {
-            DeclEntry owner = declsByKey.get(ownerKey);
-            if (owner == null) return false;
-            if (isConfigClass(owner.decl())) return true;
-            ownerKey = owner.decl().ownerKey();
-        }
-        return false;
-    }
-
-    public static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
-        if (d.kind() != DeclKind.METHOD) return false;
-        var params = d.params();
-        return switch (d.name()) {
-            case "equals" -> params.size() == 1 && hasParamType(params.get(0), "java.lang.Object");
-            case "hashCode", "toString", "clone", "close", "readResolve", "writeReplace" -> params.isEmpty();
-            case "compareTo" -> params.size() == 1;
-            case "readObject" -> params.size() == 1 && hasParamType(params.get(0), "java.io.ObjectInputStream");
-            case "writeObject" -> params.size() == 1 && hasParamType(params.get(0), "java.io.ObjectOutputStream");
-            default -> false;
-        };
-    }
-
-    private static boolean hasParamType(ParamFact param, String expectedFqName) {
-        return param.type() != null && expectedFqName.equals(param.type().fqName());
-    }
-
-    public static int visibilityRank(Visibility v) {
-        return switch (v) {
-            case PRIVATE -> 0;
-            case PACKAGE -> 1;
-            case PROTECTED -> 2;
-            case PUBLIC -> 3;
-        };
-    }
-
-    public static String simpleName(String fq) {
-        var dot = fq.lastIndexOf('.');
-        return dot >= 0 ? fq.substring(dot + 1) : fq;
     }
 }

@@ -733,7 +733,7 @@ final class RulesSuiteTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(fakeDaggerJar), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+                List.of(fakeDaggerJar), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of()).report();
@@ -1403,7 +1403,7 @@ final class RulesSuiteTest {
         var apUnit = new BuildModel.UnitModel(
                 ":/main", ":", "main", false, false,
                 List.of(apSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(apJar), List.of(),
+                List.of(), List.of(apJar), List.of(), List.of(),
                 21, "21", "21", "UTF-8", List.of()
         );
         var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
@@ -1467,12 +1467,12 @@ final class RulesSuiteTest {
         var modelUnit = new BuildModel.UnitModel(
                 ":model/main", ":model", "main", false, false,
                 List.of(modelSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var appUnit = new BuildModel.UnitModel(
                 ":app/main", ":app", "main", false, false,
                 List.of(appSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(fakeSpringDataJar), List.of(), List.of(":model/main"), 21, "21", "21", "UTF-8", List.of()
+                List.of(fakeSpringDataJar), List.of(), List.of(":model/main"), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
         var projReport = Analyzer.analyze(
@@ -1636,7 +1636,7 @@ final class RulesSuiteTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main", false, false,
                 List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
@@ -1718,7 +1718,7 @@ final class RulesSuiteTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main", false, false,
                 List.of(src), List.of(), List.of(), List.of(), List.of(root.resolve("src/main/resources")),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(

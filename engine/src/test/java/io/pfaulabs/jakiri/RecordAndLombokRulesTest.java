@@ -9,7 +9,6 @@ import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
-import io.pfaulabs.jakiri.semantic.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

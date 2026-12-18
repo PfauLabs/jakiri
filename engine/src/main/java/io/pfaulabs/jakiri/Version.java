@@ -1,16 +1,15 @@
 package io.pfaulabs.jakiri;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.Properties;
 import lombok.experimental.UtilityClass;
 
 @UtilityClass
-final class Version {
-    static final String CURRENT = load();
+public final class Version {
+    public static final String CURRENT = load();
 
     private static String load() {
-        try (InputStream in = Version.class.getResourceAsStream("/io/pfaulabs/jakiri/jakiri.properties")) {
+        try (var in = Version.class.getResourceAsStream("/io/pfaulabs/jakiri/jakiri.properties")) {
             if (in != null) {
                 var props = new Properties();
                 props.load(in);

@@ -1,13 +1,15 @@
 package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.List;
+import lombok.experimental.UtilityClass;
 
 /**
  * Diagnostics, notes, and mechanical autofix descriptors emitted by rules and suppressions.
  */
+@UtilityClass
 public final class Finding {
-    private Finding() {}
 
     public sealed interface Autofix permits DeleteDecl, DeleteWriteOnly, StripNullable, NarrowVisibility {}
 
@@ -21,7 +23,7 @@ public final class Finding {
 
     public record StripNullable(Pos nullableAnnotationPos) implements Autofix {}
 
-    public record NarrowVisibility(Pos declPos, String targetVisibility) implements Autofix {}
+    public record NarrowVisibility(Pos declPos, Visibility targetVisibility) implements Autofix {}
 
     public record UnusedSuppression(boolean isAnnotation) {}
 

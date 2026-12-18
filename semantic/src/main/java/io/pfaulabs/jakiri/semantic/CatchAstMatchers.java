@@ -2,9 +2,11 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -42,6 +44,19 @@ final class CatchAstMatchers {
             "stop", "cancel", "release", "delete", "evict", "invalidate", "flush"
     );
 
+    private static final Set<String> CLEANUP_LIFECYCLE_EXACT = Set.of(
+            "stop", "main", "onapplicationevent", "onshutdown"
+    );
+
+    private static final List<String> CLEANUP_LIFECYCLE_PREFIXES = List.of(
+            "close", "cleanup", "shutdown", "destroy", "delete",
+            "release", "flush", "evict", "invalidate"
+    );
+
+    private static final Set<String> BOUNDARY_METHOD_ANNOTATIONS = Set.of(
+            "PreDestroy", "Scheduled", "EventListener", "AsyncEventListener", "StartupEvent"
+    );
+
     private static final Set<String> NON_REPORTING_MUTATION_METHODS = Set.of(
             "close", "closequietly", "cleanup", "shutdown", "shutdownnow", "destroy", "disconnect",
             "stop", "cancel", "release", "dispose", "unlock", "lock",
@@ -53,6 +68,25 @@ final class CatchAstMatchers {
             "get", "getordefault", "contains", "containskey", "containsvalue", "size", "isempty",
             "offer", "poll", "peek", "pop", "push", "replace", "replaceall", "merge",
             "compute", "computeifabsent", "computeifpresent"
+    );
+
+    private static final List<String> ERROR_REPORTING_METHOD_PREFIXES = List.of(
+            "report", "send", "reply", "respond", "notify", "alert", "warn",
+            "reject", "abort", "deny", "nack", "broadcast", "tell", "emit",
+            "publish", "record", "log", "observe", "audit", "track", "capture"
+    );
+
+    private static final List<String> ERROR_REPORTING_METHOD_SUBSTRINGS = List.of(
+            "error", "fail", "exception", "notfound", "badrequest", "unauthorized",
+            "forbidden", "unavailable", "timeout", "invalid", "missing", "warning",
+            "problem", "violation", "diagnostic", "message", "feedback"
+    );
+
+    private static final List<String> ERROR_REPORTING_COLLABORATOR_SUBSTRINGS = List.of(
+            "report", "error", "fail", "exception", "alert", "notif", "reply", "replies",
+            "respond", "response", "sender", "audience", "messenger", "callback",
+            "observer", "listener", "metric", "telemetry", "monitor", "audit", "tracer",
+            "diagnostic", "problem", "violation", "feedback", "http", "servlet", "exchange"
     );
 
     private static final Set<String> FLUENT_LOG_METHODS = Set.of(
@@ -104,15 +138,9 @@ final class CatchAstMatchers {
             "isNull", "nonNull", "requireNonNullElse", "requireNonNullElseGet"
     );
 
-
     static boolean receiverEndsWith(ExpressionTree recv, String suffix) {
-        if (recv instanceof IdentifierTree id) {
-            return id.getName().toString().endsWith(suffix);
-        }
-        if (recv instanceof MemberSelectTree ms) {
-            return ms.getIdentifier().toString().endsWith(suffix);
-        }
-        return false;
+        var name = AstTrees.simpleReceiverName(recv);
+        return name != null && name.endsWith(suffix);
     }
 
     static void collectStringLiterals(ExpressionTree expr, List<String> out) {
@@ -144,52 +172,41 @@ final class CatchAstMatchers {
     }
 
     static boolean isExceptionMessageExpr(ExpressionTree expr, String catchVar, Set<String> messageVars) {
-        if (expr == null) return false;
-        if (expr instanceof ParenthesizedTree pt) {
-            return isExceptionMessageExpr(pt.getExpression(), catchVar, messageVars);
-        }
-        if (expr instanceof IdentifierTree id) {
-            return messageVars.contains(id.getName().toString());
-        }
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms) {
-            var m = ms.getIdentifier().toString();
-            var recv = ms.getExpression();
-            if ((m.equals("getMessage") || m.equals("getLocalizedMessage") || m.equals("toString"))
-                    && mi.getArguments().isEmpty()
-                    && isExceptionRef(recv, catchVar)) {
-                return true;
+        return switch (AstTrees.unwrapParens(expr)) {
+            case IdentifierTree id -> messageVars.contains(id.getName().toString());
+            case MethodInvocationTree mi when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
+                var m = ms.getIdentifier().toString();
+                var recv = ms.getExpression();
+                yield ((m.equals("getMessage") || m.equals("getLocalizedMessage") || m.equals("toString"))
+                        && mi.getArguments().isEmpty()
+                        && isExceptionVarRef(recv, catchVar))
+                        || ((m.equals("toLowerCase") || m.equals("toUpperCase") || m.equals("trim") || m.equals("strip"))
+                        && isExceptionMessageExpr(recv, catchVar, messageVars));
             }
-            if ((m.equals("toLowerCase") || m.equals("toUpperCase") || m.equals("trim") || m.equals("strip"))
-                    && isExceptionMessageExpr(recv, catchVar, messageVars)) {
-                return true;
-            }
-        }
-        return false;
+            case null, default -> false;
+        };
     }
 
-    private static boolean isExceptionRef(ExpressionTree expr, String varName) {
-        return isExceptionRef(expr, Set.of(varName));
-    }
-
-    static boolean isExceptionRef(ExpressionTree expr, Set<String> vars) {
-        if (expr instanceof ParenthesizedTree pt) return isExceptionRef(pt.getExpression(), vars);
-        if (expr instanceof IdentifierTree id && vars.contains(id.getName().toString())) return true;
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("getCause") && mi.getArguments().isEmpty()) {
-            return isExceptionRef(ms.getExpression(), vars);
-        }
-        return false;
+    private static boolean isExceptionVarRef(ExpressionTree expr, String varName) {
+        return switch (AstTrees.unwrapParens(expr)) {
+            case IdentifierTree id -> id.getName().contentEquals(varName);
+            case MethodInvocationTree mi when mi.getArguments().isEmpty()
+                    && mi.getMethodSelect() instanceof MemberSelectTree ms
+                    && ms.getIdentifier().contentEquals("getCause") -> isExceptionVarRef(ms.getExpression(), varName);
+            case null, default -> false;
+        };
     }
 
     static boolean isCaseFolded(ExpressionTree expr, Set<String> caseFoldedVars) {
-        if (expr instanceof ParenthesizedTree pt) return isCaseFolded(pt.getExpression(), caseFoldedVars);
-        if (expr instanceof IdentifierTree id) return caseFoldedVars.contains(id.getName().toString());
-        if (expr instanceof MethodInvocationTree mi && mi.getMethodSelect() instanceof MemberSelectTree ms) {
-            var m = ms.getIdentifier().toString();
-            return m.equals("toLowerCase") || m.equals("toUpperCase")
-                    || isCaseFolded(ms.getExpression(), caseFoldedVars);
-        }
-        return false;
+        return switch (AstTrees.unwrapParens(expr)) {
+            case IdentifierTree id -> caseFoldedVars.contains(id.getName().toString());
+            case MethodInvocationTree mi when mi.getMethodSelect() instanceof MemberSelectTree ms -> {
+                var m = ms.getIdentifier().toString();
+                yield m.equals("toLowerCase") || m.equals("toUpperCase")
+                        || isCaseFolded(ms.getExpression(), caseFoldedVars);
+            }
+            case null, default -> false;
+        };
     }
 
     static boolean isInBranchingOrCondition(TreePath path) {
@@ -208,19 +225,8 @@ final class CatchAstMatchers {
     }
 
     static boolean isCleanupOrLifecycleMethodName(String lowerName) {
-        return lowerName.equals("stop")
-                || lowerName.equals("main")
-                || lowerName.equals("onapplicationevent")
-                || lowerName.equals("onshutdown")
-                || lowerName.startsWith("close")
-                || lowerName.startsWith("cleanup")
-                || lowerName.startsWith("shutdown")
-                || lowerName.startsWith("destroy")
-                || lowerName.startsWith("delete")
-                || lowerName.startsWith("release")
-                || lowerName.startsWith("flush")
-                || lowerName.startsWith("evict")
-                || lowerName.startsWith("invalidate");
+        return CLEANUP_LIFECYCLE_EXACT.contains(lowerName)
+                || startsWithAny(lowerName, CLEANUP_LIFECYCLE_PREFIXES);
     }
 
     static boolean hasBoundaryMethodAnnotation(MethodTree mt) {
@@ -228,9 +234,7 @@ final class CatchAstMatchers {
             return false;
         }
         for (var a : mt.getModifiers().getAnnotations()) {
-            var an = SymbolKeys.simpleTreeName(a.getAnnotationType());
-            if (an.equals("PreDestroy") || an.equals("Scheduled") || an.equals("EventListener")
-                    || an.equals("AsyncEventListener") || an.equals("StartupEvent")) {
+            if (BOUNDARY_METHOD_ANNOTATIONS.contains(SymbolKeys.simpleTreeName(a.getAnnotationType()))) {
                 return true;
             }
         }
@@ -238,18 +242,22 @@ final class CatchAstMatchers {
     }
 
     static boolean containsCleanupCall(BlockTree block) {
-        return new TreePredicateScanner() {
+        return new AstTrees.PredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                var sel = node.getMethodSelect();
-                if (sel instanceof MemberSelectTree ms) {
-                    var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
-                    if (CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower)) {
-                        return markFound();
+                switch (node.getMethodSelect()) {
+                    case MemberSelectTree ms -> {
+                        var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
+                        if (CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower)) {
+                            return markFound();
+                        }
                     }
-                } else if (sel instanceof IdentifierTree id
-                        && isDeleteMethodName(id.getName().toString().toLowerCase(Locale.ROOT))) {
-                    return markFound();
+                    case IdentifierTree id -> {
+                        if (isDeleteMethodName(id.getName().toString().toLowerCase(Locale.ROOT))) {
+                            return markFound();
+                        }
+                    }
+                    default -> {}
                 }
                 return super.visitMethodInvocation(node, p);
             }
@@ -262,69 +270,22 @@ final class CatchAstMatchers {
                 || lower.endsWith("deletedirectory");
     }
 
-    static boolean containsInitCause(BlockTree block, String varName) {
-        return new TreePredicateScanner() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                if (node.getMethodSelect() instanceof MemberSelectTree ms
-                        && ms.getIdentifier().contentEquals("initCause")
-                        && node.getArguments().size() == 1
-                        && node.getArguments().get(0) instanceof IdentifierTree id
-                        && id.getName().contentEquals(varName)) {
-                    return markFound();
-                }
-                return super.visitMethodInvocation(node, p);
-            }
-        }.matches(block);
-    }
-
-    static boolean referencesIdent(Tree tree, String varName) {
-        return referencesAnyIdent(tree, Set.of(varName));
-    }
-
     static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
         if (!returnsFallback) return false;
         var benignType = !caughtTypes.isEmpty() && caughtTypes.stream().allMatch(BENIGN_PROBE_EXCEPTIONS::contains);
         var specificNonGeneric = !caughtTypes.isEmpty() && caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt) {
-                var name = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (name.startsWith("try") && specificNonGeneric) {
-                    return true;
-                }
-                if (name.startsWith("is") || name.startsWith("can")
-                        || name.contains("parse") || name.contains("ornull") || name.contains("optional")) {
-                    return benignType;
-                }
-                break;
+        var enclosing = AstTrees.enclosingMethod(catchPath);
+        if (enclosing != null) {
+            var name = enclosing.getName().toString().toLowerCase(Locale.ROOT);
+            if (name.startsWith("try") && specificNonGeneric) {
+                return true;
+            }
+            if (name.startsWith("is") || name.startsWith("can")
+                    || name.contains("parse") || name.contains("ornull") || name.contains("optional")) {
+                return benignType;
             }
         }
         return benignType && caughtTypes.stream().noneMatch(t -> t.equals("java.lang.IllegalArgumentException"));
-    }
-
-    static boolean referencesAnyIdent(Tree tree, Set<String> names) {
-        return new TreePredicateScanner() {
-            @Override
-            public Void visitIdentifier(IdentifierTree node, Void p) {
-                return names.contains(node.getName().toString()) ? markFound() : null;
-            }
-        }.matches(tree);
-    }
-
-    static boolean argsUseExceptionText(List<? extends ExpressionTree> args, String varName) {
-        return argsReferenceAny(args, Set.of(varName));
-    }
-
-    static boolean argsReferenceAny(List<? extends ExpressionTree> args, Set<String> names) {
-        if (names.isEmpty()) {
-            return false;
-        }
-        for (var arg : args) {
-            if (referencesAnyIdent(arg, names)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     static boolean isFallbackReturn(ExpressionTree expr) {
@@ -336,7 +297,7 @@ final class CatchAstMatchers {
             return Boolean.FALSE.equals(v) || Integer.valueOf(0).equals(v)
                     || Long.valueOf(0L).equals(v) || "".equals(v);
         }
-        return isEmptyCollectionOrOptionalFactory(expr);
+        return AstTrees.isEmptyCollectionOrOptionalFactory(expr);
     }
 
     static boolean isCompletedFutureOrStageCallAst(MethodInvocationTree mi) {
@@ -344,28 +305,8 @@ final class CatchAstMatchers {
             return false;
         }
         var method = ms.getIdentifier().toString();
-        if (!method.equals("completedFuture") && !method.equals("completedStage")) {
-            return false;
-        }
-        return "CompletableFuture".equals(immediateReceiverName(ms.getExpression()));
-    }
-
-    static boolean isEmptyCollectionOrOptionalFactory(ExpressionTree expr) {
-        if (!(expr instanceof MethodInvocationTree mi)
-                || !mi.getArguments().isEmpty()
-                || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
-            return false;
-        }
-        var owner = immediateReceiverName(ms.getExpression());
-        if (owner == null) {
-            return false;
-        }
-        var m = ms.getIdentifier().toString();
-        return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
-                || (m.equals("empty") && (owner.equals("Optional") || owner.equals("OptionalInt")
-                || owner.equals("OptionalLong") || owner.equals("OptionalDouble")))
-                || (owner.equals("Collections")
-                && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
+        return (method.equals("completedFuture") || method.equals("completedStage"))
+                && "CompletableFuture".equals(AstTrees.simpleReceiverName(ms.getExpression()));
     }
 
     static boolean restoresInterruptInEnclosingMethod(TreePath catchPath, BlockTree catchBlock) {
@@ -374,16 +315,12 @@ final class CatchAstMatchers {
         if (!mentionsInterrupt(catchBlock)) {
             return false;
         }
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt && mt.getBody() != null) {
-                return containsThreadInterrupt(mt.getBody());
-            }
-        }
-        return false;
+        var enclosing = AstTrees.enclosingMethod(catchPath);
+        return enclosing != null && enclosing.getBody() != null && containsThreadInterrupt(enclosing.getBody());
     }
 
     private static boolean mentionsInterrupt(BlockTree block) {
-        return new TreePredicateScanner() {
+        return new AstTrees.PredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
                 return containsInterrupt(node.getName()) ? markFound() : null;
@@ -414,12 +351,8 @@ final class CatchAstMatchers {
         if (caughtTypes.size() != 1 || !caughtTypes.get(0).equals("java.lang.CloneNotSupportedException")) {
             return false;
         }
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            if (p.getLeaf() instanceof MethodTree mt) {
-                return mt.getName().contentEquals("clone");
-            }
-        }
-        return false;
+        var enclosing = AstTrees.enclosingMethod(catchPath);
+        return enclosing != null && enclosing.getName().contentEquals("clone");
     }
 
     static boolean isConsolePrintCall(ExpressionTree expr) {
@@ -427,71 +360,54 @@ final class CatchAstMatchers {
                 || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
             return false;
         }
-        if (ms.getIdentifier().toString().equalsIgnoreCase("printStackTrace")) {
+        if (ms.getIdentifier().contentEquals("printStackTrace")) {
             return true;
         }
-        ExpressionTree cur = ms.getExpression();
+        var cur = ms.getExpression();
         while (true) {
-            if (cur instanceof MemberSelectTree inner) {
-                if (inner.getExpression() instanceof IdentifierTree id) {
-                    if (id.getName().toString().equalsIgnoreCase("System")) {
-                        var field = inner.getIdentifier().toString();
-                        return field.equalsIgnoreCase("err") || field.equalsIgnoreCase("out");
+            switch (cur) {
+                case MemberSelectTree inner -> {
+                    if (inner.getExpression() instanceof IdentifierTree id) {
+                        return id.getName().contentEquals("System")
+                                && (inner.getIdentifier().contentEquals("err")
+                                    || inner.getIdentifier().contentEquals("out"));
                     }
+                    cur = inner.getExpression();
+                }
+                case MethodInvocationTree innerCall -> cur = innerCall.getMethodSelect();
+                case null, default -> {
                     return false;
                 }
-                cur = inner.getExpression();
-            } else if (cur instanceof MethodInvocationTree innerCall) {
-                cur = innerCall.getMethodSelect();
-            } else {
-                return false;
             }
         }
     }
 
     static boolean isStructuredLogCall(ExpressionTree expr) {
         if (!(expr instanceof MethodInvocationTree mi)) return false;
-        ExpressionTree cur = mi.getMethodSelect();
+        var cur = mi.getMethodSelect();
         while (cur != null) {
-            if (cur instanceof MemberSelectTree ms) {
-                var recv = ms.getExpression();
-                if (recv instanceof IdentifierTree id && isLoggerName(id.getName().toString())) {
-                    return true;
+            switch (cur) {
+                case MemberSelectTree ms -> {
+                    var recv = ms.getExpression();
+                    var recvName = AstTrees.simpleReceiverName(recv);
+                    if (recvName != null && isLoggerName(recvName)) {
+                        return true;
+                    }
+                    cur = recv;
                 }
-                if (recv instanceof MemberSelectTree recvMs && isLoggerName(recvMs.getIdentifier().toString())) {
-                    return true;
+                case MethodInvocationTree innerCall -> {
+                    var m = AstTrees.simpleCallName(innerCall).toLowerCase(Locale.ROOT);
+                    if (FLUENT_LOG_METHODS.contains(m) || m.equals("getlogger") || m.equals("getlog")) {
+                        return true;
+                    }
+                    cur = innerCall.getMethodSelect();
                 }
-                cur = recv;
-            } else if (cur instanceof MethodInvocationTree innerCall) {
-                var sel = innerCall.getMethodSelect();
-                var m = switch (sel) {
-                    case MemberSelectTree innerMs -> innerMs.getIdentifier().toString().toLowerCase(Locale.ROOT);
-                    case IdentifierTree innerId -> innerId.getName().toString().toLowerCase(Locale.ROOT);
-                    default -> "";
-                };
-                if (FLUENT_LOG_METHODS.contains(m) || m.equals("getlogger") || m.equals("getlog")) {
-                    return true;
+                default -> {
+                    return false;
                 }
-                cur = sel;
-            } else {
-                break;
             }
         }
         return false;
-    }
-
-    static boolean passesExceptionObjectToCall(ExpressionTree expr, Set<String> causeVars) {
-        return new TreePredicateScanner() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                for (var arg : node.getArguments()) {
-                    if (isExceptionRef(arg, causeVars)) {
-                        return markFound();
-                    }
-                }
-                return super.visitMethodInvocation(node, p);
-            }
-        }.matches(expr);
     }
 
     static boolean isThreadInterruptCall(ExpressionTree expr) {
@@ -519,7 +435,7 @@ final class CatchAstMatchers {
     }
 
     private static boolean containsThreadInterrupt(StatementTree st) {
-        return new TreePredicateScanner() {
+        return new AstTrees.PredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, p);
@@ -547,12 +463,10 @@ final class CatchAstMatchers {
         if (ALWAYS_PURE_METHODS.contains(m)) {
             return true;
         }
-        var recv = ms.getExpression();
-        var owner = switch (recv) {
-            case IdentifierTree id -> id.getName().toString();
-            case MemberSelectTree recvMs -> recvMs.getIdentifier().toString();
-            default -> "";
-        };
+        var owner = AstTrees.simpleReceiverName(ms.getExpression());
+        if (owner == null) {
+            return false;
+        }
         if (isPureUtilFactoryMethod(owner, m)) {
             return true;
         }
@@ -608,91 +522,122 @@ final class CatchAstMatchers {
         if (m.equals("notify") || m.equals("notifyall")) {
             return false;
         }
-        return m.startsWith("report")
-                || m.startsWith("send")
-                || m.startsWith("reply")
-                || m.startsWith("respond")
-                || m.startsWith("notify")
-                || m.startsWith("alert")
-                || m.startsWith("warn")
-                || m.startsWith("reject")
-                || m.startsWith("abort")
-                || m.startsWith("deny")
-                || m.startsWith("nack")
-                || m.startsWith("broadcast")
-                || m.startsWith("tell")
-                || m.startsWith("emit")
-                || m.startsWith("publish")
-                || m.startsWith("record")
-                || m.startsWith("log")
-                || m.startsWith("observe")
-                || m.startsWith("audit")
-                || m.startsWith("track")
-                || m.startsWith("capture")
-                || m.contains("error")
-                || m.contains("fail")
-                || m.contains("exception")
-                || m.contains("notfound")
-                || m.contains("badrequest")
-                || m.contains("unauthorized")
-                || m.contains("forbidden")
-                || m.contains("unavailable")
-                || m.contains("timeout")
-                || m.contains("invalid")
-                || m.contains("missing")
-                || m.contains("warning")
-                || m.contains("problem")
-                || m.contains("violation")
-                || m.contains("diagnostic")
-                || m.contains("message")
-                || m.contains("feedback");
+        return startsWithAny(m, ERROR_REPORTING_METHOD_PREFIXES)
+                || containsAny(m, ERROR_REPORTING_METHOD_SUBSTRINGS);
     }
 
     static boolean isErrorReportingCollaborator(String name) {
-        var n = name.toLowerCase(Locale.ROOT);
-        return n.contains("report")
-                || n.contains("error")
-                || n.contains("fail")
-                || n.contains("exception")
-                || n.contains("alert")
-                || n.contains("notif")
-                || n.contains("reply")
-                || n.contains("replies")
-                || n.contains("respond")
-                || n.contains("response")
-                || n.contains("sender")
-                || n.contains("audience")
-                || n.contains("messenger")
-                || n.contains("callback")
-                || n.contains("observer")
-                || n.contains("listener")
-                || n.contains("metric")
-                || n.contains("telemetry")
-                || n.contains("monitor")
-                || n.contains("audit")
-                || n.contains("tracer")
-                || n.contains("diagnostic")
-                || n.contains("problem")
-                || n.contains("violation")
-                || n.contains("feedback")
-                || n.contains("http")
-                || n.contains("servlet")
-                || n.contains("exchange");
+        return containsAny(name.toLowerCase(Locale.ROOT), ERROR_REPORTING_COLLABORATOR_SUBSTRINGS);
     }
 
-    static String immediateReceiverName(ExpressionTree expr) {
-        while (expr instanceof ParenthesizedTree pt) {
-            expr = pt.getExpression();
+    private static boolean startsWithAny(String value, List<String> prefixes) {
+        for (var prefix : prefixes) {
+            if (value.startsWith(prefix)) {
+                return true;
+            }
         }
-        return switch (expr) {
-            case IdentifierTree id -> id.getName().toString();
-            case MemberSelectTree ms -> ms.getIdentifier().toString();
-            default -> null;
-        };
+        return false;
+    }
+
+    private static boolean containsAny(String value, List<String> substrings) {
+        for (var sub : substrings) {
+            if (value.contains(sub)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isLoggerName(String name) {
         var lower = name.toLowerCase(Locale.ROOT);
         return lower.endsWith("log") || lower.endsWith("logger");
+    }
+
+    static boolean isExceptionRef(TreePath exprPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
+        var cur = AstTrees.unwrapParensPath(exprPath);
+        if (cur == null) {
+            return false;
+        }
+        return switch (cur.getLeaf()) {
+            case IdentifierTree id -> identMatcher.test(cur, id);
+            case MethodInvocationTree mi when mi.getArguments().isEmpty()
+                    && mi.getMethodSelect() instanceof MemberSelectTree ms
+                    && ms.getIdentifier().contentEquals("getCause") ->
+                isExceptionRef(new TreePath(new TreePath(cur, ms), ms.getExpression()), identMatcher);
+            default -> false;
+        };
+    }
+
+    static boolean argsReferenceIdent(
+            List<? extends ExpressionTree> args, TreePath callPath, BiPredicate<TreePath, IdentifierTree> identMatcher
+    ) {
+        for (var arg : args) {
+            if (referencesIdent(new TreePath(callPath, arg), identMatcher)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean referencesIdent(TreePath rootPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
+        if (rootPath == null) {
+            return false;
+        }
+        return new PathPredicateScanner() {
+            @Override
+            public Void visitIdentifier(IdentifierTree node, Void p) {
+                return identMatcher.test(getCurrentPath(), node) ? markFound() : null;
+            }
+        }.matches(rootPath);
+    }
+
+    static boolean passesExceptionObjectToCall(TreePath exprPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
+        return new PathPredicateScanner() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
+                var miPath = getCurrentPath();
+                for (var arg : node.getArguments()) {
+                    if (isExceptionRef(new TreePath(miPath, arg), identMatcher)) {
+                        return markFound();
+                    }
+                }
+                return super.visitMethodInvocation(node, p);
+            }
+        }.matches(exprPath);
+    }
+
+    static boolean containsInitCause(TreePath blockPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
+        return new PathPredicateScanner() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
+                if (node.getMethodSelect() instanceof MemberSelectTree ms
+                        && ms.getIdentifier().contentEquals("initCause")
+                        && node.getArguments().size() == 1
+                        && node.getArguments().get(0) instanceof IdentifierTree id
+                        && identMatcher.test(new TreePath(getCurrentPath(), id), id)) {
+                    return markFound();
+                }
+                return super.visitMethodInvocation(node, p);
+            }
+        }.matches(blockPath);
+    }
+
+    private abstract static class PathPredicateScanner extends TreePathScanner<Void, Void> {
+        private boolean found;
+
+        protected final Void markFound() {
+            found = true;
+            return null;
+        }
+
+        @Override
+        public final Void scan(Tree tree, Void p) {
+            return found ? null : super.scan(tree, p);
+        }
+
+        final boolean matches(TreePath root) {
+            scan(root, null);
+            return found;
+        }
     }
 }

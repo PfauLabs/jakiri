@@ -1,7 +1,8 @@
-package io.pfaulabs.jakiri;
+package io.pfaulabs.jakiri.cli;
 
 import static org.assertj.core.api.Assertions.*;
 
+import io.pfaulabs.jakiri.Version;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +47,14 @@ final class MainTest {
         );
         assertThat(writeBaselineOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(writeBaselineOnFix.stderr()).contains("not valid with `jakiri fix`");
+
+        var badFormatOnFix = Main.execute(new String[]{"fix", "--format=bogus"}, null);
+        assertThat(badFormatOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
+        assertThat(badFormatOnFix.stderr()).contains("unknown format");
+
+        var jsonFormatOnFix = Main.execute(new String[]{"fix", "--format=json"}, null);
+        assertThat(jsonFormatOnFix.exitCode()).isEqualTo(Main.EXIT_ERROR);
+        assertThat(jsonFormatOnFix.stderr()).contains("not supported with `jakiri fix`");
     }
 
     @Test

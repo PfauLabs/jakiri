@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.semantic;
+package io.pfaulabs.jakiri;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -39,6 +39,7 @@ final class JsonTest {
             var obj = Json.parseObject("{\"sym\":\"\\u90aa\\u5207\",\"num\":1e2,\"neg\":-3.5}");
 
             assertThat(obj.requireString("sym")).isEqualTo("邪切");
+            assertThat(obj.intOrNull("num")).isEqualTo(100);
             assertThat(obj.fields()).containsKeys("sym", "num", "neg");
         }
     }
@@ -54,7 +55,9 @@ final class JsonTest {
                 "{\"a\": 'single'}",
                 "{\"a\": 01}",
                 "[1, 2,]",
-                "\"unterminated"
+                "\"unterminated",
+                "\"\\u+001\"",
+                "{\"a\": \u0661}"
         })
         void rejectsMalformedJson(String invalid) {
             assertThatThrownBy(() -> Json.parse(invalid))
@@ -66,6 +69,14 @@ final class JsonTest {
             assertThatThrownBy(() -> Json.parseObject("[1, 2]"))
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("Expected JSON object");
+        }
+
+        @Test
+        void rejectsExcessiveNestingDepth() {
+            var deep = "[".repeat(300) + "]".repeat(300);
+            assertThatThrownBy(() -> Json.parse(deep))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("nesting depth");
         }
     }
 }

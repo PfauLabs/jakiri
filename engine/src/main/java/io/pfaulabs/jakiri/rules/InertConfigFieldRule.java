@@ -4,14 +4,18 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.*;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -20,26 +24,20 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class InertConfigFieldRule {
-    public static List<Finding.Item> check(Program program) {
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var candidates = collectCandidateConfigFields(program);
         if (candidates.isEmpty()) {
             return List.of();
         }
 
-        var rule = Rules.require("inert-config-field");
         var findings = new ArrayList<Finding.Item>();
-        Set<String> referencedPropertyKeys = null;
-        var ownerPrefixesCache = new HashMap<String, List<String>>();
+        var propertyRefs = new PropertyAnnotationIndex(program);
 
         for (var entry : candidates) {
             var d = entry.decl();
-            if (program.isExternalApi(entry) || isFieldOrAccessorRead(program, d)) {
-                continue;
-            }
-            if (referencedPropertyKeys == null) {
-                referencedPropertyKeys = collectReferencedPropertyKeys(program);
-            }
-            if (isReferencedByPropertyAnnotation(program, d, referencedPropertyKeys, ownerPrefixesCache)) {
+            if (program.isExternalApi(entry)
+                    || isFieldOrAccessorRead(program, d)
+                    || propertyRefs.isReferenced(d)) {
                 continue;
             }
 
@@ -81,11 +79,11 @@ public final class InertConfigFieldRule {
         if (ext.bytecodeFields().contains(field.key())) {
             return true;
         }
-        String cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
-        for (RefFact r : program.refsByTarget.getOrDefault(field.key(), List.of())) {
+        var cap = Character.toUpperCase(field.name().charAt(0)) + field.name().substring(1);
+        for (var r : program.refsByTarget.getOrDefault(field.key(), List.of())) {
             if (r.kind() == RefKind.READ) {
                 // Ignore read inside its own getter if the getter itself is never called
-                DeclEntry from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
+                var from = r.fromDeclKey() != null ? program.declsByKey.get(r.fromDeclKey()) : null;
                 if (from != null && isGetterFor(from.decl(), field, cap)) {
                     if (!program.refsByTarget.getOrDefault(from.decl().key(), List.of()).isEmpty()
                             || ext.bytecodeMethods().contains(from.decl().key())) {
@@ -98,9 +96,9 @@ public final class InertConfigFieldRule {
         }
         // Check record accessor or Lombok getter (`getX()` / `isX()` / `x()`) on the owner AND any supertype
         if (field.ownerKey() != null) {
-            String directSuffix = "#" + field.name() + "()";
-            String getSuffix = "#get" + cap + "()";
-            String isSuffix = "#is" + cap + "()";
+            var directSuffix = "#" + field.name() + "()";
+            var getSuffix = "#get" + cap + "()";
+            var isSuffix = "#is" + cap + "()";
             var bytecodeMethods = ext.bytecodeMethods();
             for (var ownerKey : program.supertypeClosure(field.ownerKey())) {
                 var directKey = ownerKey + directSuffix;
@@ -119,88 +117,6 @@ public final class InertConfigFieldRule {
         return false;
     }
 
-    private static Set<String> collectReferencedPropertyKeys(Program program) {
-        var propRefAnnos = program.models.config().propertyRefAnnotations();
-        if (propRefAnnos.isEmpty()) {
-            return Set.of();
-        }
-        var keys = new HashSet<String>();
-        for (var entry : program.declsByKey.values()) {
-            for (var a : entry.decl().annotations()) {
-                if (program.annotationMatchesAny(a, propRefAnnos)) {
-                    var args = a.stringArgs();
-                    for (var arg : args) {
-                        keys.add(arg.toLowerCase(Locale.ROOT));
-                    }
-                    // Handle Spring @ConditionalOnProperty(prefix = "a.b", name = "enabled") and single-segment prefixes
-                    if (args.size() >= 2) {
-                        for (var i = 0; i < args.size(); i++) {
-                            var pref = args.get(i).toLowerCase(Locale.ROOT);
-                            if (pref.isEmpty()) continue;
-                            for (var j = 0; j < args.size(); j++) {
-                                if (i == j) continue;
-                                var name = args.get(j).toLowerCase(Locale.ROOT);
-                                if (!name.isEmpty()) {
-                                    keys.add(pref + "." + name);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return keys;
-    }
-
-    private static boolean isReferencedByPropertyAnnotation(
-            Program program,
-            DeclFact field,
-            Set<String> refKeys,
-            Map<String, List<String>> ownerPrefixesCache
-    ) {
-        if (refKeys.isEmpty() || field.ownerKey() == null) return false;
-        var prefixes = ownerPrefixesCache.computeIfAbsent(field.ownerKey(), ownerKey -> {
-            var owner = program.declsByKey.get(ownerKey);
-            var cfgAnnos = program.models.config().annotations();
-            if (owner == null || !program.hasMatchingAnnotation(owner.decl(), cfgAnnos)) return List.of();
-            var list = new ArrayList<String>();
-            for (var a : owner.decl().annotations()) {
-                if (program.annotationMatchesAny(a, cfgAnnos)) {
-                    for (var arg : a.stringArgs()) {
-                        if (!arg.isEmpty()) list.add(arg.toLowerCase(Locale.ROOT));
-                    }
-                }
-            }
-            return list.isEmpty() ? List.of() : list;
-        });
-        if (prefixes.isEmpty()) return false;
-        var lowerName = field.name().toLowerCase(Locale.ROOT);
-        var kebabName = toKebabCase(field.name());
-        for (var prefix : prefixes) {
-            var fullCamel = prefix + "." + lowerName;
-            var fullKebab = prefix + "." + kebabName;
-            for (var rk : refKeys) {
-                if (rk.contains(fullCamel) || rk.contains(fullKebab)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static String toKebabCase(String s) {
-        var sb = new StringBuilder(s.length() + 4);
-        for (var i = 0; i < s.length(); i++) {
-            var c = s.charAt(i);
-            if (Character.isUpperCase(c) && i > 0) {
-                sb.append('-').append(Character.toLowerCase(c));
-            } else {
-                sb.append(Character.toLowerCase(c));
-            }
-        }
-        return sb.toString();
-    }
-
     private static boolean isGetterFor(DeclFact method, DeclFact field, String cap) {
         if (method.kind() != DeclKind.METHOD || !method.params().isEmpty()) {
             return false;
@@ -208,5 +124,151 @@ public final class InertConfigFieldRule {
         return method.name().equals(field.name())
                 || method.name().equals("get" + cap)
                 || method.name().equals("is" + cap);
+    }
+
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class PropertyAnnotationIndex {
+        private final Program program;
+        private Set<String> referencedPropertyKeys;
+        private final Map<String, List<String>> ownerPrefixesCache = new HashMap<>();
+
+        boolean isReferenced(DeclFact field) {
+            if (field.ownerKey() == null) {
+                return false;
+            }
+            var refKeys = referencedKeys();
+            if (refKeys.isEmpty()) {
+                return false;
+            }
+            var prefixes = ownerPrefixes(field.ownerKey());
+            if (prefixes.isEmpty()) {
+                return false;
+            }
+            var normField = normalizeKey(field.name());
+            if (normField.isEmpty()) {
+                return false;
+            }
+            for (var prefix : prefixes) {
+                if (refKeys.contains(prefix + "." + normField)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private Set<String> referencedKeys() {
+            if (referencedPropertyKeys != null) {
+                return referencedPropertyKeys;
+            }
+            var propRefAnnos = program.models.config().propertyRefAnnotations();
+            if (propRefAnnos.isEmpty()) {
+                referencedPropertyKeys = Set.of();
+                return referencedPropertyKeys;
+            }
+            var keys = new HashSet<String>();
+            for (var entry : program.declsByKey.values()) {
+                for (var a : entry.decl().annotations()) {
+                    if (program.annotationMatchesAny(a, propRefAnnos)) {
+                        collectAnnotationPropertyKeys(a, keys);
+                    }
+                }
+            }
+            referencedPropertyKeys = keys;
+            return keys;
+        }
+
+        private List<String> ownerPrefixes(String ownerKey) {
+            return ownerPrefixesCache.computeIfAbsent(ownerKey, key -> {
+                var owner = program.declsByKey.get(key);
+                var cfgAnnos = program.models.config().annotations();
+                if (owner == null || !program.hasMatchingAnnotation(owner.decl(), cfgAnnos)) {
+                    return List.of();
+                }
+                var list = new ArrayList<String>();
+                for (var a : owner.decl().annotations()) {
+                    if (program.annotationMatchesAny(a, cfgAnnos)) {
+                        for (var arg : a.stringArgs()) {
+                            var norm = normalizeKey(arg);
+                            if (!norm.isEmpty()) {
+                                list.add(norm);
+                            }
+                        }
+                    }
+                }
+                return list.isEmpty() ? List.of() : list;
+            });
+        }
+
+        private static void collectAnnotationPropertyKeys(AnnotationFact a, Set<String> out) {
+            for (var arg : a.stringArgs()) {
+                addNormalizedKey(arg, out);
+                extractPlaceholders(arg, out);
+            }
+            // Handle Spring @ConditionalOnProperty(prefix = "a.b", name = "enabled") cleanly via named attributes
+            var attrs = a.attrStrings();
+            var prefixes = attrs.getOrDefault("prefix", List.of());
+            if (!prefixes.isEmpty()) {
+                var names = attrs.getOrDefault("name", List.of());
+                var values = attrs.getOrDefault("value", List.of());
+                for (var pref : prefixes) {
+                    var normPref = normalizeKey(pref);
+                    if (normPref.isEmpty()) continue;
+                    addPrefixed(normPref, names, out);
+                    addPrefixed(normPref, values, out);
+                }
+            }
+        }
+
+        private static void addPrefixed(String normPref, List<String> suffixes, Set<String> out) {
+            for (var suffix : suffixes) {
+                var normSuffix = normalizeKey(suffix);
+                if (!normSuffix.isEmpty()) {
+                    out.add(normPref + "." + normSuffix);
+                }
+            }
+        }
+
+        private static void extractPlaceholders(String raw, Set<String> out) {
+            var idx = 0;
+            while ((idx = raw.indexOf("${", idx)) >= 0) {
+                var end = raw.indexOf('}', idx + 2);
+                if (end < 0) break;
+                var expr = raw.substring(idx + 2, end);
+                var colon = expr.indexOf(':');
+                addNormalizedKey(colon >= 0 ? expr.substring(0, colon) : expr, out);
+                idx = end + 1;
+            }
+        }
+
+        private static void addNormalizedKey(String raw, Set<String> out) {
+            var norm = normalizeKey(raw);
+            if (!norm.isEmpty()) {
+                out.add(norm);
+            }
+        }
+
+        private static String normalizeKey(String raw) {
+            if (raw == null || raw.isEmpty()) {
+                return "";
+            }
+            var sb = new StringBuilder(raw.length());
+            var lastDot = true;
+            for (var i = 0; i < raw.length(); i++) {
+                var c = raw.charAt(i);
+                if (c == '.') {
+                    if (!lastDot) {
+                        sb.append('.');
+                        lastDot = true;
+                    }
+                } else if (c != '-' && c != '_' && !Character.isWhitespace(c)) {
+                    sb.append(Character.toLowerCase(c));
+                    lastDot = false;
+                }
+            }
+            if (lastDot && !sb.isEmpty()) {
+                sb.setLength(sb.length() - 1);
+            }
+            return sb.toString();
+        }
     }
 }

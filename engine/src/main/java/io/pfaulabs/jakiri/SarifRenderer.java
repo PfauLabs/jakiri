@@ -3,8 +3,8 @@ package io.pfaulabs.jakiri;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
-import io.pfaulabs.jakiri.semantic.Json;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
@@ -46,7 +46,7 @@ final class SarifRenderer {
         return Json.stringifyPretty(root);
     }
 
-    private static Json.Arr buildRulesArray(TreeMap<String, Integer> ruleIndex) {
+    private static Json.Arr buildRulesArray(Map<String, Integer> ruleIndex) {
         var rulesArr = Json.arr();
         for (var i = 0; i < Rules.ALL.size(); i++) {
             var r = Rules.ALL.get(i);
@@ -66,7 +66,7 @@ final class SarifRenderer {
         return rulesArr.build();
     }
 
-    private static Json.Obj buildResultObject(Finding.Item f, TreeMap<String, Integer> ruleIndex) {
+    private static Json.Obj buildResultObject(Finding.Item f, Map<String, Integer> ruleIndex) {
         var msgText = new StringBuilder(f.message());
         for (var ev : f.evidence()) {
             msgText.append("\nevidence: ").append(ev);

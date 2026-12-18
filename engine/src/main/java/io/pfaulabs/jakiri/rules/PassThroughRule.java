@@ -6,7 +6,6 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
-import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
@@ -22,8 +21,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class PassThroughRule {
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("pass-through");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
         var instanceFieldCounts = new HashMap<String, Integer>();
 
@@ -68,7 +66,7 @@ public final class PassThroughRule {
         var targetKey = d.body().passThroughTargetKey();
         var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
         // Skip visibility-widening facades (including narrower enclosing target types) and cross-module facades
-        if (target != null && (hasNarrowerVisibility(program, target.decl(), d.visibility())
+        if (target != null && (program.hasNarrowerVisibility(target.decl(), d.visibility())
                 || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
             return false;
         }
@@ -78,31 +76,7 @@ public final class PassThroughRule {
             return false;
         }
         // Skip convenience adapters referenced via method reference
-        for (var r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
-            if (r.kind() == RefKind.METHOD_REF) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    static boolean hasNarrowerVisibility(Program program, DeclFact target, Visibility wrapperVisibility) {
-        var wrapperRank = Program.visibilityRank(wrapperVisibility);
-        if (Program.visibilityRank(target.visibility()) < wrapperRank) {
-            return true;
-        }
-        var ownerKey = target.ownerKey();
-        while (ownerKey != null) {
-            var owner = program.declsByKey.get(ownerKey);
-            if (owner == null) {
-                break;
-            }
-            if (Program.visibilityRank(owner.decl().visibility()) < wrapperRank) {
-                return true;
-            }
-            ownerKey = owner.decl().ownerKey();
-        }
-        return false;
+        return !program.hasMethodRef(d.key());
     }
 
     private static boolean isEncapsulatedPrivateFieldDelegation(
@@ -129,8 +103,8 @@ public final class PassThroughRule {
         if (!owner.decl().supertypes().isEmpty() || owner.decl().kind() == DeclKind.RECORD) {
             return true;
         }
-        int instanceFields = instanceFieldCounts.computeIfAbsent(d.ownerKey(), ownerKey -> {
-            int count = 0;
+        var instanceFields = instanceFieldCounts.computeIfAbsent(d.ownerKey(), ownerKey -> {
+            var count = 0;
             for (var m : program.declsByOwner.getOrDefault(ownerKey, List.of())) {
                 var md = m.decl();
                 if (!md.isStatic() && !md.isSynthetic() && !md.isGenerated() && md.kind() == DeclKind.FIELD) {
@@ -143,9 +117,9 @@ public final class PassThroughRule {
     }
 
     private static boolean isExternalEncapsulationWrapper(DeclFact d, String targetKey) {
-        int hash = targetKey.indexOf('#');
-        int paren = targetKey.indexOf('(', Math.max(0, hash));
-        String targetMethod = (hash >= 0 && paren > hash) ? targetKey.substring(hash + 1, paren) : "";
+        var hash = targetKey.indexOf('#');
+        var paren = targetKey.indexOf('(', Math.max(0, hash));
+        var targetMethod = (hash >= 0 && paren > hash) ? targetKey.substring(hash + 1, paren) : "";
         return !targetMethod.isEmpty() && !d.name().equals(targetMethod);
     }
 }

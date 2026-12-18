@@ -7,17 +7,13 @@ import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -134,8 +130,7 @@ final class UnitCache {
         if (!isEnabled()) {
             return null;
         }
-        var md = sha256();
-        var h = new HashWriter(md);
+        var h = new Sha256Writer();
         hashUnitMetadata(unit, needBytecode, fullApMode, semanticModelsFingerprint, h);
         hashSources(sources, h);
         if (!hashPathEntries(unit.classpath(), true, fileMetaCache, h)) {
@@ -146,7 +141,7 @@ final class UnitCache {
             return null;
         }
         hashUpstreamAbis(upstreamAbis, h);
-        return HexFormat.of().formatHex(md.digest());
+        return h.hexDigest();
     }
 
     private static void hashUnitMetadata(
@@ -154,7 +149,7 @@ final class UnitCache {
             boolean needBytecode,
             boolean fullApMode,
             String semanticModelsFingerprint,
-            HashWriter h
+            Sha256Writer h
     ) {
         h.writeInt(CACHE_FORMAT_VERSION);
         h.writeString(Runtime.version().toString());
@@ -170,24 +165,26 @@ final class UnitCache {
         h.writeNullableString(unit.sourceCompatibility());
         h.writeNullableString(unit.targetCompatibility());
         h.writeNullableString(unit.encoding());
-        h.writeInt(unit.compilerArgs().size());
-        for (var arg : unit.compilerArgs()) {
-            h.writeString(arg);
-        }
-        h.writeInt(unit.externalArtifacts().size());
-        for (var art : unit.externalArtifacts()) {
-            h.writeString(art);
+        hashStringList(unit.dependencies(), h);
+        hashStringList(unit.compilerArgs(), h);
+        hashStringList(unit.externalArtifacts(), h);
+    }
+
+    private static void hashStringList(List<String> items, Sha256Writer h) {
+        h.writeInt(items.size());
+        for (var item : items) {
+            h.writeString(item);
         }
     }
 
-    private static void hashSources(List<SourceInput> sources, HashWriter h) {
+    private static void hashSources(List<SourceInput> sources, Sha256Writer h) {
         var sortedSources = new ArrayList<>(sources);
         sortedSources.sort(Comparator.comparing(SourceInput::relPath));
         h.writeInt(sortedSources.size());
         for (var src : sortedSources) {
             h.writeString(src.relPath());
             h.writeBoolean(src.generated());
-            h.writeBytes(sha256Bytes(src.content().getBytes(StandardCharsets.UTF_8)));
+            h.writeString(src.content());
         }
     }
 
@@ -195,7 +192,7 @@ final class UnitCache {
             List<Path> paths,
             boolean allowDirectories,
             ConcurrentHashMap<Path, FileMeta> fileMetaCache,
-            HashWriter h
+            Sha256Writer h
     ) {
         h.writeInt(paths.size());
         for (var p : paths) {
@@ -221,7 +218,7 @@ final class UnitCache {
         return true;
     }
 
-    private static void hashUpstreamAbis(Map<String, String> upstreamAbis, HashWriter h) {
+    private static void hashUpstreamAbis(Map<String, String> upstreamAbis, Sha256Writer h) {
         var sortedAbis = upstreamAbis instanceof TreeMap<String, String> tm
                 ? tm
                 : new TreeMap<>(upstreamAbis);
@@ -232,7 +229,7 @@ final class UnitCache {
         }
     }
 
-    private static boolean hashClasspathDir(Path dir, HashWriter h) {
+    private static boolean hashClasspathDir(Path dir, Sha256Writer h) {
         try (Stream<Path> walk = Files.walk(dir)) {
             var files = new ArrayList<Path>();
             var it = walk.iterator();
@@ -269,7 +266,7 @@ final class UnitCache {
         }
         try (var in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file), 65536))) {
             return UnitFactsCodec.readEntry(in);
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException ignored) {
             try {
                 Files.deleteIfExists(file);
             } catch (IOException ignore) {
@@ -282,8 +279,8 @@ final class UnitCache {
         if (!isEnabled() || key == null || key.length() < 4 || entry == null) {
             return;
         }
-        Path target = entryPath(key);
-        Path parent = target.getParent();
+        var target = entryPath(key);
+        var parent = target.getParent();
         Path tmp = null;
         try {
             if (parent != null) {
@@ -298,11 +295,11 @@ final class UnitCache {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException ignored) {
             if (tmp != null) {
                 try {
                     Files.deleteIfExists(tmp);
-                } catch (IOException ignored) {
+                } catch (IOException ignore) {
                 }
             }
         }
@@ -310,83 +307,5 @@ final class UnitCache {
 
     private Path entryPath(String key) {
         return cacheDir.resolve(key.substring(0, 2)).resolve(key + ".jku");
-    }
-
-    static MessageDigest sha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
-    }
-
-    private static byte[] sha256Bytes(byte[] input) {
-        return sha256().digest(input);
-    }
-
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    static final class HashWriter {
-        private final MessageDigest md;
-        private final byte[] tmp = new byte[8];
-
-        void writeByte(byte b) {
-            md.update(b);
-        }
-
-        void writeBoolean(boolean v) {
-            md.update((byte) (v ? 1 : 0));
-        }
-
-        void writeInt(int v) {
-            tmp[0] = (byte) (v >>> 24);
-            tmp[1] = (byte) (v >>> 16);
-            tmp[2] = (byte) (v >>> 8);
-            tmp[3] = (byte) v;
-            md.update(tmp, 0, 4);
-        }
-
-        void writeNullableInt(Integer v) {
-            if (v == null) {
-                writeByte((byte) 0);
-            } else {
-                writeByte((byte) 1);
-                writeInt(v);
-            }
-        }
-
-        void writeLong(long v) {
-            tmp[0] = (byte) (v >>> 56);
-            tmp[1] = (byte) (v >>> 48);
-            tmp[2] = (byte) (v >>> 40);
-            tmp[3] = (byte) (v >>> 32);
-            tmp[4] = (byte) (v >>> 24);
-            tmp[5] = (byte) (v >>> 16);
-            tmp[6] = (byte) (v >>> 8);
-            tmp[7] = (byte) v;
-            md.update(tmp, 0, 8);
-        }
-
-        void writeString(String s) {
-            byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
-            writeInt(bytes.length);
-            md.update(bytes);
-        }
-
-        void writeNullableString(String s) {
-            if (s == null) {
-                writeInt(-1);
-                return;
-            }
-            writeString(s);
-        }
-
-        void writeBytes(byte[] bytes) {
-            writeInt(bytes.length);
-            md.update(bytes);
-        }
-
-        void writeRaw(byte[] bytes) {
-            md.update(bytes);
-        }
     }
 }

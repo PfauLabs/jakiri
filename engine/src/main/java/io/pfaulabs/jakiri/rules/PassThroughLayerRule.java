@@ -2,13 +2,13 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
@@ -19,35 +19,42 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class PassThroughLayerRule {
     private static final int MIN_METHODS = 3;
-    private static final Set<String> OBJECT_METHODS = Set.of(
-            "equals", "hashCode", "toString", "compareTo", "clone", "close"
-    );
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("pass-through-layer");
+    private record DelegateSummary(
+            int totalMethods,
+            DeclFact field,
+            String targetTypeFq,
+            List<DeclFact> forwarders
+    ) {}
+
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         for (var entry : program.prodDecls) {
-            var item = evaluateClass(program, rule, entry);
-            if (item != null) {
-                findings.add(item);
+            if (!isCandidateClass(program, entry)) {
+                continue;
+            }
+            var delegate = findDominantDelegate(program, entry);
+            if (delegate != null) {
+                findings.add(buildFinding(rule, entry.decl(), delegate));
             }
         }
         return findings;
     }
 
-    private static Finding.Item evaluateClass(Program program, Rules.Rule rule, Program.DeclEntry entry) {
+    private static boolean isCandidateClass(Program program, DeclEntry entry) {
         var d = entry.decl();
-        if (d.kind() != DeclKind.CLASS || d.isAbstract()
-                || !program.isLive(d.key()) || program.isExternalApi(entry)
-                || !d.supertypes().isEmpty()
-                || program.hasFrameworkBindingAnnotation(d)
-                || program.hasMatchingAnnotation(d, program.models.roots().instantiatedAnnotations())
-                || program.hasMatchingAnnotation(d, program.models.reflection().proxyTypeAnnotations())
-                || !program.customAnnotations(d).isEmpty()) {
-            return null;
-        }
+        return d.kind() == DeclKind.CLASS && !d.isAbstract()
+                && program.isLive(d.key()) && !program.isExternalApi(entry)
+                && d.supertypes().isEmpty()
+                && !program.hasFrameworkBindingAnnotation(d)
+                && !program.hasMatchingAnnotation(d, program.models.roots().instantiatedAnnotations())
+                && !program.hasMatchingAnnotation(d, program.models.reflection().proxyTypeAnnotations())
+                && program.customAnnotations(d).isEmpty();
+    }
 
+    private static DelegateSummary findDominantDelegate(Program program, DeclEntry entry) {
+        var d = entry.decl();
         var totalMethods = 0;
         var forwardersByField = new TreeMap<String, List<DeclFact>>();
         for (var mEntry : program.declsByOwner.getOrDefault(d.key(), List.of())) {
@@ -91,22 +98,25 @@ public final class PassThroughLayerRule {
         // wrapping a narrower-visibility or cross-module type is an intentional facade
         if (targetTypeEntry == null
                 || !targetTypeEntry.unit().projectPath().equals(entry.unit().projectPath())
-                || PassThroughRule.hasNarrowerVisibility(program, targetTypeEntry.decl(), d.visibility())
+                || program.hasNarrowerVisibility(targetTypeEntry.decl(), d.visibility())
                 || (rawFieldType != null && rawFieldType.contains("<"))) {
             return null;
         }
+        return new DelegateSummary(totalMethods, fieldEntry.decl(), targetTypeFq, bestForwarders);
+    }
 
-        var targetSimple = Program.simpleName(targetTypeFq);
+    private static Finding.Item buildFinding(Rules.Rule rule, DeclFact d, DelegateSummary delegate) {
+        var targetSimple = Program.simpleName(delegate.targetTypeFq());
         return new Finding.Item(
                 rule,
                 d.key(),
                 "`" + d.fqName() + "` is a pass-through layer over `" + targetSimple + "`",
                 d.pos(),
                 List.of(
-                        forwardCount + " of its " + totalMethods
+                        delegate.forwarders().size() + " of its " + delegate.totalMethods()
                                 + " non-private instance methods only forward to field `"
-                                + fieldEntry.decl().name() + "` (`" + targetTypeFq + "`) unchanged",
-                        "forwards " + formatSampleForwarders(bestForwarders, targetSimple)
+                                + delegate.field().name() + "` (`" + delegate.targetTypeFq() + "`) unchanged",
+                        "forwards " + formatSampleForwarders(delegate.forwarders(), targetSimple)
                 ),
                 "have callers use `" + targetSimple + "` directly and delete `" + d.name()
                         + "`, or add real behavior such as validation, caching, or error mapping",
@@ -119,7 +129,7 @@ public final class PassThroughLayerRule {
     private static boolean isCountedInstanceMethod(DeclFact m) {
         return m.kind() == DeclKind.METHOD && !m.isStatic() && !m.isSynthetic() && !m.isGenerated()
                 && m.visibility() != Visibility.PRIVATE
-                && !OBJECT_METHODS.contains(m.name())
+                && !Program.isStandardObjectMethod(m)
                 && (m.body() == null || !m.body().isMainMethod());
     }
 

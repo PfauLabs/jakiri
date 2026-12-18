@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Rules;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,12 +14,11 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class LombokUtilityClassRule {
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-utility-class");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
-            if (!BoilerplateRulesSupport.isUtilityClassCandidate(program, entry, cs)) return;
+            if (BoilerplateRulesSupport.tier(program, entry, cs) != BoilerplateTier.UTILITY) return;
             var d = entry.decl();
             var ctorEvidence = cs.constructors().isEmpty()
                     ? "`final` class with 0 `new` instantiations across the build"

@@ -37,6 +37,11 @@ final class RulesAndDocsTest {
     }
 
     @Test
+    void analyzerRegistersEveryRule() {
+        assertThat(Analyzer.registeredRuleNames()).isEqualTo(Rules.BY_NAME.keySet());
+    }
+
+    @Test
     void fingerprintIsStable32HexChars() {
         var fp1 = Rules.fingerprint("unwired-code", "com.example.Foo");
         var fp2 = Rules.fingerprint("unwired-code", "com.example.Foo");

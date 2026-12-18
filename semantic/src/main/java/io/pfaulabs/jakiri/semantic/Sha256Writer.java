@@ -1,0 +1,90 @@
+package io.pfaulabs.jakiri.semantic;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
+/**
+ * Allocation-light length-prefixed SHA-256 stream writer shared by {@link UnitCache}
+ * and {@link AbiHasher}.
+ */
+final class Sha256Writer {
+    private final MessageDigest md;
+    private final byte[] tmp = new byte[8];
+
+    Sha256Writer() {
+        this.md = newSha256();
+    }
+
+    static MessageDigest newSha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    void writeByte(byte b) {
+        md.update(b);
+    }
+
+    void writeBoolean(boolean v) {
+        md.update((byte) (v ? 1 : 0));
+    }
+
+    void writeInt(int v) {
+        tmp[0] = (byte) (v >>> 24);
+        tmp[1] = (byte) (v >>> 16);
+        tmp[2] = (byte) (v >>> 8);
+        tmp[3] = (byte) v;
+        md.update(tmp, 0, 4);
+    }
+
+    void writeNullableInt(Integer v) {
+        if (v == null) {
+            writeByte((byte) 0);
+        } else {
+            writeByte((byte) 1);
+            writeInt(v);
+        }
+    }
+
+    void writeLong(long v) {
+        tmp[0] = (byte) (v >>> 56);
+        tmp[1] = (byte) (v >>> 48);
+        tmp[2] = (byte) (v >>> 40);
+        tmp[3] = (byte) (v >>> 32);
+        tmp[4] = (byte) (v >>> 24);
+        tmp[5] = (byte) (v >>> 16);
+        tmp[6] = (byte) (v >>> 8);
+        tmp[7] = (byte) v;
+        md.update(tmp, 0, 8);
+    }
+
+    void writeString(String s) {
+        var bytes = s.getBytes(StandardCharsets.UTF_8);
+        writeInt(bytes.length);
+        md.update(bytes);
+    }
+
+    void writeNullableString(String s) {
+        if (s == null) {
+            writeInt(-1);
+            return;
+        }
+        writeString(s);
+    }
+
+    void writeRaw(byte[] bytes) {
+        md.update(bytes);
+    }
+
+    void writeRaw(byte[] bytes, int offset, int length) {
+        md.update(bytes, offset, length);
+    }
+
+    String hexDigest() {
+        return HexFormat.of().formatHex(md.digest());
+    }
+}

@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,12 +15,11 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class FakeImplementationRule {
 
-    public static List<Finding.Item> check(Program program) {
-        Rules.Rule rule = Rules.require("fake-implementation");
-        List<Finding.Item> findings = new ArrayList<>();
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
+        var findings = new ArrayList<Finding.Item>();
 
         for (var entry : program.prodDecls) {
-            DeclFact d = entry.decl();
+            var d = entry.decl();
             if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isFakeImpl()) {
                 continue;
             }

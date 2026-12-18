@@ -1,21 +1,25 @@
-package io.pfaulabs.jakiri;
+package io.pfaulabs.jakiri.cli;
 
+import io.pfaulabs.jakiri.EngineRunner;
+import io.pfaulabs.jakiri.Version;
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Thin CLI entry point for {@code jakiri} (邪切り) — parses flags and delegates execution to
  * {@link EngineRunner}. Exit codes: 0 clean, 1 findings reported or left after fix, 2 error.
  */
 public final class Main {
-    public static final int EXIT_CLEAN = EngineRunner.EXIT_CLEAN;
-    public static final int EXIT_FINDINGS = EngineRunner.EXIT_FINDINGS;
-    public static final int EXIT_ERROR = EngineRunner.EXIT_ERROR;
+    static final int EXIT_CLEAN = EngineRunner.EXIT_CLEAN;
+    static final int EXIT_FINDINGS = EngineRunner.EXIT_FINDINGS;
+    static final int EXIT_ERROR = EngineRunner.EXIT_ERROR;
 
     private Main() {}
 
@@ -32,6 +36,9 @@ public final class Main {
 
     static Outcome execute(String[] args, String prebuiltModelDir) {
         try {
+            if (args.length == 0 || args[0].equals("help")) {
+                return new Outcome(EXIT_CLEAN, helpText(), "");
+            }
             return parseAndExecute(args, prebuiltModelDir);
         } catch (ToolError te) {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
@@ -39,10 +46,6 @@ public final class Main {
     }
 
     private static Outcome parseAndExecute(String[] args, String prebuiltModelDir) {
-        if (args.length == 0 || args[0].equals("help")) {
-            return new Outcome(EXIT_CLEAN, helpText(), "");
-        }
-
         var showHelp = false;
         var showVersion = false;
         var isFix = args[0].equals("fix");
@@ -121,10 +124,10 @@ public final class Main {
         if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
         }
-
         var request = new Request(
-                targetPath, prebuiltModelDir, format, profile, ignoreProfiles,
-                only, ignore, exclude, baseline, writeBaseline, null,
+                targetPath, prebuiltModelDir, format, profile,
+                ignoreProfiles, only, ignore, exclude,
+                baseline, writeBaseline, null,
                 new Fixing(isFix, dryRun, allowDirty)
         );
         return EngineRunner.execute(request, resolveColor(color), false);
@@ -147,47 +150,56 @@ public final class Main {
     }
 
     private static boolean resolveColor(String mode) {
-        if ("always".equals(mode)) return true;
-        if ("never".equals(mode)) return false;
-        var noColor = System.getenv("NO_COLOR");
-        if (noColor != null && !noColor.isEmpty()) {
-            return false;
-        }
-        var ttyProp = System.getProperty("jakiri.stdout.tty");
-        if (ttyProp != null) {
-            return Boolean.parseBoolean(ttyProp);
-        }
-        return System.console() != null;
+        return switch (mode) {
+            case "always" -> true;
+            case "never" -> false;
+            default -> {
+                var noColor = System.getenv("NO_COLOR");
+                if (noColor != null && !noColor.isEmpty()) {
+                    yield false;
+                }
+                var ttyProp = System.getProperty("jakiri.stdout.tty");
+                yield ttyProp != null ? Boolean.parseBoolean(ttyProp) : System.console() != null;
+            }
+        };
     }
 
-    static String helpText() {
-        var sb = new StringBuilder();
-        sb.append("jakiri ").append(Version.CURRENT).append(" (邪切り) — whole-program deterministic Java linter against AI slop\n\n");
-        sb.append("Usage:\n");
-        sb.append("  jakiri check [<path>] [options]\n");
-        sb.append("  jakiri fix   [<path>] [options] [--dry-run] [--allow-dirty]\n\n");
-        sb.append("Options:\n");
-        sb.append("  --format <text|json|sarif>          Output format (default: text)\n");
-        sb.append("  --color <auto|always|never>         ANSI color output (default: auto)\n");
-        sb.append("  --profile <slop|architecture|lombok|experimental|all>\n");
-        sb.append("                                      Rule profile (default: all)\n");
-        sb.append("  --ignore-profile <profile,...>      Skip all rules in the listed profile(s)\n");
-        sb.append("  --only <rule,...>                   Run only the listed rules\n");
-        sb.append("  --ignore <rule,...>                 Skip the listed rules\n");
-        sb.append("  --exclude <module,...>              Exclude Gradle modules (e.g. :legacy)\n");
-        sb.append("  --baseline <file>                   Hide findings recorded in baseline\n");
-        sb.append("  --write-baseline <file>             Record current findings to baseline and exit 0\n");
-        sb.append("  --dry-run                           Preview `jakiri fix` without modifying files\n");
-        sb.append("  --allow-dirty                       Allow `jakiri fix` on a dirty git tree\n");
-        sb.append("  -V, --version                       Print version\n");
-        sb.append("  -h, --help                          Print this help\n\n");
-        sb.append("Rules:\n");
+    private static String helpText() {
+        var profileList = Arrays.stream(Rules.Profile.values())
+                .map(Rules.Profile::id)
+                .collect(Collectors.joining("|")) + "|all";
+        var rulesBlock = new StringBuilder();
         for (var r : Rules.ALL) {
-            sb.append(String.format("  %-26s [%-12s] %s%n", r.name(), r.profile().id(), r.summary()));
+            rulesBlock.append(String.format("  %-26s [%-12s] %s%n", r.name(), r.profile().id(), r.summary()));
         }
-        sb.append("\nConfig: jakiri.toml at Gradle build root (or `jakiri { }` in settings.gradle(.kts))\n");
-        sb.append("Suppress: // jakiri-ignore[<rule>]: <reason>  |  // jakiri-ignore-file[<rule>]: <reason>\n");
-        sb.append("Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error\n");
-        return sb.toString();
+        return """
+                jakiri %s (邪切り) — whole-program deterministic Java linter against AI slop
+
+                Usage:
+                  jakiri check [<path>] [options]
+                  jakiri fix   [<path>] [options] [--dry-run] [--allow-dirty]
+
+                Options:
+                  --format <text|json|sarif>          Output format (default: text; alias: --json)
+                  --color <auto|always|never>         ANSI color output (default: auto)
+                  --profile <%s>
+                                                      Rule profile (default: all)
+                  --ignore-profile <profile,...>      Skip all rules in the listed profile(s)
+                  --only <rule,...>                   Run only the listed rules
+                  --ignore <rule,...>                 Skip the listed rules
+                  --exclude <module,...>              Exclude Gradle modules (e.g. :legacy)
+                  --baseline <file>                   Hide findings recorded in baseline
+                  --write-baseline <file>             Record current findings to baseline and exit 0
+                  --dry-run                           Preview `jakiri fix` without modifying files
+                  --allow-dirty                       Allow `jakiri fix` on a dirty git tree
+                  -V, --version                       Print version
+                  -h, --help                          Print this help
+
+                Rules:
+                %s
+                Config: jakiri.toml at Gradle build root (or `jakiri { }` in settings.gradle(.kts))
+                Suppress: // jakiri-ignore[<rule>]: <reason>  |  // jakiri-ignore-file[<rule>]: <reason>
+                Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error
+                """.formatted(Version.CURRENT, profileList, rulesBlock);
     }
 }

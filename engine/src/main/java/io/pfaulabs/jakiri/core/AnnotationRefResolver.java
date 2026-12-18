@@ -8,7 +8,6 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -16,14 +15,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-import lombok.experimental.UtilityClass;
+import lombok.RequiredArgsConstructor;
 
 /**
- * Resolves reflective member references and expression references (e.g. Resilience4j
- * {@code fallbackMethod}, Spring {@code @Bean(initMethod)}, SpEL {@code @bean.method(...)},
- * {@code #root.target.*}, {@code T(pkg.Type).*}) declared in annotation string attributes.
+ * Stateful resolver used by {@link LivenessAnalyzer} to expand reflective member references,
+ * expression references (Resilience4j {@code fallbackMethod}, Spring {@code @Bean(initMethod)},
+ * SpEL {@code @bean.method(...)}, {@code #root.target.*}, {@code T(pkg.Type).*}), and
+ * runtime annotation queries.
  */
-@UtilityClass
+@RequiredArgsConstructor
 final class AnnotationRefResolver {
     private static final Pattern EXPR_BEAN_MEMBER = Pattern.compile(
             "(?<![A-Za-z0-9_$.])@([A-Za-z_$][A-Za-z0-9_$]*)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?"
@@ -35,51 +35,89 @@ final class AnnotationRefResolver {
             "\\bT\\(\\s*([A-Za-z_$][A-Za-z0-9_$.]*)\\s*\\)\\.([A-Za-z_$][A-Za-z0-9_$]*)\\s*(\\()?"
     );
 
-    static void enqueueMemberRefs(Program program, DeclFact d, Deque<String> queue) {
+    private final Program program;
+    private final LivenessAnalyzer liveness;
+    private final Set<String> queriedMemberAnnos = new HashSet<>();
+    private final Set<String> queriedTypeAnnos = new HashSet<>();
+    private Map<String, Set<String>> beanTargetsByName;
+    private Map<String, List<DeclEntry>> declsByAnnotation;
+
+    boolean hasQueriedMemberAnnotation(DeclFact md) {
+        return !queriedMemberAnnos.isEmpty() && program.hasMatchingAnnotation(md, queriedMemberAnnos);
+    }
+
+    void enqueueMemberRefs(DeclFact d) {
         var memberRefAttrs = program.models.roots().memberRefAttributes();
         if (memberRefAttrs.isEmpty()) {
             return;
         }
         for (var a : d.annotations()) {
-            var attrs = matchingAttrNames(program, a, memberRefAttrs);
+            var attrs = matchingAttrNames(a, memberRefAttrs);
             if (attrs.isEmpty()) {
                 continue;
             }
             var resolvedNames = extractMatchedAttrValues(a, attrs);
             if (resolvedNames.isEmpty() && a.attrStrings().isEmpty()
                     && (a.simpleName().equals("MethodSource") || a.simpleName().equals("FieldSource"))) {
-                enqueueMemberRefTarget(program, d, d.name(), queue);
+                enqueueMemberRefTarget(d, d.name());
                 continue;
             }
             for (var raw : resolvedNames) {
-                enqueueMemberRefTarget(program, d, raw, queue);
+                enqueueMemberRefTarget(d, raw);
             }
         }
     }
 
-    static Map<String, Set<String>> enqueueExprRefs(
-            Program program,
-            DeclFact d,
-            Map<String, Set<String>> beanTargetsByName,
-            Deque<String> queue
-    ) {
+    void enqueueExprRefs(DeclFact d) {
         var exprRefAttrs = program.models.roots().exprRefAttributes();
         if (exprRefAttrs.isEmpty()) {
-            return beanTargetsByName;
+            return;
         }
         for (var a : d.annotations()) {
-            var attrs = matchingAttrNames(program, a, exprRefAttrs);
+            var attrs = matchingAttrNames(a, exprRefAttrs);
             if (attrs.isEmpty()) {
                 continue;
             }
             for (var expr : extractMatchedAttrValues(a, attrs)) {
-                beanTargetsByName = enqueueExprRefTargets(program, d, expr, beanTargetsByName, queue);
+                enqueueExprRefTargets(d, expr);
             }
         }
-        return beanTargetsByName;
     }
 
-    private static Map<String, Set<String>> buildBeanTargetsByName(Program program) {
+    void activateReflectiveQuery(RefFact r) {
+        var isTypeQuery = r.kind() == RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY;
+        if (!isTypeQuery && r.kind() != RefKind.REFLECTIVE_ANNOTATION_QUERY) {
+            return;
+        }
+        var targetKey = r.targetKey();
+        var targetEntry = targetKey != null ? program.declsByKey.get(targetKey) : null;
+        if (targetEntry == null || targetEntry.decl().kind() != DeclKind.ANNOTATION
+                || !(isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(targetKey)) {
+            return;
+        }
+        if (declsByAnnotation == null) {
+            declsByAnnotation = buildDeclsByAnnotation();
+        }
+        for (var entry : declsByAnnotation.getOrDefault(targetKey, List.of())) {
+            var d = entry.decl();
+            if (isTypeQuery) {
+                if (!Program.isTypeDecl(d.kind())) continue;
+                liveness.markRootAndEnqueue(d.key());
+                for (var m : program.declsByOwner.getOrDefault(d.key(), List.of())) {
+                    if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
+                        liveness.markRootAndEnqueue(m.decl().key());
+                    }
+                }
+            } else if (!Program.isTypeDecl(d.kind()) && d.ownerKey() != null && liveness.isLive(d.ownerKey())) {
+                liveness.markRootAndEnqueue(d.key());
+            }
+        }
+    }
+
+    private Map<String, Set<String>> beanTargetsByName() {
+        if (beanTargetsByName != null) {
+            return beanTargetsByName;
+        }
         var byName = new HashMap<String, Set<String>>();
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
@@ -87,19 +125,19 @@ final class AnnotationRefResolver {
                 continue;
             }
             if (Program.isTypeDecl(d.kind())) {
-                registerMatchingBeanNames(program, d, d.key(), decapitalizeBeanName(d.name()), true, byName);
+                registerMatchingBeanNames(d, d.key(), decapitalizeBeanName(d.name()), true, byName);
             } else if (d.kind() == DeclKind.METHOD
                     && d.returnType() != null
                     && !d.returnType().isPrimitive()
                     && !"void".equals(d.returnType().fqName())) {
-                registerMatchingBeanNames(program, d, d.returnType().fqName(), d.name(), false, byName);
+                registerMatchingBeanNames(d, d.returnType().fqName(), d.name(), false, byName);
             }
         }
+        beanTargetsByName = byName;
         return byName;
     }
 
-    private static void registerMatchingBeanNames(
-            Program program,
+    private void registerMatchingBeanNames(
             DeclFact d,
             String targetKey,
             String defaultName,
@@ -123,9 +161,7 @@ final class AnnotationRefResolver {
         }
     }
 
-    private static Set<String> matchingAttrNames(
-            Program program, AnnotationFact a, Map<String, Set<String>> attrSpecs
-    ) {
+    private Set<String> matchingAttrNames(AnnotationFact a, Map<String, Set<String>> attrSpecs) {
         var direct = attrSpecs.get(a.fqName());
         if (direct != null) {
             return direct;
@@ -163,7 +199,7 @@ final class AnnotationRefResolver {
         return vals;
     }
 
-    private static void enqueueMemberRefTarget(Program program, DeclFact source, String rawRef, Deque<String> queue) {
+    private void enqueueMemberRefTarget(DeclFact source, String rawRef) {
         if (rawRef == null || rawRef.isBlank()) {
             return;
         }
@@ -176,76 +212,61 @@ final class AnnotationRefResolver {
         if (hash > 0 && hash < cleaned.length() - 1) {
             var targetOwner = cleaned.substring(0, hash).replace('$', '.').trim();
             var memberName = cleaned.substring(hash + 1).trim();
-            program.enqueueMatchingMembers(targetOwner, memberName, queue);
+            liveness.enqueueMatchingMembers(targetOwner, memberName);
             return;
         }
-        // Check declaring/enclosing type (and outer types for @Nested) plus returned bean type (e.g. @Bean(initMethod = ...))
-        enqueueOnEnclosingOwners(program, source, cleaned, true, queue);
+        enqueueOnEnclosingOwners(source, cleaned, true);
         if (source.returnType() != null && source.returnType().fqName() != null) {
-            program.enqueueMatchingMembers(source.returnType().fqName(), cleaned, queue);
+            liveness.enqueueMatchingMembers(source.returnType().fqName(), cleaned);
         }
     }
 
-    private static Map<String, Set<String>> enqueueExprRefTargets(
-            Program program,
-            DeclFact source,
-            String expr,
-            Map<String, Set<String>> beanTargetsByName,
-            Deque<String> queue
-    ) {
+    private void enqueueExprRefTargets(DeclFact source, String expr) {
         if (expr == null || expr.isBlank()) {
-            return beanTargetsByName;
+            return;
         }
         if (expr.indexOf('@') >= 0) {
             var m = EXPR_BEAN_MEMBER.matcher(expr);
             while (m.find()) {
-                if (beanTargetsByName == null) {
-                    beanTargetsByName = buildBeanTargetsByName(program);
-                }
                 var beanName = m.group(1);
                 var memberName = m.group(2);
                 var isCall = m.group(3) != null;
-                for (var ownerKey : beanTargetsByName.getOrDefault(beanName, Set.of())) {
-                    enqueueExprMember(program, ownerKey, memberName, isCall, queue);
+                for (var ownerKey : beanTargetsByName().getOrDefault(beanName, Set.of())) {
+                    enqueueExprMember(ownerKey, memberName, isCall);
                 }
             }
         }
         if (expr.indexOf('#') >= 0) {
             var m = EXPR_SELF_MEMBER.matcher(expr);
             while (m.find()) {
-                enqueueOnEnclosingOwners(program, source, m.group(1), m.group(2) != null, queue);
+                enqueueOnEnclosingOwners(source, m.group(1), m.group(2) != null);
             }
         }
         if (expr.contains("T(")) {
             var m = EXPR_TYPE_MEMBER.matcher(expr);
             while (m.find()) {
                 var targetOwner = m.group(1).replace('$', '.');
-                enqueueExprMember(program, targetOwner, m.group(2), m.group(3) != null, queue);
+                enqueueExprMember(targetOwner, m.group(2), m.group(3) != null);
             }
         }
-        return beanTargetsByName;
     }
 
-    private static void enqueueOnEnclosingOwners(
-            Program program, DeclFact source, String memberName, boolean isCall, Deque<String> queue
-    ) {
+    private void enqueueOnEnclosingOwners(DeclFact source, String memberName, boolean isCall) {
         var ownerKey = Program.isTypeDecl(source.kind()) ? source.key() : source.ownerKey();
         var seenOwners = new HashSet<String>();
         while (ownerKey != null && seenOwners.add(ownerKey)) {
-            enqueueExprMember(program, ownerKey, memberName, isCall, queue);
+            enqueueExprMember(ownerKey, memberName, isCall);
             var ownerEntry = program.declsByKey.get(ownerKey);
             ownerKey = ownerEntry != null ? ownerEntry.decl().ownerKey() : null;
         }
     }
 
-    private static void enqueueExprMember(
-            Program program, String ownerKey, String memberName, boolean isCall, Deque<String> queue
-    ) {
-        program.enqueueMatchingMembers(ownerKey, memberName, queue);
+    private void enqueueExprMember(String ownerKey, String memberName, boolean isCall) {
+        liveness.enqueueMatchingMembers(ownerKey, memberName);
         if (!isCall && !memberName.isEmpty()) {
             var cap = Character.toUpperCase(memberName.charAt(0)) + memberName.substring(1);
-            program.enqueueMatchingMembers(ownerKey, "get" + cap, queue);
-            program.enqueueMatchingMembers(ownerKey, "is" + cap, queue);
+            liveness.enqueueMatchingMembers(ownerKey, "get" + cap);
+            liveness.enqueueMatchingMembers(ownerKey, "is" + cap);
         }
     }
 
@@ -286,48 +307,7 @@ final class AnnotationRefResolver {
         return true;
     }
 
-    static Map<String, List<DeclEntry>> activateReflectiveQuery(
-            Program program,
-            RefFact r,
-            Set<String> queriedMemberAnnos,
-            Set<String> queriedTypeAnnos,
-            Map<String, List<DeclEntry>> declsByAnnotation,
-            Deque<String> queue
-    ) {
-        var isTypeQuery = r.kind() == RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY;
-        if (!isTypeQuery && r.kind() != RefKind.REFLECTIVE_ANNOTATION_QUERY) {
-            return declsByAnnotation;
-        }
-        var targetKey = r.targetKey();
-        var targetEntry = targetKey != null ? program.declsByKey.get(targetKey) : null;
-        if (targetEntry == null || targetEntry.decl().kind() != DeclKind.ANNOTATION
-                || !(isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(targetKey)) {
-            return declsByAnnotation;
-        }
-        if (declsByAnnotation == null) {
-            declsByAnnotation = buildDeclsByAnnotation(program);
-        }
-        for (var entry : declsByAnnotation.getOrDefault(targetKey, List.of())) {
-            var d = entry.decl();
-            if (isTypeQuery) {
-                if (!Program.isTypeDecl(d.kind())) continue;
-                program.rootKeys.add(d.key());
-                program.enqueueIfPresent(d.key(), queue);
-                for (var m : program.declsByOwner.getOrDefault(d.key(), List.of())) {
-                    if (m.decl().kind() == DeclKind.CONSTRUCTOR) {
-                        program.rootKeys.add(m.decl().key());
-                        program.enqueueIfPresent(m.decl().key(), queue);
-                    }
-                }
-            } else if (!Program.isTypeDecl(d.kind()) && d.ownerKey() != null && program.isLive(d.ownerKey())) {
-                program.rootKeys.add(d.key());
-                program.enqueueIfPresent(d.key(), queue);
-            }
-        }
-        return declsByAnnotation;
-    }
-
-    private static Map<String, List<DeclEntry>> buildDeclsByAnnotation(Program program) {
+    private Map<String, List<DeclEntry>> buildDeclsByAnnotation() {
         var byAnn = new HashMap<String, List<DeclEntry>>();
         var mode = program.models.metaAnnotationMode();
         for (var entry : program.declsByKey.values()) {

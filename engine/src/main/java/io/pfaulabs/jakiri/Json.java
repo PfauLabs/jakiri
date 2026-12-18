@@ -1,7 +1,9 @@
-package io.pfaulabs.jakiri.semantic;
+package io.pfaulabs.jakiri;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,72 +15,53 @@ import lombok.experimental.UtilityClass;
  * Minimal, strict, dependency-free RFC 8259 JSON parser and deterministic serializer.
  */
 @UtilityClass
-public final class Json {
+final class Json {
+    private static final int MAX_DEPTH = 256;
 
-    public sealed interface Value permits Obj, Arr, Str, Num, Bool, Null {}
+    sealed interface Value permits Obj, Arr, Str, Num, Bool, Null {}
 
-    public record Obj(Map<String, Value> fields) implements Value {
-        public Obj {
+    record Obj(Map<String, Value> fields) implements Value {
+        Obj {
             fields = Collections.unmodifiableMap(new LinkedHashMap<>(fields));
         }
 
-        public String string(String key) {
-            Value v = fields.get(key);
-            if (v instanceof Str s) {
-                return s.value();
-            }
-            return null;
+        String string(String key) {
+            return fields.get(key) instanceof Str s ? s.value() : null;
         }
 
-        public String requireString(String key) {
-            String s = string(key);
+        String requireString(String key) {
+            var s = string(key);
             if (s == null) {
                 throw new IllegalArgumentException("Expected string field '" + key + "'");
             }
             return s;
         }
 
-        public Integer intOrNull(String key) {
-            Value v = fields.get(key);
-            if (v instanceof Num n) {
-                return (int) n.asLong();
-            }
-            return null;
+        Integer intOrNull(String key) {
+            return fields.get(key) instanceof Num n ? n.asInt() : null;
         }
 
-        public int intOr(String key, int fallback) {
-            Integer v = intOrNull(key);
+        int intOr(String key, int fallback) {
+            var v = intOrNull(key);
             return v != null ? v : fallback;
         }
 
-        public boolean boolOr(String key, boolean fallback) {
-            Value v = fields.get(key);
-            if (v instanceof Bool b) {
-                return b.value();
-            }
-            return fallback;
+        boolean boolOr(String key, boolean fallback) {
+            return fields.get(key) instanceof Bool b ? b.value() : fallback;
         }
 
-        public Arr array(String key) {
-            Value v = fields.get(key);
-            if (v instanceof Arr a) {
-                return a;
-            }
-            return new Arr(List.of());
+        Arr array(String key) {
+            return fields.get(key) instanceof Arr a ? a : Arr.EMPTY;
         }
 
-        public Obj object(String key) {
-            Value v = fields.get(key);
-            if (v instanceof Obj o) {
-                return o;
-            }
-            return null;
+        Obj object(String key) {
+            return fields.get(key) instanceof Obj o ? o : null;
         }
 
-        public List<String> stringList(String key) {
-            Arr arr = array(key);
-            List<String> out = new ArrayList<>(arr.items().size());
-            for (Value item : arr.items()) {
+        List<String> stringList(String key) {
+            var arr = array(key);
+            var out = new ArrayList<String>(arr.items().size());
+            for (var item : arr.items()) {
                 if (item instanceof Str s) {
                     out.add(s.value());
                 }
@@ -87,8 +70,10 @@ public final class Json {
         }
     }
 
-    public record Arr(List<Value> items) implements Value {
-        public Arr {
+    record Arr(List<Value> items) implements Value {
+        static final Arr EMPTY = new Arr(List.of());
+
+        Arr {
             items = List.copyOf(items);
         }
     }
@@ -96,20 +81,27 @@ public final class Json {
     private record Str(String value) implements Value {}
 
     private record Num(String raw) implements Value {
-        private long asLong() {
-            return Long.parseLong(raw);
+        private int asInt() {
+            try {
+                if (raw.indexOf('.') >= 0 || raw.indexOf('e') >= 0 || raw.indexOf('E') >= 0) {
+                    return new BigDecimal(raw).intValueExact();
+                }
+                return Integer.parseInt(raw);
+            } catch (ArithmeticException | NumberFormatException e) {
+                throw new IllegalArgumentException("Expected 32-bit integer JSON number, got '" + raw + "'", e);
+            }
         }
     }
 
     private record Bool(boolean value) implements Value {}
 
-    public record Null() implements Value {
-        public static final Null INSTANCE = new Null();
+    record Null() implements Value {
+        static final Null INSTANCE = new Null();
     }
 
     static Value parse(String text) {
-        Parser parser = new Parser(text);
-        Value value = parser.parseValue();
+        var parser = new Parser(text);
+        var value = parser.parseValue();
         parser.skipWs();
         if (!parser.eof()) {
             throw new IllegalArgumentException("Unexpected trailing JSON content at index " + parser.pos);
@@ -117,26 +109,25 @@ public final class Json {
         return value;
     }
 
-    public static Obj parseObject(String text) {
-        Value v = parse(text);
-        if (v instanceof Obj o) {
+    static Obj parseObject(String text) {
+        if (parse(text) instanceof Obj o) {
             return o;
         }
         throw new IllegalArgumentException("Expected JSON object");
     }
 
-    public static String stringifyPretty(Value value) {
-        StringBuilder sb = new StringBuilder(256);
+    static String stringifyPretty(Value value) {
+        var sb = new StringBuilder(256);
         write(value, sb, 0);
         sb.append('\n');
         return sb.toString();
     }
 
-    public static ObjBuilder obj() {
+    static ObjBuilder obj() {
         return new ObjBuilder();
     }
 
-    public static ArrBuilder arr() {
+    static ArrBuilder arr() {
         return new ArrBuilder();
     }
 
@@ -144,48 +135,48 @@ public final class Json {
         return s == null ? Null.INSTANCE : new Str(s);
     }
 
-    public static final class ObjBuilder {
+    static final class ObjBuilder {
         private final Map<String, Value> map = new LinkedHashMap<>();
 
-        public ObjBuilder put(String key, Value value) {
+        ObjBuilder put(String key, Value value) {
             map.put(key, value == null ? Null.INSTANCE : value);
             return this;
         }
 
-        public ObjBuilder put(String key, String value) {
+        ObjBuilder put(String key, String value) {
             return put(key, of(value));
         }
 
-        public ObjBuilder put(String key, long value) {
+        ObjBuilder put(String key, long value) {
             return put(key, new Num(Long.toString(value)));
         }
 
-        public ObjBuilder put(String key, boolean value) {
+        ObjBuilder put(String key, boolean value) {
             return put(key, new Bool(value));
         }
 
-        public ObjBuilder putStrings(String key, List<String> values) {
-            ArrBuilder b = arr();
-            for (String s : values) {
+        ObjBuilder putStrings(String key, List<String> values) {
+            var b = arr();
+            for (var s : values) {
                 b.add(of(s));
             }
             return put(key, b.build());
         }
 
-        public Obj build() {
+        Obj build() {
             return new Obj(map);
         }
     }
 
-    public static final class ArrBuilder {
+    static final class ArrBuilder {
         private final List<Value> list = new ArrayList<>();
 
-        public ArrBuilder add(Value value) {
+        ArrBuilder add(Value value) {
             list.add(value == null ? Null.INSTANCE : value);
             return this;
         }
 
-        public Arr build() {
+        Arr build() {
             return new Arr(list);
         }
     }
@@ -202,14 +193,14 @@ public final class Json {
                     return;
                 }
                 sb.append('[');
-                for (int i = 0; i < a.items().size(); i++) {
+                for (var i = 0; i < a.items().size(); i++) {
                     if (i > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n').append(" ".repeat(indent + 2));
+                    sb.append('\n').repeat(' ', indent + 2);
                     write(a.items().get(i), sb, indent + 2);
                 }
-                sb.append('\n').append(" ".repeat(indent)).append(']');
+                sb.append('\n').repeat(' ', indent).append(']');
             }
             case Obj o -> {
                 if (o.fields().isEmpty()) {
@@ -217,25 +208,25 @@ public final class Json {
                     return;
                 }
                 sb.append('{');
-                int i = 0;
-                for (Map.Entry<String, Value> e : o.fields().entrySet()) {
+                var i = 0;
+                for (var e : o.fields().entrySet()) {
                     if (i++ > 0) {
                         sb.append(',');
                     }
-                    sb.append('\n').append(" ".repeat(indent + 2));
+                    sb.append('\n').repeat(' ', indent + 2);
                     writeString(e.getKey(), sb);
                     sb.append(": ");
                     write(e.getValue(), sb, indent + 2);
                 }
-                sb.append('\n').append(" ".repeat(indent)).append('}');
+                sb.append('\n').repeat(' ', indent).append('}');
             }
         }
     }
 
     private static void writeString(String s, StringBuilder sb) {
         sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
+        for (var i = 0; i < s.length(); i++) {
+            var c = s.charAt(i);
             switch (c) {
                 case '"' -> sb.append("\\\"");
                 case '\\' -> sb.append("\\\\");
@@ -256,10 +247,15 @@ public final class Json {
         sb.append('"');
     }
 
+    private static boolean isAsciiDigit(char c) {
+        return c >= '0' && c <= '9';
+    }
+
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Parser {
         private final String s;
         private int pos;
+        private int depth;
 
         boolean eof() {
             return pos >= s.length();
@@ -267,7 +263,7 @@ public final class Json {
 
         void skipWs() {
             while (pos < s.length()) {
-                char c = s.charAt(pos);
+                var c = s.charAt(pos);
                 if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
                     pos++;
                 } else {
@@ -281,7 +277,7 @@ public final class Json {
             if (eof()) {
                 throw new IllegalArgumentException("Unexpected end of JSON");
             }
-            char c = s.charAt(pos);
+            var c = s.charAt(pos);
             return switch (c) {
                 case '{' -> parseObject();
                 case '[' -> parseArray();
@@ -290,7 +286,7 @@ public final class Json {
                 case 'f' -> expectLiteral("false", new Bool(false));
                 case 'n' -> expectLiteral("null", Null.INSTANCE);
                 default -> {
-                    if (c == '-' || (c >= '0' && c <= '9')) {
+                    if (c == '-' || isAsciiDigit(c)) {
                         yield parseNumber();
                     }
                     throw new IllegalArgumentException("Unexpected char '" + c + "' at index " + pos);
@@ -307,65 +303,78 @@ public final class Json {
         }
 
         private Obj parseObject() {
-            pos++; // '{'
-            Map<String, Value> map = new LinkedHashMap<>();
-            skipWs();
-            if (!eof() && s.charAt(pos) == '}') {
-                pos++;
-                return new Obj(map);
+            if (++depth > MAX_DEPTH) {
+                throw new IllegalArgumentException("JSON nesting depth exceeds " + MAX_DEPTH);
             }
-            while (true) {
+            try {
+                pos++; // '{'
+                var map = new LinkedHashMap<String, Value>();
                 skipWs();
-                if (eof() || s.charAt(pos) != '"') {
-                    throw new IllegalArgumentException("Expected object key string at index " + pos);
-                }
-                String key = parseString();
-                skipWs();
-                if (eof() || s.charAt(pos) != ':') {
-                    throw new IllegalArgumentException("Expected ':' at index " + pos);
-                }
-                pos++;
-                Value val = parseValue();
-                map.put(key, val);
-                skipWs();
-                if (eof()) {
-                    throw new IllegalArgumentException("Unterminated JSON object");
-                }
-                char next = s.charAt(pos);
-                if (next == ',') {
-                    pos++;
-                } else if (next == '}') {
+                if (!eof() && s.charAt(pos) == '}') {
                     pos++;
                     return new Obj(map);
-                } else {
-                    throw new IllegalArgumentException("Expected ',' or '}' at index " + pos);
                 }
+                while (true) {
+                    skipWs();
+                    if (eof() || s.charAt(pos) != '"') {
+                        throw new IllegalArgumentException("Expected object key string at index " + pos);
+                    }
+                    var key = parseString();
+                    skipWs();
+                    if (eof() || s.charAt(pos) != ':') {
+                        throw new IllegalArgumentException("Expected ':' at index " + pos);
+                    }
+                    pos++;
+                    map.put(key, parseValue());
+                    skipWs();
+                    if (eof()) {
+                        throw new IllegalArgumentException("Unterminated JSON object");
+                    }
+                    var next = s.charAt(pos);
+                    if (next == ',') {
+                        pos++;
+                    } else if (next == '}') {
+                        pos++;
+                        return new Obj(map);
+                    } else {
+                        throw new IllegalArgumentException("Expected ',' or '}' at index " + pos);
+                    }
+                }
+            } finally {
+                depth--;
             }
         }
 
         private Arr parseArray() {
-            pos++; // '['
-            List<Value> items = new ArrayList<>();
-            skipWs();
-            if (!eof() && s.charAt(pos) == ']') {
-                pos++;
-                return new Arr(items);
+            if (++depth > MAX_DEPTH) {
+                throw new IllegalArgumentException("JSON nesting depth exceeds " + MAX_DEPTH);
             }
-            while (true) {
-                items.add(parseValue());
+            try {
+                pos++; // '['
+                var items = new ArrayList<Value>();
                 skipWs();
-                if (eof()) {
-                    throw new IllegalArgumentException("Unterminated JSON array");
-                }
-                char next = s.charAt(pos);
-                if (next == ',') {
+                if (!eof() && s.charAt(pos) == ']') {
                     pos++;
-                } else if (next == ']') {
-                    pos++;
-                    return new Arr(items);
-                } else {
-                    throw new IllegalArgumentException("Expected ',' or ']' at index " + pos);
+                    return Arr.EMPTY;
                 }
+                while (true) {
+                    items.add(parseValue());
+                    skipWs();
+                    if (eof()) {
+                        throw new IllegalArgumentException("Unterminated JSON array");
+                    }
+                    var next = s.charAt(pos);
+                    if (next == ',') {
+                        pos++;
+                    } else if (next == ']') {
+                        pos++;
+                        return new Arr(items);
+                    } else {
+                        throw new IllegalArgumentException("Expected ',' or ']' at index " + pos);
+                    }
+                }
+            } finally {
+                depth--;
             }
         }
 
@@ -427,7 +436,11 @@ public final class Json {
                     if (pos + 4 > len) {
                         throw new IllegalArgumentException("Incomplete unicode escape");
                     }
-                    sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                    try {
+                        sb.append((char) HexFormat.fromHexDigits(s, pos, pos + 4));
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("Invalid unicode escape at index " + pos, e);
+                    }
                     pos += 4;
                 }
                 default -> throw new IllegalArgumentException("Invalid JSON escape '\\" + esc + "'");
@@ -435,26 +448,26 @@ public final class Json {
         }
 
         private Num parseNumber() {
-            int start = pos;
+            var start = pos;
             if (s.charAt(pos) == '-') {
                 pos++;
             }
-            if (eof() || !Character.isDigit(s.charAt(pos))) {
+            if (eof() || !isAsciiDigit(s.charAt(pos))) {
                 throw new IllegalArgumentException("Invalid JSON number at index " + start);
             }
             if (s.charAt(pos) == '0') {
                 pos++;
             } else {
-                while (!eof() && Character.isDigit(s.charAt(pos))) {
+                while (!eof() && isAsciiDigit(s.charAt(pos))) {
                     pos++;
                 }
             }
             if (!eof() && s.charAt(pos) == '.') {
                 pos++;
-                if (eof() || !Character.isDigit(s.charAt(pos))) {
+                if (eof() || !isAsciiDigit(s.charAt(pos))) {
                     throw new IllegalArgumentException("Invalid JSON fractional number at index " + start);
                 }
-                while (!eof() && Character.isDigit(s.charAt(pos))) {
+                while (!eof() && isAsciiDigit(s.charAt(pos))) {
                     pos++;
                 }
             }
@@ -463,10 +476,10 @@ public final class Json {
                 if (!eof() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) {
                     pos++;
                 }
-                if (eof() || !Character.isDigit(s.charAt(pos))) {
+                if (eof() || !isAsciiDigit(s.charAt(pos))) {
                     throw new IllegalArgumentException("Invalid JSON exponent at index " + start);
                 }
-                while (!eof() && Character.isDigit(s.charAt(pos))) {
+                while (!eof() && isAsciiDigit(s.charAt(pos))) {
                     pos++;
                 }
             }

@@ -4,10 +4,8 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
@@ -35,11 +33,10 @@ public final class ExceptionCauseErasureRule {
             "java.lang.ClassNotFoundException"
     );
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("exception-cause-erasure");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var eligible = new ArrayList<CatchFact>();
 
-        for (UnitFacts u : program.facts.units()) {
+        for (var u : program.facts.units()) {
             if (u.isTest()) {
                 continue;
             }
@@ -56,16 +53,15 @@ public final class ExceptionCauseErasureRule {
         eligible.sort(Comparator.comparing(CatchFact::erasedThrowPos).thenComparing(CatchFact::pos));
 
         var findings = new ArrayList<Finding.Item>(eligible.size());
-        var occurrences = new HashMap<String, Integer>();
+        var occurrences = new OccurrenceCounter();
         for (var c : eligible) {
             var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
-            var caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
+            var caughtLabel = c.caughtLabel();
 
             if (c.reWrapsUnchecked()) {
-                var baseKey = owner + "#rewrap";
                 findings.add(new Finding.Item(
                         rule,
-                        baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
+                        occurrences.nextKey(owner + "#rewrap"),
                         "catch block needlessly wraps unchecked `" + caughtLabel + "` in `RuntimeException`",
                         c.erasedThrowPos(),
                         List.of("`" + caughtLabel + "` is already unchecked; wrapping it in `new RuntimeException(" + c.varName() + ")` adds noise with no context"),
@@ -75,10 +71,9 @@ public final class ExceptionCauseErasureRule {
                 ));
             } else {
                 var thrown = c.erasedThrownType() != null ? c.erasedThrownType() : "";
-                var baseKey = owner + "#erased:" + thrown;
                 findings.add(new Finding.Item(
                         rule,
-                        baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
+                        occurrences.nextKey(owner + "#erased:" + thrown),
                         "throwing `" + c.erasedThrownType() + "` without chaining caught `" + c.varName() + "` erases the stack trace",
                         c.erasedThrowPos(),
                         List.of(
@@ -97,7 +92,7 @@ public final class ExceptionCauseErasureRule {
     }
 
     private static boolean isBroadOrInfraCatch(CatchFact c) {
-        if (c.varName().equals("ignored") || c.varName().equals("ignore") || c.varName().equals("_")) {
+        if (c.isIgnoredVarName()) {
             return false;
         }
         return c.caughtTypes().stream().anyMatch(

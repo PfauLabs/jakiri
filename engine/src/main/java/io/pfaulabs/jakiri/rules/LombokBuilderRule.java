@@ -16,8 +16,7 @@ import lombok.experimental.UtilityClass;
 public final class LombokBuilderRule {
     private static final Set<String> BUILDER_ANNOS = Set.of("Builder", "SuperBuilder");
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-builder");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {

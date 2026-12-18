@@ -5,7 +5,6 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
-import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,12 +18,11 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class UnwiredCodeRule {
 
-    public static List<Finding.Item> check(Program program) {
-        Rules.Rule rule = Rules.require("unwired-code");
-        List<Finding.Item> findings = new ArrayList<>();
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
+        var findings = new ArrayList<Finding.Item>();
 
         for (var entry : program.prodDecls) {
-            DeclFact d = entry.decl();
+            var d = entry.decl();
             if (program.isLive(d.key())) {
                 continue;
             }
@@ -39,20 +37,20 @@ public final class UnwiredCodeRule {
                 continue;
             }
             // Skip serialVersionUID fields on Serializable classes
-            if (d.kind() == DeclKind.FIELD && d.name().equals("serialVersionUID") && d.isStatic() && d.isFinal()) {
+            if (d.isSerialVersionUid()) {
                 continue;
             }
 
-            List<String> evidence = new ArrayList<>();
+            var evidence = new ArrayList<String>();
             evidence.add("no path from any entry point, test, framework root, or published API reaches `" + d.fqName() + "`");
-            List<RefFact> incoming = program.refsByTarget.getOrDefault(d.key(), List.of());
+            var incoming = program.refsByTarget.getOrDefault(d.key(), List.of());
             if (incoming.isEmpty()) {
                 evidence.add("0 references anywhere in the build");
             } else {
                 evidence.add("only referenced by other unreachable declarations (" + incoming.size() + " dead reference(s))");
             }
 
-            String kindLabel = d.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
+            var kindLabel = d.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
             findings.add(new Finding.Item(
                     rule,
                     d.key(),

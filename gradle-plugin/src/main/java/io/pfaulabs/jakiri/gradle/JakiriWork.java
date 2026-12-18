@@ -3,13 +3,12 @@ package io.pfaulabs.jakiri.gradle;
 import io.pfaulabs.jakiri.api.Engine;
 import io.pfaulabs.jakiri.api.Request;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.ObjectOutputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -40,14 +39,9 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
         var runtimeDir = new File(getParameters().getRuntimeDir().get());
         var engine = resolveEngine(runtimeDir);
         var outcome = engine.run(getParameters().getRequest().get());
-        var outFile = new File(getParameters().getOutcomeFile().get());
-        var parent = outFile.getParentFile();
-        if (parent != null) {
-            parent.mkdirs();
-        }
-        try (var oos = new ObjectOutputStream(new FileOutputStream(outFile))) {
-            oos.writeObject(outcome);
-        } catch (Exception e) {
+        try {
+            RuntimeManifest.writeOutcome(Path.of(getParameters().getOutcomeFile().get()), outcome);
+        } catch (IOException e) {
             throw new IllegalStateException("failed writing jakiri worker outcome", e);
         }
     }
@@ -65,10 +59,13 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
             if (existing != null && existing.manifestStamp().equals(manifest)) {
                 return existing;
             }
+            // Load replacement BEFORE closing the previous classloader so a failed reload never
+            // leaves a closed classloader cached for subsequent builds.
+            var loaded = loadEngine(runtimeDir, manifest);
             if (existing != null) {
                 closeQuietly(existing.classLoader());
             }
-            return loadEngine(runtimeDir, manifest);
+            return loaded;
         });
         return cached.engine();
     }
@@ -77,13 +74,7 @@ public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
         var libDir = new File(runtimeDir, "lib");
         var urls = new ArrayList<URL>();
         try {
-            for (var raw : manifest.split("\n")) {
-                var line = raw.trim();
-                if (line.isEmpty()) {
-                    continue;
-                }
-                var eq = line.indexOf('=');
-                var jarName = eq > 0 ? line.substring(0, eq) : line;
+            for (var jarName : RuntimeManifest.parseJarNames(manifest)) {
                 var jarFile = new File(libDir, jarName);
                 if (!jarFile.isFile()) {
                     throw new IllegalStateException("missing bundled engine jar: " + jarFile);

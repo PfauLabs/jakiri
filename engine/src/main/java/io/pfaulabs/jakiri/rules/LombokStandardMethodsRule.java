@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Rules;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,14 +18,13 @@ public final class LombokStandardMethodsRule {
     private static final Set<String> EQ_HASH_ANNOS = Set.of("EqualsAndHashCode", "Data", "Value");
     private static final Set<String> TO_STRING_ANNOS = Set.of("ToString", "Data", "Value");
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-standard-methods");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
             var d = entry.decl();
             if (BoilerplateRulesSupport.isJpaEntity(program, d)
-                    || BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
+                    || BoilerplateRulesSupport.tier(program, entry, cs) != BoilerplateTier.NONE) {
                 return;
             }
             var needEqHash = cs.hasBoilerplateEquals() && cs.hasBoilerplateHashCode() && !cs.hasAnyLombok(EQ_HASH_ANNOS);

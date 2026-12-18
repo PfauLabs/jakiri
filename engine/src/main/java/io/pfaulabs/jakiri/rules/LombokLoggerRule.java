@@ -13,8 +13,7 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class LombokLoggerRule {
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-logger");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {

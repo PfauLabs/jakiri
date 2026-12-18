@@ -6,9 +6,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap; // determinism: lookup only
 import java.util.List;
-import java.util.Map;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -18,8 +16,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class SilentExceptionRule {
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("silent-exception");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var catches = new ArrayList<CatchFact>();
 
         for (var u : program.facts.units()) {
@@ -35,7 +32,7 @@ public final class SilentExceptionRule {
         catches.sort(Comparator.comparing(CatchFact::pos));
 
         var findings = new ArrayList<Finding.Item>();
-        var occurrences = new HashMap<String, Integer>();
+        var occurrences = new OccurrenceCounter();
         for (var c : catches) {
             var item = evaluateCatch(program, rule, c, occurrences);
             if (item != null) {
@@ -46,74 +43,35 @@ public final class SilentExceptionRule {
     }
 
     private static Finding.Item evaluateCatch(
-            Program program, Rules.Rule rule, CatchFact c, Map<String, Integer> occurrences
+            Program program, Rules.Rule rule, CatchFact c, OccurrenceCounter occurrences
     ) {
         if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
             return null;
         }
-        var caughtLabel = c.caughtTypes().isEmpty() ? "Exception" : String.join(" | ", c.caughtTypes());
+        var caughtLabel = c.caughtLabel();
         var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
         if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
-            var baseKey = owner + "#interrupted";
-            return new Finding.Item(
-                    rule,
-                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
-                    c.pos(),
-                    List.of("catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
-                    "call `Thread.currentThread().interrupt()` before returning, or rethrow the exception",
-                    "the thread is intentionally terminating immediately and nothing checks interruption — suppress with `"
-                            + rule.suppression() + "`",
-                    null
-            );
+            return interruptedFinding(rule, c, owner, caughtLabel, occurrences);
         }
-        if (c.restoresInterrupt()) {
-            return null;
-        }
-        if (isExplicitlyIgnored(c)) {
+        if (c.restoresInterrupt() || (!c.isInterruptedException() && c.isIgnoredVarName())) {
             return null;
         }
         if (c.isEmpty()) {
-            if (c.emptyHasIntentComment()) {
-                return null;
-            }
-            var baseKey = owner + "#empty-catch:" + caughtLabel;
-            return new Finding.Item(
-                    rule,
-                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure",
-                    c.pos(),
-                    List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"),
-                    "propagate the exception, wrap it in a domain error, or handle the failure explicitly",
-                    "failure is genuinely benign (e.g. best-effort cleanup) — rename the variable to `ignored` or suppress with `"
-                            + rule.suppression() + "`",
-                    null
-            );
+            return c.emptyHasIntentComment() ? null : emptyCatchFinding(rule, c, owner, caughtLabel, occurrences);
         }
         if (c.onlyLogs() && !c.inCleanupOrBoundary() && (c.printsToConsole() || !c.logsExceptionObject())) {
             return logSwallowFinding(rule, c, owner, caughtLabel, occurrences);
         }
         if (c.returnsFallback() && !c.hasErrorHandlerCall() && !c.hasLoggingCall()) {
-            var baseKey = owner + "#fallback-swallow:" + caughtLabel;
-            return new Finding.Item(
-                    rule,
-                    baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
-                    "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
-                    c.pos(),
-                    List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText() + "` without propagating or logging"),
-                    "let the exception propagate, return an explicit error result, or log the failure before falling back",
-                    "returning `" + c.fallbackText() + "` silently is the documented contract for this error — suppress with `"
-                            + rule.suppression() + "`",
-                    null
-            );
+            return fallbackSwallowFinding(rule, c, owner, caughtLabel, occurrences);
         }
         return null;
     }
 
     private static boolean isCloneMethodCatch(Program program, CatchFact c) {
         if (c.caughtTypes().size() != 1
-                || !c.caughtTypes().get(0).equals("java.lang.CloneNotSupportedException")
+                || !c.caughtTypes().getFirst().equals("java.lang.CloneNotSupportedException")
                 || c.fromDeclKey() == null) {
             return false;
         }
@@ -121,15 +79,40 @@ public final class SilentExceptionRule {
         return ownerDecl != null && "clone".equals(ownerDecl.decl().name());
     }
 
-    private static boolean isExplicitlyIgnored(CatchFact c) {
-        // Respect explicit `ignored` / `ignore` / `_` (and Java 22+ unnamed catch variable) ONLY when not InterruptedException
-        var name = c.varName();
-        return !c.isInterruptedException()
-                && (name.equals("ignored") || name.equals("ignore") || name.equals("_"));
+    private static Finding.Item interruptedFinding(
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
+    ) {
+        return new Finding.Item(
+                rule,
+                occurrences.nextKey(owner + "#interrupted"),
+                "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
+                c.pos(),
+                List.of("catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
+                "call `Thread.currentThread().interrupt()` before returning, or rethrow the exception",
+                "the thread is intentionally terminating immediately and nothing checks interruption — suppress with `"
+                        + rule.suppression() + "`",
+                null
+        );
+    }
+
+    private static Finding.Item emptyCatchFinding(
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
+    ) {
+        return new Finding.Item(
+                rule,
+                occurrences.nextKey(owner + "#empty-catch:" + caughtLabel),
+                "empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure",
+                c.pos(),
+                List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"),
+                "propagate the exception, wrap it in a domain error, or handle the failure explicitly",
+                "failure is genuinely benign (e.g. best-effort cleanup) — rename the variable to `ignored` or suppress with `"
+                        + rule.suppression() + "`",
+                null
+        );
     }
 
     private static Finding.Item logSwallowFinding(
-            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, Map<String, Integer> occurrences
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
     ) {
         var msg = c.printsToConsole()
                 ? "`catch (" + caughtLabel + " " + c.varName() + ")` only prints to stdout/stderr and swallows the exception"
@@ -140,15 +123,30 @@ public final class SilentExceptionRule {
         var fix = c.printsToConsole()
                 ? "rethrow or handle the failure with a structured logger instead of printing to stderr/stdout"
                 : "rethrow the failure, or pass `" + c.varName() + "` to the logger so the stack trace is preserved";
-        var baseKey = owner + "#log-swallow:" + caughtLabel;
         return new Finding.Item(
                 rule,
-                baseKey + "#" + occurrences.merge(baseKey, 1, Integer::sum),
+                occurrences.nextKey(owner + "#log-swallow:" + caughtLabel),
                 msg,
                 c.pos(),
                 List.of(evidence),
                 fix,
                 "this is a top-level boundary where a message-only log is intentional — suppress with `"
+                        + rule.suppression() + "`",
+                null
+        );
+    }
+
+    private static Finding.Item fallbackSwallowFinding(
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences
+    ) {
+        return new Finding.Item(
+                rule,
+                occurrences.nextKey(owner + "#fallback-swallow:" + caughtLabel),
+                "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `" + c.fallbackText() + "`",
+                c.pos(),
+                List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText() + "` without propagating or logging"),
+                "let the exception propagate, return an explicit error result, or log the failure before falling back",
+                "returning `" + c.fallbackText() + "` silently is the documented contract for this error — suppress with `"
                         + rule.suppression() + "`",
                 null
         );

@@ -86,10 +86,9 @@ final class TomlParser {
                     inlineFlags.put(section + "." + key, TomlReader.parseBool(val, source, line));
                 } else if (LibraryModels.isKnownListKey(section, key)) {
                     var parsed = TomlReader.parseStringList(val, source, line);
-                    var secMap = inlineModels.computeIfAbsent(section, k -> new TreeMap<>());
-                    var combined = new ArrayList<>(secMap.getOrDefault(key, List.of()));
-                    combined.addAll(parsed);
-                    secMap.put(key, combined);
+                    inlineModels.computeIfAbsent(section, k -> new TreeMap<>())
+                            .computeIfAbsent(key, k -> new ArrayList<>())
+                            .addAll(parsed);
                 } else {
                     throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in `[" + table + "]`");
                 }

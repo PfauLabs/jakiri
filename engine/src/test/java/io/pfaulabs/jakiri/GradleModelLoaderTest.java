@@ -70,7 +70,8 @@ final class GradleModelLoaderTest {
         TestModels.writeModelJson(producedDir, "root.json", ":", projDir, projDir.resolve("src/main/java"),
                 "[]", false, cpJson, "[]");
 
-        var fp1 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+        var initHash = GradleModelLoader.initScriptShortHash();
+        var fp1 = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash);
         assertThat(fp1).isNotNull();
 
         // End-to-end loadFromGradle serves from external cache without spawning Gradle
@@ -79,8 +80,8 @@ final class GradleModelLoaderTest {
         System.setProperty("jakiri.cacheDir", sysCacheRoot.toString());
         Path cacheDir;
         try {
-            cacheDir = GradleModelLoader.resolveCacheDir(projDir);
-            GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp1);
+            cacheDir = GradleModelCache.resolveCacheDir(projDir);
+            GradleModelCache.saveCachedModel(producedDir, cacheDir, fp1);
             var loaded = GradleModelLoader.loadFromGradle(projDir, Set.of());
             assertThat(loaded.units()).extracting(u -> u.unitId()).containsExactly(":/main");
         } finally {
@@ -93,20 +94,20 @@ final class GradleModelLoaderTest {
 
         // Editing a regular Java source file does not invalidate the build fingerprint
         Files.writeString(javaFile, "package demo; public class App { void ok() {} }\n");
-        assertThat(GradleModelLoader.computeBuildFingerprint(projDir, Set.of())).isEqualTo(fp1);
+        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash)).isEqualTo(fp1);
 
         // Bumping build.gradle.kts mtime invalidates fingerprint and misses cache
         var origMtime = Files.getLastModifiedTime(buildFile).toMillis();
         Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime + 5_000L));
-        var fp2 = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+        var fp2 = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash);
         assertThat(fp2).isNotEqualTo(fp1);
-        assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp2)).isNull();
 
         // Restoring mtime but deleting a referenced classpath JAR misses cache
         Files.setLastModifiedTime(buildFile, FileTime.fromMillis(origMtime));
-        assertThat(GradleModelLoader.computeBuildFingerprint(projDir, Set.of())).isEqualTo(fp1);
+        assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash)).isEqualTo(fp1);
         Files.delete(extJar);
-        assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp1)).isNull();
     }
 
     @Test
@@ -121,13 +122,13 @@ final class GradleModelLoaderTest {
         TestModels.writeModelJson(producedDir, "codegen.json", ":codegen", projDir.resolve("codegen"),
                 projDir.resolve("codegen/src/main/java"), "[]", true, "[]", "[]");
 
-        var fp = GradleModelLoader.computeBuildFingerprint(projDir, Set.of());
+        var fp = GradleModelCache.computeBuildFingerprint(projDir, Set.of(), GradleModelLoader.initScriptShortHash());
         assertThat(fp).isNotNull();
 
         var cacheDir = dir.resolve("cache");
-        GradleModelLoader.saveCachedModel(producedDir, cacheDir, fp);
+        GradleModelCache.saveCachedModel(producedDir, cacheDir, fp);
 
-        assertThat(GradleModelLoader.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
+        assertThat(GradleModelCache.tryLoadCachedModel(projDir, Set.of(), cacheDir, fp)).isNull();
     }
 
     @Test

@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.core.TypeNames;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -20,15 +21,13 @@ import lombok.experimental.UtilityClass;
 public final class WriteOnlyStateRule {
     private record WriteSummary(int writes, boolean allWritesPure, List<Pos> writeStmts) {}
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("write-only-state");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
-        var ownersWithNativeMethods = collectNativeMethodOwners(program);
         var reflectivePayloadTypes = collectReflectivePayloadTypes(program);
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
-            if (isExemptField(program, entry, ownersWithNativeMethods, reflectivePayloadTypes)) {
+            if (isExemptField(program, entry, reflectivePayloadTypes)) {
                 continue;
             }
             var summary = analyzeFieldWrites(program, d, program.refsByTarget.getOrDefault(d.key(), List.of()));
@@ -52,18 +51,6 @@ public final class WriteOnlyStateRule {
         return findings;
     }
 
-    private static Set<String> collectNativeMethodOwners(Program program) {
-        var owners = new HashSet<String>();
-        for (var u : program.facts.units()) {
-            for (var d : u.declarations()) {
-                if (d.isNative() && d.ownerKey() != null) {
-                    owners.add(d.ownerKey());
-                }
-            }
-        }
-        return owners;
-    }
-
     private static Set<String> collectReflectivePayloadTypes(Program program) {
         var payloadAnnos = program.models.reflection().payloadParamAnnotations();
         if (payloadAnnos.isEmpty()) {
@@ -74,7 +61,7 @@ public final class WriteOnlyStateRule {
         for (var entry : program.declsByKey.values()) {
             for (var param : entry.decl().params()) {
                 if (param.type() != null && program.hasMatchingParamAnnotation(param, payloadAnnos)) {
-                    OverwideVisibilityRule.collectTypeNames(param.type(), fq -> {
+                    TypeNames.collectTypeNames(param.type(), fq -> {
                         if (!fq.isEmpty() && payloadTypes.add(fq)) {
                             queue.add(fq);
                         }
@@ -99,7 +86,7 @@ public final class WriteOnlyStateRule {
                 var md = member.decl();
                 if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
                         && !md.isStatic() && md.fieldType() != null) {
-                    OverwideVisibilityRule.collectTypeNames(md.fieldType(), ft -> {
+                    TypeNames.collectTypeNames(md.fieldType(), ft -> {
                         if ((program.declsByKey.containsKey(ft) || program.implementorsBySuperFq.containsKey(ft))
                                 && payloadTypes.add(ft)) {
                             queue.add(ft);
@@ -114,20 +101,19 @@ public final class WriteOnlyStateRule {
     private static boolean isExemptField(
             Program program,
             DeclEntry entry,
-            Set<String> ownersWithNativeMethods,
             Set<String> reflectivePayloadTypes
     ) {
         var d = entry.decl();
         return d.kind() != DeclKind.FIELD
-                || (d.ownerKey() != null && !program.isLive(d.ownerKey()))
+                || (d.ownerKey() != null && program.declsByKey.containsKey(d.ownerKey()) && !program.isLive(d.ownerKey()))
                 || program.isExternalApi(entry)
-                || (d.name().equals("serialVersionUID") && d.isStatic() && d.isFinal())
+                || d.isSerialVersionUid()
                 || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
                 || program.hasConfigFieldAnnotation(d)
                 || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
                 || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
                 || program.hasFrameworkBindingAnnotation(d)
-                || (d.ownerKey() != null && ownersWithNativeMethods.contains(d.ownerKey()))
+                || (d.ownerKey() != null && program.hasNativeMethod(d.ownerKey()))
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
     }
 

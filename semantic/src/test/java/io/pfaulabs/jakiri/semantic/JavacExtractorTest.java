@@ -39,7 +39,7 @@ final class JavacExtractorTest {
         return new UnitModel(
                 projectPath + "/main", projectPath, "main",
                 false, false, List.of(javaDir), List.of(), otherSourceDirs, List.of(), resourceDirs,
-                List.of(), List.of(), deps, 21, "21", "21", "UTF-8", List.of()
+                List.of(), List.of(), deps, List.of(), 21, "21", "21", "UTF-8", List.of()
         );
     }
 
@@ -572,7 +572,7 @@ final class JavacExtractorTest {
             var u0 = new UnitModel(
                     ":u0/main", ":u0", "main", false, false,
                     List.of(baseSrc), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(emptyApJar), List.of(),
+                    List.of(), List.of(emptyApJar), List.of(), List.of(),
                     21, "21", "21", "UTF-8", List.of()
             );
             var runCaches = new JavacOptions.RunCaches();
@@ -594,7 +594,7 @@ final class JavacExtractorTest {
                 units.add(new UnitModel(
                         ":u" + i + "/main", ":u" + i, "main", false, false,
                         List.of(src), List.of(), List.of(), List.of(), List.of(),
-                        List.of(), List.of(metadataApJar), List.of(":u0/main"),
+                        List.of(), List.of(metadataApJar), List.of(":u0/main"), List.of(),
                         21, "21", "21", "UTF-8", List.of()
                 ));
             }
@@ -676,7 +676,7 @@ final class JavacExtractorTest {
             var unit = new UnitModel(
                     ":/main", ":", "main", false, false,
                     List.of(src), List.of(), List.of(), List.of(), List.of(),
-                    List.of(), List.of(apJar), List.of(),
+                    List.of(), List.of(apJar), List.of(), List.of(),
                     21, "21", "21", "UTF-8", List.of()
             );
             var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());

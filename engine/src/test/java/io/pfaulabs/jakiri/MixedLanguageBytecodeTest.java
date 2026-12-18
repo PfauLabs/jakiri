@@ -260,13 +260,13 @@ final class MixedLanguageBytecodeTest {
         var bridgeUnit = new BuildModel.UnitModel(
                 ":bridge/main", ":bridge", "main",
                 false, false, List.of(bridgeSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
+                List.of(), List.of(), List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var appUnit = new BuildModel.UnitModel(
                 ":app/main", ":app", "main",
                 false, false, List.of(), List.of(),
                 appOtherSrc.isEmpty() ? List.of() : List.of(appOtherSrcDir),
-                otherClassesDirs, List.of(), List.of(), List.of(), List.of(":bridge/main"),
+                otherClassesDirs, List.of(), List.of(), List.of(), List.of(":bridge/main"), List.of(),
                 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(root, List.of(bridgeUnit, appUnit), Set.of(), List.of(), List.of());

@@ -82,14 +82,18 @@ final class SymbolKeys {
         return computed;
     }
 
+    static String enclosingTypeFq(Element el) {
+        return el != null && el.getEnclosingElement() instanceof TypeElement te
+                ? te.getQualifiedName().toString()
+                : "";
+    }
+
     private String computeSymbolKey(Element el) {
         return switch (el.getKind()) {
             case CLASS, INTERFACE, ENUM, RECORD, ANNOTATION_TYPE -> ((TypeElement) el).getQualifiedName().toString();
             case METHOD, CONSTRUCTOR -> {
                 var ee = (ExecutableElement) el;
-                var owner = ee.getEnclosingElement() instanceof TypeElement te
-                        ? te.getQualifiedName().toString() : "";
-                var sb = new StringBuilder(owner).append('#').append(ee.getSimpleName()).append('(');
+                var sb = new StringBuilder(enclosingTypeFq(ee)).append('#').append(ee.getSimpleName()).append('(');
                 var params = ee.getParameters();
                 for (var i = 0; i < params.size(); i++) {
                     if (i > 0) sb.append(',');
@@ -97,11 +101,7 @@ final class SymbolKeys {
                 }
                 yield sb.append(')').toString();
             }
-            case FIELD, ENUM_CONSTANT, RECORD_COMPONENT -> {
-                var owner = el.getEnclosingElement() instanceof TypeElement te
-                        ? te.getQualifiedName().toString() : "";
-                yield owner + "#" + el.getSimpleName();
-            }
+            case FIELD, ENUM_CONSTANT, RECORD_COMPONENT -> enclosingTypeFq(el) + "#" + el.getSimpleName();
             default -> null;
         };
     }
@@ -208,15 +208,14 @@ final class SymbolKeys {
             return cached;
         }
         Map<Name, List<ExecutableElement>> byName = new HashMap<>();
-        var visited = new HashSet<String>();
+        var visited = new HashSet<TypeElement>();
         var queue = new ArrayDeque<TypeMirror>(types.directSupertypes(owner.asType()));
         while (!queue.isEmpty()) {
             var superType = queue.poll();
             if (!(superType instanceof DeclaredType dt) || !(dt.asElement() instanceof TypeElement ste)) {
                 continue;
             }
-            var superName = ste.getQualifiedName().toString();
-            if (!visited.add(superName)) {
+            if (!visited.add(ste)) {
                 continue;
             }
             for (var member : ste.getEnclosedElements()) {
@@ -305,11 +304,6 @@ final class SymbolKeys {
             cur = nested.getComponentType();
         }
         return hasNullableTypeAnnotation(cur);
-    }
-
-    List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el) {
-        var declPath = (trees != null && el != null) ? trees.getPath(el) : null;
-        return extractAnnotations(mods, el, declPath);
     }
 
     List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el, TreePath declPath) {
@@ -489,13 +483,18 @@ final class SymbolKeys {
         return idx >= 0 ? fq.substring(idx + 1) : fq;
     }
 
+    /**
+     * Heuristic package extraction from a dot-separated qualified type name without symbol lookup:
+     * treats leading lowercase-initial segments as the package and stops at the first uppercase-initial
+     * type name (so nested types like {@code com.acme.Outer.Inner} yield {@code com.acme}).
+     */
     static String packageFromFqName(String fq) {
-        int len = fq.length();
-        int start = 0;
-        int pkgEnd = 0;
+        var len = fq.length();
+        var start = 0;
+        var pkgEnd = 0;
         while (start < len) {
-            int dot = fq.indexOf('.', start);
-            int end = dot >= 0 ? dot : len;
+            var dot = fq.indexOf('.', start);
+            var end = dot >= 0 ? dot : len;
             if (end == start || Character.isUpperCase(fq.charAt(start))) {
                 break;
             }

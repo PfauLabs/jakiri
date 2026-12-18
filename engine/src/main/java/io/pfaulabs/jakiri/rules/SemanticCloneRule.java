@@ -26,19 +26,15 @@ import lombok.experimental.UtilityClass;
 public final class SemanticCloneRule {
     private static final int MIN_AST_NODES = 20;
     private static final int MIN_STATEMENTS = 3;
-    private static final Set<String> BOILERPLATE_METHODS = Set.of(
-            "equals", "hashCode", "toString", "compareTo"
-    );
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("semantic-clone");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var byHash = new TreeMap<String, List<DeclEntry>>();
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
             if (d.kind() != DeclKind.METHOD || d.body() == null || d.body().cloneFact() == null) continue;
             if (!program.isLive(d.key())) continue;
-            if (BOILERPLATE_METHODS.contains(d.name())) continue;
+            if (Program.isStandardObjectMethod(d)) continue;
 
             var cf = d.body().cloneFact();
             if (cf.nodeCount() < MIN_AST_NODES || cf.statementCount() < MIN_STATEMENTS) continue;
@@ -80,7 +76,7 @@ public final class SemanticCloneRule {
                 var sameFile = canonical.pos().file().equals(dup.pos().file());
                 var where = sameFile
                         ? "line " + canonical.pos().line()
-                        : canonical.pos().file() + ":" + canonical.pos().line() + ":" + canonical.pos().column();
+                        : canonical.pos().location();
                 var fix = buildFixMessage(program, dupEntry, canonEntry, transDeps);
                 findings.add(new Finding.Item(
                         rule,

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Harden determinism and correctness across analysis and autofix: order-independent evidence/key selection in `package-cycle`, `overwide-visibility`, and `stringly-matched-exception`; exact property-key matching in `inert-config-field`; element-based catch-variable tracking and union-type `TreePath` resolution in `silent-exception`/`exception-cause-erasure`; thread-safe `CloneFingerprinter` hashing; preserved file charsets during `jakiri fix`; drained `git check-ignore` output in worktree checks; unit dependency hashing and bounded stream reads in `UnitCache`/`UnitFactsCodec`; and replaced `ObjectInputStream` worker IPC in `:jakiri-gradle-plugin` with length-prefixed UTF-8 framing while fixing `URLClassLoader` eviction on runtime reload.
+- Eliminate the split `io.pfaulabs.jakiri` package between `:cli` and `:engine`, validate `--format` on `jakiri fix`, and reject overly nested JSON inputs (`MAX_DEPTH = 256`) and non-ASCII JSON digits.
+
+### Changed
+
+- Refactor `:semantic`, `:engine`, `:engine-api`, `:cli`, and `:jakiri-gradle-plugin` into smaller cohesive units with Java 21 sealed types, records, pattern-matching `switch`, single-source-of-truth rule dispatch in `Analyzer`, and zero self-dogfooding findings.
+
 ## [0.5.2] - 2026-12-17
 
 ### Changed

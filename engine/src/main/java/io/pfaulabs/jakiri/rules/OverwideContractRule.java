@@ -6,6 +6,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -15,8 +16,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class OverwideContractRule {
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("overwide-contract");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         for (var entry : program.prodDecls) {
@@ -34,7 +34,7 @@ public final class OverwideContractRule {
                     || program.hasFrameworkBindingAnnotation(d)
                     || program.facts.externalRefs().bytecodeMethods().contains(d.key())
                     || d.isOverride()
-                    || !program.overridesBySuperKey.getOrDefault(d.key(), java.util.Set.of()).isEmpty()) {
+                    || !program.overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()) {
                 continue;
             }
             if (checkParams) {
@@ -71,10 +71,8 @@ public final class OverwideContractRule {
             List<Finding.Item> findings
     ) {
         // Skip methods used via method reference (call arguments not directly visible)
-        for (var r : program.refsByTarget.getOrDefault(d.key(), List.of())) {
-            if (r.kind() == RefKind.METHOD_REF) {
-                return;
-            }
+        if (program.hasMethodRef(d.key())) {
+            return;
         }
         var calls = program.callsByTarget.getOrDefault(d.key(), List.of());
         if (calls.isEmpty()) {

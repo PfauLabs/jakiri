@@ -4,7 +4,6 @@ import com.sun.source.tree.*;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.ElementKind;
@@ -15,12 +14,11 @@ import javax.lang.model.type.TypeMirror;
 import lombok.experimental.UtilityClass;
 
 /**
- * Pure AST helpers extracted from {@link AstExtractor} for field write classification,
- * mutable-container detection, reflective class/mock discovery, and {@code CompletableFuture.allOf}
- * join detection.
+ * Pure AST helpers for field write classification, mutable-container mutation detection,
+ * and reflective class/mock/annotation discovery in {@link AstExtractor}.
  */
 @UtilityClass
-final class AstWriteAndMockHelper {
+final class CallAndWriteClassifier {
     private static final Set<String> COLLECTION_MUTATORS = Set.of(
             "put", "putAll", "putIfAbsent", "add", "addAll", "set", "offer", "push",
             "clear", "remove", "removeAll", "retainAll", "replace",
@@ -31,11 +29,27 @@ final class AstWriteAndMockHelper {
             "put", "putAll", "invalidate", "invalidateAll", "cleanUp"
     );
 
-    static boolean isContainerMutatorName(String methodName) {
+    static VariableElement resolveUnusedContainerMutationField(
+            TreePath callPath,
+            TreePath recvPath,
+            String methodName,
+            Trees trees,
+            SymbolKeys symbols
+    ) {
+        if (!isContainerMutatorName(methodName) || !isStatementResultUnused(callPath)) {
+            return null;
+        }
+        return trees.getElement(recvPath) instanceof VariableElement ve
+                && ve.getKind() == ElementKind.FIELD
+                && isContainerMutation(ve.asType(), methodName, symbols)
+                ? ve : null;
+    }
+
+    private static boolean isContainerMutatorName(String methodName) {
         return COLLECTION_MUTATORS.contains(methodName) || CACHE_MUTATORS.contains(methodName);
     }
 
-    static boolean isContainerMutation(TypeMirror tm, String methodName, SymbolKeys symbols) {
+    private static boolean isContainerMutation(TypeMirror tm, String methodName, SymbolKeys symbols) {
         if (tm == null) {
             return false;
         }
@@ -72,31 +86,28 @@ final class AstWriteAndMockHelper {
     ) {
         if ((ownerFq.equals("org.mockito.Mockito") || ownerFq.equals("org.easymock.EasyMock"))
                 && (methodName.equals("mock") || methodName.equals("spy") || methodName.equals("createMock"))
-                && !args.isEmpty() && args.get(0) instanceof MemberSelectTree ms
-                && ms.getIdentifier().contentEquals("class")) {
-            var argPath = new TreePath(new TreePath(callPath, ms), ms.getExpression());
-            return symbols.erasedTypeName(trees.getTypeMirror(argPath));
+                && !args.isEmpty() && args.get(0) instanceof MemberSelectTree ms) {
+            return AstTrees.classLiteralType(ms, new TreePath(callPath, ms), trees, symbols);
         }
         if (ownerFq.equals("java.lang.reflect.Proxy") && methodName.equals("newProxyInstance") && args.size() >= 2) {
-            var found = new ArrayList<String>();
+            var found = new String[1];
             new TreePathScanner<Void, Void>() {
                 @Override
                 public Void scan(Tree tree, Void p) {
-                    if (!found.isEmpty()) return null;
-                    return super.scan(tree, p);
+                    return found[0] != null ? null : super.scan(tree, p);
                 }
 
                 @Override
                 public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                    if (node.getIdentifier().contentEquals("class")) {
-                        var n = symbols.erasedTypeName(
-                                trees.getTypeMirror(new TreePath(getCurrentPath(), node.getExpression())));
-                        if (!n.isEmpty()) found.add(n);
+                    var fq = AstTrees.classLiteralType(node, getCurrentPath(), trees, symbols);
+                    if (fq != null) {
+                        found[0] = fq;
+                        return null;
                     }
                     return super.visitMemberSelect(node, p);
                 }
             }.scan(new TreePath(callPath, args.get(1)), null);
-            return found.isEmpty() ? null : found.get(0);
+            return found[0];
         }
         return null;
     }
@@ -134,34 +145,18 @@ final class AstWriteAndMockHelper {
         return null;
     }
 
-    static boolean containsCompletableFutureAllOf(BlockTree body) {
-        return new TreePredicateScanner() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                if (node.getMethodSelect() instanceof MemberSelectTree ms
-                        && ms.getIdentifier().contentEquals("allOf")) {
-                    var expr = ms.getExpression();
-                    if ((expr instanceof IdentifierTree id && id.getName().contentEquals("CompletableFuture"))
-                            || (expr instanceof MemberSelectTree ownerMs
-                            && ownerMs.getIdentifier().contentEquals("CompletableFuture"))) {
-                        return markFound();
-                    }
-                }
-                return super.visitMethodInvocation(node, p);
-            }
-        }.matches(body);
-    }
-
     static boolean isAliasParameterAssign(TreePath lhsPath, Trees trees, SymbolKeys symbols) {
         var parent = lhsPath.getParentPath();
         if (parent == null || !(parent.getLeaf() instanceof AssignmentTree at)) return false;
-        var rhsEl = trees.getElement(new TreePath(parent, at.getExpression()));
-        if (!(rhsEl instanceof VariableElement ve) || ve.getKind() != ElementKind.PARAMETER) return false;
+        var rhsPath = AstTrees.unwrapParensPath(new TreePath(parent, at.getExpression()));
+        if (!(trees.getElement(rhsPath) instanceof VariableElement ve) || ve.getKind() != ElementKind.PARAMETER) {
+            return false;
+        }
         var tm = ve.asType();
         return !tm.getKind().isPrimitive() && !symbols.erasedTypeName(tm).equals("java.lang.String");
     }
 
-    static boolean isStatementResultUnused(TreePath path) {
+    private static boolean isStatementResultUnused(TreePath path) {
         return path != null && path.getParentPath() != null
                 && path.getParentPath().getLeaf() instanceof ExpressionStatementTree;
     }
@@ -190,6 +185,6 @@ final class AstWriteAndMockHelper {
         if (parent == null || !(parent.getLeaf() instanceof AssignmentTree at)) return false;
         return parent.getParentPath() != null
                 && parent.getParentPath().getLeaf() instanceof ExpressionStatementTree
-                && SourceLocator.isPureExpr(at.getExpression());
+                && AstTrees.isPureExpr(at.getExpression());
     }
 }

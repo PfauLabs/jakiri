@@ -2,17 +2,15 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
-import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallFact;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallKind;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -26,12 +24,22 @@ public final class TimeInTestRule {
     );
     private static final Set<String> TEST_SUFFIX_TOKENS = Set.of("test", "tests", "it", "suite");
     private static final Set<String> STANDALONE_FILE_MARKERS = Set.of("e2e", "benchmark");
+    private static final Set<String> COMPOUND_SLOW_TOKENS = buildCompoundSlowTokens();
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("time-in-test");
+    private static Set<String> buildCompoundSlowTokens() {
+        var tokens = new TreeSet<String>();
+        for (var marker : SLOW_SUITE_MARKERS) {
+            tokens.add(marker + "test");
+            tokens.add(marker + "tests");
+            tokens.add("test" + marker);
+        }
+        return Set.copyOf(tokens);
+    }
+
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var eligible = new ArrayList<TimeCallFact>();
 
-        for (UnitFacts u : program.facts.units()) {
+        for (var u : program.facts.units()) {
             if (isSlowSuiteName(u.sourceSet()) || isSlowSuiteName(u.projectPath())) {
                 continue;
             }
@@ -43,8 +51,8 @@ public final class TimeInTestRule {
                 if (isSlowSuitePath(tc.pos().file())) {
                     continue;
                 }
-                DeclEntry enclosing = tc.fromDeclKey() != null ? program.declsByKey.get(tc.fromDeclKey()) : null;
-                boolean inTest = u.isTest()
+                var enclosing = tc.fromDeclKey() != null ? program.declsByKey.get(tc.fromDeclKey()) : null;
+                var inTest = u.isTest()
                         || (fe != null && fe.file().isTestFile())
                         || (enclosing != null && enclosing.decl().body() != null && enclosing.decl().body().isTestMethod());
                 if (!inTest) {
@@ -62,18 +70,17 @@ public final class TimeInTestRule {
         eligible.sort(Comparator.comparing(TimeCallFact::pos).thenComparing(TimeCallFact::calleeFqName));
 
         var findings = new ArrayList<Finding.Item>(eligible.size());
-        var occurrences = new HashMap<String, Integer>();
+        var occurrences = new OccurrenceCounter();
         for (var tc : eligible) {
             var owner = tc.fromDeclKey() != null ? tc.fromDeclKey() : tc.pos().file();
             var baseKey = owner + "#" + tc.calleeFqName();
-            var occ = occurrences.merge(baseKey, 1, Integer::sum);
             var fixText = tc.kind() == TimeCallKind.SLEEP
                     ? "wait on a deterministic latch, `CompletableFuture`, or polling assertion instead of sleeping"
                     : "inject a fixed `java.time.Clock` (e.g. `Clock.fixed(...)`) instead of reading the system clock";
 
             findings.add(new Finding.Item(
                     rule,
-                    baseKey + "#" + occ,
+                    occurrences.nextKey(baseKey),
                     "test calls `" + tc.calleeFqName() + "`, tying test outcome to real wall-clock time",
                     tc.pos(),
                     List.of("direct call to `" + tc.calleeFqName() + "` inside test code"),
@@ -92,7 +99,7 @@ public final class TimeInTestRule {
         }
         var tokens = splitTokens(text);
         for (var token : tokens) {
-            if (SLOW_SUITE_MARKERS.contains(token) || isCompoundSlowToken(token)) {
+            if (SLOW_SUITE_MARKERS.contains(token) || COMPOUND_SLOW_TOKENS.contains(token)) {
                 return true;
             }
         }
@@ -129,30 +136,15 @@ public final class TimeInTestRule {
     private static boolean hasSlowSuiteTokenPair(List<String> tokens, boolean allowTrailingMarker) {
         for (var i = 0; i < tokens.size(); i++) {
             var tok = tokens.get(i);
-            if (isCompoundSlowToken(tok) || STANDALONE_FILE_MARKERS.contains(tok)) {
+            if (COMPOUND_SLOW_TOKENS.contains(tok) || STANDALONE_FILE_MARKERS.contains(tok)) {
                 return true;
             }
             if (SLOW_SUITE_MARKERS.contains(tok)) {
-                if (allowTrailingMarker && i == tokens.size() - 1) {
+                if ((allowTrailingMarker && i == tokens.size() - 1)
+                        || (i + 1 < tokens.size() && TEST_SUFFIX_TOKENS.contains(tokens.get(i + 1)))
+                        || (i > 0 && TEST_SUFFIX_TOKENS.contains(tokens.get(i - 1)))) {
                     return true;
                 }
-                if (i + 1 < tokens.size() && TEST_SUFFIX_TOKENS.contains(tokens.get(i + 1))) {
-                    return true;
-                }
-                if (i > 0 && ("test".equals(tokens.get(i - 1)) || "tests".equals(tokens.get(i - 1)))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private static boolean isCompoundSlowToken(String token) {
-        for (var marker : SLOW_SUITE_MARKERS) {
-            if (token.equals(marker + "test")
-                    || token.equals(marker + "tests")
-                    || token.equals("test" + marker)) {
-                return true;
             }
         }
         return false;
