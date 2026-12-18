@@ -467,7 +467,8 @@ final class GradleModelLoaderTest {
                 null,
                 null,
                 null,
-                new Fixing(false, false, false)
+                new Fixing(false, false, false),
+                false
         );
     }
 

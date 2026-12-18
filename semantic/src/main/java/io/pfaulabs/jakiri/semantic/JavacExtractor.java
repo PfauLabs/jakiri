@@ -104,10 +104,16 @@ public final class JavacExtractor {
         private final Map<Path, Set<String>> pathToUnitIds;
         private final Map<String, List<Path>> normalizedSourceDirs;
         private final Map<String, UnitIndex> checkpointIndices;
+        private final Map<String, UnitFacts> checkpointUnitFacts;
+        private final Map<String, Set<String>> checkpointLiterals;
+        private final Map<String, List<String>> checkpointNotes;
         private Overlay checkpointOverlay = Overlay.EMPTY;
         @Getter
         @Accessors(fluent = true)
         private int diagnoseCompileCount;
+        @Getter
+        @Accessors(fluent = true)
+        private int reextractCompileCount;
 
         private Session(
                 BuildModel model,
@@ -122,6 +128,9 @@ public final class JavacExtractor {
             this.graph = graph;
             this.baseline = baseline;
             this.checkpointIndices = new TreeMap<>(baseline.indices());
+            this.checkpointUnitFacts = new TreeMap<>(baseline.unitFacts());
+            this.checkpointLiterals = new TreeMap<>(baseline.stringLiterals());
+            this.checkpointNotes = new TreeMap<>(baseline.notes());
             this.pathToUnitIds = indexPathsToUnits(baseline.sources());
             this.normalizedSourceDirs = indexNormalizedSourceDirs(graph.ordered());
         }
@@ -170,8 +179,14 @@ public final class JavacExtractor {
                 if (commitOnSuccess) {
                     for (var id : affected) {
                         checkpointIndices.remove(id);
+                        checkpointUnitFacts.remove(id);
+                        checkpointLiterals.remove(id);
+                        checkpointNotes.remove(id);
                     }
                     checkpointIndices.putAll(batch.indices());
+                    checkpointUnitFacts.putAll(batch.unitFacts());
+                    checkpointLiterals.putAll(batch.stringLiterals());
+                    checkpointNotes.putAll(batch.notes());
                     checkpointOverlay = overlay;
                 }
                 return List.of();
@@ -190,22 +205,31 @@ public final class JavacExtractor {
             if (overlay.isEmpty()) {
                 return initialFacts;
             }
-            var affected = findAffectedUnits(overlay.allPaths());
-            if (affected.isEmpty()) {
-                return initialFacts;
+            var changedFromCheckpoint = overlay.diffPaths(checkpointOverlay);
+            if (changedFromCheckpoint.isEmpty()) {
+                return assembleProgramFacts(
+                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes
+                );
             }
+            var affected = findAffectedUnits(changedFromCheckpoint);
+            if (affected.isEmpty()) {
+                return assembleProgramFacts(
+                        model, graph.ordered(), checkpointUnitFacts, checkpointLiterals, checkpointNotes
+                );
+            }
+            reextractCompileCount++;
             var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
                     env,
                     graph,
                     graph.subgraph(affected),
-                    new Baseline(baseline.indices(), baseline.sources()),
+                    new Baseline(checkpointIndices, baseline.sources()),
                     overlay,
                     ExecutionMode.EXTRACT
             ));
 
-            var mergedFacts = new TreeMap<>(baseline.unitFacts());
-            var mergedLiterals = new TreeMap<>(baseline.stringLiterals());
-            var mergedNotes = new TreeMap<>(baseline.notes());
+            var mergedFacts = new TreeMap<>(checkpointUnitFacts);
+            var mergedLiterals = new TreeMap<>(checkpointLiterals);
+            var mergedNotes = new TreeMap<>(checkpointNotes);
             for (var id : affected) {
                 mergedFacts.remove(id);
                 mergedLiterals.remove(id);

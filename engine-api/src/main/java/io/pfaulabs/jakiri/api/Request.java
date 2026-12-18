@@ -15,7 +15,8 @@ public record Request(
         String baseline,
         String writeBaseline,
         Configuration dslConfig,
-        Fixing fixing
+        Fixing fixing,
+        boolean timings
 ) implements Serializable {
     public Request {
         modelDir = blankToNull(modelDir);

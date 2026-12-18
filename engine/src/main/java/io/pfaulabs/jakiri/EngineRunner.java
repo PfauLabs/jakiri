@@ -23,6 +23,7 @@ public final class EngineRunner {
 
     public static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
         try {
+            var totalStart = System.nanoTime();
             var fixing = request.fixing();
             validateRequest(request, fixing);
 
@@ -37,32 +38,47 @@ public final class EngineRunner {
                     ? Baseline.readFingerprints(resolvePath(request.baseline(), buildRoot, fromPlugin))
                     : null;
 
+            var modelStart = System.nanoTime();
             var model = request.modelDir() != null
                     ? GradleModelLoader.readModelDir(buildRoot, Path.of(request.modelDir()), excludedProjects)
                     : GradleModelLoader.loadFromGradle(buildRoot, excludedProjects);
+            var modelMs = elapsedMs(modelStart);
 
             if (fixing.enabled()) {
                 var summary = Fix.run(
                         buildRoot, model, config, selectedRules, baselineFps, fixing.dryRun(), fixing.allowDirty()
                 );
                 var code = summary.left().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
-                return new Outcome(code, Fix.render(summary), "");
+                var stderr = request.timings()
+                        ? formatFixTimings(modelMs, summary.timings(), elapsedMs(totalStart), model.units().size())
+                        : "";
+                return new Outcome(code, Fix.render(summary), stderr);
             }
 
-            var res = Analyzer.analyze(
-                    model, config, selectedRules, baselineFps, Map.of(), Set.of()
-            );
+            var res = Analyzer.analyze(model, config, selectedRules, baselineFps, Map.of(), Set.of());
 
             if (request.writeBaseline() != null) {
                 var outPath = resolvePath(request.writeBaseline(), buildRoot, fromPlugin);
                 var written = Baseline.write(outPath, res.report().findings());
-                return new Outcome(EXIT_CLEAN, "",
-                        "jakiri: recorded " + written + " finding(s) in " + outPath + "\n");
+                var stderr = "jakiri: recorded " + written + " finding(s) in " + outPath + "\n";
+                if (request.timings()) {
+                    stderr += formatCheckTimings(
+                            modelMs, res.extractMs(), res.analyzeMs(), 0, elapsedMs(totalStart), model.units().size()
+                    );
+                }
+                return new Outcome(EXIT_CLEAN, "", stderr);
             }
 
+            var renderStart = System.nanoTime();
             var rendered = renderReport(request.format(), res.report(), buildRoot, useColor, fromPlugin);
+            var renderMs = elapsedMs(renderStart);
+            var stderr = request.timings()
+                    ? formatCheckTimings(
+                            modelMs, res.extractMs(), res.analyzeMs(), renderMs, elapsedMs(totalStart), model.units().size()
+                    )
+                    : "";
             var exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
-            return new Outcome(exit, rendered, "");
+            return new Outcome(exit, rendered, stderr);
         } catch (CompilationException ce) {
             return new Outcome(EXIT_ERROR, "", formatCompilationError(ce));
         } catch (ToolError te) {
@@ -130,5 +146,28 @@ public final class EngineRunner {
             return buildRoot.resolve(p).toAbsolutePath().normalize();
         }
         return p.toAbsolutePath().normalize();
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
+    }
+
+    private static String formatCheckTimings(
+            long modelMs, long extractMs, long analyzeMs, long renderMs, long totalMs, int units
+    ) {
+        return "jakiri timings: model=%dms extract=%dms analyze=%dms render=%dms total=%dms (units=%d)%n"
+                .formatted(modelMs, extractMs, analyzeMs, renderMs, totalMs, units);
+    }
+
+    private static String formatFixTimings(long modelMs, Fix.FixTimings t, long totalMs, int units) {
+        var s = t.verifyStats();
+        return ("jakiri timings: model=%dms extract=%dms analyze=%dms verify=%dms "
+                + "(compiles=%d, peels=%d, bisects=%d, retries=%d) reextract=%dms (compiles=%d) "
+                + "total=%dms (units=%d)%n")
+                .formatted(
+                        modelMs, t.extractMs(), t.analyzeMs(), t.verifyMs(),
+                        t.verifyCompiles(), s.peelRounds(), s.bisectSplits(), s.retriedCandidates(),
+                        t.reextractMs(), t.reextractCompiles(), totalMs, units
+                );
     }
 }

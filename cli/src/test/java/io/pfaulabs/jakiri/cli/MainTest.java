@@ -114,6 +114,22 @@ final class MainTest {
         assertThat(withBaseline.exitCode()).isEqualTo(Main.EXIT_CLEAN);
         assertThat(withBaseline.stdout()).contains("jakiri: no findings (1 baselined)");
 
+        // --timings writes per-phase timings to stderr without polluting JSON stdout
+        var checkTimings = Main.execute(
+                new String[]{"check", dir.toString(), "--only", "unwired-code", "--format", "json", "--timings"},
+                modelDir.toString()
+        );
+        assertThat(checkTimings.exitCode()).isEqualTo(Main.EXIT_FINDINGS);
+        assertThat(checkTimings.stdout()).startsWith("{");
+        assertThat(checkTimings.stderr()).contains("jakiri timings:", "model=", "extract=", "analyze=", "render=", "total=");
+
+        var fixTimings = Main.execute(
+                new String[]{"fix", dir.toString(), "--only", "unwired-code", "--dry-run", "--allow-dirty", "--timings"},
+                modelDir.toString()
+        );
+        assertThat(fixTimings.exitCode()).isEqualTo(Main.EXIT_CLEAN);
+        assertThat(fixTimings.stderr()).contains("jakiri timings:", "verify=", "compiles=", "reextract=");
+
         // Compiler error aborts with exit 2 (no partial results)
         Files.writeString(srcDir.resolve("Main.java"), "package demo; public class Main { int x = \"bad\"; }\n");
         var broken = Main.execute(
