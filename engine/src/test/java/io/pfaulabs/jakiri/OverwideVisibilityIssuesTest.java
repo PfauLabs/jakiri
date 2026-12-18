@@ -581,7 +581,7 @@ final class OverwideVisibilityIssuesTest {
             var unit = new BuildModel.UnitModel(
                     ":/main", ":", "main",
                     false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                    jars, jars, List.of(), 21, "21", "21", "UTF-8", List.of()
+                    jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
             );
             var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
 

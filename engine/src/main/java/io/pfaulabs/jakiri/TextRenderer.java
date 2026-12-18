@@ -9,13 +9,14 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import lombok.experimental.UtilityClass;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Renders rustc-style OneMoreLint text output with ANSI colors, tab-safe snippet windowing,
  * {@code = evidence:}, {@code = fix:}, {@code = legit if:}, notes, and summary hints.
  */
-@UtilityClass
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class TextRenderer {
     private static final int TAB_WIDTH = 4;
     private static final int MAX_SNIPPET_WIDTH = 120;
@@ -30,68 +31,69 @@ final class TextRenderer {
 
     private record SnippetWindow(String display, int caretOffset, int underlineLen) {}
 
-    static String render(Finding.Report report, Path projectRoot, boolean color, boolean fromPlugin) {
-        var sb = new StringBuilder();
-        var fileCache = new TreeMap<String, String[]>();
+    private final Path projectRoot;
+    private final boolean color;
+    private final boolean fromPlugin;
+    private final Map<String, String[]> fileCache = new TreeMap<>();
+    private final StringBuilder sb = new StringBuilder();
 
+    static String render(Finding.Report report, Path projectRoot, boolean color, boolean fromPlugin) {
+        return new TextRenderer(projectRoot, color, fromPlugin).renderReport(report);
+    }
+
+    private String renderReport(Finding.Report report) {
         for (var i = 0; i < report.findings().size(); i++) {
             if (i > 0) {
                 sb.append('\n');
             }
-            appendFinding(sb, report.findings().get(i), projectRoot, fileCache, color);
+            appendFinding(report.findings().get(i));
         }
 
-        appendNotes(sb, report, color);
+        appendNotes(report);
         if (!report.findings().isEmpty() || !report.notes().isEmpty()) {
             sb.append('\n');
         }
-        appendSummaryLine(sb, report, color);
-        appendAutofixHint(sb, report, fromPlugin);
+        appendSummaryLine(report);
+        appendAutofixHint(report);
         return sb.toString();
     }
 
-    private static void appendFinding(
-            StringBuilder sb,
-            Finding.Item f,
-            Path projectRoot,
-            Map<String, String[]> fileCache,
-            boolean color
-    ) {
+    private void appendFinding(Finding.Item f) {
         var sevColor = switch (f.rule().severity()) {
             case ERROR -> BOLD_RED;
             case WARNING -> BOLD_YELLOW;
             case INFO -> BOLD_CYAN;
         };
-        sb.append(paint(color, sevColor, f.rule().severity().id() + "[" + f.rule().name() + "]"))
-                .append(paint(color, BOLD, ": " + f.message()))
+        sb.append(paint(sevColor, f.rule().severity().id() + "[" + f.rule().name() + "]"))
+                .append(paint(BOLD, ": " + f.message()))
                 .append('\n');
 
         if (f.pos() != null) {
             var gutter = Math.max(2, Integer.toString(f.pos().line()).length());
-            sb.append(" ".repeat(gutter - 1))
-                    .append(paint(color, BOLD_CYAN, "-->"))
+            sb.repeat(' ', gutter - 1)
+                    .append(paint(BOLD_CYAN, "-->"))
                     .append(' ')
-                    .append(f.pos().file()).append(':').append(f.pos().line()).append(':').append(f.pos().column())
+                    .append(f.pos().location())
                     .append('\n');
 
-            var snippet = formatSnippet(f.pos(), projectRoot, fileCache, gutter, sevColor, color);
+            var snippet = formatSnippet(f.pos(), gutter, sevColor);
             if (snippet != null) {
                 sb.append(snippet);
             } else {
-                sb.append(" ".repeat(gutter)).append(' ').append(paint(color, BOLD_CYAN, "|")).append('\n');
+                sb.repeat(' ', gutter).append(' ').append(paint(BOLD_CYAN, "|")).append('\n');
             }
         }
 
         for (var ev : f.evidence()) {
-            sb.append("   ").append(paint(color, BOLD_CYAN, "= evidence:")).append(' ').append(ev).append('\n');
+            sb.append("   ").append(paint(BOLD_CYAN, "= evidence:")).append(' ').append(ev).append('\n');
         }
-        sb.append("   ").append(paint(color, BOLD_CYAN, "=")).append(' ')
-                .append(paint(color, BOLD_GREEN, "fix:")).append(' ').append(f.fix()).append('\n');
-        sb.append("   ").append(paint(color, BOLD_CYAN, "=")).append(' ')
-                .append(paint(color, YELLOW, "legit if:")).append(' ').append(f.legitIf()).append('\n');
+        sb.append("   ").append(paint(BOLD_CYAN, "=")).append(' ')
+                .append(paint(BOLD_GREEN, "fix:")).append(' ').append(f.fix()).append('\n');
+        sb.append("   ").append(paint(BOLD_CYAN, "=")).append(' ')
+                .append(paint(YELLOW, "legit if:")).append(' ').append(f.legitIf()).append('\n');
     }
 
-    private static void appendNotes(StringBuilder sb, Finding.Report report, boolean color) {
+    private void appendNotes(Finding.Report report) {
         if (report.notes().isEmpty()) {
             return;
         }
@@ -99,16 +101,16 @@ final class TextRenderer {
             sb.append('\n');
         }
         for (var n : report.notes()) {
-            sb.append(paint(color, BOLD_CYAN, "note")).append(": ").append(n.message()).append('\n');
+            sb.append(paint(BOLD_CYAN, "note")).append(": ").append(n.message()).append('\n');
             if (n.pos() != null) {
-                sb.append("  ").append(paint(color, BOLD_CYAN, "-->")).append(' ')
-                        .append(n.pos().file()).append(':').append(n.pos().line()).append(':').append(n.pos().column())
+                sb.append("  ").append(paint(BOLD_CYAN, "-->")).append(' ')
+                        .append(n.pos().location())
                         .append('\n');
             }
         }
     }
 
-    private static void appendSummaryLine(StringBuilder sb, Finding.Report report, boolean color) {
+    private void appendSummaryLine(Finding.Report report) {
         var tail = formatCountsTail(report.suppressed(), report.baselined());
         if (report.findings().isEmpty()) {
             sb.append("jakiri: no findings").append(tail).append('\n');
@@ -124,10 +126,10 @@ final class TextRenderer {
         var summary = count + (count == 1 ? " finding" : " findings")
                 + (files.isEmpty() ? "" : " in " + files.size() + (files.size() == 1 ? " file" : " files"))
                 + tail;
-        sb.append(paint(color, BOLD, summary)).append('\n');
+        sb.append(paint(BOLD, summary)).append('\n');
     }
 
-    private static void appendAutofixHint(StringBuilder sb, Finding.Report report, boolean fromPlugin) {
+    private void appendAutofixHint(Finding.Report report) {
         var fixableFindings = report.findings().stream().filter(Finding.Item::fixable).count();
         var removableNotes = report.notes().stream()
                 .filter(n -> n.unusedSuppression() != null
@@ -154,24 +156,17 @@ final class TextRenderer {
 
     private static String formatCountsTail(int suppressed, int baselined) {
         if (suppressed == 0 && baselined == 0) return "";
-        var sb = new StringBuilder(" (");
-        if (suppressed > 0) sb.append(suppressed).append(" suppressed");
+        var tail = new StringBuilder(" (");
+        if (suppressed > 0) tail.append(suppressed).append(" suppressed");
         if (baselined > 0) {
-            if (suppressed > 0) sb.append(", ");
-            sb.append(baselined).append(" baselined");
+            if (suppressed > 0) tail.append(", ");
+            tail.append(baselined).append(" baselined");
         }
-        return sb.append(')').toString();
+        return tail.append(')').toString();
     }
 
-    private static String formatSnippet(
-            Pos pos,
-            Path projectRoot,
-            Map<String, String[]> cache,
-            int gutter,
-            String caretColor,
-            boolean color
-    ) {
-        var lines = loadLines(pos.file(), projectRoot, cache);
+    private String formatSnippet(Pos pos, int gutter, String caretColor) {
+        var lines = loadLines(pos.file());
         if (lines == null || pos.line() < 1 || pos.line() > lines.length) {
             return null;
         }
@@ -183,12 +178,12 @@ final class TextRenderer {
         var win = buildSnippetWindow(raw, pos);
         var pad = " ".repeat(gutter);
         var lineNumStr = String.format("%" + gutter + "d", pos.line());
-        var pipe = paint(color, BOLD_CYAN, "|");
+        var pipe = paint(BOLD_CYAN, "|");
 
         return pad + " " + pipe + "\n"
-                + paint(color, BOLD_CYAN, lineNumStr) + " " + pipe + " " + win.display() + "\n"
+                + paint(BOLD_CYAN, lineNumStr) + " " + pipe + " " + win.display() + "\n"
                 + pad + " " + pipe + " " + " ".repeat(Math.max(0, win.caretOffset()))
-                + paint(color, caretColor, "^".repeat(win.underlineLen())) + "\n";
+                + paint(caretColor, "^".repeat(win.underlineLen())) + "\n";
     }
 
     private static SnippetWindow buildSnippetWindow(String raw, Pos pos) {
@@ -205,7 +200,7 @@ final class TextRenderer {
             if (i == endCol1 - 1) visEnd = expanded.length();
             var c = raw.charAt(i);
             if (c == '\t') {
-                expanded.append(" ".repeat(TAB_WIDTH - (expanded.length() % TAB_WIDTH)));
+                expanded.repeat(' ', TAB_WIDTH - (expanded.length() % TAB_WIDTH));
             } else {
                 expanded.append(c);
             }
@@ -232,26 +227,26 @@ final class TextRenderer {
         return new SnippetWindow(display, caretOffset, underlineLen);
     }
 
-    private static String[] loadLines(String relPath, Path projectRoot, Map<String, String[]> cache) {
-        if (cache.containsKey(relPath)) return cache.get(relPath);
+    private String[] loadLines(String relPath) {
+        if (fileCache.containsKey(relPath)) return fileCache.get(relPath);
         var p = projectRoot.resolve(relPath);
         if (!Files.isRegularFile(p)) {
-            cache.put(relPath, null);
+            fileCache.put(relPath, null);
             return null;
         }
         try {
             var content = Files.readString(p, StandardCharsets.UTF_8);
             if (!content.isEmpty() && content.charAt(0) == '\uFEFF') content = content.substring(1);
             var lines = content.split("\n", -1);
-            cache.put(relPath, lines);
+            fileCache.put(relPath, lines);
             return lines;
         } catch (IOException ignored) {
-            cache.put(relPath, null);
+            fileCache.put(relPath, null);
             return null;
         }
     }
 
-    private static String paint(boolean color, String code, String text) {
+    private String paint(String code, String text) {
         return color ? code + text + RESET : text;
     }
 }

@@ -91,6 +91,30 @@ final class DirectiveScannerTest {
 
             assertThat(scan.directives()).isEmpty();
         }
+
+        @Test
+        void parsesMultiLineBlockCommentDirectiveAndStopsAtAnnotationInterface() {
+            var source = """
+                    package demo;
+                    /* jakiri-ignore[unwired-code]: reflective annotation type
+                     * additional context on second line
+                     */
+                    @Deprecated
+                    @interface CustomAnno {
+                        String value() default "";
+                    }
+                    """;
+
+            var scan = DirectiveScanner.scan("src/CustomAnno.java", source);
+
+            assertThat(scan.directives()).hasSize(1);
+            var d = scan.directives().get(0);
+            assertThat(d.malformed()).isFalse();
+            assertThat(d.kind()).isEqualTo(DirectiveKind.LINE);
+            assertThat(d.rules()).containsExactly("unwired-code");
+            assertThat(d.coversStartLine()).isEqualTo(5);
+            assertThat(d.coversEndLine()).isEqualTo(6);
+        }
     }
 
     @Nested
@@ -131,12 +155,20 @@ final class DirectiveScannerTest {
                     "// accessed reflectively by JMX",
                     "@SuppressWarnings(\"jakiri:unwired-code\")",
                     "void m() {}",
-                    "@SuppressWarnings(\"jakiri:unwired-code\") // trailing reason"
+                    "@SuppressWarnings(\"jakiri:unwired-code\") // trailing reason",
+                    "@SuppressWarnings(\"http://not-a-comment\") /* block // ignored */ // actual reason"
             };
 
             assertThat(DirectiveScanner.findAdjacentReason(lines, 2)).isEqualTo("accessed reflectively by JMX");
             assertThat(DirectiveScanner.findAdjacentReason(lines, 4)).isEqualTo("trailing reason");
+            assertThat(DirectiveScanner.findAdjacentReason(lines, 5)).isEqualTo("actual reason");
             assertThat(DirectiveScanner.findAdjacentReason(lines, 3)).isNull();
+        }
+
+        @Test
+        void lexesTextBlockWithTrailingQuoteBeforeClosingDelimiter() {
+            var text = "\"\"\"\nhello\"\"\"\" + 1";
+            assertThat(JavaLex.skipQuotedLiteral(text, 0, text.length())).isEqualTo(text.indexOf(" + 1"));
         }
     }
 }

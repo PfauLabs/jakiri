@@ -2,8 +2,6 @@ package io.pfaulabs.jakiri.semantic;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -43,15 +41,14 @@ final class AbiHasher {
 
 
     static String hash(Map<String, byte[]> bytecode) {
-        MessageDigest md = UnitCache.sha256();
+        var out = new Sha256Writer();
         if (bytecode != null && !bytecode.isEmpty()) {
             Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm
                     ? tm
                     : new TreeMap<>(bytecode);
-            var out = new UnitCache.HashWriter(md);
             for (var entry : sorted.entrySet()) {
                 out.writeString(entry.getKey());
-                byte[] classBytes = entry.getValue();
+                var classBytes = entry.getValue();
                 try {
                     hashCanonicalClass(classBytes, out);
                 } catch (AbiParseException ex) {
@@ -61,10 +58,10 @@ final class AbiHasher {
                 }
             }
         }
-        return HexFormat.of().formatHex(md.digest());
+        return out.hexDigest();
     }
 
-    private static void hashCanonicalClass(byte[] bytes, UnitCache.HashWriter out) throws AbiParseException {
+    private static void hashCanonicalClass(byte[] bytes, Sha256Writer out) throws AbiParseException {
         var r = new ByteReader(bytes);
         if (r.s4() != CLASSFILE_MAGIC) {
             throw new AbiParseException("Invalid classfile magic");
@@ -105,7 +102,7 @@ final class AbiHasher {
         classBuf.writeByte((byte) 'C');
         hashAttributes(r, classAttrCount, cp, classBuf);
 
-        out.writeRaw(classBuf.buf.toByteArray());
+        classBuf.writeTo(out);
     }
 
     private static void hashMembers(ByteReader r, ConstantPool cp, ByteSink classBuf, byte marker)
@@ -380,6 +377,21 @@ final class AbiHasher {
         }
     }
 
+    private static void hashModulePackageTargets(ByteReader r, ConstantPool cp, ByteSink out)
+            throws AbiParseException {
+        int count = r.u2();
+        out.writeInt(count);
+        for (int i = 0; i < count; i++) {
+            out.writeBytes(cp.packageName(r.u2()));
+            out.writeShort(r.u2());
+            int toCount = r.u2();
+            out.writeInt(toCount);
+            for (int j = 0; j < toCount; j++) {
+                out.writeBytes(cp.moduleName(r.u2()));
+            }
+        }
+    }
+
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class ConstantPool {
         private static final int TAG_UTF8 = 1;
@@ -509,14 +521,14 @@ final class AbiHasher {
         int pos;
 
         int u1() throws AbiParseException {
-            if (pos + 1 > data.length) {
+            if (data.length - pos < 1) {
                 throw new AbiParseException("Unexpected EOF");
             }
             return data[pos++] & 0xFF;
         }
 
         int u2() throws AbiParseException {
-            if (pos + 2 > data.length) {
+            if (data.length - pos < 2) {
                 throw new AbiParseException("Unexpected EOF");
             }
             int v = ((data[pos] & 0xFF) << 8) | (data[pos + 1] & 0xFF);
@@ -525,7 +537,7 @@ final class AbiHasher {
         }
 
         int s4() throws AbiParseException {
-            if (pos + 4 > data.length) {
+            if (data.length - pos < 4) {
                 throw new AbiParseException("Unexpected EOF");
             }
             int v = ((data[pos] & 0xFF) << 24)
@@ -537,14 +549,14 @@ final class AbiHasher {
         }
 
         void skip(int n) throws AbiParseException {
-            if (n < 0 || pos + n > data.length) {
+            if (n < 0 || n > data.length - pos) {
                 throw new AbiParseException("Unexpected EOF");
             }
             pos += n;
         }
 
         byte[] slice(int n) throws AbiParseException {
-            if (n < 0 || pos + n > data.length) {
+            if (n < 0 || n > data.length - pos) {
                 throw new AbiParseException("Unexpected EOF");
             }
             var out = new byte[n];
@@ -554,8 +566,18 @@ final class AbiHasher {
         }
     }
 
+    private static final class DirectByteArrayOutputStream extends ByteArrayOutputStream {
+        DirectByteArrayOutputStream(int initialCapacity) {
+            super(initialCapacity);
+        }
+
+        void writeTo(Sha256Writer out) {
+            out.writeRaw(buf, 0, count);
+        }
+    }
+
     private static final class ByteSink {
-        final ByteArrayOutputStream buf = new ByteArrayOutputStream(256);
+        private final DirectByteArrayOutputStream buf = new DirectByteArrayOutputStream(256);
 
         void writeByte(byte b) {
             buf.write(b & 0xFF);
@@ -585,20 +607,9 @@ final class AbiHasher {
         void writeRaw(byte[] bytes) {
             buf.write(bytes, 0, bytes.length);
         }
-    }
 
-    private static void hashModulePackageTargets(ByteReader r, ConstantPool cp, ByteSink out)
-            throws AbiParseException {
-        int count = r.u2();
-        out.writeInt(count);
-        for (int i = 0; i < count; i++) {
-            out.writeBytes(cp.packageName(r.u2()));
-            out.writeShort(r.u2());
-            int toCount = r.u2();
-            out.writeInt(toCount);
-            for (int j = 0; j < toCount; j++) {
-                out.writeBytes(cp.moduleName(r.u2()));
-            }
+        void writeTo(Sha256Writer out) {
+            buf.writeTo(out);
         }
     }
 

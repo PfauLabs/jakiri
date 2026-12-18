@@ -16,4 +16,21 @@ public record Request(
         String writeBaseline,
         Configuration dslConfig,
         Fixing fixing
-) implements Serializable {}
+) implements Serializable {
+    public Request {
+        modelDir = blankToNull(modelDir);
+        format = (format == null || format.isBlank()) ? "text" : format.trim();
+        profile = blankToNull(profile);
+        ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);
+        only = only == null ? List.of() : List.copyOf(only);
+        ignore = ignore == null ? List.of() : List.copyOf(ignore);
+        exclude = exclude == null ? List.of() : List.copyOf(exclude);
+        baseline = blankToNull(baseline);
+        writeBaseline = blankToNull(writeBaseline);
+        fixing = fixing == null ? Fixing.DISABLED : fixing;
+    }
+
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value;
+    }
+}

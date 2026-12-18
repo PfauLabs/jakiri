@@ -102,4 +102,4 @@ exec "$java_bin" \
     "-Djakiri.home=$JAKIRI_HOME_DIR" \
     $opts \
     -cp "$classpath" \
-    io.pfaulabs.jakiri.Main "$@"
+    io.pfaulabs.jakiri.cli.Main "$@"

@@ -4,40 +4,27 @@ import io.pfaulabs.jakiri.api.Configuration;
 import java.io.File;
 import java.io.IOException;
 import java.io.Serializable;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Properties;
 import java.util.TreeSet;
-import org.gradle.api.GradleException;
 import org.gradle.api.IsolatedAction;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.initialization.ProjectDescriptor;
 import org.gradle.api.initialization.Settings;
-import org.gradle.api.provider.Property;
-import org.gradle.api.provider.ValueSource;
-import org.gradle.api.provider.ValueSourceParameters;
 import org.gradle.api.tasks.Delete;
 
 /**
  * Gradle Settings plugin ({@code id("io.pfaulabs.jakiri")}) applied in
  * {@code settings.gradle(.kts)}. Fully compatible with Configuration Cache, Isolated Projects,
  * and offline builds: unpacks both the bundled {@code jakiri-model.init.gradle} and the
- * embedded zero-dependency engine JARs via a {@link ValueSource}, discovers project paths from
- * {@link ProjectDescriptor}, and wires tasks via {@code gradle.lifecycle.beforeProject}.
+ * embedded zero-dependency engine JARs via {@link BundledRuntimeSource}, discovers project paths
+ * from {@link ProjectDescriptor}, and wires tasks via {@code gradle.lifecycle.beforeProject}.
  */
 public final class JakiriPlugin implements Plugin<Settings> {
-    private static final String INIT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
-    private static final String ENGINE_PREFIX = "/io/pfaulabs/jakiri/engine/";
     private static final String PROPS_RESOURCE = "/io/pfaulabs/jakiri/jakiri.properties";
 
     @Override
@@ -71,13 +58,14 @@ public final class JakiriPlugin implements Plugin<Settings> {
             var maxHeapSize = extension.getMaxHeapSize().getOrNull();
             if (config != null && !config.exclude().isEmpty()) {
                 var excluded = new TreeSet<String>();
-                addCsvEntries(gradle.getStartParameter().getProjectProperties().get("jakiriExcluded"), excluded);
+                RuntimeManifest.addCsvEntries(
+                        gradle.getStartParameter().getProjectProperties().get("jakiriExcluded"), excluded);
                 if (extra.has("jakiriExcluded")) {
                     var existing = extra.get("jakiriExcluded");
-                    addCsvEntries(existing != null ? existing.toString() : null, excluded);
+                    RuntimeManifest.addCsvEntries(existing != null ? existing.toString() : null, excluded);
                 }
                 for (var ex : config.exclude()) {
-                    addCsvEntries(ex, excluded);
+                    RuntimeManifest.addCsvEntries(ex, excluded);
                 }
                 if (!excluded.isEmpty()) {
                     extra.set("jakiriExcluded", String.join(",", excluded));
@@ -93,18 +81,6 @@ public final class JakiriPlugin implements Plugin<Settings> {
                     maxHeapSize
             ));
         });
-    }
-
-    private static void addCsvEntries(String raw, TreeSet<String> out) {
-        if (raw == null || raw.isBlank()) {
-            return;
-        }
-        for (var part : raw.split(",")) {
-            var trimmed = part.trim();
-            if (!trimmed.isEmpty()) {
-                out.add(trimmed);
-            }
-        }
     }
 
     private static void collectModelTasks(ProjectDescriptor descriptor, List<String> out) {
@@ -194,7 +170,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
                             tree.include(mf);
                         }
                     }
-                    tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**");
+                    tree.exclude("**/build/**", "**/.gradle/**", "**/.git/**", "**/node_modules/**", "**/target/**");
                 }));
                 t.getBaselineFile().fileProvider(project.getProviders().provider(() -> {
                     var b = t.getBaseline();
@@ -230,132 +206,6 @@ public final class JakiriPlugin implements Plugin<Settings> {
                 task.getMaxHeapSize().set(maxHeapSize);
             }
             task.dependsOn(Arrays.asList(modelTasks));
-        }
-    }
-
-    /**
-     * Unpacks the bundled {@code jakiri-model.init.gradle} and embedded engine JARs into
-     * {@code ~/.gradle/jakiri/<version>/} when missing or changed.
-     */
-    public abstract static class BundledRuntimeSource implements ValueSource<String, BundledRuntimeSource.Parameters> {
-        public interface Parameters extends ValueSourceParameters {
-            Property<String> getDir();
-        }
-
-        @Override
-        public String obtain() {
-            var dir = new File(getParameters().getDir().get());
-            var readyFile = new File(dir, ".ready");
-            try {
-                var initBytes = readResource(INIT_RESOURCE);
-                var manifestBytes = readResource(ENGINE_PREFIX + "manifest.txt");
-                var manifest = new String(manifestBytes, StandardCharsets.UTF_8);
-                var expectedStamp = "init=" + sha256Hex(initBytes) + "\n" + manifest;
-                if (isReadyStampValid(dir, readyFile, expectedStamp, manifest)) {
-                    return dir.getAbsolutePath();
-                }
-
-                var libDir = new File(dir, "lib");
-                Files.createDirectories(libDir.toPath());
-                writeBytesIfChanged(initBytes, new File(dir, "jakiri-model.init.gradle"));
-
-                var expectedJars = new TreeSet<String>();
-                for (var raw : manifest.split("\n")) {
-                    var jarName = parseManifestJarName(raw);
-                    if (jarName != null) {
-                        expectedJars.add(jarName);
-                        writeBytesIfChanged(readResource(ENGINE_PREFIX + jarName), new File(libDir, jarName));
-                    }
-                }
-                var existingFiles = libDir.listFiles();
-                if (existingFiles != null) {
-                    for (var existing : existingFiles) {
-                        if (existing.isFile() && existing.getName().endsWith(".jar")
-                                && !expectedJars.contains(existing.getName())) {
-                            Files.deleteIfExists(existing.toPath());
-                        }
-                    }
-                }
-                writeBytesIfChanged(manifestBytes, new File(dir, "manifest.txt"));
-                writeAtomic(readyFile, expectedStamp.getBytes(StandardCharsets.UTF_8));
-                return dir.getAbsolutePath();
-            } catch (IOException e) {
-                throw new GradleException("cannot unpack bundled jakiri runtime to " + dir, e);
-            }
-        }
-
-        private static String parseManifestJarName(String raw) {
-            var line = raw.trim();
-            if (line.isEmpty()) {
-                return null;
-            }
-            var eq = line.indexOf('=');
-            return eq > 0 ? line.substring(0, eq) : line;
-        }
-
-        private static boolean isReadyStampValid(File dir, File readyFile, String expectedStamp, String manifest) {
-            if (!readyFile.isFile()
-                    || !new File(dir, "jakiri-model.init.gradle").isFile()
-                    || !new File(dir, "manifest.txt").isFile()) {
-                return false;
-            }
-            try {
-                var currentStamp = Files.readString(readyFile.toPath(), StandardCharsets.UTF_8);
-                if (!expectedStamp.equals(currentStamp)) {
-                    return false;
-                }
-                var libDir = new File(dir, "lib");
-                for (var raw : manifest.split("\n")) {
-                    var jarName = parseManifestJarName(raw);
-                    if (jarName != null && !new File(libDir, jarName).isFile()) {
-                        return false;
-                    }
-                }
-                return true;
-            } catch (IOException ignored) {
-                return false;
-            }
-        }
-
-        private static String sha256Hex(byte[] bytes) {
-            try {
-                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            } catch (NoSuchAlgorithmException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-
-        private static byte[] readResource(String path) throws IOException {
-            try (var in = BundledRuntimeSource.class.getResourceAsStream(path)) {
-                if (in == null) {
-                    throw new GradleException("jakiri plugin is missing bundled resource " + path);
-                }
-                return in.readAllBytes();
-            }
-        }
-
-        private static void writeBytesIfChanged(byte[] bytes, File target) throws IOException {
-            if (target.isFile() && Arrays.equals(Files.readAllBytes(target.toPath()), bytes)) {
-                return;
-            }
-            writeAtomic(target, bytes);
-        }
-
-        private static void writeAtomic(File target, byte[] bytes) throws IOException {
-            var parent = target.getParentFile().toPath();
-            Files.createDirectories(parent);
-            var temp = Files.createTempFile(parent, target.getName() + "-", ".tmp");
-            try {
-                Files.write(temp, bytes);
-                try {
-                    Files.move(temp, target.toPath(),
-                            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                } catch (AtomicMoveNotSupportedException ignored) {
-                    Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                }
-            } finally {
-                Files.deleteIfExists(temp);
-            }
         }
     }
 }

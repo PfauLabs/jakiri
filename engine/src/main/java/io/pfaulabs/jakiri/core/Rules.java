@@ -18,6 +18,12 @@ import lombok.experimental.UtilityClass;
 public final class Rules {
     public static final String DOCS_BASE = "https://github.com/PfauLabs/jakiri/blob/main";
 
+    public static final String UNWIRED_CODE = "unwired-code";
+    public static final String WRITE_ONLY_STATE = "write-only-state";
+    public static final String OVERWIDE_CONTRACT = "overwide-contract";
+    public static final String OVERWIDE_VISIBILITY = "overwide-visibility";
+    public static final String WIDE_DIRECTORY = "wide-directory";
+
     public enum Profile {
         SLOP("slop"),
         ARCHITECTURE("architecture"),
@@ -85,9 +91,13 @@ public final class Rules {
             return "// jakiri-ignore[" + name + "]: <reason>";
         }
 
+        public String fileSuppression() {
+            return "// jakiri-ignore-file[" + name + "]: <reason>";
+        }
+
         public String sarifName() {
-            StringBuilder sb = new StringBuilder();
-            for (String part : name.split("-")) {
+            var sb = new StringBuilder();
+            for (var part : name.split("-")) {
                 if (!part.isEmpty()) {
                     sb.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
                 }
@@ -156,15 +166,15 @@ public final class Rules {
     public static final Map<String, Rule> BY_NAME = buildIndex();
 
     private static Map<String, Rule> buildIndex() {
-        Map<String, Rule> map = new TreeMap<>();
-        for (Rule r : ALL) {
+        var map = new TreeMap<String, Rule>();
+        for (var r : ALL) {
             map.put(r.name(), r);
         }
         return Collections.unmodifiableMap(map);
     }
 
     public static Rule require(String name) {
-        Rule r = BY_NAME.get(name);
+        var r = BY_NAME.get(name);
         if (r == null) {
             throw new ToolError("unknown rule `" + name + "`");
         }
@@ -176,12 +186,11 @@ public final class Rules {
      */
     public static String fingerprint(String rule, String key) {
         try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            var md = MessageDigest.getInstance("SHA-256");
             md.update(rule.getBytes(StandardCharsets.UTF_8));
             md.update((byte) 0);
             md.update(key.getBytes(StandardCharsets.UTF_8));
-            byte[] digest = md.digest();
-            return HexFormat.of().formatHex(digest, 0, 16);
+            return HexFormat.of().formatHex(md.digest(), 0, 16);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }

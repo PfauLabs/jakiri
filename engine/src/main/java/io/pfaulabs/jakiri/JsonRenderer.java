@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
-import io.pfaulabs.jakiri.semantic.Json;
 import lombok.experimental.UtilityClass;
 
 /**

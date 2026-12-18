@@ -5,9 +5,7 @@ import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.ObjectInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -83,7 +81,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "ignore-profile", description = "Comma-separated rule profiles to skip")
     public void setIgnoreProfile(List<String> ignoreProfile) {
-        this.ignoreProfile = ignoreProfile;
+        this.ignoreProfile = ignoreProfile == null ? List.of() : List.copyOf(ignoreProfile);
     }
 
     @Input
@@ -93,7 +91,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "only", description = "Comma-separated rules to run")
     public void setOnly(List<String> only) {
-        this.only = only;
+        this.only = only == null ? List.of() : List.copyOf(only);
     }
 
     @Input
@@ -103,7 +101,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "ignore", description = "Comma-separated rules to skip")
     public void setIgnore(List<String> ignore) {
-        this.ignore = ignore;
+        this.ignore = ignore == null ? List.of() : List.copyOf(ignore);
     }
 
     @Input
@@ -113,7 +111,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "exclude", description = "Comma-separated Gradle project paths to exclude")
     public void setExclude(List<String> exclude) {
-        this.exclude = exclude;
+        this.exclude = exclude == null ? List.of() : List.copyOf(exclude);
     }
 
     @Input
@@ -168,13 +166,16 @@ public abstract class JakiriTask extends DefaultTask {
             });
             queue.await();
 
-            try (var ois = new ObjectInputStream(new FileInputStream(outcomeFile))) {
-                return (Outcome) ois.readObject();
-            }
+            return RuntimeManifest.readOutcome(outcomeFile.toPath());
+        } catch (GradleException e) {
+            throw e;
         } catch (Exception e) {
             throw new GradleException("jakiri execution failed: " + e.getMessage(), e);
         } finally {
-            outcomeFile.delete();
+            try {
+                Files.deleteIfExists(outcomeFile.toPath());
+            } catch (IOException ignored) {
+            }
         }
     }
 
@@ -248,12 +249,7 @@ public abstract class JakiriTask extends DefaultTask {
             return out;
         }
         for (var item : raw) {
-            for (var part : item.split(",")) {
-                var trimmed = part.trim();
-                if (!trimmed.isEmpty()) {
-                    out.add(trimmed);
-                }
-            }
+            RuntimeManifest.addCsvEntries(item, out);
         }
         return out;
     }
@@ -315,7 +311,7 @@ public abstract class JakiriTask extends DefaultTask {
         @TaskAction
         public void check() {
             var stampPath = getStampFile().get().getAsFile().toPath();
-            var out = runEngine(format, writeBaseline, new Fixing(false, false, false));
+            var out = runEngine(format, writeBaseline, Fixing.DISABLED);
             printStreams(out, output);
             if (out.exitCode() != 0) {
                 try {

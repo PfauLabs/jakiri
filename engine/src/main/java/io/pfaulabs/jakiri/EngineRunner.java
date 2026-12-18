@@ -7,7 +7,6 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.CompilationException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
@@ -17,23 +16,21 @@ import lombok.experimental.UtilityClass;
  * Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
  */
 @UtilityClass
-final class EngineRunner {
-    static final int EXIT_CLEAN = 0;
-    static final int EXIT_FINDINGS = 1;
-    static final int EXIT_ERROR = 2;
+public final class EngineRunner {
+    public static final int EXIT_CLEAN = 0;
+    public static final int EXIT_FINDINGS = 1;
+    public static final int EXIT_ERROR = 2;
 
-    static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
+    public static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
         try {
-            var fixing = request.fixing() != null ? request.fixing() : new Fixing(false, false, false);
+            var fixing = request.fixing();
             validateRequest(request, fixing);
 
             var startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
             var buildRoot = GradleModelLoader.findBuildRoot(startPath);
             var config = Config.resolve(buildRoot, request.dslConfig());
             var selectedRules = Config.selectRules(
-                    config, request.profile(),
-                    request.ignoreProfiles() != null ? request.ignoreProfiles() : List.of(),
-                    request.only(), request.ignore()
+                    config, request.profile(), request.ignoreProfiles(), request.only(), request.ignore()
             );
             var excludedProjects = Config.effectiveExcludes(config, request.exclude());
             var baselineFps = request.baseline() != null
@@ -84,6 +81,12 @@ final class EngineRunner {
     }
 
     private static void validateRequest(Request request, Fixing fixing) {
+        if (!request.format().equals("text") && !request.format().equals("json") && !request.format().equals("sarif")) {
+            throw new ToolError("unknown format `" + request.format() + "`; expected text, json, or sarif");
+        }
+        if (fixing.enabled() && !request.format().equals("text")) {
+            throw new ToolError("`--format " + request.format() + "` is not supported with `jakiri fix`");
+        }
         if (fixing.enabled() && request.writeBaseline() != null) {
             throw new ToolError("`--write-baseline` is not valid with `jakiri fix`");
         }

@@ -40,7 +40,7 @@ if not defined ERR_DIR set "ERR_DIR=%SystemRoot%\Temp"
 
 set "EXTRA_OPTS=%JAKIRI_OPTS%"
 
-set "JAKIRI_OPTS=" & set "JAKIRI_JAVA_HOME=" & set "JAKIRI_HOME_DIR=" & set "JAVA_CMD=" & set "JAVA_SPEC=" & set "JAVA_MAJOR=" & set "UNSAFE_OPT=" & set "EXTRA_OPTS=" & set "ERR_DIR=" & "%JAVA_CMD%" -Xss16m -XX:+UseParallelGC "-XX:ErrorFile=%ERR_DIR%\jakiri-hs_err_pid%%p.log" "-Djakiri.home=%JAKIRI_HOME_DIR%" %UNSAFE_OPT% %EXTRA_OPTS% -cp "%JAKIRI_HOME_DIR%\lib\jakiri-classpath.jar" io.pfaulabs.jakiri.Main %*
+set "JAKIRI_OPTS=" & set "JAKIRI_JAVA_HOME=" & set "JAKIRI_HOME_DIR=" & set "JAVA_CMD=" & set "JAVA_SPEC=" & set "JAVA_MAJOR=" & set "UNSAFE_OPT=" & set "EXTRA_OPTS=" & set "ERR_DIR=" & "%JAVA_CMD%" -Xss16m -XX:+UseParallelGC "-XX:ErrorFile=%ERR_DIR%\jakiri-hs_err_pid%%p.log" "-Djakiri.home=%JAKIRI_HOME_DIR%" %UNSAFE_OPT% %EXTRA_OPTS% -cp "%JAKIRI_HOME_DIR%\lib\jakiri-classpath.jar" io.pfaulabs.jakiri.cli.Main %*
 exit /b %ERRORLEVEL%
 
 :no_java

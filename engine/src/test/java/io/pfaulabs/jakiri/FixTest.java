@@ -249,13 +249,13 @@ final class FixTest {
         var fakeGitExe = gitBinDir.resolve("git.exe");
         Files.writeString(fakeGitExe, "");
 
-        assertThat(Fix.resolveGitExecutable(
+        assertThat(GitWorktreeGuard.resolveGitExecutable(
                 java.util.Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
                 .isEqualTo("/custom/git");
-        assertThat(Fix.resolveGitExecutable(
+        assertThat(GitWorktreeGuard.resolveGitExecutable(
                 java.util.Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
                 .isEqualTo(fakeGitExe.toString());
-        assertThat(Fix.resolveGitExecutable(java.util.Map.of(), "Mac OS X"))
+        assertThat(GitWorktreeGuard.resolveGitExecutable(java.util.Map.of(), "Mac OS X"))
                 .isEqualTo("git");
     }
 
@@ -364,7 +364,7 @@ final class FixTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                jars, jars, List.of(), 21, "21", "21", "UTF-8", List.of()
+                jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 
@@ -442,7 +442,7 @@ final class FixTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                jars, jars, List.of(), 21, "21", "21", "UTF-8", List.of()
+                jars, jars, List.of(), List.of(), 21, "21", "21", "UTF-8", List.of()
         );
         var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
 

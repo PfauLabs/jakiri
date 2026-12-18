@@ -6,4 +6,9 @@ public record Outcome(
         int exitCode,
         String stdout,
         String stderr
-) implements Serializable {}
+) implements Serializable {
+    public Outcome {
+        stdout = stdout == null ? "" : stdout;
+        stderr = stderr == null ? "" : stderr;
+    }
+}

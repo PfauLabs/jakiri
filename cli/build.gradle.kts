@@ -12,7 +12,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("io.pfaulabs.jakiri.Main")
+    mainClass.set("io.pfaulabs.jakiri.cli.Main")
     applicationName = "jakiri"
 }
 

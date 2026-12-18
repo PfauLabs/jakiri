@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.*;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Json;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

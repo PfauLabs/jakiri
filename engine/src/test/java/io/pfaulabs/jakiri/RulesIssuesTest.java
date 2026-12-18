@@ -153,7 +153,7 @@ final class RulesIssuesTest {
                 .satisfies(f -> {
                     assertThat(f.autofix()).isInstanceOf(Finding.NarrowVisibility.class);
                     var nv = (Finding.NarrowVisibility) f.autofix();
-                    assertThat(nv.targetVisibility()).isEmpty();
+                    assertThat(nv.targetVisibility()).isEqualTo(io.pfaulabs.jakiri.semantic.Facts.Visibility.PACKAGE);
                 });
 
         // Applying `jakiri fix` must compile BOTH main and test units without breaking compileTestJava.

@@ -9,17 +9,21 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.tools.FileObject;
 import javax.tools.ForwardingJavaFileManager;
+import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.StandardJavaFileManager;
@@ -35,11 +39,13 @@ import lombok.experimental.Accessors;
  * downstream units via O(1) package-indexed {@link UnitIndex} tables.
  */
 final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFileManager> {
+    private static final String GENERATED_URI_PREFIX = "/jakiri-mem/generated/";
+
     private final List<UnitIndex> upstream;
     private final boolean closeDelegate;
-    private final Map<String, MemoryClassFile> outputClasses = new TreeMap<>();
-    private final Map<String, MemorySourceFile> outputSources = new TreeMap<>();
-    private final Map<String, MemoryResourceFile> outputResources = new TreeMap<>();
+    private final Map<String, MemoryFile> outputClasses = new TreeMap<>();
+    private final Map<String, MemoryFile> outputSources = new TreeMap<>();
+    private final Map<String, MemoryFile> outputResources = new TreeMap<>();
 
     InMemoryFileManager(
             StandardJavaFileManager delegate,
@@ -81,7 +87,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
                         .add(new ReadOnlyClassFile(binaryName, e.getValue()));
             }
             var sortedImmutable = new TreeMap<String, List<JavaFileObject>>();
-            var hashed = new HashMap<String, List<JavaFileObject>>(Math.max(16, grouped.size() * 2));
+            var hashed = HashMap.<String, List<JavaFileObject>>newHashMap(grouped.size());
             for (var e : grouped.entrySet()) {
                 var immutableList = List.copyOf(e.getValue());
                 sortedImmutable.put(e.getKey(), immutableList);
@@ -129,12 +135,11 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
         try {
             JavaFileObject jfo = null;
-            if (hasModuleInfo && moduleName != null && !moduleName.isEmpty()) {
-                if (fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
-                    var modLoc = fileManager.getLocationForModule(StandardLocation.MODULE_PATH, moduleName);
-                    if (modLoc != null) {
-                        jfo = fileManager.getJavaFileForInput(modLoc, binaryName, JavaFileObject.Kind.CLASS);
-                    }
+            if (hasModuleInfo && moduleName != null && !moduleName.isEmpty()
+                    && fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
+                var modLoc = fileManager.getLocationForModule(StandardLocation.MODULE_PATH, moduleName);
+                if (modLoc != null) {
+                    jfo = fileManager.getJavaFileForInput(modLoc, binaryName, JavaFileObject.Kind.CLASS);
                 }
             }
             if (jfo == null && fileManager.hasLocation(StandardLocation.CLASS_PATH)) {
@@ -148,44 +153,46 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static String extractClassContainerOrigin(URI uri, String binaryName, Path jpmsScratch) {
-        if (uri == null) {
+        if (uri == null || uri.getScheme() == null) {
             return null;
         }
-        var scheme = uri.getScheme();
-        if ("jar".equals(scheme)) {
-            var ssp = uri.getRawSchemeSpecificPart();
-            var bang = ssp != null ? ssp.indexOf("!/") : -1;
-            if (bang <= 0) {
-                return null;
-            }
-            var jarUri = URI.create(ssp.substring(0, bang));
-            if (!"file".equals(jarUri.getScheme())) {
-                return null;
-            }
-            var jarPath = Path.of(jarUri).toAbsolutePath().normalize();
-            if (jpmsScratch != null && jarPath.startsWith(jpmsScratch)) {
-                return null;
-            }
-            return "jar:" + jarPath.toString().replace('\\', '/');
+        return switch (uri.getScheme()) {
+            case "jar" -> extractJarOrigin(uri, jpmsScratch);
+            case "file" -> extractDirOrigin(uri, binaryName, jpmsScratch);
+            default -> null;
+        };
+    }
+
+    private static String extractJarOrigin(URI uri, Path jpmsScratch) {
+        var ssp = uri.getRawSchemeSpecificPart();
+        var bang = ssp != null ? ssp.indexOf("!/") : -1;
+        if (bang <= 0) {
+            return null;
         }
-        if ("file".equals(scheme)) {
-            var classFile = Path.of(uri).toAbsolutePath().normalize();
-            if (jpmsScratch != null && classFile.startsWith(jpmsScratch)) {
-                return null;
-            }
-            var root = classFile.getParent();
-            for (var i = 0; i < binaryName.length() && root != null; i++) {
-                if (binaryName.charAt(i) == '.') {
-                    root = root.getParent();
-                }
-            }
-            var container = root != null ? root : classFile.getParent();
-            if (container == null) {
-                return null;
-            }
-            return "dir:" + container.toString().replace('\\', '/');
+        var jarUri = URI.create(ssp.substring(0, bang));
+        if (!"file".equals(jarUri.getScheme())) {
+            return null;
         }
-        return null;
+        var jarPath = Path.of(jarUri).toAbsolutePath().normalize();
+        if (jpmsScratch != null && jarPath.startsWith(jpmsScratch)) {
+            return null;
+        }
+        return "jar:" + jarPath.toString().replace('\\', '/');
+    }
+
+    private static String extractDirOrigin(URI uri, String binaryName, Path jpmsScratch) {
+        var classFile = Path.of(uri).toAbsolutePath().normalize();
+        if (jpmsScratch != null && classFile.startsWith(jpmsScratch)) {
+            return null;
+        }
+        var root = classFile.getParent();
+        for (var i = 0; i < binaryName.length() && root != null; i++) {
+            if (binaryName.charAt(i) == '.') {
+                root = root.getParent();
+            }
+        }
+        var container = root != null ? root : classFile.getParent();
+        return container == null ? null : "dir:" + container.toString().replace('\\', '/');
     }
 
     @Override
@@ -196,12 +203,20 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             FileObject sibling
     ) throws IOException {
         if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
-            var file = new MemoryClassFile(className);
+            var file = new MemoryFile(
+                    fakeFileUri("classes", className.replace('.', '/') + JavaFileObject.Kind.CLASS.extension),
+                    JavaFileObject.Kind.CLASS,
+                    className
+            );
             outputClasses.put(className, file);
             return file;
         }
         if (location == StandardLocation.SOURCE_OUTPUT && kind == JavaFileObject.Kind.SOURCE) {
-            var file = new MemorySourceFile(className);
+            var file = new MemoryFile(
+                    fakeFileUri("generated", className.replace('.', '/') + JavaFileObject.Kind.SOURCE.extension),
+                    JavaFileObject.Kind.SOURCE,
+                    className
+            );
             outputSources.put(className, file);
             return file;
         }
@@ -237,7 +252,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             FileObject sibling
     ) {
         var path = resourcePath(packageName, relativeName);
-        var file = new MemoryResourceFile(path);
+        var file = new MemoryFile(fakeFileUri("resources", path), JavaFileObject.Kind.OTHER, null);
         outputResources.put(resourceKey(location, packageName, relativeName), file);
         return file;
     }
@@ -253,15 +268,13 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             return res;
         }
         if (location == StandardLocation.CLASS_OUTPUT && relativeName.endsWith(JavaFileObject.Kind.CLASS.extension)) {
-            var className = toClassName(packageName, relativeName, JavaFileObject.Kind.CLASS.extension);
-            var cls = outputClasses.get(className);
+            var cls = outputClasses.get(toClassName(packageName, relativeName, JavaFileObject.Kind.CLASS.extension));
             if (cls != null) {
                 return cls;
             }
         }
         if (location == StandardLocation.SOURCE_OUTPUT && relativeName.endsWith(JavaFileObject.Kind.SOURCE.extension)) {
-            var className = toClassName(packageName, relativeName, JavaFileObject.Kind.SOURCE.extension);
-            var src = outputSources.get(className);
+            var src = outputSources.get(toClassName(packageName, relativeName, JavaFileObject.Kind.SOURCE.extension));
             if (src != null) {
                 return src;
             }
@@ -320,6 +333,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             return combined;
         }
         var prefixStart = packageName + ".";
+        // '/' is ASCII '.' + 1, so [pkg + ".", pkg + "/") selects strictly subpackages "pkg.*"
         var prefixEnd = packageName + "/";
         for (var idx : upstream) {
             combined = appendIfPresent(combined, idx.byPackage.get(packageName));
@@ -344,16 +358,11 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     @Override
     public String inferBinaryName(Location location, JavaFileObject file) {
-        if (file instanceof ReadOnlyClassFile r) {
-            return r.binaryName;
-        }
-        if (file instanceof MemoryClassFile m) {
-            return m.binaryName;
-        }
-        if (file instanceof MemorySourceFile s) {
-            return s.className;
-        }
-        return super.inferBinaryName(location, file);
+        return switch (file) {
+            case ReadOnlyClassFile r -> r.binaryName;
+            case MemoryFile m when m.binaryName != null -> m.binaryName;
+            default -> super.inferBinaryName(location, file);
+        };
     }
 
     @Override
@@ -382,6 +391,18 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         };
     }
 
+    static String generatedRelPath(JavaFileObject jfo) {
+        var name = jfo.getName().replace('\\', '/');
+        var idx = name.indexOf(GENERATED_URI_PREFIX);
+        if (idx >= 0) {
+            return "generated/" + name.substring(idx + GENERATED_URI_PREFIX.length());
+        }
+        while (name.startsWith("/")) {
+            name = name.substring(1);
+        }
+        return name.startsWith("generated/") ? name : "generated/" + name;
+    }
+
     private static URI fakeFileUri(String bucket, String path) {
         var clean = path.indexOf('\\') >= 0 ? path.replace('\\', '/') : path;
         var start = 0;
@@ -399,12 +420,12 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
     }
 
-    private static final class MemoryClassFile extends SimpleJavaFileObject {
+    private static final class MemoryFile extends SimpleJavaFileObject {
         private final String binaryName;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-        MemoryClassFile(String binaryName) {
-            super(fakeFileUri("classes", binaryName.replace('.', '/') + Kind.CLASS.extension), Kind.CLASS);
+        MemoryFile(URI uri, Kind kind, String binaryName) {
+            super(uri, kind);
             this.binaryName = binaryName;
         }
 
@@ -419,8 +440,19 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
 
         @Override
+        public Writer openWriter() {
+            out.reset();
+            return new OutputStreamWriter(out, StandardCharsets.UTF_8);
+        }
+
+        @Override
         public InputStream openInputStream() {
             return new ByteArrayInputStream(out.toByteArray());
+        }
+
+        @Override
+        public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+            return out.toString(StandardCharsets.UTF_8);
         }
     }
 
@@ -440,65 +472,40 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
     }
 
-    private static final class MemorySourceFile extends SimpleJavaFileObject {
-        private final String className;
-        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+    /**
+     * Per-thread pool of {@link StandardJavaFileManager} instances keyed by {@code (release, encoding)}
+     * so parallel javac compilations reuse open JDK platform/ZIP caches safely within a batch.
+     */
+    static final class Pool implements AutoCloseable {
+        record Key(Integer releaseFlag, String encoding) {}
 
-        MemorySourceFile(String className) {
-            super(fakeFileUri("generated", className.replace('.', '/') + Kind.SOURCE.extension), Kind.SOURCE);
-            this.className = className;
+        private final ConcurrentHashMap<Long, Map<Key, StandardJavaFileManager>> perThread = new ConcurrentHashMap<>();
+        private final List<StandardJavaFileManager> allCreated = Collections.synchronizedList(new ArrayList<>());
+
+        StandardJavaFileManager acquire(JavaCompiler compiler, Key key, Charset charset) {
+            long tid = Thread.currentThread().threadId();
+            var threadMap = perThread.computeIfAbsent(tid, k -> new HashMap<>());
+            var fm = threadMap.get(key);
+            if (fm == null) {
+                fm = compiler.getStandardFileManager(null, Locale.ROOT, charset);
+                threadMap.put(key, fm);
+                allCreated.add(fm);
+            }
+            return fm;
         }
 
         @Override
-        public OutputStream openOutputStream() {
-            out.reset();
-            return out;
-        }
-
-        @Override
-        public InputStream openInputStream() {
-            return new ByteArrayInputStream(out.toByteArray());
-        }
-
-        @Override
-        public Writer openWriter() {
-            out.reset();
-            return new OutputStreamWriter(out, StandardCharsets.UTF_8);
-        }
-
-        @Override
-        public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return out.toString(StandardCharsets.UTF_8);
-        }
-    }
-
-    private static final class MemoryResourceFile extends SimpleJavaFileObject {
-        private final ByteArrayOutputStream out = new ByteArrayOutputStream();
-
-        MemoryResourceFile(String path) {
-            super(fakeFileUri("resources", path), Kind.OTHER);
-        }
-
-        @Override
-        public OutputStream openOutputStream() {
-            out.reset();
-            return out;
-        }
-
-        @Override
-        public Writer openWriter() {
-            out.reset();
-            return new OutputStreamWriter(out, StandardCharsets.UTF_8);
-        }
-
-        @Override
-        public InputStream openInputStream() {
-            return new ByteArrayInputStream(out.toByteArray());
-        }
-
-        @Override
-        public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return out.toString(StandardCharsets.UTF_8);
+        public void close() {
+            synchronized (allCreated) {
+                for (var fm : allCreated) {
+                    try {
+                        fm.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                allCreated.clear();
+            }
+            perThread.clear();
         }
     }
 }

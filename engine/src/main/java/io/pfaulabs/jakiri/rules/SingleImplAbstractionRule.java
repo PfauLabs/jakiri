@@ -19,8 +19,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class SingleImplAbstractionRule {
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("single-impl-abstraction");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         for (var entry : program.prodDecls) {
@@ -63,7 +62,7 @@ public final class SingleImplAbstractionRule {
         return program.isLive(d.key())
                 && !program.isExternalApi(entry)
                 && !(d.kind() == DeclKind.INTERFACE && isFunctionalOrLambdaUsed(program, d))
-                && !program.mockedTypeFqNames.contains(d.fqName())
+                && !program.isMocked(d.fqName())
                 && !hasFrameworkAbstractionAnnotation(program, d)
                 && !program.facts.externalRefs().serviceProviders().contains(d.fqName())
                 && !program.facts.externalRefs().resourceFqNames().contains(d.fqName())
@@ -103,8 +102,8 @@ public final class SingleImplAbstractionRule {
             }
         }
         // Check if interface has exactly 1 abstract method and is referenced as a type (possible lambda target)
-        int abstractMethods = 0;
-        for (DeclEntry m : program.declsByOwner.getOrDefault(d.key(), List.of())) {
+        var abstractMethods = 0;
+        for (var m : program.declsByOwner.getOrDefault(d.key(), List.of())) {
             if (m.decl().kind() == DeclKind.METHOD && m.decl().isAbstract()) {
                 abstractMethods++;
             }
@@ -121,7 +120,7 @@ public final class SingleImplAbstractionRule {
     }
 
     private static boolean extendsExternalFrameworkInterface(Program program, DeclFact d) {
-        for (String sup : d.supertypes()) {
+        for (var sup : d.supertypes()) {
             if (!program.declsByKey.containsKey(sup)) {
                 return true;
             }

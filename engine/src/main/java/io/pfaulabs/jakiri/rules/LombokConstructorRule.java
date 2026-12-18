@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.ClassStructureFact;
 import io.pfaulabs.jakiri.semantic.Facts.CtorStructureFact;
@@ -30,13 +31,12 @@ public final class LombokConstructorRule {
 
     private record CtorSuggestion(String annotation, String reason) {}
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-constructor");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
             if (cs.constructors().isEmpty()
-                    || BoilerplateRulesSupport.isHandledByHigherPriorityRule(program, entry, cs)) {
+                    || BoilerplateRulesSupport.tier(program, entry, cs) != BoilerplateTier.NONE) {
                 return;
             }
             var d = entry.decl();

@@ -2,12 +2,10 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
-import io.pfaulabs.jakiri.core.Program.FileEntry;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
@@ -18,29 +16,27 @@ import lombok.experimental.UtilityClass;
 public final class WideDirectoryRule {
     private static final int LIMIT = 30;
 
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
+        var filesByDir = new TreeMap<String, List<String>>();
 
-    public static List<Finding.Item> check(Program program) {
-        Rules.Rule rule = Rules.require("wide-directory");
-        Map<String, List<String>> filesByDir = new TreeMap<>();
-
-        for (FileEntry fe : program.filesByPath.values()) {
+        for (var fe : program.filesByPath.values()) {
             if (!Program.isProductionFile(fe)) {
                 continue;
             }
-            String path = fe.file().path();
-            int slash = path.lastIndexOf('/');
-            String dir = slash >= 0 ? path.substring(0, slash) : ".";
+            var path = fe.file().path();
+            var slash = path.lastIndexOf('/');
+            var dir = slash >= 0 ? path.substring(0, slash) : ".";
             filesByDir.computeIfAbsent(dir, k -> new ArrayList<>()).add(path);
         }
 
-        List<Finding.Item> findings = new ArrayList<>();
-        for (Map.Entry<String, List<String>> e : filesByDir.entrySet()) {
-            List<String> files = e.getValue();
+        var findings = new ArrayList<Finding.Item>();
+        for (var e : filesByDir.entrySet()) {
+            var files = e.getValue();
             if (files.size() <= LIMIT) {
                 continue;
             }
-            String dir = e.getKey();
-            String firstFile = files.get(0);
+            var dir = e.getKey();
+            var firstFile = files.getFirst();
             findings.add(new Finding.Item(
                     rule,
                     dir,
@@ -48,7 +44,8 @@ public final class WideDirectoryRule {
                     new Pos(firstFile, 0, 0, 1, 1, 1, 1),
                     List.of(files.size() + " `.java` files directly inside `" + dir + "`"),
                     "group related classes into subpackages by feature or layer",
-                    "flat package layout is intentional (e.g. package-private visibility across types) — suppress with `// jakiri-ignore-file[wide-directory]: <reason>`",
+                    "flat package layout is intentional (e.g. package-private visibility across types) — suppress with `"
+                            + rule.fileSuppression() + "`",
                     null
             ));
         }

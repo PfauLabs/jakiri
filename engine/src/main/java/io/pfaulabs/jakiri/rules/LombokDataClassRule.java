@@ -2,8 +2,8 @@ package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.BoilerplateRulesSupport.DataClassKind;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -14,19 +14,18 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class LombokDataClassRule {
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("lombok-data-class");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
 
         BoilerplateRulesSupport.forEachLiveClass(program, true, (entry, cs) -> {
-            var kind = BoilerplateRulesSupport.classifyDataClass(program, entry, cs);
-            if (kind == DataClassKind.NONE) return;
+            var tier = BoilerplateRulesSupport.tier(program, entry, cs);
+            if (tier != BoilerplateTier.VALUE && tier != BoilerplateTier.DATA) return;
 
             var d = entry.decl();
-            var ann = kind == DataClassKind.VALUE ? "@Value" : "@Data";
+            var ann = tier == BoilerplateTier.VALUE ? "@Value" : "@Data";
             var styleNote = BoilerplateRulesSupport.accessorStyleNote(cs.accessors());
             var superNote = cs.extendsObject() ? "" : " (and add `@EqualsAndHashCode(callSuper = true)` or `false` as appropriate)";
-            var desc = (kind == DataClassKind.VALUE ? "immutable" : "mutable")
+            var desc = (tier == BoilerplateTier.VALUE ? "immutable" : "mutable")
                     + " data-carrier class `" + d.fqName() + "` can use Lombok `" + ann + "`";
 
             findings.add(new Finding.Item(

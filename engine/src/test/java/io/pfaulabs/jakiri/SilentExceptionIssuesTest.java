@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.*;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.SilentExceptionRule;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
@@ -428,7 +429,7 @@ final class SilentExceptionIssuesTest {
         var unit = new BuildModel.UnitModel(
                 ":/main", ":", "main",
                 false, false, List.of(mainSrc), List.of(), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), release, relStr, relStr, "UTF-8", compilerArgs
+                List.of(), List.of(), List.of(), List.of(), release, relStr, relStr, "UTF-8", compilerArgs
         );
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
@@ -480,7 +481,7 @@ final class SilentExceptionIssuesTest {
                 Config.resolveModels(Path.of("."), Configuration.EMPTY)
         );
 
-        var findings = SilentExceptionRule.check(program);
+        var findings = SilentExceptionRule.check(program, Rules.require("silent-exception"));
         assertThat(findings)
                 .hasSize(1)
                 .first()

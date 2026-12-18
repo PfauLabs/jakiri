@@ -1,0 +1,174 @@
+package io.pfaulabs.jakiri.semantic;
+
+import com.sun.source.tree.*;
+import com.sun.source.util.TreePath;
+import com.sun.source.util.TreeScanner;
+import com.sun.source.util.Trees;
+import java.util.List;
+import java.util.Set;
+import lombok.experimental.UtilityClass;
+
+/**
+ * Shared javac AST navigation, unwrapping, and expression-purity helpers.
+ */
+@UtilityClass
+final class AstTrees {
+    private static final Set<String> KNOWN_PURE_NEW_TYPES = Set.of(
+            "ArrayList", "HashMap", "LinkedHashMap", "HashSet",
+            "TreeMap", "TreeSet", "AtomicReference", "AtomicInteger",
+            "AtomicLong", "AtomicBoolean", "ConcurrentHashMap", "StringBuilder"
+    );
+
+    static ExpressionTree unwrapParens(ExpressionTree expr) {
+        while (expr instanceof ParenthesizedTree pt) {
+            expr = pt.getExpression();
+        }
+        return expr;
+    }
+
+    static TreePath unwrapParensPath(TreePath path) {
+        var cur = path;
+        while (cur != null && cur.getLeaf() instanceof ParenthesizedTree pt) {
+            cur = new TreePath(cur, pt.getExpression());
+        }
+        return cur;
+    }
+
+    static String simpleCallName(MethodInvocationTree mi) {
+        return switch (mi.getMethodSelect()) {
+            case IdentifierTree id -> id.getName().toString();
+            case MemberSelectTree ms -> ms.getIdentifier().toString();
+            default -> "";
+        };
+    }
+
+    static String simpleReceiverName(ExpressionTree expr) {
+        return switch (unwrapParens(expr)) {
+            case IdentifierTree id -> id.getName().toString();
+            case MemberSelectTree ms -> ms.getIdentifier().toString();
+            case null, default -> null;
+        };
+    }
+
+    static MethodTree enclosingMethod(TreePath path) {
+        for (var p = path.getParentPath(); p != null; p = p.getParentPath()) {
+            if (p.getLeaf() instanceof MethodTree mt) {
+                return mt;
+            }
+        }
+        return null;
+    }
+
+    static boolean isSingleThrow(StatementTree stmt) {
+        if (stmt instanceof ThrowTree) {
+            return true;
+        }
+        return stmt instanceof BlockTree bt
+                && bt.getStatements().size() == 1
+                && bt.getStatements().get(0) instanceof ThrowTree;
+    }
+
+    static String classLiteralType(MemberSelectTree ms, TreePath msPath, Trees trees, SymbolKeys symbols) {
+        if (!ms.getIdentifier().contentEquals("class")) {
+            return null;
+        }
+        var tm = trees.getTypeMirror(new TreePath(msPath, ms.getExpression()));
+        if (tm == null) {
+            return null;
+        }
+        var fq = symbols.erasedTypeName(tm);
+        return fq.isEmpty() ? null : fq;
+    }
+
+    static boolean isEmptyCollectionOrOptionalFactory(ExpressionTree expr) {
+        if (!(expr instanceof MethodInvocationTree mi)
+                || !mi.getArguments().isEmpty()
+                || !(mi.getMethodSelect() instanceof MemberSelectTree ms)) {
+            return false;
+        }
+        var owner = simpleReceiverName(ms.getExpression());
+        if (owner == null) {
+            return false;
+        }
+        var m = ms.getIdentifier().toString();
+        return (m.equals("of") && (owner.equals("List") || owner.equals("Set") || owner.equals("Map")))
+                || (m.equals("empty") && (owner.equals("Optional") || owner.equals("OptionalInt")
+                || owner.equals("OptionalLong") || owner.equals("OptionalDouble")))
+                || (owner.equals("Collections")
+                && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
+    }
+
+    static boolean isPureExpr(ExpressionTree expr) {
+        if (expr == null) {
+            return true;
+        }
+        return switch (expr) {
+            case LiteralTree ignored -> true;
+            case IdentifierTree ignored -> true;
+            case MemberSelectTree ms -> isPureExpr(ms.getExpression());
+            case ParenthesizedTree pt -> isPureExpr(pt.getExpression());
+            case TypeCastTree tc -> isPureExpr(tc.getExpression());
+            case BinaryTree bt -> isPureExpr(bt.getLeftOperand()) && isPureExpr(bt.getRightOperand());
+            case UnaryTree ut -> switch (ut.getKind()) {
+                case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> false;
+                default -> isPureExpr(ut.getExpression());
+            };
+            case ConditionalExpressionTree ce -> isPureExpr(ce.getCondition())
+                    && isPureExpr(ce.getTrueExpression()) && isPureExpr(ce.getFalseExpression());
+            case NewClassTree nc -> nc.getClassBody() == null
+                    && isKnownPureNewType(nc.getIdentifier())
+                    && areAllArgsPure(nc.getArguments());
+            default -> false;
+        };
+    }
+
+    private static boolean isKnownPureNewType(ExpressionTree idTree) {
+        Tree t = idTree;
+        if (t instanceof ParameterizedTypeTree pt) {
+            t = pt.getType();
+        }
+        return (t instanceof IdentifierTree || t instanceof MemberSelectTree)
+                && KNOWN_PURE_NEW_TYPES.contains(SymbolKeys.simpleTreeName(t));
+    }
+
+    static boolean areAllArgsPure(List<? extends ExpressionTree> args) {
+        for (var arg : args) {
+            if (!isPureExpr(arg)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Short-circuiting AST scanner that stops traversing as soon as a subclass calls {@link #markFound()}.
+     */
+    static abstract class PredicateScanner extends TreeScanner<Void, Void> {
+        private boolean found;
+
+        protected final Void markFound() {
+            found = true;
+            return null;
+        }
+
+        @Override
+        public final Void scan(Tree tree, Void p) {
+            return found ? null : super.scan(tree, p);
+        }
+
+        final boolean matches(Tree root) {
+            scan(root, null);
+            return found;
+        }
+
+        final boolean matchesAny(Iterable<? extends Tree> roots) {
+            for (var root : roots) {
+                scan(root, null);
+                if (found) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+}

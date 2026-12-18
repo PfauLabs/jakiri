@@ -4,10 +4,8 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.BlockingCallFact;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import lombok.experimental.UtilityClass;
@@ -20,11 +18,10 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class BlockingInAsyncRule {
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("blocking-in-async");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var eligible = new ArrayList<BlockingCallFact>();
 
-        for (UnitFacts u : program.facts.units()) {
+        for (var u : program.facts.units()) {
             if (u.isTest()) {
                 continue;
             }
@@ -41,16 +38,15 @@ public final class BlockingInAsyncRule {
         eligible.sort(Comparator.comparing(BlockingCallFact::pos).thenComparing(BlockingCallFact::calleeFqName));
 
         var findings = new ArrayList<Finding.Item>(eligible.size());
-        var occurrences = new HashMap<String, Integer>();
+        var occurrences = new OccurrenceCounter();
         for (var bc : eligible) {
             var owner = bc.fromDeclKey() != null ? bc.fromDeclKey() : bc.pos().file();
             var baseKey = owner + "#" + bc.calleeFqName();
-            var occ = occurrences.merge(baseKey, 1, Integer::sum);
             var ctx = bc.asyncContext().name().toLowerCase(Locale.ROOT).replace('_', ' ');
 
             findings.add(new Finding.Item(
                     rule,
-                    baseKey + "#" + occ,
+                    occurrences.nextKey(baseKey),
                     "blocking call `" + bc.calleeFqName() + "` inside " + ctx + " context",
                     bc.pos(),
                     List.of(

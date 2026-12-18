@@ -13,6 +13,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -26,6 +27,10 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.NoType;
+import javax.lang.model.type.NullType;
+import javax.lang.model.type.PrimitiveType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.UnionType;
@@ -39,7 +44,6 @@ import lombok.RequiredArgsConstructor;
  * by first-seen order ({@code $0}, {@code $1}, ... and {@code T0}, {@code T1}, ...), while all
  * non-local calls, fields, and parameterized types are encoded by their resolved semantic keys.
  */
-@RequiredArgsConstructor
 final class CloneFingerprinter {
     private static final int MIN_AST_NODES = 20;
     private static final int MIN_STATEMENTS = 3;
@@ -48,11 +52,19 @@ final class CloneFingerprinter {
             "equals", "hashCode", "toString", "compareTo"
     );
     private static final HexFormat HEX = HexFormat.of();
+    private static final ThreadLocal<MessageDigest> SHA256 = ThreadLocal.withInitial(CloneFingerprinter::createSha256);
 
     private final Trees trees;
+    private final SourcePositions positions;
     private final SymbolKeys symbols;
     private final Function<TypeElement, String> externalOriginResolver;
-    private final MessageDigest sha256 = createSha256();
+
+    CloneFingerprinter(Trees trees, SymbolKeys symbols, Function<TypeElement, String> externalOriginResolver) {
+        this.trees = trees;
+        this.positions = trees.getSourcePositions();
+        this.symbols = symbols;
+        this.externalOriginResolver = externalOriginResolver;
+    }
 
     CloneFact fingerprint(MethodTree node, TreePath methodPath, ExecutableElement ee) {
         var body = node.getBody();
@@ -64,14 +76,13 @@ final class CloneFingerprinter {
             return null;
         }
         var cu = methodPath.getCompilationUnit();
-        var positions = trees.getSourcePositions();
         var bodyStart = cu != null ? positions.getStartPosition(cu, body) : -1L;
         var bodyEnd = cu != null ? positions.getEndPosition(cu, body) : -1L;
-        if (!hasAtLeastUserStatements(stmts, MIN_STATEMENTS, cu, positions, bodyStart, bodyEnd)) {
+        if (!hasAtLeastUserStatements(stmts, MIN_STATEMENTS, cu, bodyStart, bodyEnd)) {
             return null;
         }
 
-        var tokenizer = new BodyTokenizer(new TreePath(methodPath, body), cu, positions, bodyStart, bodyEnd);
+        var tokenizer = new BodyTokenizer(new TreePath(methodPath, body), cu, bodyStart, bodyEnd);
         tokenizer.appendHeader(ee);
         tokenizer.scan(stmts, null);
 
@@ -112,23 +123,15 @@ final class CloneFingerprinter {
         private final Set<TypeElement> referencedTypes = new HashSet<>();
         private final StringBuilder tokens = new StringBuilder(256);
         private final CompilationUnitTree cu;
-        private final SourcePositions positions;
         private final long bodyStart;
         private final long bodyEnd;
         private TreePath currentPath;
         private int nodeCount;
         private int statementCount;
 
-        BodyTokenizer(
-                TreePath bodyPath,
-                CompilationUnitTree cu,
-                SourcePositions positions,
-                long bodyStart,
-                long bodyEnd
-        ) {
+        BodyTokenizer(TreePath bodyPath, CompilationUnitTree cu, long bodyStart, long bodyEnd) {
             this.currentPath = bodyPath;
             this.cu = cu;
-            this.positions = positions;
             this.bodyStart = bodyStart;
             this.bodyEnd = bodyEnd;
         }
@@ -177,11 +180,11 @@ final class CloneFingerprinter {
                 return null;
             }
             if (tree instanceof StatementTree st
-                    && isGeneratedNullCheck(st, cu, positions, bodyStart, bodyEnd)) {
+                    && isGeneratedNullCheck(st, cu, bodyStart, bodyEnd)) {
                 return null;
             }
             nodeCount++;
-            if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
+            if (isCountedUserStatement(tree)) {
                 statementCount++;
             }
             tokens.append('(').append(tree.getKind().name());
@@ -293,27 +296,20 @@ final class CloneFingerprinter {
                 tokens.append(symbols.erasedTypeName(mirror));
                 return;
             }
-            switch (mirror.getKind()) {
-                case BOOLEAN -> tokens.append("boolean");
-                case BYTE -> tokens.append("byte");
-                case SHORT -> tokens.append("short");
-                case INT -> tokens.append("int");
-                case LONG -> tokens.append("long");
-                case CHAR -> tokens.append("char");
-                case FLOAT -> tokens.append("float");
-                case DOUBLE -> tokens.append("double");
-                case VOID -> tokens.append("void");
-                case NULL -> tokens.append("null");
-                case NONE -> tokens.append("none");
-                case ARRAY -> {
-                    appendCanonicalType(((ArrayType) mirror).getComponentType(), depth + 1);
+            switch (mirror) {
+                case PrimitiveType pt -> tokens.append(pt.getKind().name().toLowerCase(Locale.ROOT));
+                case NoType nt when nt.getKind() == TypeKind.VOID -> tokens.append("void");
+                case NoType nt when nt.getKind() == TypeKind.NONE -> tokens.append("none");
+                case NullType ignored -> tokens.append("null");
+                case ArrayType at -> {
+                    appendCanonicalType(at.getComponentType(), depth + 1);
                     tokens.append("[]");
                 }
-                case DECLARED -> appendDeclaredType((DeclaredType) mirror, depth);
-                case TYPEVAR -> appendTypeVariable((TypeVariable) mirror, depth);
-                case WILDCARD -> appendWildcard((WildcardType) mirror, depth);
-                case INTERSECTION -> {
-                    var bounds = ((IntersectionType) mirror).getBounds();
+                case DeclaredType dt -> appendDeclaredType(dt, depth);
+                case TypeVariable tv -> appendTypeVariable(tv, depth);
+                case WildcardType wt -> appendWildcard(wt, depth);
+                case IntersectionType it -> {
+                    var bounds = it.getBounds();
                     for (var i = 0; i < bounds.size(); i++) {
                         if (i > 0) {
                             tokens.append('&');
@@ -321,8 +317,8 @@ final class CloneFingerprinter {
                         appendCanonicalType(bounds.get(i), depth + 1);
                     }
                 }
-                case UNION -> {
-                    var alts = ((UnionType) mirror).getAlternatives();
+                case UnionType ut -> {
+                    var alts = ut.getAlternatives();
                     for (var i = 0; i < alts.size(); i++) {
                         if (i > 0) {
                             tokens.append('|');
@@ -422,10 +418,13 @@ final class CloneFingerprinter {
         return tpe.getEnclosingElement() == null || tpe.getSimpleName().toString().startsWith("capture#");
     }
 
-    private static boolean isGeneratedNullCheck(
+    private static boolean isCountedUserStatement(Tree tree) {
+        return tree instanceof StatementTree && !(tree instanceof BlockTree);
+    }
+
+    private boolean isGeneratedNullCheck(
             StatementTree stmt,
             CompilationUnitTree cu,
-            SourcePositions positions,
             long bodyStart,
             long bodyEnd
     ) {
@@ -443,7 +442,7 @@ final class CloneFingerprinter {
         return switch (stmt) {
             case IfTree it -> it.getElseStatement() == null
                     && isNullEqualityCheck(it.getCondition())
-                    && isSingleThrow(it.getThenStatement());
+                    && AstTrees.isSingleThrow(it.getThenStatement());
             case ExpressionStatementTree est -> est.getExpression() instanceof MethodInvocationTree;
             case AssertTree ignored -> true;
             default -> false;
@@ -451,42 +450,28 @@ final class CloneFingerprinter {
     }
 
     private static boolean isNullEqualityCheck(ExpressionTree expr) {
-        while (expr instanceof ParenthesizedTree pt) {
-            expr = pt.getExpression();
-        }
-        return expr instanceof BinaryTree bt
+        return AstTrees.unwrapParens(expr) instanceof BinaryTree bt
                 && bt.getKind() == Tree.Kind.EQUAL_TO
                 && (bt.getLeftOperand().getKind() == Tree.Kind.NULL_LITERAL
                         || bt.getRightOperand().getKind() == Tree.Kind.NULL_LITERAL);
     }
 
-    private static boolean isSingleThrow(StatementTree stmt) {
-        if (stmt instanceof ThrowTree) {
-            return true;
-        }
-        return stmt instanceof BlockTree bt
-                && bt.getStatements().size() == 1
-                && bt.getStatements().get(0) instanceof ThrowTree;
-    }
-
-    private static boolean hasAtLeastUserStatements(
+    private boolean hasAtLeastUserStatements(
             List<? extends StatementTree> stmts,
             int minStatements,
             CompilationUnitTree cu,
-            SourcePositions positions,
             long bodyStart,
             long bodyEnd
     ) {
-        var counter = new StatementCounter(minStatements, cu, positions, bodyStart, bodyEnd);
+        var counter = new StatementCounter(minStatements, cu, bodyStart, bodyEnd);
         counter.scan(stmts, null);
         return counter.count >= minStatements;
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    private static final class StatementCounter extends TreeScanner<Void, Void> {
+    private final class StatementCounter extends TreeScanner<Void, Void> {
         private final int limit;
         private final CompilationUnitTree cu;
-        private final SourcePositions positions;
         private final long bodyStart;
         private final long bodyEnd;
         private int count;
@@ -497,10 +482,10 @@ final class CloneFingerprinter {
                 return null;
             }
             if (tree instanceof StatementTree st
-                    && isGeneratedNullCheck(st, cu, positions, bodyStart, bodyEnd)) {
+                    && isGeneratedNullCheck(st, cu, bodyStart, bodyEnd)) {
                 return null;
             }
-            if (tree instanceof StatementTree && !(tree instanceof BlockTree)) {
+            if (isCountedUserStatement(tree)) {
                 count++;
                 if (count >= limit) {
                     return null;
@@ -543,7 +528,8 @@ final class CloneFingerprinter {
         return id;
     }
 
-    private String sha256Hex(String input) {
+    private static String sha256Hex(String input) {
+        var sha256 = SHA256.get();
         sha256.reset();
         var digest = sha256.digest(input.getBytes(StandardCharsets.UTF_8));
         return HEX.formatHex(digest, 0, 16);

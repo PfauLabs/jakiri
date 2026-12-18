@@ -5,12 +5,12 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.core.TypeNames;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
-import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -19,7 +19,8 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Consumer;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -110,10 +111,9 @@ public final class OverwideVisibilityRule {
 
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
-    public static List<Finding.Item> check(Program program) {
-        var rule = Rules.require("overwide-visibility");
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
-        var crossPackageTypes = collectTypesExposedCrossPackage(program);
+        var crossPackageTypes = new CrossPackageExposure(program).compute();
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
@@ -140,7 +140,8 @@ public final class OverwideVisibilityRule {
             var scope = inspectSamePackageRefs(program, d, isType, ownerTop);
             if (scope != null) {
                 findings.add(buildFinding(
-                        rule, d, scope.allWithinTopLevel() ? "private" : "", scope.firstRef(), scope.refCount()));
+                        rule, d, scope.allWithinTopLevel() ? Visibility.PRIVATE : Visibility.PACKAGE,
+                        scope.firstRef(), scope.refCount()));
             }
         }
         return findings;
@@ -187,7 +188,7 @@ public final class OverwideVisibilityRule {
                 if (!declPkg.equals(fromPkg)) {
                     return null;
                 }
-                if (firstRef == null) {
+                if (firstRef == null || r.pos().compareTo(firstRef) < 0) {
                     firstRef = r.pos();
                 }
                 refCount++;
@@ -200,11 +201,12 @@ public final class OverwideVisibilityRule {
         return refCount == 0 ? null : new RefScope(firstRef, refCount, allWithinTopLevel);
     }
 
-    private static Finding.Item buildFinding(Rules.Rule rule, DeclFact d, String targetVis, Pos firstRef, int refCount) {
-        var scopeLabel = targetVis.isEmpty()
-                ? "its own package `" + d.packageName() + "`"
-                : "its enclosing class";
-        var targetDesc = targetVis.isEmpty() ? "package-private (remove `public`)" : "`private`";
+    private static Finding.Item buildFinding(
+            Rules.Rule rule, DeclFact d, Visibility targetVis, Pos firstRef, int refCount
+    ) {
+        var isPrivate = targetVis == Visibility.PRIVATE;
+        var scopeLabel = isPrivate ? "its enclosing class" : "its own package `" + d.packageName() + "`";
+        var targetDesc = isPrivate ? "`private`" : "package-private (remove `public`)";
         var msg = "`" + d.fqName() + "` is `public`, but only " + scopeLabel + " uses it";
         return new Finding.Item(
                 rule,
@@ -214,7 +216,7 @@ public final class OverwideVisibilityRule {
                 List.of(
                         "not part of a published API or JPMS exported package",
                         "all " + refCount + " reference(s) stay inside " + scopeLabel
-                                + " (first at " + firstRef.file() + ":" + firstRef.line() + ":" + firstRef.column() + ")"
+                                + " (first at " + firstRef.location() + ")"
                 ),
                 "narrow `" + d.name() + "` to " + targetDesc + ", and widen it again if another package needs it",
                 "external callers or reflection access `" + d.fqName() + "` across packages — suppress with `"
@@ -229,10 +231,9 @@ public final class OverwideVisibilityRule {
                 || d.kind() == DeclKind.ANNOTATION) {
             return true;
         }
-        if (d.isOverride() || d.isNative() || (d.kind() == DeclKind.METHOD && d.isAbstract())) {
-            return true;
-        }
-        if (hasNonInertAnnotation(program, d)) {
+        var ownerEntry = d.ownerKey() != null ? program.declsByKey.get(d.ownerKey()) : null;
+        var owner = ownerEntry != null ? ownerEntry.decl() : null;
+        if (isStructurallyExposedMember(program, owner, d)) {
             return true;
         }
         if (d.kind() == DeclKind.METHOD && Program.isStandardObjectOrSerializationMethod(d)) {
@@ -244,23 +245,23 @@ public final class OverwideVisibilityRule {
         if (Program.isTypeDecl(d.kind()) && isReflectivelyInstantiatedClass(program, d)) {
             return true;
         }
-        if (d.ownerKey() != null) {
-            var owner = program.declsByKey.get(d.ownerKey());
-            if (owner != null) {
-                var ok = owner.decl().kind();
-                if (ok == DeclKind.INTERFACE || ok == DeclKind.ANNOTATION) return true;
-                if (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner.decl())) {
-                    return true;
-                }
-                if (d.kind() == DeclKind.CONSTRUCTOR && (ok == DeclKind.RECORD || ok == DeclKind.ENUM
+        return owner != null
+                && d.kind() == DeclKind.CONSTRUCTOR
+                && (owner.kind() == DeclKind.RECORD
+                        || owner.kind() == DeclKind.ENUM
                         || program.hasReflectiveSerializer(entry.unit())
-                        || hasNonInertAnnotation(program, owner.decl())
-                        || isReflectivelyInstantiatedClass(program, owner.decl()))) {
-                    return true;
-                }
-            }
-        }
-        return false;
+                        || hasNonInertAnnotation(program, owner)
+                        || isReflectivelyInstantiatedClass(program, owner));
+    }
+
+    private static boolean isStructurallyExposedMember(Program program, DeclFact owner, DeclFact d) {
+        return d.isOverride()
+                || d.isNative()
+                || (d.kind() == DeclKind.METHOD && d.isAbstract())
+                || hasNonInertAnnotation(program, d)
+                || (owner != null && (owner.kind() == DeclKind.INTERFACE
+                        || owner.kind() == DeclKind.ANNOTATION
+                        || (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner))));
     }
 
     private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
@@ -319,7 +320,7 @@ public final class OverwideVisibilityRule {
                 return true;
             }
         }
-        return !program.instantiatedTypeFqNames.contains(typeDecl.fqName())
+        return !program.isInstantiated(typeDecl.fqName())
                 && hasExternalClassLiteralRef(program, typeDecl);
     }
 
@@ -369,183 +370,108 @@ public final class OverwideVisibilityRule {
     }
 
     /**
-     * Collects type FQCNs that are referenced across packages (including via implicit record
-     * accessors / enum methods via {@code targetOwnerFqName}) or exposed in the signature (return
-     * type, parameter type, field/record-component type, or supertype) of any cross-package
-     * declaration, propagated to a fixed point only through exposed {@code public}/{@code protected}
+     * Collects type FQCNs referenced across packages (including via implicit record accessors /
+     * enum methods via {@code targetOwnerFqName}) or exposed in the signature of any cross-package
+     * declaration, propagated to a fixed point through exposed {@code public}/{@code protected}
      * members and record components.
      */
-    private static Set<String> collectTypesExposedCrossPackage(Program program) {
-        var exposed = new LinkedHashSet<String>();
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+    private static final class CrossPackageExposure {
+        private final Program program;
+        private final Set<String> exposed = new LinkedHashSet<>();
+        private final ArrayDeque<String> queue = new ArrayDeque<>();
 
-        // 1. Direct cross-package references by targetOwnerFqName (covers implicit record accessors & inherited methods)
-        for (var u : program.facts.units()) {
-            for (var ref : u.references()) {
-                var ownerFq = ref.targetOwnerFqName();
-                if (ownerFq == null || ownerFq.isEmpty() || exposed.contains(ownerFq)) continue;
-                var ownerEntry = program.declsByKey.get(ownerFq);
-                if (ownerEntry == null) continue;
-                var fe = program.filesByPath.get(ref.pos().file());
-                var fromPkg = fe != null ? fe.file().packageName() : "";
-                if (!ownerEntry.decl().packageName().equals(fromPkg)) {
-                    exposed.add(ownerFq);
-                }
-            }
+        Set<String> compute() {
+            seedDirectOwnerRefs();
+            seedCrossPackageDecls();
+            propagate();
+            return exposed;
         }
 
-        // 2. Seed from every declaration that is published API or directly referenced/overridden across packages
-        for (var entry : program.declsByKey.values()) {
-            var d = entry.decl();
-            var isType = Program.isTypeDecl(d.kind());
-            var usedCrossPkg = program.isExternalApi(entry)
-                    || (isType && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
-                    || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()))
-                    || (!isType && hasCrossPackageDecl(
-                            program, d.packageName(), program.overridesBySuperKey.getOrDefault(d.key(), Set.of())))
-                    || (isType && hasCrossPackageDecl(
-                            program, d.packageName(), program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())));
-            if (!usedCrossPkg) continue;
-            if (isType) {
-                exposed.add(d.fqName());
-            } else if (d.visibility() == Visibility.PUBLIC
-                    || d.visibility() == Visibility.PROTECTED
-                    || d.kind() == DeclKind.RECORD_COMPONENT) {
-                addSignatureTypes(d, exposed, null);
-            }
-        }
-
-        // 3. Fixed-point propagation: every exposed type exposes its supertypes, enclosing type, and
-        //    signature types of its genuinely exposed public/protected members & record components
-        var queue = new ArrayDeque<>(exposed);
-        while (!queue.isEmpty()) {
-            var fq = queue.poll();
-            var typeEntry = program.declsByKey.get(fq);
-            if (typeEntry == null) continue;
-            var typeDecl = typeEntry.decl();
-            addSignatureTypes(typeDecl, exposed, queue);
-            if (typeDecl.ownerKey() != null) {
-                addExposed(typeDecl.ownerKey(), exposed, queue);
-            }
-            for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
-                var md = member.decl();
-                if (shouldPropagateMemberExposure(program, typeDecl, md)) {
-                    addSignatureTypes(md, exposed, queue);
-                }
-            }
-        }
-        return exposed;
-    }
-
-    private static boolean shouldPropagateMemberExposure(
-            Program program,
-            DeclFact owner,
-            DeclFact md
-    ) {
-        if (Program.isTypeDecl(md.kind())) {
-            return false;
-        }
-        if (md.kind() == DeclKind.RECORD_COMPONENT) {
-            return true;
-        }
-        if (md.visibility() != Visibility.PUBLIC && md.visibility() != Visibility.PROTECTED) {
-            return false;
-        }
-        return program.rootKeys.contains(md.key())
-                || md.isOverride()
-                || md.isNative()
-                || (md.kind() == DeclKind.METHOD && md.isAbstract())
-                || hasNonInertAnnotation(program, md)
-                || owner.kind() == DeclKind.INTERFACE
-                || owner.kind() == DeclKind.ANNOTATION
-                || (md.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner));
-    }
-
-    private static void addSignatureTypes(DeclFact d, Set<String> exposed, ArrayDeque<String> queue) {
-        Consumer<String> sink = fq -> addExposed(fq, exposed, queue);
-        collectTypeNames(d.returnType(), sink);
-        collectTypeNames(d.fieldType(), sink);
-        for (var p : d.params()) {
-            collectTypeNames(p.type(), sink);
-        }
-        for (var sup : d.supertypes()) {
-            addExposed(stripArraySuffix(sup), exposed, queue);
-        }
-    }
-
-    private static void addExposed(String fqName, Set<String> exposed, ArrayDeque<String> queue) {
-        if (fqName != null && !fqName.isEmpty() && exposed.add(fqName) && queue != null) {
-            queue.add(fqName);
-        }
-    }
-
-    static void collectTypeNames(TypeFact type, Consumer<String> out) {
-        if (type == null) {
-            return;
-        }
-        var base = stripArraySuffix(type.fqName());
-        if (base != null && !base.isEmpty()) {
-            out.accept(base);
-        }
-        var raw = type.rawText();
-        if (raw == null || raw.isEmpty() || raw.equals(type.fqName())) {
-            return;
-        }
-        extractReferencedTypeNames(raw, out);
-    }
-
-    static String stripArraySuffix(String fqName) {
-        if (fqName == null) {
-            return null;
-        }
-        var end = fqName.length();
-        while (end >= 2 && fqName.charAt(end - 2) == '[' && fqName.charAt(end - 1) == ']') {
-            end -= 2;
-        }
-        return end == fqName.length() ? fqName : fqName.substring(0, end);
-    }
-
-    private static void extractReferencedTypeNames(String raw, Consumer<String> out) {
-        var len = raw.length();
-        var i = 0;
-        while (i < len) {
-            var c = raw.charAt(i);
-            if (c == '@') {
-                i++;
-                while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
-                    i++;
-                }
-                if (i < len && raw.charAt(i) == '(') {
-                    var depth = 1;
-                    i++;
-                    while (i < len && depth > 0) {
-                        var ch = raw.charAt(i++);
-                        if (ch == '"') {
-                            while (i < len) {
-                                var sc = raw.charAt(i++);
-                                if (sc == '\\' && i < len) i++;
-                                else if (sc == '"') break;
-                            }
-                        } else if (ch == '(') {
-                            depth++;
-                        } else if (ch == ')') {
-                            depth--;
-                        }
+        private void seedDirectOwnerRefs() {
+            for (var u : program.facts.units()) {
+                for (var ref : u.references()) {
+                    var ownerFq = ref.targetOwnerFqName();
+                    if (ownerFq == null || ownerFq.isEmpty() || exposed.contains(ownerFq)) continue;
+                    var ownerEntry = program.declsByKey.get(ownerFq);
+                    if (ownerEntry == null) continue;
+                    var fe = program.filesByPath.get(ref.pos().file());
+                    var fromPkg = fe != null ? fe.file().packageName() : "";
+                    if (!ownerEntry.decl().packageName().equals(fromPkg)) {
+                        markExposed(ownerFq);
                     }
                 }
-                continue;
             }
-            if (Character.isJavaIdentifierStart(c)) {
-                var start = i;
-                i++;
-                while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
-                    i++;
+        }
+
+        private void seedCrossPackageDecls() {
+            for (var entry : program.declsByKey.values()) {
+                var d = entry.decl();
+                var isType = Program.isTypeDecl(d.kind());
+                var usedCrossPkg = program.isExternalApi(entry)
+                        || (isType && program.facts.externalRefs().bytecodeCrossPackageTypes().contains(d.fqName()))
+                        || hasCrossPackageRef(program, d.packageName(), program.refsByTarget.getOrDefault(d.key(), List.of()))
+                        || (!isType && hasCrossPackageDecl(
+                                program, d.packageName(), program.overridesBySuperKey.getOrDefault(d.key(), Set.of())))
+                        || (isType && hasCrossPackageDecl(
+                                program, d.packageName(), program.implementorsBySuperFq.getOrDefault(d.fqName(), Set.of())));
+                if (!usedCrossPkg) continue;
+                if (isType) {
+                    markExposed(d.fqName());
+                } else if (d.visibility() == Visibility.PUBLIC
+                        || d.visibility() == Visibility.PROTECTED
+                        || d.kind() == DeclKind.RECORD_COMPONENT) {
+                    addSignatureTypes(d);
                 }
-                var token = raw.substring(start, i);
-                if (!token.equals("extends") && !token.equals("super")) {
-                    out.accept(token);
+            }
+        }
+
+        private void propagate() {
+            while (!queue.isEmpty()) {
+                var fq = queue.poll();
+                var typeEntry = program.declsByKey.get(fq);
+                if (typeEntry == null) continue;
+                var typeDecl = typeEntry.decl();
+                addSignatureTypes(typeDecl);
+                if (typeDecl.ownerKey() != null) {
+                    markExposed(typeDecl.ownerKey());
                 }
-            } else {
-                i++;
+                for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
+                    var md = member.decl();
+                    if (shouldPropagateMemberExposure(typeDecl, md)) {
+                        addSignatureTypes(md);
+                    }
+                }
+            }
+        }
+
+        private boolean shouldPropagateMemberExposure(DeclFact owner, DeclFact md) {
+            if (Program.isTypeDecl(md.kind())) {
+                return false;
+            }
+            if (md.kind() == DeclKind.RECORD_COMPONENT) {
+                return true;
+            }
+            if (md.visibility() != Visibility.PUBLIC && md.visibility() != Visibility.PROTECTED) {
+                return false;
+            }
+            return program.rootKeys.contains(md.key()) || isStructurallyExposedMember(program, owner, md);
+        }
+
+        private void addSignatureTypes(DeclFact d) {
+            TypeNames.collectTypeNames(d.returnType(), this::markExposed);
+            TypeNames.collectTypeNames(d.fieldType(), this::markExposed);
+            for (var p : d.params()) {
+                TypeNames.collectTypeNames(p.type(), this::markExposed);
+            }
+            for (var sup : d.supertypes()) {
+                markExposed(TypeNames.stripArraySuffix(sup));
+            }
+        }
+
+        private void markExposed(String fqName) {
+            if (fqName != null && !fqName.isEmpty() && exposed.add(fqName)) {
+                queue.add(fqName);
             }
         }
     }

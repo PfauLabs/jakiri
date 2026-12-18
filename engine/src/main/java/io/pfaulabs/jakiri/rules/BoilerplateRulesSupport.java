@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules;
 
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Program.BoilerplateTier;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.*;
 import java.util.ArrayList;
@@ -17,12 +18,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class BoilerplateRulesSupport {
-    enum DataClassKind {
-        NONE,
-        VALUE,
-        DATA
-    }
-
     private static final Set<String> THROWABLE_ROOTS = Set.of(
             "java.lang.Throwable", "java.lang.Exception", "java.lang.RuntimeException", "java.lang.Error"
     );
@@ -60,7 +55,21 @@ final class BoilerplateRulesSupport {
         return program.supertypeClosure(d.key()).stream().anyMatch(THROWABLE_ROOTS::contains);
     }
 
-    static boolean isRecordCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
+    static BoilerplateTier tier(Program program, DeclEntry entry, ClassStructureFact cs) {
+        return program.boilerplateTier(entry.decl().key(), () -> classifyTier(program, entry, cs));
+    }
+
+    private static BoilerplateTier classifyTier(Program program, DeclEntry entry, ClassStructureFact cs) {
+        if (isRecordCandidate(program, entry, cs)) {
+            return BoilerplateTier.RECORD;
+        }
+        if (isUtilityClassCandidate(program, entry, cs)) {
+            return BoilerplateTier.UTILITY;
+        }
+        return classifyDataClassUnchecked(program, entry, cs);
+    }
+
+    private static boolean isRecordCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         var d = entry.decl();
         if (entry.unit().effectiveLanguageLevel() < 16
                 || cs.isInnerNonStatic() || cs.isSealed()
@@ -77,7 +86,7 @@ final class BoilerplateRulesSupport {
                 && areFieldsExposedForRecord(program, entry, cs);
     }
 
-    static boolean isUtilityClassCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
+    private static boolean isUtilityClassCandidate(Program program, DeclEntry entry, ClassStructureFact cs) {
         if (!entry.unit().hasLombok()) return false;
         var d = entry.decl();
         if (cs.isInnerNonStatic() || !cs.extendsObject() || !d.supertypes().isEmpty()
@@ -89,7 +98,7 @@ final class BoilerplateRulesSupport {
             return false;
         }
         if (cs.constructors().size() == 1) {
-            var ctor = cs.constructors().get(0);
+            var ctor = cs.constructors().getFirst();
             return ctor.visibility() == Visibility.PRIVATE
                     && ctor.paramCount() == 0
                     && !ctor.hasAnnotations()
@@ -97,19 +106,7 @@ final class BoilerplateRulesSupport {
         }
         return cs.constructors().isEmpty()
                 && d.isFinal()
-                && !program.instantiatedTypeFqNames.contains(d.fqName());
-    }
-
-    static boolean isHandledByHigherPriorityRule(Program program, DeclEntry entry, ClassStructureFact cs) {
-        return isRecordCandidate(program, entry, cs)
-                || isUtilityClassCandidate(program, entry, cs)
-                || classifyDataClassUnchecked(program, entry, cs) != DataClassKind.NONE;
-    }
-
-    static DataClassKind classifyDataClass(Program program, DeclEntry entry, ClassStructureFact cs) {
-        return isRecordCandidate(program, entry, cs)
-                ? DataClassKind.NONE
-                : classifyDataClassUnchecked(program, entry, cs);
+                && !program.isInstantiated(d.fqName());
     }
 
     static String accessLevelSuffix(Visibility vis) {
@@ -147,20 +144,20 @@ final class BoilerplateRulesSupport {
         return "";
     }
 
-    private static DataClassKind classifyDataClassUnchecked(Program program, DeclEntry entry, ClassStructureFact cs) {
+    private static BoilerplateTier classifyDataClassUnchecked(Program program, DeclEntry entry, ClassStructureFact cs) {
         var d = entry.decl();
         if (!entry.unit().hasLombok() || cs.isInnerNonStatic() || cs.isSealed()
                 || cs.hasAnyLombok(DATA_OR_VALUE) || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
                 || isFrameworkBeanOrEntity(program, d) || hasResourceOrConcurrencyField(program, cs)) {
-            return DataClassKind.NONE;
+            return BoilerplateTier.NONE;
         }
         var getters = validAccessorsByField(cs, true);
         var nonFinalCount = countNonFinalFields(cs);
         if (nonFinalCount == 0) {
-            return isValueCandidate(program, d, cs, getters) ? DataClassKind.VALUE : DataClassKind.NONE;
+            return isValueCandidate(program, d, cs, getters) ? BoilerplateTier.VALUE : BoilerplateTier.NONE;
         }
-        return isDataCandidate(program, d, cs, getters, nonFinalCount) ? DataClassKind.DATA : DataClassKind.NONE;
+        return isDataCandidate(program, d, cs, getters, nonFinalCount) ? BoilerplateTier.DATA : BoilerplateTier.NONE;
     }
 
     private static boolean isValueCandidate(
@@ -184,8 +181,8 @@ final class BoilerplateRulesSupport {
     private static boolean isDataCandidate(
             Program program, DeclFact d, ClassStructureFact cs, Map<String, AccessorFact> getters, int nonFinalCount
     ) {
-        if ((hasHandWrittenEquals(program, d) && !cs.hasBoilerplateEquals())
-                || (hasHandWrittenHashCode(program, d) && !cs.hasBoilerplateHashCode())) {
+        if ((hasHandWrittenObjectMethod(program, d, "equals") && !cs.hasBoilerplateEquals())
+                || (hasHandWrittenObjectMethod(program, d, "hashCode") && !cs.hasBoilerplateHashCode())) {
             return false;
         }
         for (var c : cs.constructors()) {
@@ -226,7 +223,7 @@ final class BoilerplateRulesSupport {
             if (f.typeFq().endsWith("[]")) hasArrayField = true;
         }
         // Records compare array components by reference (==), not Arrays.equals
-        return !hasArrayField || (!cs.hasBoilerplateEquals() && !hasHandWrittenEquals(program, d));
+        return !hasArrayField || (!cs.hasBoilerplateEquals() && !hasHandWrittenObjectMethod(program, d, "equals"));
     }
 
     private static boolean hasRecordCompatibleConstructors(DeclFact d, ClassStructureFact cs) {
@@ -337,7 +334,7 @@ final class BoilerplateRulesSupport {
                 .anyMatch(md -> md.kind() == DeclKind.METHOD && md.body() != null && md.body().isMainMethod());
     }
 
-    private static boolean hasFluentGetterForField(ClassStructureFact cs, String fieldName) {
+    static boolean hasFluentGetterForField(ClassStructureFact cs, String fieldName) {
         return cs.accessors().stream()
                 .anyMatch(a -> a.style() == AccessorStyle.FLUENT_GET
                         && a.fieldName().equals(fieldName)
@@ -360,17 +357,9 @@ final class BoilerplateRulesSupport {
                 || (c.isPureFieldAssignment() && c.assignsAllRequiredFieldsInOrder());
     }
 
-    private static boolean hasHandWrittenEquals(Program program, DeclFact owner) {
+    private static boolean hasHandWrittenObjectMethod(Program program, DeclFact owner, String name) {
         return program.declsByOwner.getOrDefault(owner.key(), List.of()).stream()
                 .map(DeclEntry::decl)
-                .anyMatch(md -> md.kind() == DeclKind.METHOD && !md.isSynthetic() && md.name().equals("equals")
-                        && md.params().size() == 1 && md.params().get(0).type().fqName().equals("java.lang.Object"));
-    }
-
-    private static boolean hasHandWrittenHashCode(Program program, DeclFact owner) {
-        return program.declsByOwner.getOrDefault(owner.key(), List.of()).stream()
-                .map(DeclEntry::decl)
-                .anyMatch(md -> md.kind() == DeclKind.METHOD && !md.isSynthetic() && md.name().equals("hashCode")
-                        && md.params().isEmpty());
+                .anyMatch(md -> !md.isSynthetic() && md.name().equals(name) && Program.isStandardObjectMethod(md));
     }
 }

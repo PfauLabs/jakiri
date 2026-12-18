@@ -8,13 +8,15 @@ import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.InMemoryFileManager.UnitIndex;
-import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BuildGraph;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.Baseline;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.BatchResult;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.ExecutionEnv;
+import io.pfaulabs.jakiri.semantic.JavacBatchRunner.ExecutionMode;
 import io.pfaulabs.jakiri.semantic.JavacBatchRunner.SubgraphRequest;
 import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
-import io.pfaulabs.jakiri.semantic.JavacOptions.SourceEntry;
+import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -52,38 +54,13 @@ public final class JavacExtractor {
             UnitCache cache,
             SemanticModels semanticModels
     ) {
-        var compiler = requireCompiler();
-        var normOverrides = normalizeOverrides(fileOverrides);
-        var normDeleted = normalizeDeleted(deletedFiles);
-        var graph = BuildGraph.of(model.units());
-        var runCaches = new RunCaches();
-        var activeCache = normOverrides.isEmpty() && normDeleted.isEmpty() && cache != null && cache.isEnabled()
-                ? cache
-                : null;
-        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
-        var modelsFp = models.fingerprint();
+        var overlay = Overlay.of(fileOverrides, deletedFiles);
+        var graph = UnitGraph.of(model.units());
+        var activeCache = overlay.isEmpty() && cache != null && cache.isEnabled() ? cache : null;
+        var env = buildEnv(model, activeCache, semanticModels);
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                compiler,
-                model.rootDir(),
-                graph.ordered(),
-                graph.byId(),
-                graph.directDeps(),
-                graph.reverseDeps(),
-                graph.transDeps(),
-                graph.hasCycle(),
-                Map.of(),
-                null,
-                normOverrides,
-                normDeleted,
-                true,
-                false,
-                false,
-                activeCache,
-                runCaches,
-                isFullApMode(),
-                models,
-                modelsFp
+                env, graph, graph.fullSubgraph(), Baseline.EMPTY, overlay, ExecutionMode.EXTRACT
         ));
         return assembleProgramFacts(model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes());
     }
@@ -91,143 +68,62 @@ public final class JavacExtractor {
     /**
      * Opens a reusable incremental extraction session over {@code model}. The initial whole-program
      * extraction retains baseline per-unit sources, facts, and non-leaf bytecode indices so
-     * subsequent {@link Session#diagnose} and {@link Session#reextract} calls only recompile the
-     * affected unit subgraph.
+     * subsequent {@link Session#diagnoseAndCommit} and {@link Session#reextract} calls only
+     * recompile the affected unit subgraph.
      */
     public static Session openSession(BuildModel model, SemanticModels semanticModels) {
         return openSessionWithCache(model, UnitCache.defaultInstance(), semanticModels);
     }
 
     static Session openSessionWithCache(BuildModel model, UnitCache cache, SemanticModels semanticModels) {
-        var compiler = requireCompiler();
-        var graph = BuildGraph.of(model.units());
-        var runCaches = new RunCaches();
+        var graph = UnitGraph.of(model.units());
         var activeCache = cache != null && cache.isEnabled() ? cache : null;
-        var fullAp = isFullApMode();
-        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
-        var modelsFp = models.fingerprint();
+        var env = buildEnv(model, activeCache, semanticModels);
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
-                compiler,
-                model.rootDir(),
-                graph.ordered(),
-                graph.byId(),
-                graph.directDeps(),
-                graph.reverseDeps(),
-                graph.transDeps(),
-                graph.hasCycle(),
-                Map.of(),
-                null,
-                Map.of(),
-                Set.of(),
-                true,
-                true,
-                true,
-                activeCache,
-                runCaches,
-                fullAp,
-                models,
-                modelsFp
+                env, graph, graph.fullSubgraph(), Baseline.EMPTY, Overlay.EMPTY, ExecutionMode.EXTRACT_BASELINE
         ));
         var initial = assembleProgramFacts(
                 model, graph.ordered(), batch.unitFacts(), batch.stringLiterals(), batch.notes()
         );
-        return new Session(
-                model,
-                compiler,
-                initial,
-                graph,
-                batch.sources(),
-                batch.indices(),
-                batch.unitFacts(),
-                batch.stringLiterals(),
-                batch.notes(),
-                runCaches,
-                fullAp,
-                models,
-                modelsFp
-        );
+        return new Session(model, env.withoutCache(), initial, graph, batch);
     }
 
     /**
-     * Immutable baseline compilation session supporting fast affected-subgraph diagnostics and
-     * incremental fact re-extraction over in-memory overlays.
+     * Stateful single-threaded incremental compilation session supporting fast affected-subgraph
+     * diagnostics with bytecode checkpointing and incremental fact re-extraction over in-memory overlays.
      */
     public static final class Session {
         private final BuildModel model;
-        private final JavaCompiler compiler;
+        private final ExecutionEnv env;
         @Getter
         @Accessors(fluent = true)
         private final ProgramFacts initialFacts;
-        private final BuildGraph graph;
-        private final Map<String, List<SourceEntry>> baseSources;
-        private final Map<String, UnitIndex> baseIndices;
+        private final UnitGraph graph;
+        private final BatchResult baseline;
+        private final Map<Path, Set<String>> pathToUnitIds;
+        private final Map<String, List<Path>> normalizedSourceDirs;
         private final Map<String, UnitIndex> checkpointIndices;
-        private Map<Path, String> checkpointOverrides = Map.of();
-        private Set<Path> checkpointDeleted = Set.of();
+        private Overlay checkpointOverlay = Overlay.EMPTY;
         @Getter
         @Accessors(fluent = true)
         private int diagnoseCompileCount;
-        private final Map<String, UnitFacts> baseUnitFacts;
-        private final Map<String, Set<String>> baseStringLiterals;
-        private final Map<String, List<String>> baseNotes;
-        private final Map<Path, Set<String>> pathToUnitIds;
-        private final Map<String, List<Path>> normalizedSourceDirs;
-        private final RunCaches runCaches;
-        private final boolean fullApMode;
-        private final SemanticModels semanticModels;
-        private final String semanticModelsFingerprint;
 
         private Session(
                 BuildModel model,
-                JavaCompiler compiler,
+                ExecutionEnv env,
                 ProgramFacts initialFacts,
-                BuildGraph graph,
-                Map<String, List<SourceEntry>> baseSources,
-                Map<String, UnitIndex> baseIndices,
-                Map<String, UnitFacts> baseUnitFacts,
-                Map<String, Set<String>> baseStringLiterals,
-                Map<String, List<String>> baseNotes,
-                RunCaches runCaches,
-                boolean fullApMode,
-                SemanticModels semanticModels,
-                String semanticModelsFingerprint
+                UnitGraph graph,
+                BatchResult baseline
         ) {
             this.model = model;
-            this.compiler = compiler;
+            this.env = env;
             this.initialFacts = initialFacts;
             this.graph = graph;
-            this.baseSources = baseSources;
-            this.baseIndices = baseIndices;
-            this.checkpointIndices = new TreeMap<>(baseIndices);
-            this.baseUnitFacts = baseUnitFacts;
-            this.baseStringLiterals = baseStringLiterals;
-            this.baseNotes = baseNotes;
-            this.runCaches = runCaches;
-            this.fullApMode = fullApMode;
-            this.semanticModels = semanticModels;
-            this.semanticModelsFingerprint = semanticModelsFingerprint;
-
-            var pMap = new TreeMap<Path, Set<String>>();
-            for (var e : baseSources.entrySet()) {
-                for (var se : e.getValue()) {
-                    pMap.computeIfAbsent(se.path(), k -> new TreeSet<>()).add(e.getKey());
-                }
-            }
-            this.pathToUnitIds = pMap;
-
-            var dirMap = new TreeMap<String, List<Path>>();
-            for (var u : graph.ordered()) {
-                var dirs = new ArrayList<Path>(u.javaDirs().size() + u.generatedDirs().size());
-                for (var d : u.javaDirs()) {
-                    dirs.add(d.toAbsolutePath().normalize());
-                }
-                for (var d : u.generatedDirs()) {
-                    dirs.add(d.toAbsolutePath().normalize());
-                }
-                dirMap.put(u.unitId(), List.copyOf(dirs));
-            }
-            this.normalizedSourceDirs = dirMap;
+            this.baseline = baseline;
+            this.checkpointIndices = new TreeMap<>(baseline.indices());
+            this.pathToUnitIds = indexPathsToUnits(baseline.sources());
+            this.normalizedSourceDirs = indexNormalizedSourceDirs(graph.ordered());
         }
 
         List<String> diagnose(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
@@ -248,64 +144,68 @@ public final class JavacExtractor {
                 Set<Path> deletedFiles,
                 boolean commitOnSuccess
         ) {
-            var normOverrides = normalizeOverrides(fileOverrides);
-            var normDeleted = normalizeDeleted(deletedFiles);
-            var changedPaths = diffOverlayPaths(normOverrides, normDeleted, checkpointOverrides, checkpointDeleted);
+            var overlay = Overlay.of(fileOverrides, deletedFiles);
+            var changedPaths = overlay.diffPaths(checkpointOverlay);
             if (changedPaths.isEmpty()) {
                 return List.of();
             }
-            var directlyAffected = findDirectlyAffectedUnits(changedPaths);
-            if (directlyAffected.isEmpty()) {
+            var affected = findAffectedUnits(changedPaths);
+            if (affected.isEmpty()) {
                 if (commitOnSuccess) {
-                    checkpointOverrides = normOverrides;
-                    checkpointDeleted = normDeleted;
+                    checkpointOverlay = overlay;
                 }
                 return List.of();
             }
-            var affected = propagateReverseDeps(directlyAffected);
             diagnoseCompileCount++;
             try {
-                var batch = JavacBatchRunner.executeSubgraph(
-                        affectedRequest(
-                                buildAffectedSubgraph(affected),
-                                checkpointIndices,
-                                normOverrides,
-                                normDeleted,
-                                false,
-                                commitOnSuccess
-                        ));
+                var mode = commitOnSuccess ? ExecutionMode.DIAGNOSE_COMMIT : ExecutionMode.DIAGNOSE;
+                var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                        env,
+                        graph,
+                        graph.subgraph(affected),
+                        new Baseline(checkpointIndices, baseline.sources()),
+                        overlay,
+                        mode
+                ));
                 if (commitOnSuccess) {
                     for (var id : affected) {
                         checkpointIndices.remove(id);
                     }
                     checkpointIndices.putAll(batch.indices());
-                    checkpointOverrides = normOverrides;
-                    checkpointDeleted = normDeleted;
+                    checkpointOverlay = overlay;
                 }
                 return List.of();
             } catch (CompilationException ce) {
                 return ce.errors();
             } catch (IllegalStateException ise) {
-                if (ise.getCause() instanceof IOException ioe) {
-                    return List.of("Cannot create JPMS scratch directory: " + ioe.getMessage());
+                if (ise.getCause() instanceof IOException) {
+                    return List.of(ise.getMessage());
                 }
                 throw ise;
             }
         }
 
         public ProgramFacts reextract(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
-            var normOverrides = normalizeOverrides(fileOverrides);
-            var normDeleted = normalizeDeleted(deletedFiles);
-            var affected = computeAffectedUnits(normOverrides, normDeleted);
+            var overlay = Overlay.of(fileOverrides, deletedFiles);
+            if (overlay.isEmpty()) {
+                return initialFacts;
+            }
+            var affected = findAffectedUnits(overlay.allPaths());
             if (affected.isEmpty()) {
                 return initialFacts;
             }
-            var batch = JavacBatchRunner.executeSubgraph(
-                    affectedRequest(buildAffectedSubgraph(affected), baseIndices, normOverrides, normDeleted, true, false));
+            var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
+                    env,
+                    graph,
+                    graph.subgraph(affected),
+                    new Baseline(baseline.indices(), baseline.sources()),
+                    overlay,
+                    ExecutionMode.EXTRACT
+            ));
 
-            var mergedFacts = new TreeMap<>(baseUnitFacts);
-            var mergedLiterals = new TreeMap<>(baseStringLiterals);
-            var mergedNotes = new TreeMap<>(baseNotes);
+            var mergedFacts = new TreeMap<>(baseline.unitFacts());
+            var mergedLiterals = new TreeMap<>(baseline.stringLiterals());
+            var mergedNotes = new TreeMap<>(baseline.notes());
             for (var id : affected) {
                 mergedFacts.remove(id);
                 mergedLiterals.remove(id);
@@ -318,83 +218,7 @@ public final class JavacExtractor {
             return assembleProgramFacts(model, graph.ordered(), mergedFacts, mergedLiterals, mergedNotes);
         }
 
-        private SubgraphRequest affectedRequest(
-                AffectedSubgraph sub,
-                Map<String, UnitIndex> baselineIndices,
-                Map<Path, String> normOverrides,
-                Set<Path> normDeleted,
-                boolean extractFacts,
-                boolean retainNonLeafIndices
-        ) {
-            return new SubgraphRequest(
-                    compiler,
-                    model.rootDir(),
-                    sub.ordered(),
-                    graph.byId(),
-                    sub.directDeps(),
-                    sub.reverseDeps(),
-                    graph.transDeps(),
-                    graph.hasCycle(),
-                    baselineIndices,
-                    baseSources,
-                    normOverrides,
-                    normDeleted,
-                    extractFacts,
-                    retainNonLeafIndices,
-                    false,
-                    null,
-                    runCaches,
-                    fullApMode,
-                    semanticModels,
-                    semanticModelsFingerprint
-            );
-        }
-
-        private Set<String> computeAffectedUnits(Map<Path, String> normOverrides, Set<Path> normDeleted) {
-            if (normOverrides.isEmpty() && normDeleted.isEmpty()) {
-                return Set.of();
-            }
-            var changedPaths = new TreeSet<Path>();
-            changedPaths.addAll(normOverrides.keySet());
-            changedPaths.addAll(normDeleted);
-            var directlyAffected = findDirectlyAffectedUnits(changedPaths);
-            if (directlyAffected.isEmpty()) {
-                return Set.of();
-            }
-            return propagateReverseDeps(directlyAffected);
-        }
-
-        private static Set<Path> diffOverlayPaths(
-                Map<Path, String> nextOverrides,
-                Set<Path> nextDeleted,
-                Map<Path, String> prevOverrides,
-                Set<Path> prevDeleted
-        ) {
-            var changed = new TreeSet<Path>();
-            for (var e : nextOverrides.entrySet()) {
-                if (!e.getValue().equals(prevOverrides.get(e.getKey()))) {
-                    changed.add(e.getKey());
-                }
-            }
-            for (var p : prevOverrides.keySet()) {
-                if (!nextOverrides.containsKey(p)) {
-                    changed.add(p);
-                }
-            }
-            for (var p : nextDeleted) {
-                if (!prevDeleted.contains(p)) {
-                    changed.add(p);
-                }
-            }
-            for (var p : prevDeleted) {
-                if (!nextDeleted.contains(p)) {
-                    changed.add(p);
-                }
-            }
-            return changed;
-        }
-
-        private Set<String> findDirectlyAffectedUnits(Set<Path> changedPaths) {
+        private Set<String> findAffectedUnits(Set<Path> changedPaths) {
             var directlyAffected = new TreeSet<String>();
             for (var p : changedPaths) {
                 var known = pathToUnitIds.get(p);
@@ -407,7 +231,32 @@ public final class JavacExtractor {
                     }
                 }
             }
-            return directlyAffected;
+            return directlyAffected.isEmpty() ? Set.of() : graph.affectedClosure(directlyAffected);
+        }
+
+        private static Map<Path, Set<String>> indexPathsToUnits(Map<String, List<UnitSourceLoader.SourceEntry>> sources) {
+            var map = new TreeMap<Path, Set<String>>();
+            for (var e : sources.entrySet()) {
+                for (var se : e.getValue()) {
+                    map.computeIfAbsent(se.path(), k -> new TreeSet<>()).add(e.getKey());
+                }
+            }
+            return map;
+        }
+
+        private static Map<String, List<Path>> indexNormalizedSourceDirs(List<UnitModel> units) {
+            var map = new TreeMap<String, List<Path>>();
+            for (var u : units) {
+                var dirs = new ArrayList<Path>(u.javaDirs().size() + u.generatedDirs().size());
+                for (var d : u.javaDirs()) {
+                    dirs.add(d.toAbsolutePath().normalize());
+                }
+                for (var d : u.generatedDirs()) {
+                    dirs.add(d.toAbsolutePath().normalize());
+                }
+                map.put(u.unitId(), List.copyOf(dirs));
+            }
+            return map;
         }
 
         private static boolean isUnderAnyDir(Path path, List<Path> dirs) {
@@ -418,62 +267,23 @@ public final class JavacExtractor {
             }
             return false;
         }
-
-        private Set<String> propagateReverseDeps(Set<String> seeds) {
-            var closure = new TreeSet<String>();
-            var queue = new ArrayDeque<>(seeds);
-            while (!queue.isEmpty()) {
-                var id = queue.poll();
-                if (!closure.add(id)) {
-                    continue;
-                }
-                for (var dependent : graph.reverseDeps().getOrDefault(id, Set.of())) {
-                    if (!closure.contains(dependent)) {
-                        queue.add(dependent);
-                    }
-                }
-            }
-            return closure;
-        }
-
-        private AffectedSubgraph buildAffectedSubgraph(Set<String> affected) {
-            var affectedOrdered = new ArrayList<UnitModel>(affected.size());
-            var subDirect = new TreeMap<String, Set<String>>();
-            var subReverse = new TreeMap<String, Set<String>>();
-            for (var u : graph.ordered()) {
-                String id = u.unitId();
-                if (!affected.contains(id)) {
-                    continue;
-                }
-                affectedOrdered.add(u);
-                var dSet = new TreeSet<String>();
-                for (String dep : graph.directDeps().getOrDefault(id, Set.of())) {
-                    if (affected.contains(dep)) {
-                        dSet.add(dep);
-                    }
-                }
-                subDirect.put(id, dSet);
-
-                var rSet = new TreeSet<String>();
-                for (String depOf : graph.reverseDeps().getOrDefault(id, Set.of())) {
-                    if (affected.contains(depOf)) {
-                        rSet.add(depOf);
-                    }
-                }
-                subReverse.put(id, rSet);
-            }
-            return new AffectedSubgraph(affectedOrdered, subDirect, subReverse);
-        }
     }
 
-    private record AffectedSubgraph(
-            List<UnitModel> ordered,
-            Map<String, Set<String>> directDeps,
-            Map<String, Set<String>> reverseDeps
-    ) {}
+    private static ExecutionEnv buildEnv(BuildModel model, UnitCache activeCache, SemanticModels semanticModels) {
+        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
+        return new ExecutionEnv(
+                requireCompiler(),
+                model.rootDir().toAbsolutePath().normalize(),
+                new RunCaches(),
+                isFullApMode(),
+                models,
+                models.fingerprint(),
+                activeCache
+        );
+    }
 
     private static JavaCompiler requireCompiler() {
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        var compiler = ToolProvider.getSystemJavaCompiler();
         if (compiler == null) {
             throw new IllegalStateException(
                     "No system Java compiler available; jakiri requires a JDK 21+ (not a JRE)"
@@ -493,16 +303,16 @@ public final class JavacExtractor {
         var allStringLiteralFqNames = new TreeSet<String>();
         var allNotes = new ArrayList<String>();
         for (var u : ordered) {
-            String id = u.unitId();
-            UnitFacts uf = factsByUnit.get(id);
+            var id = u.unitId();
+            var uf = factsByUnit.get(id);
             if (uf != null) {
                 unitFacts.add(uf);
             }
-            Set<String> lits = literalsByUnit.get(id);
+            var lits = literalsByUnit.get(id);
             if (lits != null) {
                 allStringLiteralFqNames.addAll(lits);
             }
-            List<String> unitNotes = notesByUnit.get(id);
+            var unitNotes = notesByUnit.get(id);
             if (unitNotes != null) {
                 allNotes.addAll(unitNotes);
             }
@@ -558,29 +368,7 @@ public final class JavacExtractor {
     }
 
     private static boolean isFullApMode() {
-        String env = System.getenv("JAKIRI_FULL_AP");
+        var env = System.getenv("JAKIRI_FULL_AP");
         return "1".equals(env) || "true".equalsIgnoreCase(env);
-    }
-
-    private static Map<Path, String> normalizeOverrides(Map<Path, String> fileOverrides) {
-        if (fileOverrides == null || fileOverrides.isEmpty()) {
-            return Map.of();
-        }
-        var out = new TreeMap<Path, String>();
-        for (var e : fileOverrides.entrySet()) {
-            out.put(e.getKey().toAbsolutePath().normalize(), e.getValue());
-        }
-        return out;
-    }
-
-    private static Set<Path> normalizeDeleted(Set<Path> deletedFiles) {
-        if (deletedFiles == null || deletedFiles.isEmpty()) {
-            return Set.of();
-        }
-        var out = new TreeSet<Path>();
-        for (Path p : deletedFiles) {
-            out.add(p.toAbsolutePath().normalize());
-        }
-        return out;
     }
 }

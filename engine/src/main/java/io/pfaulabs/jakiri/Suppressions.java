@@ -26,52 +26,60 @@ final class Suppressions {
 
     record Result(List<Finding.Item> active, List<Finding.Note> notes, int suppressedCount) {}
 
+    private sealed interface Scope permits FileWide, LineRange, AnnotationSpan {}
+
+    private record FileWide(String dir) implements Scope {}
+
+    private record LineRange(int startLine, int endLine) implements Scope {}
+
+    private record AnnotationSpan(
+            int startOffset,
+            int endOffset,
+            int startLine,
+            int endLine,
+            boolean onTopLevelType
+    ) implements Scope {}
+
     @RequiredArgsConstructor
     private static final class Entry {
         final String file;
-        final String dir;
-        final boolean fileWide;
-        final boolean isAnnotation;
-        final boolean onTopLevelType;
+        final Scope scope;
         final Pos pos;
-        final int rangeStart;
-        final int rangeEnd;
-        final int coversStartLine;
-        final int coversEndLine;
         final List<String> rules;
         final String label;
         boolean used;
 
-        static Entry of(
-                String file, boolean fileWide, boolean isAnnotation, boolean onTopLevelType, Pos pos,
-                int rangeStart, int rangeEnd, int coversStartLine, int coversEndLine,
-                List<String> rules, String label
-        ) {
-            var slash = file.lastIndexOf('/');
-            var dir = slash >= 0 ? file.substring(0, slash) : ".";
-            return new Entry(
-                    file, dir, fileWide, isAnnotation, onTopLevelType, pos,
-                    rangeStart, rangeEnd, coversStartLine, coversEndLine, rules, label
-            );
+        boolean isFileWide() {
+            return scope instanceof FileWide;
+        }
+
+        boolean isAnnotation() {
+            return scope instanceof AnnotationSpan;
         }
 
         boolean matches(Finding.Item f) {
-            if (!rules.contains(f.rule().name()) || f.pos() == null) return false;
-            if (f.rule().name().equals("wide-directory") && fileWide) return dir.equals(f.key());
-            if (!file.equals(f.pos().file())) return false;
-            if (fileWide) return true;
-            if (isAnnotation) {
-                var offset = f.pos().startOffset();
-                if (offset >= rangeStart && offset <= rangeEnd) {
-                    return true;
-                }
-                if (offset == 0 && f.pos().endOffset() == 0) {
-                    return onTopLevelType
-                            || (f.pos().line() >= coversStartLine && f.pos().line() <= coversEndLine);
-                }
+            if (!rules.contains(f.rule().name()) || f.pos() == null) {
                 return false;
             }
-            return f.pos().line() >= rangeStart && f.pos().line() <= rangeEnd;
+            if (f.rule().name().equals(Rules.WIDE_DIRECTORY)) {
+                return scope instanceof FileWide fw && fw.dir().equals(f.key());
+            }
+            if (!file.equals(f.pos().file())) {
+                return false;
+            }
+            return switch (scope) {
+                case FileWide ignored -> true;
+                case LineRange lr -> f.pos().line() >= lr.startLine() && f.pos().line() <= lr.endLine();
+                case AnnotationSpan as -> {
+                    var offset = f.pos().startOffset();
+                    if (offset >= as.startOffset() && offset <= as.endOffset()) {
+                        yield true;
+                    }
+                    yield offset == 0 && f.pos().endOffset() == 0
+                            && (as.onTopLevelType()
+                            || (f.pos().line() >= as.startLine() && f.pos().line() <= as.endLine()));
+                }
+            };
         }
     }
 
@@ -88,7 +96,7 @@ final class Suppressions {
         var fileWideEntries = new ArrayList<Entry>();
         for (var e : valid) {
             byFile.computeIfAbsent(e.file, k -> new ArrayList<>()).add(e);
-            if (e.fileWide) {
+            if (e.isFileWide()) {
                 fileWideEntries.add(e);
             }
         }
@@ -96,7 +104,7 @@ final class Suppressions {
         var active = new ArrayList<Finding.Item>();
         var suppressed = 0;
         for (var f : rawFindings) {
-            var candidates = f.rule().name().equals("wide-directory")
+            var candidates = f.rule().name().equals(Rules.WIDE_DIRECTORY)
                     ? fileWideEntries
                     : (f.pos() != null ? byFile.getOrDefault(f.pos().file(), List.of()) : List.<Entry>of());
             if (markFirstMatching(candidates, f)) {
@@ -130,6 +138,7 @@ final class Suppressions {
             if (fe.file().isGenerated() || isPathExcluded.test(path)) {
                 continue;
             }
+            var dir = parentDir(path);
             for (var d : fe.file().directives()) {
                 if (d.malformed()) {
                     notes.add(new Finding.Note(d.malformedNote(), d.pos()));
@@ -140,12 +149,10 @@ final class Suppressions {
                 if (noteIfUnknownRule(d.rules(), label, d.pos(), notes)) {
                     continue;
                 }
-                valid.add(Entry.of(
-                        path, d.kind() == DirectiveKind.FILE, false, false, d.pos(),
-                        d.coversStartLine(), d.coversEndLine(),
-                        d.coversStartLine(), d.coversEndLine(),
-                        d.rules(), label
-                ));
+                Scope scope = d.kind() == DirectiveKind.FILE
+                        ? new FileWide(dir)
+                        : new LineRange(d.coversStartLine(), d.coversEndLine());
+                valid.add(new Entry(path, scope, d.pos(), d.rules(), label));
             }
             var topLevelStarts = topLevelStartsByFile.getOrDefault(path, Set.of());
             for (var sa : fe.file().suppressAnnotations()) {
@@ -169,15 +176,18 @@ final class Suppressions {
                 }
                 var covers = sa.coversPos();
                 var onTopLevel = covers.line() == 1 || topLevelStarts.contains(covers.startOffset());
-                valid.add(Entry.of(
-                        path, false, true, onTopLevel, sa.pos(),
-                        covers.startOffset(), covers.endOffset(),
-                        covers.line(), covers.endLine(),
-                        jakiriRules, label
-                ));
+                var scope = new AnnotationSpan(
+                        covers.startOffset(), covers.endOffset(), covers.line(), covers.endLine(), onTopLevel
+                );
+                valid.add(new Entry(path, scope, sa.pos(), jakiriRules, label));
             }
         }
         return valid;
+    }
+
+    private static String parentDir(String path) {
+        var slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(0, slash) : ".";
     }
 
     private static boolean markFirstMatching(List<Entry> candidates, Finding.Item f) {
@@ -202,7 +212,7 @@ final class Suppressions {
             if (!e.rules.isEmpty() && e.rules.stream().allMatch(selectedRules::contains)) {
                 notes.add(new Finding.Note(
                         "unused " + e.label + ": nothing here is reported any more; remove it",
-                        e.pos, new Finding.UnusedSuppression(e.isAnnotation)
+                        e.pos, new Finding.UnusedSuppression(e.isAnnotation())
                 ));
             }
         }
@@ -212,8 +222,7 @@ final class Suppressions {
         var seenNotes = new HashSet<String>();
         var uniqueNotes = new ArrayList<Finding.Note>();
         for (var n : notes) {
-            var key = (n.pos() == null ? "" : n.pos().file() + ":" + n.pos().line() + ":" + n.pos().column())
-                    + "|" + n.message();
+            var key = (n.pos() == null ? "" : n.pos().location()) + "|" + n.message();
             if (seenNotes.add(key)) {
                 uniqueNotes.add(n);
             }

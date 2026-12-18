@@ -12,7 +12,9 @@ import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +27,49 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 final class Analyzer {
     record AnalysisResult(Program program, Finding.Report report) {}
+
+    @FunctionalInterface
+    private interface RuleCheck {
+        List<Finding.Item> check(Program program, Rules.Rule rule);
+    }
+
+    private static final Map<String, RuleCheck> RULE_CHECKS = buildRuleChecks();
+
+    private static Map<String, RuleCheck> buildRuleChecks() {
+        var checks = new LinkedHashMap<String, RuleCheck>();
+        checks.put("unwired-code", UnwiredCodeRule::check);
+        checks.put("single-impl-abstraction", SingleImplAbstractionRule::check);
+        checks.put("pass-through", PassThroughRule::check);
+        checks.put("pass-through-layer", PassThroughLayerRule::check);
+        checks.put("unused-contract-member", UnusedContractMemberRule::check);
+        checks.put("overwide-contract", OverwideContractRule::check);
+        checks.put("semantic-clone", SemanticCloneRule::check);
+        checks.put("write-only-state", WriteOnlyStateRule::check);
+        checks.put("fake-implementation", FakeImplementationRule::check);
+        checks.put("inert-config-field", InertConfigFieldRule::check);
+        checks.put("silent-exception", SilentExceptionRule::check);
+        checks.put("exception-cause-erasure", ExceptionCauseErasureRule::check);
+        checks.put("stringly-matched-exception", StringlyMatchedExceptionRule::check);
+        checks.put("blocking-in-async", BlockingInAsyncRule::check);
+        checks.put("time-in-test", TimeInTestRule::check);
+        checks.put("overwide-visibility", OverwideVisibilityRule::check);
+        checks.put("package-cycle", PackageCycleRule::check);
+        checks.put("long-file", LongFileRule::check);
+        checks.put("wide-directory", WideDirectoryRule::check);
+        checks.put("class-could-be-record", ClassCouldBeRecordRule::check);
+        checks.put("lombok-utility-class", LombokUtilityClassRule::check);
+        checks.put("lombok-logger", LombokLoggerRule::check);
+        checks.put("lombok-data-class", LombokDataClassRule::check);
+        checks.put("lombok-constructor", LombokConstructorRule::check);
+        checks.put("lombok-accessor", LombokAccessorRule::check);
+        checks.put("lombok-standard-methods", LombokStandardMethodsRule::check);
+        checks.put("lombok-builder", LombokBuilderRule::check);
+        return Collections.unmodifiableMap(checks);
+    }
+
+    static Set<String> registeredRuleNames() {
+        return RULE_CHECKS.keySet();
+    }
 
     static AnalysisResult analyze(
             BuildModel model,
@@ -50,7 +95,7 @@ final class Analyzer {
         var raw = new ArrayList<Finding.Item>();
         for (var rule : Rules.ALL) {
             if (selectedRules.contains(rule.name())) {
-                raw.addAll(runRule(rule.name(), program));
+                raw.addAll(runRule(rule, program));
             }
         }
 
@@ -88,36 +133,11 @@ final class Analyzer {
         return new AnalysisResult(program, new Finding.Report(active, notes, sup.suppressedCount(), baselined));
     }
 
-    private static List<Finding.Item> runRule(String ruleName, Program program) {
-        return switch (ruleName) {
-            case "unwired-code" -> UnwiredCodeRule.check(program);
-            case "single-impl-abstraction" -> SingleImplAbstractionRule.check(program);
-            case "pass-through" -> PassThroughRule.check(program);
-            case "pass-through-layer" -> PassThroughLayerRule.check(program);
-            case "unused-contract-member" -> UnusedContractMemberRule.check(program);
-            case "overwide-contract" -> OverwideContractRule.check(program);
-            case "semantic-clone" -> SemanticCloneRule.check(program);
-            case "write-only-state" -> WriteOnlyStateRule.check(program);
-            case "fake-implementation" -> FakeImplementationRule.check(program);
-            case "inert-config-field" -> InertConfigFieldRule.check(program);
-            case "silent-exception" -> SilentExceptionRule.check(program);
-            case "exception-cause-erasure" -> ExceptionCauseErasureRule.check(program);
-            case "stringly-matched-exception" -> StringlyMatchedExceptionRule.check(program);
-            case "blocking-in-async" -> BlockingInAsyncRule.check(program);
-            case "time-in-test" -> TimeInTestRule.check(program);
-            case "overwide-visibility" -> OverwideVisibilityRule.check(program);
-            case "package-cycle" -> PackageCycleRule.check(program);
-            case "long-file" -> LongFileRule.check(program);
-            case "wide-directory" -> WideDirectoryRule.check(program);
-            case "class-could-be-record" -> ClassCouldBeRecordRule.check(program);
-            case "lombok-utility-class" -> LombokUtilityClassRule.check(program);
-            case "lombok-logger" -> LombokLoggerRule.check(program);
-            case "lombok-data-class" -> LombokDataClassRule.check(program);
-            case "lombok-constructor" -> LombokConstructorRule.check(program);
-            case "lombok-accessor" -> LombokAccessorRule.check(program);
-            case "lombok-standard-methods" -> LombokStandardMethodsRule.check(program);
-            case "lombok-builder" -> LombokBuilderRule.check(program);
-            default -> throw new ToolError("unknown rule `" + ruleName + "`");
-        };
+    private static List<Finding.Item> runRule(Rules.Rule rule, Program program) {
+        var check = RULE_CHECKS.get(rule.name());
+        if (check == null) {
+            throw new ToolError("unknown rule `" + rule.name() + "`");
+        }
+        return check.check(program, rule);
     }
 }
