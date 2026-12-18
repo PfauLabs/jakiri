@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.5` and resolve it directly from Maven Central (removing the custom GitHub Pages Maven repository).
+
 ### Fixed
 
 - Exclude `package-info.java` and `module-info.java` descriptors from `wide-directory` file counts.
