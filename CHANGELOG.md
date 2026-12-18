@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-18
+
 ### Changed
 
 - Speed up `jakiri fix` further on large single-module and multi-module builds: add file-level incremental verification in `JavacExtractor.Session` (compiling only edited files and their intra-/cross-unit dependents against in-memory checkpoint bytecode, with full-unit `reextract` verification before writing to disk), prioritize constructor-affecting candidates when peeling constructor-signature errors, and skip redundant retries for edits outside the error file or pure visibility/nullability narrowings.
