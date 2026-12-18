@@ -73,6 +73,39 @@ final class ModuleBoundaryAndDeterminismTest {
     }
 
     @Test
+    void everyMainPackageDeclaresNullMarkedPackageInfo() throws IOException {
+        var modules = List.of(
+                "engine-api/src/main/java",
+                "semantic/src/main/java",
+                "engine/src/main/java",
+                "cli/src/main/java",
+                "gradle-plugin/src/main/java"
+        );
+        for (var module : modules) {
+            var dir = repoRoot().resolve(module);
+            var pkgDirs = new TreeSet<Path>();
+            try (var walk = Files.walk(dir)) {
+                for (var f : walk.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
+                    var parent = f.getParent();
+                    if (parent != null) {
+                        pkgDirs.add(parent);
+                    }
+                }
+            }
+            assertThat(pkgDirs).as("packages in %s", module).isNotEmpty();
+            for (var pkgDir : pkgDirs) {
+                var pkgInfo = pkgDir.resolve("package-info.java");
+                assertThat(pkgInfo).as("missing @NullMarked package-info.java in %s", pkgDir).isRegularFile();
+                var text = Files.readString(pkgInfo, StandardCharsets.UTF_8);
+                assertThat(text)
+                        .as("@NullMarked annotation in %s", pkgInfo)
+                        .contains("import org.jspecify.annotations.NullMarked;")
+                        .contains("@NullMarked");
+            }
+        }
+    }
+
+    @Test
     void analysisIsByteIdenticalAcrossRuns(@TempDir Path tempDir) throws IOException {
         var srcDir = tempDir.resolve("src/main/java/demo");
         Files.createDirectories(srcDir);
