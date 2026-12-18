@@ -26,6 +26,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import lombok.experimental.UtilityClass;
@@ -115,7 +116,7 @@ public final class JavacExtractor {
         @Accessors(fluent = true)
         private int reextractCompileCount;
 
-        @Getter
+        @Getter(AccessLevel.PACKAGE)
         @Accessors(fluent = true)
         private int lastDiagnoseCompiledFiles;
 
@@ -182,7 +183,8 @@ public final class JavacExtractor {
             }
             var subgraph = graph.subgraph(affected);
             var partialPlans = incrementalVerifyEnabled
-                    ? fileDepIndex.plan(subgraph, changedPaths, overlay.deleted(), checkpointIndices)
+                    ? fileDepIndex.plan(
+                            subgraph, changedPaths, overlay.deleted(), normalizedSourceDirs, checkpointIndices)
                     : Map.<String, UnitGraph.PartialUnitPlan>of();
             var compiledFiles = 0;
             for (var id : affected) {
@@ -210,11 +212,10 @@ public final class JavacExtractor {
                             var updatedIdx = batch.indices().get(id);
                             if (updatedIdx != null && !updatedIdx.isEmpty()) {
                                 checkpointIndices.put(id, updatedIdx);
-                            } else if (!plan.baseCheckpointIndex().isEmpty()) {
+                            } else {
                                 checkpointIndices.remove(id);
                             }
-                            if (!plan.compileRelPaths().isEmpty()
-                                    || !plan.excludedBinaryNames().isEmpty()) {
+                            if (!plan.compileRelPaths().isEmpty() || plan.hasDeletedFiles()) {
                                 partialCommittedUnits.add(id);
                             }
                         } else {
@@ -327,7 +328,7 @@ public final class JavacExtractor {
             return map;
         }
 
-        private static boolean isUnderAnyDir(Path path, List<Path> dirs) {
+        static boolean isUnderAnyDir(Path path, List<Path> dirs) {
             for (var dir : dirs) {
                 if (path.startsWith(dir)) {
                     return true;

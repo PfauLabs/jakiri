@@ -227,11 +227,7 @@ record UnitGraph(
      * File-level incremental compilation plan for a single unit during {@code DIAGNOSE}.
      * When {@link #compileRelPaths()} is empty, the unit needs no {@code javac} invocation at all.
      */
-    record PartialUnitPlan(
-            Set<String> compileRelPaths,
-            Set<String> excludedBinaryNames,
-            UnitIndex baseCheckpointIndex,
-            UnitIndex selfClasspathIndex) {}
+    record PartialUnitPlan(Set<String> compileRelPaths, boolean hasDeletedFiles, UnitIndex selfClasspathIndex) {}
 
     /**
      * Intra-unit and cross-unit file dependency index built once from baseline {@link UnitFacts}
@@ -335,7 +331,8 @@ record UnitGraph(
                 for (var re : refsByFile.entrySet()) {
                     var fromFile = re.getKey();
                     for (var typeFq : re.getValue()) {
-                        var targetFile = resolveTypeFile(typeFq, fileByType);
+                        var known = resolveKnownType(typeFq, fileByType.keySet());
+                        var targetFile = known != null ? fileByType.get(known) : null;
                         if (targetFile != null && !targetFile.equals(fromFile)) {
                             forwardDeps
                                     .computeIfAbsent(fromFile, k -> new TreeSet<>())
@@ -350,7 +347,8 @@ record UnitGraph(
                 for (var se : superRefsByFile.entrySet()) {
                     var subFile = se.getKey();
                     for (var superFq : se.getValue()) {
-                        var superFile = resolveTypeFile(superFq, fileByType);
+                        var known = resolveKnownType(superFq, fileByType.keySet());
+                        var superFile = known != null ? fileByType.get(known) : null;
                         if (superFile != null && !superFile.equals(subFile)) {
                             directSubtypes
                                     .computeIfAbsent(superFile, k -> new TreeSet<>())
@@ -383,7 +381,7 @@ record UnitGraph(
                 for (var fe : ue.getValue().entrySet()) {
                     var consumerFile = fe.getKey();
                     for (var typeFq : fe.getValue()) {
-                        var ownerType = resolveOwnedType(typeFq, globalTypeOwnerUnit);
+                        var ownerType = resolveKnownType(typeFq, globalTypeOwnerUnit.keySet());
                         if (ownerType != null && !consumerUnit.equals(globalTypeOwnerUnit.get(ownerType))) {
                             crossUnitConsumers
                                     .computeIfAbsent(ownerType, k -> new TreeMap<>())
@@ -410,6 +408,7 @@ record UnitGraph(
                 Subgraph target,
                 Set<Path> changedPaths,
                 Set<Path> deletedPaths,
+                Map<String, List<Path>> normalizedSourceDirs,
                 Map<String, UnitIndex> checkpointIndices) {
             var plans = new TreeMap<String, PartialUnitPlan>();
             var upstreamChangedTypes = new TreeSet<String>();
@@ -425,6 +424,7 @@ record UnitGraph(
                 }
                 var needBytecode =
                         !target.reverseDeps().getOrDefault(id, Set.of()).isEmpty();
+                var unitDirs = normalizedSourceDirs.getOrDefault(id, List.of());
                 var localChanged = new TreeSet<String>();
                 var localDeleted = new TreeSet<String>();
                 var hasUnknownOrDescriptor = false;
@@ -440,14 +440,14 @@ record UnitGraph(
                                 || rel.equals("package-info.java")) {
                             hasUnknownOrDescriptor = true;
                         }
-                    } else if (isUnderUnitDirs(p, unit)) {
+                    } else if (JavacExtractor.Session.isUnderAnyDir(p, unitDirs)) {
                         hasUnknownOrDescriptor = true;
                     }
                 }
 
                 // Propagate changed/deleted types for downstream units even if this unit falls back to full compile.
                 var exportedAffectedFiles = new TreeSet<>(localChanged);
-                expandSubtypes(localChanged, ug.directSubtypes, exportedAffectedFiles);
+                expandReachable(localChanged, ug.directSubtypes, exportedAffectedFiles);
                 for (var f : exportedAffectedFiles) {
                     upstreamChangedTypes.addAll(ug.allTypesByFile.getOrDefault(f, Set.of()));
                 }
@@ -491,7 +491,7 @@ record UnitGraph(
                 var compileFiles = new TreeSet<>(seeds);
                 for (var s : seeds) {
                     if (localDeleted.contains(s)) {
-                        expandTransitive(s, ug.reverseDeps, compileFiles);
+                        expandReachable(Set.of(s), ug.reverseDeps, compileFiles);
                         var pkg = ug.packageByFile.get(s);
                         if (pkg != null) {
                             compileFiles.addAll(ug.wildcardPkgConsumers.getOrDefault(pkg, Set.of()));
@@ -499,7 +499,7 @@ record UnitGraph(
                     } else {
                         compileFiles.addAll(ug.reverseDeps.getOrDefault(s, Set.of()));
                         var subs = new TreeSet<String>();
-                        expandSubtypes(Set.of(s), ug.directSubtypes, subs);
+                        expandReachable(Set.of(s), ug.directSubtypes, subs);
                         for (var sub : subs) {
                             compileFiles.add(sub);
                             compileFiles.addAll(ug.reverseDeps.getOrDefault(sub, Set.of()));
@@ -511,9 +511,7 @@ record UnitGraph(
                 if (baseIndex.isEmpty()) {
                     // Leaf unit without cached bytecode (e.g. test source set): close under forward deps.
                     var forwardClosed = new TreeSet<>(compileFiles);
-                    for (var f : compileFiles) {
-                        expandTransitive(f, ug.forwardDeps, forwardClosed);
-                    }
+                    expandReachable(compileFiles, ug.forwardDeps, forwardClosed);
                     forwardClosed.removeAll(localDeleted);
                     compileFiles = forwardClosed;
                 }
@@ -534,9 +532,8 @@ record UnitGraph(
                 for (var f : localDeleted) {
                     excludedTypes.addAll(ug.topLevelTypesByFile.getOrDefault(f, Set.of()));
                 }
-                var excludedBinaryNames = baseIndex.binaryNamesOwnedByTypes(excludedTypes);
-                var selfClasspath = baseIndex.excluding(excludedBinaryNames);
-                plans.put(id, new PartialUnitPlan(compileFiles, excludedBinaryNames, baseIndex, selfClasspath));
+                var selfClasspath = baseIndex.excludingTopLevelTypes(excludedTypes);
+                plans.put(id, new PartialUnitPlan(compileFiles, !localDeleted.isEmpty(), selfClasspath));
             }
             return plans;
         }
@@ -549,16 +546,6 @@ record UnitGraph(
                     || kind == DeclKind.ANNOTATION;
         }
 
-        private static boolean isUnderUnitDirs(Path path, UnitModel unit) {
-            for (var d : unit.javaDirs()) {
-                if (path.startsWith(d.toAbsolutePath().normalize())) return true;
-            }
-            for (var d : unit.generatedDirs()) {
-                if (path.startsWith(d.toAbsolutePath().normalize())) return true;
-            }
-            return false;
-        }
-
         private static void addRef(Map<String, Set<String>> map, String file, @Nullable String fqName) {
             if (fqName == null || fqName.isEmpty() || fqName.startsWith("java.")) {
                 return;
@@ -566,24 +553,12 @@ record UnitGraph(
             map.computeIfAbsent(file, k -> new TreeSet<>()).add(fqName);
         }
 
-        private static @Nullable String resolveTypeFile(String fqName, Map<String, String> fileByType) {
-            var direct = fileByType.get(fqName);
-            if (direct != null) return direct;
+        private static @Nullable String resolveKnownType(String fqName, Set<String> knownTypes) {
+            if (knownTypes.contains(fqName)) return fqName;
             var cur = fqName;
             for (var dot = cur.lastIndexOf('.'); dot > 0; dot = cur.lastIndexOf('.')) {
                 cur = cur.substring(0, dot);
-                var hit = fileByType.get(cur);
-                if (hit != null) return hit;
-            }
-            return null;
-        }
-
-        private static @Nullable String resolveOwnedType(String fqName, Map<String, String> globalTypeOwnerUnit) {
-            if (globalTypeOwnerUnit.containsKey(fqName)) return fqName;
-            var cur = fqName;
-            for (var dot = cur.lastIndexOf('.'); dot > 0; dot = cur.lastIndexOf('.')) {
-                cur = cur.substring(0, dot);
-                if (globalTypeOwnerUnit.containsKey(cur)) return cur;
+                if (knownTypes.contains(cur)) return cur;
             }
             return null;
         }
@@ -625,26 +600,9 @@ record UnitGraph(
             }
         }
 
-        private static void expandSubtypes(
-                Set<String> seeds, Map<String, Set<String>> directSubtypes, Set<String> out) {
+        private static void expandReachable(Set<String> seeds, Map<String, Set<String>> edges, Set<String> out) {
             var queue = new ArrayDeque<>(seeds);
             var visited = new TreeSet<>(seeds);
-            while (!queue.isEmpty()) {
-                var cur = queue.poll();
-                for (var sub : directSubtypes.getOrDefault(cur, Set.of())) {
-                    if (visited.add(sub)) {
-                        out.add(sub);
-                        queue.add(sub);
-                    }
-                }
-            }
-        }
-
-        private static void expandTransitive(String seed, Map<String, Set<String>> edges, Set<String> out) {
-            var queue = new ArrayDeque<String>();
-            queue.add(seed);
-            var visited = new TreeSet<String>();
-            visited.add(seed);
             while (!queue.isEmpty()) {
                 var cur = queue.poll();
                 for (var next : edges.getOrDefault(cur, Set.of())) {

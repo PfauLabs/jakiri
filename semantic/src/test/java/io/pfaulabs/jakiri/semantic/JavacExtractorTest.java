@@ -903,26 +903,7 @@ final class JavacExtractorTest {
                                 + "().n(); } }\n");
             }
 
-            var mainUnit = new UnitModel(
-                    ":/main",
-                    ":",
-                    "main",
-                    false,
-                    false,
-                    List.of(mainSrc),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    21,
-                    "21",
-                    "21",
-                    "UTF-8",
-                    List.of());
+            var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
             var testUnit = new UnitModel(
                     ":/test",
                     ":",

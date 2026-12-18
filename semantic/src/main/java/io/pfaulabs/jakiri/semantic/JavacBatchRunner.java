@@ -477,7 +477,8 @@ final class JavacBatchRunner {
             }
         }
 
-        var compiled = compileWithJavac(unit, unitSources, upstream, needBytecode);
+        var compiled = compileWithJavac(
+                unit, unitSources, upstream, needBytecode, req.mode().extractFacts());
         var bytecode = compiled.bytecode();
         var abiHash = (needBytecode && unitCache != null) ? AbiHasher.hash(bytecode) : "";
 
@@ -588,20 +589,16 @@ final class JavacBatchRunner {
             UpstreamSnapshot upstream,
             boolean needBytecode,
             PartialUnitPlan plan) {
-        if (plan.compileRelPaths().isEmpty()) {
-            var updatedIdx =
-                    needBytecode ? plan.baseCheckpointIndex().excluding(plan.excludedBinaryNames()) : UnitIndex.EMPTY;
-            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Set.of(), List.of(), List.of(), null);
-        }
         var filteredCompile = new ArrayList<SourceEntry>(plan.compileRelPaths().size());
-        for (var se : unitSources.compile()) {
-            if (plan.compileRelPaths().contains(se.relPath())) {
-                filteredCompile.add(se);
+        if (!plan.compileRelPaths().isEmpty()) {
+            for (var se : unitSources.compile()) {
+                if (plan.compileRelPaths().contains(se.relPath())) {
+                    filteredCompile.add(se);
+                }
             }
         }
         if (filteredCompile.isEmpty()) {
-            var updatedIdx =
-                    needBytecode ? plan.baseCheckpointIndex().excluding(plan.excludedBinaryNames()) : UnitIndex.EMPTY;
+            var updatedIdx = needBytecode ? plan.selfClasspathIndex() : UnitIndex.EMPTY;
             return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Set.of(), List.of(), List.of(), null);
         }
         var partialSources = new UnitSources(unitSources.all(), filteredCompile, unitSources.moduleInfos(), false);
@@ -614,16 +611,8 @@ final class JavacBatchRunner {
         }
         var partialUpstream = new UpstreamSnapshot(indices, upstream.classDirs(), upstream.abiHashes());
         var compiled = compileWithJavac(unit, partialSources, partialUpstream, needBytecode, false);
-        var mergedIdx = needBytecode
-                ? plan.baseCheckpointIndex().merge(plan.excludedBinaryNames(), compiled.bytecode())
-                : UnitIndex.EMPTY;
+        var mergedIdx = needBytecode ? plan.selfClasspathIndex().withAdditional(compiled.bytecode()) : UnitIndex.EMPTY;
         return new UnitOutcome(unit.unitId(), null, mergedIdx, null, "", Set.of(), List.of(), List.of(), null);
-    }
-
-    private CompiledUnit compileWithJavac(
-            UnitModel unit, UnitSources unitSources, UpstreamSnapshot upstream, boolean needBytecode) {
-        return compileWithJavac(
-                unit, unitSources, upstream, needBytecode, req.mode().extractFacts());
     }
 
     private CompiledUnit compileWithJavac(
