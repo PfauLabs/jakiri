@@ -103,6 +103,37 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         boolean isEmpty() {
             return rawClasses.isEmpty();
         }
+
+        UnitIndex excludingTopLevelTypes(Set<String> topLevelTypeFqs) {
+            if (rawClasses.isEmpty() || topLevelTypeFqs.isEmpty()) {
+                return this;
+            }
+            var kept = new TreeMap<String, byte[]>();
+            var removedAny = false;
+            for (var e : rawClasses.entrySet()) {
+                var binaryName = e.getKey();
+                var dollar = binaryName.indexOf('$');
+                var topLevel = dollar >= 0 ? binaryName.substring(0, dollar) : binaryName;
+                if (topLevelTypeFqs.contains(topLevel)) {
+                    removedAny = true;
+                } else {
+                    kept.put(binaryName, e.getValue());
+                }
+            }
+            return removedAny ? of(kept) : this;
+        }
+
+        UnitIndex withAdditional(Map<String, byte[]> replacements) {
+            if (replacements.isEmpty()) {
+                return this;
+            }
+            if (rawClasses.isEmpty()) {
+                return of(replacements);
+            }
+            var merged = new TreeMap<String, byte[]>(rawClasses);
+            merged.putAll(replacements);
+            return of(merged);
+        }
     }
 
     Map<String, byte[]> compiledClasses() {

@@ -865,5 +865,99 @@ final class JavacExtractorTest {
             }
             return jar;
         }
+
+        @Test
+        void sessionDiagnoseCompilesOnlyAffectedFilesAcrossMainAndTestUnits(@TempDir Path root) throws IOException {
+            var mainSrc = root.resolve("src/main/java");
+            var testSrc = root.resolve("src/test/java");
+            Files.createDirectories(mainSrc.resolve("demo"));
+            Files.createDirectories(testSrc.resolve("demo"));
+
+            var serviceA = mainSrc.resolve("demo/ServiceA.java");
+            Files.writeString(
+                    serviceA,
+                    "package demo; public class ServiceA { public int compute(int x) { return x + 1; } public int forTest(int x) { return x; } }\n");
+            Files.writeString(
+                    mainSrc.resolve("demo/CallerA.java"),
+                    "package demo; public class CallerA { int go(ServiceA s) { return s.compute(1); } }\n");
+            var lonely = mainSrc.resolve("demo/Lonely.java");
+            Files.writeString(lonely, "package demo; public class Lonely { int v() { return 1; } }\n");
+            var deadFile = mainSrc.resolve("demo/Dead.java");
+            Files.writeString(deadFile, "package demo; public class Dead { int x() { return 0; } }\n");
+            for (var i = 1; i <= 6; i++) {
+                Files.writeString(
+                        mainSrc.resolve("demo/Unrelated" + i + ".java"),
+                        "package demo; public class Unrelated" + i + " { public int n() { return " + i + "; } }\n");
+            }
+
+            Files.writeString(
+                    testSrc.resolve("demo/BaseTest.java"),
+                    "package demo; abstract class BaseTest { int base() { return 10; } }\n");
+            Files.writeString(
+                    testSrc.resolve("demo/ServiceATest.java"),
+                    "package demo; class ServiceATest extends BaseTest { void t() { int r = new ServiceA().forTest(base()); } }\n");
+            for (var i = 1; i <= 5; i++) {
+                Files.writeString(
+                        testSrc.resolve("demo/Unrelated" + i + "Test.java"),
+                        "package demo; class Unrelated" + i + "Test { void t() { int r = new Unrelated" + i
+                                + "().n(); } }\n");
+            }
+
+            var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
+            var testUnit = new UnitModel(
+                    ":/test",
+                    ":",
+                    "test",
+                    true,
+                    false,
+                    List.of(testSrc),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(":/main"),
+                    List.of(),
+                    21,
+                    "21",
+                    "21",
+                    "UTF-8",
+                    List.of());
+            var model = new BuildModel(root, List.of(mainUnit, testUnit), Set.of(), List.of(), List.of());
+
+            var session = JavacExtractor.openSessionWithCache(model, UnitCache.at(null), SemanticModels.EMPTY);
+
+            // 1. Valid edit to ServiceA: only ServiceA + CallerA (main) and ServiceATest + BaseTest (test) compile (4
+            // of 17 files).
+            var updatedServiceA = Map.of(
+                    serviceA,
+                    "package demo; public class ServiceA { public int compute(int x) { return x + 2; } public int forTest(int x) { return x + 1; } }\n");
+            assertThat(session.diagnoseAndCommit(updatedServiceA, Set.of())).isEmpty();
+            assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
+
+            // 2. Breaking signature edit to ServiceA.forTest: main passes, incremental test verify catches ServiceATest
+            // while still compiling 4 of 17 files.
+            var brokenServiceA = Map.of(
+                    serviceA,
+                    "package demo; public class ServiceA { public int compute(int x) { return x + 2; } public int forTest() { return 0; } }\n");
+            var errors = session.diagnoseAndCommit(brokenServiceA, Set.of());
+            assertThat(errors).anyMatch(e -> e.contains("ServiceATest.java") && e.contains("forTest"));
+            assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
+
+            // 3. Edit Lonely (zero callers in main or test): compiles ONLY 1 file total, skipping test unit completely.
+            var updatedLonely = new TreeMap<>(updatedServiceA);
+            updatedLonely.put(lonely, "package demo; public class Lonely { int v() { return 42; } }\n");
+            assertThat(session.diagnoseAndCommit(updatedLonely, Set.of())).isEmpty();
+            assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(1);
+
+            // 4. Delete unused Dead.java and verify reextract matches full extraction exactly.
+            assertThat(session.diagnoseAndCommit(updatedLonely, Set.of(deadFile)))
+                    .isEmpty();
+            var reextracted = session.reextract(updatedLonely, Set.of(deadFile));
+            var full = JavacExtractor.extractWithCache(
+                    model, updatedLonely, Set.of(deadFile), UnitCache.at(null), SemanticModels.EMPTY);
+            assertThat(reextracted).isEqualTo(full);
+        }
     }
 }

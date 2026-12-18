@@ -16,7 +16,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.zip.ZipFile;
 import javax.tools.Diagnostic;
@@ -115,6 +119,75 @@ final class JavacOptions {
         var ap = appendAnnotationProcessorOptions(unit, runCaches, forceFullAp, opts);
         var canPool = appendFilteredCompilerArgs(unit, !unitHasModuleInfo, opts);
         return new CompilerOptions(opts, releaseFlag, hasClasspath, ap.hasProcessorPath(), ap.apFiltered(), canPool);
+    }
+
+    static int resolveWorkerCount(int unitCount) {
+        if (unitCount <= 1) return 1;
+        var env = System.getenv("JAKIRI_JOBS");
+        if (env != null && !env.isBlank()) {
+            try {
+                int parsed = Integer.parseInt(env.trim());
+                if (parsed > 0) return Math.min(parsed, unitCount);
+            } catch (NumberFormatException ignored) {
+                // ignore invalid JAKIRI_JOBS value and fall back to default worker count
+            }
+        }
+        int defaultWorkers = Math.min(Math.max(2, Runtime.getRuntime().availableProcessors() / 2), 6);
+        return Math.min(defaultWorkers, unitCount);
+    }
+
+    static String readCharContentSafe(JavaFileObject jfo) {
+        try {
+            var cs = jfo.getCharContent(true);
+            return cs == null ? "" : UnitSourceLoader.normalizeContent(cs.toString());
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    static ExecutorService createCacheWriter(int queueCapacity) {
+        return new ThreadPoolExecutor(
+                1,
+                1,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(queueCapacity),
+                r -> {
+                    var t = new Thread(r, "jakiri-cache-writer");
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    static void shutdownExecutor(ExecutorService executor) {
+        executor.shutdownNow();
+        var wasInterrupted = Thread.interrupted();
+        try {
+            executor.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException ie) {
+            wasInterrupted = true;
+        } finally {
+            if (wasInterrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    static void drainCacheWriter(ExecutorService cacheWriter) {
+        if (Thread.currentThread().isInterrupted()) {
+            cacheWriter.shutdownNow();
+            return;
+        }
+        cacheWriter.shutdown();
+        try {
+            if (!cacheWriter.awaitTermination(30, TimeUnit.SECONDS)) {
+                cacheWriter.shutdownNow();
+            }
+        } catch (InterruptedException ie) {
+            cacheWriter.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     static <T> T withStdoutRedirected(Supplier<T> action) {

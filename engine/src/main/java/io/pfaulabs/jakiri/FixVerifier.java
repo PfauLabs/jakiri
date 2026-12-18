@@ -4,9 +4,11 @@ import io.pfaulabs.jakiri.FixEdits.SourceCache;
 import io.pfaulabs.jakiri.FixEdits.Span;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.JavacExtractor;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -25,6 +27,9 @@ final class FixVerifier {
     private static final int MAX_PEEL_ROUNDS = 6;
     private static final Pattern ERROR_LOC_PATTERN = Pattern.compile("^([^:]+):\\d+:\\d+:\\s*(.*)$", Pattern.DOTALL);
     private static final Pattern IDENT_PATTERN = Pattern.compile("\\b([A-Za-z_$][A-Za-z0-9_$]{1,})\\b");
+    private static final Pattern CONSTRUCTOR_ERROR_PATTERN = Pattern.compile(
+            "(?:\\bconstructor\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b)"
+                    + "|(?:\\bno suitable constructor found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b)");
     private static final Pattern STRICT_SYMBOL_PATTERN = Pattern.compile(
             "(?:symbol:\\s*(?:class|interface|enum|record|method|variable|constructor)\\s+([A-Za-z_$][A-Za-z0-9_$]*))"
                     + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+is not public in\\b)"
@@ -82,13 +87,13 @@ final class FixVerifier {
             "Set",
             "Optional");
 
+    record MatchProfile(
+            Set<String> memberTokens, Set<String> ownerTokens, boolean affectsConstructor, boolean canFixCallerError) {
+        static final MatchProfile SUPPRESSION = new MatchProfile(Set.of(), Set.of(), false, false);
+    }
+
     record Candidate(
-            int order,
-            String ruleName,
-            String label,
-            boolean isSuppression,
-            List<Span> spans,
-            Set<String> matchTokens) {}
+            int order, String ruleName, String label, boolean isSuppression, List<Span> spans, MatchProfile match) {}
 
     record RejectedCandidate(Candidate candidate, String error, int keptCountAtRejection) {}
 
@@ -96,7 +101,8 @@ final class FixVerifier {
 
     record Result(List<Candidate> kept, List<RejectedCandidate> rejected, Stats stats) {}
 
-    private record ErrorClues(Set<String> files, Set<String> strictTokens, Set<String> wideTokens) {}
+    private record ErrorClues(
+            Set<String> files, Set<String> constructorTypes, Set<String> strictTokens, Set<String> wideTokens) {}
 
     private final JavacExtractor.Session session;
     private final SourceCache sourceCache;
@@ -138,8 +144,9 @@ final class FixVerifier {
         return new Result(kept, rejected, new Stats(peelRounds, bisectSplits, retriedCandidates));
     }
 
-    static Set<String> collectMatchTokens(Program program, Finding.Item f, List<Span> spans) {
-        var tokens = new TreeSet<String>();
+    static MatchProfile buildMatchProfile(Program program, Finding.Item f, List<Span> spans) {
+        var memberTokens = new TreeSet<String>();
+        var ownerTokens = new TreeSet<String>();
         var declKey = switch (f.autofix()) {
             case Finding.DeleteDecl del -> del.declKey();
             case Finding.DeleteWriteOnly dwo -> dwo.fieldKey();
@@ -147,12 +154,20 @@ final class FixVerifier {
             case Finding.NarrowVisibility ignored -> f.key();
             case null -> null;
         };
+        var affectsConstructor = f.autofix() instanceof Finding.DeleteWriteOnly;
+        var canFixCallerError =
+                f.autofix() instanceof Finding.DeleteDecl || f.autofix() instanceof Finding.DeleteWriteOnly;
         if (declKey != null) {
             var entry = program.declsByKey.get(declKey);
             if (entry != null) {
-                addToken(tokens, entry.decl().name());
-                if (entry.decl().ownerFqName() != null) {
-                    addToken(tokens, Program.simpleName(entry.decl().ownerFqName()));
+                var decl = entry.decl();
+                addToken(memberTokens, decl.name());
+                if (f.autofix() instanceof Finding.DeleteDecl
+                        && (decl.kind() == DeclKind.CONSTRUCTOR || decl.kind() == DeclKind.FIELD)) {
+                    affectsConstructor = true;
+                }
+                if (decl.ownerFqName() != null) {
+                    addToken(ownerTokens, Program.simpleName(decl.ownerFqName()));
                 }
             }
         }
@@ -161,10 +176,14 @@ final class FixVerifier {
             var slash = rel.lastIndexOf('/');
             var fileName = slash >= 0 ? rel.substring(slash + 1) : rel;
             if (fileName.endsWith(".java")) {
-                addToken(tokens, fileName.substring(0, fileName.length() - 5));
+                addToken(ownerTokens, fileName.substring(0, fileName.length() - 5));
             }
         }
-        return tokens;
+        return new MatchProfile(
+                Collections.unmodifiableSet(memberTokens),
+                Collections.unmodifiableSet(ownerTokens),
+                affectsConstructor,
+                canFixCallerError);
     }
 
     private void verifyWithPeeling(
@@ -278,21 +297,16 @@ final class FixVerifier {
 
     private static boolean isRetryRelevant(RejectedCandidate rejected, List<Candidate> newlyKept) {
         var clues = extractErrorClues(List.of(rejected.error()));
-        var ownFiles = new HashSet<String>();
-        for (var sp : rejected.candidate().spans()) {
-            ownFiles.add(sp.relPath());
+        if (clues.files().isEmpty()) {
+            return false;
         }
         for (var kept : newlyKept) {
-            for (var sp : kept.spans()) {
-                if (clues.files().contains(sp.relPath()) || ownFiles.contains(sp.relPath())) {
-                    return true;
-                }
+            if (!kept.match().canFixCallerError()) {
+                continue;
             }
-            if (!clues.wideTokens().isEmpty()) {
-                for (var tok : kept.matchTokens()) {
-                    if (clues.wideTokens().contains(tok)) {
-                        return true;
-                    }
+            for (var sp : kept.spans()) {
+                if (clues.files().contains(sp.relPath())) {
+                    return true;
                 }
             }
         }
@@ -301,6 +315,7 @@ final class FixVerifier {
 
     private static ErrorClues extractErrorClues(List<String> errors) {
         var files = new TreeSet<String>();
+        var constructorTypes = new TreeSet<String>();
         var strictTokens = new TreeSet<String>();
         var wideTokens = new TreeSet<String>();
         for (var err : errors) {
@@ -310,25 +325,52 @@ final class FixVerifier {
                 files.add(locMatcher.group(1).replace('\\', '/'));
                 body = locMatcher.group(2);
             }
-            var strictMatcher = STRICT_SYMBOL_PATTERN.matcher(body);
-            while (strictMatcher.find()) {
-                for (var g = 1; g <= strictMatcher.groupCount(); g++) {
-                    var val = strictMatcher.group(g);
-                    if (val != null) {
-                        var dot = val.lastIndexOf('.');
-                        addToken(strictTokens, dot >= 0 ? val.substring(dot + 1) : val);
-                    }
-                }
-            }
+            extractPatternTokens(CONSTRUCTOR_ERROR_PATTERN, body, constructorTypes);
+            extractPatternTokens(STRICT_SYMBOL_PATTERN, body, strictTokens);
             var identMatcher = IDENT_PATTERN.matcher(body);
             while (identMatcher.find()) {
                 addToken(wideTokens, identMatcher.group(1));
             }
         }
-        return new ErrorClues(files, strictTokens, wideTokens);
+        return new ErrorClues(files, constructorTypes, strictTokens, wideTokens);
+    }
+
+    private static void extractPatternTokens(Pattern pattern, String body, Set<String> out) {
+        var matcher = pattern.matcher(body);
+        while (matcher.find()) {
+            for (var g = 1; g <= matcher.groupCount(); g++) {
+                var val = matcher.group(g);
+                if (val != null) {
+                    var dot = val.lastIndexOf('.');
+                    addToken(out, dot >= 0 ? val.substring(dot + 1) : val);
+                }
+            }
+        }
     }
 
     private static List<Candidate> selectSuspects(List<Candidate> remaining, ErrorClues clues) {
+        if (!clues.constructorTypes().isEmpty()) {
+            var ctorSuspects = new ArrayList<Candidate>();
+            for (var c : remaining) {
+                if (c.match().affectsConstructor() && matchesTokens(c.match(), clues.constructorTypes())) {
+                    ctorSuspects.add(c);
+                }
+            }
+            if (!ctorSuspects.isEmpty() && ctorSuspects.size() < remaining.size()) {
+                return ctorSuspects;
+            }
+        }
+        if (!clues.strictTokens().isEmpty()) {
+            var exactMember = new ArrayList<Candidate>();
+            for (var c : remaining) {
+                if (intersects(c.match().memberTokens(), clues.strictTokens())) {
+                    exactMember.add(c);
+                }
+            }
+            if (!exactMember.isEmpty() && exactMember.size() < remaining.size()) {
+                return exactMember;
+            }
+        }
         var strict = filterSuspects(remaining, clues.files(), clues.strictTokens());
         if (!strict.isEmpty() && strict.size() < remaining.size()) {
             return strict;
@@ -357,11 +399,17 @@ final class FixVerifier {
                 return true;
             }
         }
-        if (!errorTokens.isEmpty()) {
-            for (var tok : c.matchTokens()) {
-                if (errorTokens.contains(tok)) {
-                    return true;
-                }
+        return !errorTokens.isEmpty() && matchesTokens(c.match(), errorTokens);
+    }
+
+    private static boolean matchesTokens(MatchProfile match, Set<String> errorTokens) {
+        return intersects(match.memberTokens(), errorTokens) || intersects(match.ownerTokens(), errorTokens);
+    }
+
+    private static boolean intersects(Set<String> candidateTokens, Set<String> targetTokens) {
+        for (var tok : candidateTokens) {
+            if (targetTokens.contains(tok)) {
+                return true;
             }
         }
         return false;
