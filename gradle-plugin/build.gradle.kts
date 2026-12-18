@@ -4,6 +4,7 @@ import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     id("jakiri.java-conventions")
+    id("jakiri.lombok-conventions")
     `java-gradle-plugin`
     alias(libs.plugins.plugin.publish)
 }

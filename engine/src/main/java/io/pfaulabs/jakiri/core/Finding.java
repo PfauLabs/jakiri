@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.core;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.List;
+import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -28,6 +29,7 @@ public final class Finding {
 
     public record UnusedSuppression(boolean isAnnotation) {}
 
+    @Builder
     public record Item(
             Rules.Rule rule,
             String key,
@@ -38,7 +40,7 @@ public final class Finding {
             String legitIf,
             @Nullable Autofix autofix) {
         public Item {
-            evidence = List.copyOf(evidence);
+            evidence = evidence == null ? List.of() : List.copyOf(evidence);
         }
 
         public String fingerprint() {

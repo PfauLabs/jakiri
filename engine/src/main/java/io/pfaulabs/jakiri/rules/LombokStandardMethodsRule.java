@@ -47,20 +47,21 @@ public final class LombokStandardMethodsRule {
             }
 
             var pos = needEqHash ? cs.equalsPos() : cs.toStringPos();
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "hand-written boilerplate " + String.join(" and ", methods) + " in `" + d.fqName()
-                            + "` can use Lombok " + String.join(" and ", annotations),
-                    pos != null ? pos : d.pos(),
-                    List.of(
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("hand-written boilerplate " + String.join(" and ", methods) + " in `" + d.fqName()
+                            + "` can use Lombok " + String.join(" and ", annotations))
+                    .pos(pos != null ? pos : d.pos())
+                    .evidence(List.of(
                             "standard field-by-field " + String.join(" and ", methods) + " implementation",
-                            "Lombok is present on this unit's annotation processor path"),
-                    "annotate `" + d.name() + "` with " + String.join(" and ", annotations)
-                            + " and delete the hand-written boilerplate method(s)",
-                    "exact `toString` format or custom equality semantics are depended on by callers or tests — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+                            "Lombok is present on this unit's annotation processor path"))
+                    .fix("annotate `" + d.name() + "` with " + String.join(" and ", annotations)
+                            + " and delete the hand-written boilerplate method(s)")
+                    .legitIf(
+                            "exact `toString` format or custom equality semantics are depended on by callers or tests — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         });
         return findings;
     }

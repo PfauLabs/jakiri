@@ -100,19 +100,20 @@ final class TomlParser {
             throw new ToolError(source + ":" + line + ": unknown table `[" + table + "]`");
         }
 
-        return new Configuration(
-                profile,
-                ignoreProfiles,
-                only,
-                ignore,
-                exclude,
-                excludePaths,
-                ruleEnabled,
-                disableModels,
-                modelFiles,
-                metaAnnotations,
-                inlineModels,
-                inlineFlags);
+        return Configuration.builder()
+                .profile(profile)
+                .ignoreProfiles(ignoreProfiles)
+                .only(only)
+                .ignore(ignore)
+                .exclude(exclude)
+                .excludePaths(excludePaths)
+                .ruleEnabled(ruleEnabled)
+                .disableModels(disableModels)
+                .modelFiles(modelFiles)
+                .metaAnnotations(metaAnnotations)
+                .inlineModels(inlineModels)
+                .inlineModelFlags(inlineFlags)
+                .build();
     }
 
     private static String parseRuleName(String header, String source, int lineNum) {

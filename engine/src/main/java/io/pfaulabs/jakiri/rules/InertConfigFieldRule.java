@@ -43,16 +43,16 @@ public final class InertConfigFieldRule {
             var evidenceOrigin = program.configClassFqNames.contains(d.ownerFqName())
                     ? "declared on config type `" + d.ownerFqName() + "`"
                     : "injected config field on `" + d.ownerFqName() + "`";
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "config field `" + d.fqName() + "` is populated but never read",
-                    d.pos(),
-                    List.of(evidenceOrigin + " with 0 reads (and 0 calls to its getter) across the build"),
-                    "wire `" + d.name() + "` into the behavior it configures, or remove the dead setting",
-                    "bound for external configuration validation or documentation — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("config field `" + d.fqName() + "` is populated but never read")
+                    .pos(d.pos())
+                    .evidence(List.of(evidenceOrigin + " with 0 reads (and 0 calls to its getter) across the build"))
+                    .fix("wire `" + d.name() + "` into the behavior it configures, or remove the dead setting")
+                    .legitIf("bound for external configuration validation or documentation — suppress with `"
+                            + rule.suppression() + "`")
+                    .build());
         }
         return List.copyOf(findings);
     }

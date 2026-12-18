@@ -41,16 +41,18 @@ public final class WideDirectoryRule {
             }
             var dir = e.getKey();
             var firstFile = files.getFirst();
-            findings.add(new Finding.Item(
-                    rule,
-                    dir,
-                    "directory `" + dir + "` has " + files.size() + " production Java files (limit " + LIMIT + ")",
-                    new Pos(firstFile, 0, 0, 1, 1, 1, 1),
-                    List.of(files.size() + " `.java` files directly inside `" + dir + "`"),
-                    "group related classes into subpackages by feature or layer",
-                    "flat package layout is intentional (e.g. package-private visibility across types) — suppress with `"
-                            + rule.fileSuppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(dir)
+                    .message("directory `" + dir + "` has " + files.size() + " production Java files (limit " + LIMIT
+                            + ")")
+                    .pos(new Pos(firstFile, 0, 0, 1, 1, 1, 1))
+                    .evidence(List.of(files.size() + " `.java` files directly inside `" + dir + "`"))
+                    .fix("group related classes into subpackages by feature or layer")
+                    .legitIf(
+                            "flat package layout is intentional (e.g. package-private visibility across types) — suppress with `"
+                                    + rule.fileSuppression() + "`")
+                    .build());
         }
 
         return findings;

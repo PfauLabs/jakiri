@@ -39,6 +39,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -135,7 +136,12 @@ final class JavacBatchRunner {
         }
     }
 
-    private record UnitOutcome(
+    private sealed interface UnitOutcome permits CompiledOutcome, FailedOutcome {}
+
+    private record FailedOutcome(String unitId, Throwable failure) implements UnitOutcome {}
+
+    @Builder
+    private record CompiledOutcome(
             String unitId,
             @Nullable UnitFacts facts,
             UnitIndex index,
@@ -143,10 +149,14 @@ final class JavacBatchRunner {
             String abiHash,
             Map<String, Set<String>> stringLiteralsByFile,
             List<String> notes,
-            List<SourceEntry> sources,
-            @Nullable Throwable failure) {
-        static UnitOutcome failed(String unitId, Throwable failure) {
-            return new UnitOutcome(unitId, null, UnitIndex.EMPTY, null, "", Map.of(), List.of(), List.of(), failure);
+            List<SourceEntry> sources)
+            implements UnitOutcome {
+        CompiledOutcome {
+            index = index == null ? UnitIndex.EMPTY : index;
+            abiHash = abiHash == null ? "" : abiHash;
+            stringLiteralsByFile = stringLiteralsByFile == null ? Map.of() : stringLiteralsByFile;
+            notes = notes == null ? List.of() : notes;
+            sources = sources == null ? List.of() : sources;
         }
     }
 
@@ -353,7 +363,7 @@ final class JavacBatchRunner {
                 completed.put(compileOneUnit(unit, upstream, needBytecode));
             } catch (Throwable t) {
                 try {
-                    completed.put(UnitOutcome.failed(unitId, t));
+                    completed.put(new FailedOutcome(unitId, t));
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                 }
@@ -368,12 +378,13 @@ final class JavacBatchRunner {
             Map<String, Integer> inDegree,
             PriorityQueue<String> ready,
             Map<String, Throwable> failuresByUnit) {
-        var doneId = outcome.unitId();
-        if (outcome.failure() != null) {
-            failuresByUnit.put(doneId, outcome.failure());
-            return Math.min(earliestFailedOrder, orderIndex.getOrDefault(doneId, Integer.MAX_VALUE));
+        if (outcome instanceof FailedOutcome failed) {
+            failuresByUnit.put(failed.unitId(), failed.failure());
+            return Math.min(earliestFailedOrder, orderIndex.getOrDefault(failed.unitId(), Integer.MAX_VALUE));
         }
-        recordOutcome(outcome, needsBytecode(doneId));
+        var compiled = (CompiledOutcome) outcome;
+        var doneId = compiled.unitId();
+        recordOutcome(compiled, needsBytecode(doneId));
         for (var dependent : req.target().reverseDeps().getOrDefault(doneId, Set.of())) {
             var rem = inDegree.getOrDefault(dependent, 0) - 1;
             inDegree.put(dependent, rem);
@@ -428,7 +439,7 @@ final class JavacBatchRunner {
         return dir;
     }
 
-    private void recordOutcome(UnitOutcome out, boolean needBytecode) {
+    private void recordOutcome(CompiledOutcome out, boolean needBytecode) {
         var id = out.unitId();
         completedUnitIds.add(id);
         if (out.facts() != null) unitFacts.put(id, out.facts());
@@ -452,7 +463,7 @@ final class JavacBatchRunner {
         }
     }
 
-    private UnitOutcome compileOneUnit(UnitModel unit, UpstreamSnapshot upstream, boolean needBytecode) {
+    private CompiledOutcome compileOneUnit(UnitModel unit, UpstreamSnapshot upstream, boolean needBytecode) {
         var baseSources = req.baseline().sources();
         var sources = baseSources != null
                 ? UnitSourceLoader.applyOverlayToBaseline(
@@ -536,7 +547,7 @@ final class JavacBatchRunner {
                 req.env().runCaches().fileMeta);
     }
 
-    private UnitOutcome buildUnitOutcome(
+    private CompiledOutcome buildUnitOutcome(
             UnitModel unit,
             @Nullable UnitFacts facts,
             Map<String, byte[]> bytecode,
@@ -549,32 +560,27 @@ final class JavacBatchRunner {
         var classDir = (jpmsScratch != null && needBytecode && !bytecode.isEmpty())
                 ? jpmsScratch.writeExplodedClasses(unit.unitId(), bytecode)
                 : null;
-        return new UnitOutcome(
-                unit.unitId(),
-                facts,
-                idx,
-                classDir,
-                abiHash,
-                stringLiterals,
-                notes,
-                req.mode().retainSources() ? sources : List.of(),
-                null);
+        return CompiledOutcome.builder()
+                .unitId(unit.unitId())
+                .facts(facts)
+                .index(idx)
+                .classDir(classDir)
+                .abiHash(abiHash)
+                .stringLiteralsByFile(stringLiterals)
+                .notes(notes)
+                .sources(req.mode().retainSources() ? sources : List.of())
+                .build();
     }
 
-    private UnitOutcome emptyOutcome(UnitModel unit, List<SourceEntry> sources) {
+    private CompiledOutcome emptyOutcome(UnitModel unit, List<SourceEntry> sources) {
         var emptyFacts = req.mode().extractFacts()
                 ? JavacOptions.emptyUnitFacts(unit, req.env().runCaches())
                 : null;
-        return new UnitOutcome(
-                unit.unitId(),
-                emptyFacts,
-                UnitIndex.EMPTY,
-                null,
-                "",
-                Map.of(),
-                List.of(),
-                req.mode().retainSources() ? sources : List.of(),
-                null);
+        return CompiledOutcome.builder()
+                .unitId(unit.unitId())
+                .facts(emptyFacts)
+                .sources(req.mode().retainSources() ? sources : List.of())
+                .build();
     }
 
     private static UnitSources partitionSources(UnitModel unit, List<SourceEntry> sources) {
@@ -598,7 +604,7 @@ final class JavacBatchRunner {
         return new UnitSources(sources, compile, moduleInfos, false);
     }
 
-    private UnitOutcome compilePartialUnit(
+    private CompiledOutcome compilePartialUnit(
             UnitModel unit,
             UnitSources unitSources,
             UpstreamSnapshot upstream,
@@ -613,8 +619,10 @@ final class JavacBatchRunner {
             }
         }
         if (filteredCompile.isEmpty()) {
-            var updatedIdx = needBytecode ? plan.selfClasspathIndex() : UnitIndex.EMPTY;
-            return new UnitOutcome(unit.unitId(), null, updatedIdx, null, "", Map.of(), List.of(), List.of(), null);
+            return CompiledOutcome.builder()
+                    .unitId(unit.unitId())
+                    .index(needBytecode ? plan.selfClasspathIndex() : UnitIndex.EMPTY)
+                    .build();
         }
         var partialSources = new UnitSources(unitSources.all(), filteredCompile, unitSources.moduleInfos(), false);
         var indices = upstream.indices();
@@ -628,16 +636,13 @@ final class JavacBatchRunner {
         var compiled = compileWithJavac(
                 unit, partialSources, partialUpstream, needBytecode, req.mode().extractFacts());
         var mergedIdx = needBytecode ? plan.selfClasspathIndex().withAdditional(compiled.bytecode()) : UnitIndex.EMPTY;
-        return new UnitOutcome(
-                unit.unitId(),
-                compiled.facts(),
-                mergedIdx,
-                null,
-                "",
-                compiled.stringLiteralsByFile(),
-                compiled.notes(),
-                List.of(),
-                null);
+        return CompiledOutcome.builder()
+                .unitId(unit.unitId())
+                .facts(compiled.facts())
+                .index(mergedIdx)
+                .stringLiteralsByFile(compiled.stringLiteralsByFile())
+                .notes(compiled.notes())
+                .build();
     }
 
     private CompiledUnit compileWithJavac(

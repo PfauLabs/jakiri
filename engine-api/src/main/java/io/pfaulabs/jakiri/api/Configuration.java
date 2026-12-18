@@ -5,8 +5,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
+@Builder(toBuilder = true)
 public record Configuration(
         @Nullable String profile,
         List<String> ignoreProfiles,
@@ -21,9 +23,7 @@ public record Configuration(
         Map<String, Map<String, List<String>>> inlineModels,
         Map<String, Boolean> inlineModelFlags)
         implements Serializable {
-    public static final Configuration EMPTY = new Configuration(
-            null, List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(), null, Map.of(),
-            Map.of());
+    public static final Configuration EMPTY = Configuration.builder().build();
 
     public Configuration {
         ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);

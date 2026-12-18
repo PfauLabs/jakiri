@@ -43,20 +43,21 @@ public final class LombokConstructorRule {
             for (var ctor : cs.constructors()) {
                 var match = classifyConstructor(program, d, cs, ctor, hasOtherLombokCtor);
                 if (match == null) continue;
-                findings.add(new Finding.Item(
-                        rule,
-                        ctor.key(),
-                        "hand-written constructor in `" + d.fqName() + "` can be replaced with Lombok `"
-                                + match.annotation() + "`",
-                        ctor.pos(),
-                        List.of(
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(ctor.key())
+                        .message("hand-written constructor in `" + d.fqName() + "` can be replaced with Lombok `"
+                                + match.annotation() + "`")
+                        .pos(ctor.pos())
+                        .evidence(List.of(
                                 match.reason(),
-                                "no constructor/parameter annotations, validation logic, or `super(...)` delegation"),
-                        "annotate `" + d.name() + "` with `" + match.annotation()
-                                + "` and delete the hand-written constructor",
-                        "explicit constructor is required for Javadoc, parameter names/annotations, or DI tooling — suppress with `"
-                                + rule.suppression() + "`",
-                        null));
+                                "no constructor/parameter annotations, validation logic, or `super(...)` delegation"))
+                        .fix("annotate `" + d.name() + "` with `" + match.annotation()
+                                + "` and delete the hand-written constructor")
+                        .legitIf(
+                                "explicit constructor is required for Javadoc, parameter names/annotations, or DI tooling — suppress with `"
+                                        + rule.suppression() + "`")
+                        .build());
             }
         });
         return findings;

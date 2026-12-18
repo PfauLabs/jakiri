@@ -44,19 +44,22 @@ public final class BlockingInAsyncRule {
             var baseKey = owner + "#" + bc.calleeFqName();
             var ctx = bc.asyncContext().name().toLowerCase(Locale.ROOT).replace('_', ' ');
 
-            findings.add(new Finding.Item(
-                    rule,
-                    occurrences.nextKey(baseKey),
-                    "blocking call `" + bc.calleeFqName() + "` inside " + ctx + " context",
-                    bc.pos(),
-                    List.of(
-                            "`" + bc.calleeFqName() + "` blocks the calling thread inside a non-blocking " + ctx
-                                    + " stage",
-                            "not offloaded to a blocking scheduler (`Schedulers.boundedElastic()` / `Schedulers.io()`) or virtual thread"),
-                    "replace with a non-blocking API or offload onto a blocking scheduler / virtual-thread executor",
-                    "the enclosing pipeline is guaranteed to run on a dedicated blocking pool — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(occurrences.nextKey(baseKey))
+                    .message("blocking call `" + bc.calleeFqName() + "` inside " + ctx + " context")
+                    .pos(bc.pos())
+                    .evidence(
+                            List.of(
+                                    "`" + bc.calleeFqName() + "` blocks the calling thread inside a non-blocking " + ctx
+                                            + " stage",
+                                    "not offloaded to a blocking scheduler (`Schedulers.boundedElastic()` / `Schedulers.io()`) or virtual thread"))
+                    .fix(
+                            "replace with a non-blocking API or offload onto a blocking scheduler / virtual-thread executor")
+                    .legitIf(
+                            "the enclosing pipeline is guaranteed to run on a dedicated blocking pool — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         }
 
         return findings;

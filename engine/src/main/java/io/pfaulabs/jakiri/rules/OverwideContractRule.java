@@ -88,33 +88,36 @@ public final class OverwideContractRule {
                 Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
                         ? new Finding.StripNullable(param.type().nullableAnnotationPos())
                         : null;
-                findings.add(new Finding.Item(
-                        rule,
-                        d.key() + "#param:" + param.name(),
-                        "parameter `" + param.name() + "` of `" + d.fqName()
-                                + "` is `@Nullable` but every caller passes a non-null value",
-                        param.pos(),
-                        List.of("checked " + calls.size()
-                                + " call site(s) across the build; 0 pass null or a nullable expression"),
-                        "remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `"
-                                + d.name() + "`",
-                        "a caller outside this build or future caller may pass null — suppress with `"
-                                + rule.suppression() + "`",
-                        autofix));
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(d.key() + "#param:" + param.name())
+                        .message("parameter `" + param.name() + "` of `" + d.fqName()
+                                + "` is `@Nullable` but every caller passes a non-null value")
+                        .pos(param.pos())
+                        .evidence(List.of("checked " + calls.size()
+                                + " call site(s) across the build; 0 pass null or a nullable expression"))
+                        .fix("remove `@Nullable` from parameter `" + param.name() + "` and delete dead null checks in `"
+                                + d.name() + "`")
+                        .legitIf("a caller outside this build or future caller may pass null — suppress with `"
+                                + rule.suppression() + "`")
+                        .autofix(autofix)
+                        .build());
             } else if (param.type().isOptional()
                     && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.OPTIONAL_OF)) {
-                findings.add(new Finding.Item(
-                        rule,
-                        d.key() + "#param:" + param.name(),
-                        "parameter `" + param.name() + "` of `" + d.fqName()
-                                + "` is `Optional` but every caller passes `Optional.of(...)`",
-                        param.pos(),
-                        List.of(
-                                "checked " + calls.size()
-                                        + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"),
-                        "change parameter `" + param.name() + "` to the unwrapped value type",
-                        "future callers will pass `Optional.empty()` — suppress with `" + rule.suppression() + "`",
-                        null));
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(d.key() + "#param:" + param.name())
+                        .message("parameter `" + param.name() + "` of `" + d.fqName()
+                                + "` is `Optional` but every caller passes `Optional.of(...)`")
+                        .pos(param.pos())
+                        .evidence(
+                                List.of(
+                                        "checked " + calls.size()
+                                                + " call site(s); all pass `Optional.of(...)`, never `Optional.empty()` or `Optional.ofNullable(...)`"))
+                        .fix("change parameter `" + param.name() + "` to the unwrapped value type")
+                        .legitIf("future callers will pass `Optional.empty()` — suppress with `" + rule.suppression()
+                                + "`")
+                        .build());
             }
         }
     }
@@ -129,29 +132,33 @@ public final class OverwideContractRule {
             Finding.Autofix autofix = returnType.nullableAnnotationPos() != null
                     ? new Finding.StripNullable(returnType.nullableAnnotationPos())
                     : null;
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key() + "#return",
-                    "method `" + d.fqName()
-                            + "` is annotated `@Nullable` but every return path produces a non-null value",
-                    d.pos(),
-                    List.of("all return statements in `" + d.name() + "` return guaranteed non-null values"),
-                    "remove `@Nullable` from `" + d.name() + "` and simplify null checks at call sites",
-                    "the method contract intentionally reserves null for future implementations — suppress with `"
-                            + rule.suppression() + "`",
-                    autofix));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key() + "#return")
+                    .message("method `" + d.fqName()
+                            + "` is annotated `@Nullable` but every return path produces a non-null value")
+                    .pos(d.pos())
+                    .evidence(List.of("all return statements in `" + d.name() + "` return guaranteed non-null values"))
+                    .fix("remove `@Nullable` from `" + d.name() + "` and simplify null checks at call sites")
+                    .legitIf(
+                            "the method contract intentionally reserves null for future implementations — suppress with `"
+                                    + rule.suppression() + "`")
+                    .autofix(autofix)
+                    .build());
         } else if (returnType.isOptional() && body.returnNullability() == ReturnNullability.ALWAYS_OPTIONAL_OF) {
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key() + "#return",
-                    "method `" + d.fqName() + "` returns `Optional` but every return path returns `Optional.of(...)`",
-                    d.pos(),
-                    List.of("every return statement in `" + d.name()
-                            + "` wraps a value in `Optional.of(...)` and never returns `Optional.empty()`"),
-                    "return the unwrapped value directly instead of `Optional`",
-                    "the `Optional` return type matches a broader convention or future absent case — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key() + "#return")
+                    .message("method `" + d.fqName()
+                            + "` returns `Optional` but every return path returns `Optional.of(...)`")
+                    .pos(d.pos())
+                    .evidence(List.of("every return statement in `" + d.name()
+                            + "` wraps a value in `Optional.of(...)` and never returns `Optional.empty()`"))
+                    .fix("return the unwrapped value directly instead of `Optional`")
+                    .legitIf(
+                            "the `Optional` return type matches a broader convention or future absent case — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         }
     }
 

@@ -668,20 +668,14 @@ final class RecordAndLombokRulesTest {
                 List<String> only,
                 boolean useColor) {
             return EngineRunner.execute(
-                    new Request(
-                            dir.toString(),
-                            modelDir.toString(),
-                            format,
-                            null,
-                            ignoreProfiles,
-                            only,
-                            List.of(),
-                            List.of(),
-                            null,
-                            null,
-                            null,
-                            new Fixing(false, false, false),
-                            false),
+                    Request.builder()
+                            .projectRoot(dir.toString())
+                            .modelDir(modelDir.toString())
+                            .format(format)
+                            .ignoreProfiles(ignoreProfiles)
+                            .only(only)
+                            .fixing(new Fixing(false, false, false))
+                            .build(),
                     useColor,
                     false);
         }

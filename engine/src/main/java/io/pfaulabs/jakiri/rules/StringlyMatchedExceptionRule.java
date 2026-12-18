@@ -59,20 +59,22 @@ public final class StringlyMatchedExceptionRule {
             var originLabel = describeDecl(program, matched.fromDeclKey());
             var baseKey = mm.matchPos().file() + "#" + (mm.fromDeclKey() != null ? mm.fromDeclKey() : "") + "#"
                     + mm.matchMethod() + ":" + mm.needle();
-            findings.add(new Finding.Item(
-                    rule,
-                    occurrences.nextKey(baseKey),
-                    "distinguishes exceptions from `" + originLabel + "` by matching message text `\"" + mm.needle()
-                            + "\"` with `" + mm.matchMethod() + "`",
-                    mm.matchPos(),
-                    List.of(
-                            "matches thrown message at " + matched.pos().location(),
-                            "exception messages are prose for humans: rewording the message silently breaks this catch branch"),
-                    "throw a dedicated exception subclass (or expose an enum/code field) from `" + originLabel
-                            + "` and match on type or code instead of message text",
-                    "the exception text originates outside this project and exposes no type or code — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(occurrences.nextKey(baseKey))
+                    .message("distinguishes exceptions from `" + originLabel + "` by matching message text `\""
+                            + mm.needle() + "\"` with `" + mm.matchMethod() + "`")
+                    .pos(mm.matchPos())
+                    .evidence(
+                            List.of(
+                                    "matches thrown message at " + matched.pos().location(),
+                                    "exception messages are prose for humans: rewording the message silently breaks this catch branch"))
+                    .fix("throw a dedicated exception subclass (or expose an enum/code field) from `" + originLabel
+                            + "` and match on type or code instead of message text")
+                    .legitIf(
+                            "the exception text originates outside this project and exposes no type or code — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         }
         return List.copyOf(findings);
     }

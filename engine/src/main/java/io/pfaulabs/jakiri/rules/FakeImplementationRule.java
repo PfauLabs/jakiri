@@ -27,16 +27,17 @@ public final class FakeImplementationRule {
                 continue;
             }
 
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "reachable production method `" + d.fqName() + "` has a placeholder implementation",
-                    d.pos(),
-                    List.of(d.body().fakeReason()),
-                    "implement `" + d.name() + "` or remove it if the feature is not supported",
-                    "intentionally unsupported operation on a read-only/immutable implementation — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("reachable production method `" + d.fqName() + "` has a placeholder implementation")
+                    .pos(d.pos())
+                    .evidence(List.of(d.body().fakeReason()))
+                    .fix("implement `" + d.name() + "` or remove it if the feature is not supported")
+                    .legitIf(
+                            "intentionally unsupported operation on a read-only/immutable implementation — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         }
 
         return findings;

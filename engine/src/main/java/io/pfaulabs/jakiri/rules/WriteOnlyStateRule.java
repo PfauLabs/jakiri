@@ -43,15 +43,17 @@ public final class WriteOnlyStateRule {
             Finding.Autofix autofix = (summary.allWritesPure() && d.visibility() == Visibility.PRIVATE)
                     ? new Finding.DeleteWriteOnly(d.key(), summary.writeStmts())
                     : null;
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "field `" + d.fqName() + "` is written " + summary.writes() + " time(s) but never read",
-                    d.pos(),
-                    List.of(summary.writes() + " write/mutation site(s) and 0 reads across all modules and tests"),
-                    "delete field `" + d.name() + "` and its dead writes, or read the stored value where intended",
-                    legitIf(program, d, rule),
-                    autofix));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("field `" + d.fqName() + "` is written " + summary.writes() + " time(s) but never read")
+                    .pos(d.pos())
+                    .evidence(List.of(
+                            summary.writes() + " write/mutation site(s) and 0 reads across all modules and tests"))
+                    .fix("delete field `" + d.name() + "` and its dead writes, or read the stored value where intended")
+                    .legitIf(legitIf(program, d, rule))
+                    .autofix(autofix)
+                    .build());
         }
         return findings;
     }

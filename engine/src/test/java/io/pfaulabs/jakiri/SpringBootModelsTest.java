@@ -577,26 +577,17 @@ final class SpringBootModelsTest {
 
     private static Finding.Report analyzeWithArtifacts(
             Path dir, Path src, List<String> externalArtifacts, String rule) {
-        var unit = new UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(src),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                externalArtifacts,
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(src))
+                .externalArtifacts(externalArtifacts)
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
         return Analyzer.analyze(model, Configuration.EMPTY, Set.of(rule), null, Map.of(), Set.of())
                 .report();

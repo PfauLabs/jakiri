@@ -83,16 +83,16 @@ public final class TimeInTestRule {
                     ? "wait on a deterministic latch, `CompletableFuture`, or polling assertion instead of sleeping"
                     : "inject a fixed `java.time.Clock` (e.g. `Clock.fixed(...)`) instead of reading the system clock";
 
-            findings.add(new Finding.Item(
-                    rule,
-                    occurrences.nextKey(baseKey),
-                    "test calls `" + tc.calleeFqName() + "`, tying test outcome to real wall-clock time",
-                    tc.pos(),
-                    List.of("direct call to `" + tc.calleeFqName() + "` inside test code"),
-                    fixText,
-                    "test deliberately verifies real timeout/sleep behavior — suppress with `" + rule.suppression()
-                            + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(occurrences.nextKey(baseKey))
+                    .message("test calls `" + tc.calleeFqName() + "`, tying test outcome to real wall-clock time")
+                    .pos(tc.pos())
+                    .evidence(List.of("direct call to `" + tc.calleeFqName() + "` inside test code"))
+                    .fix(fixText)
+                    .legitIf("test deliberately verifies real timeout/sleep behavior — suppress with `"
+                            + rule.suppression() + "`")
+                    .build());
         }
 
         return findings;

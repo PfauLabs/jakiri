@@ -747,26 +747,17 @@ final class RulesSuiteTest {
             zos.closeEntry();
         }
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(fakeDaggerJar),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(mainSrc))
+                .classpath(List.of(fakeDaggerJar))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
                 .report();
@@ -1478,26 +1469,17 @@ final class RulesSuiteTest {
                     static void trulyDeadHelper() {}
                 }
                 """);
-        var apUnit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(apSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(apJar),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var apUnit = BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(apSrc))
+                .annotationProcessorPath(List.of(apJar))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var apModel = new BuildModel(apRoot, List.of(apUnit), Set.of(), List.of(), List.of());
         var apReport = Analyzer.analyze(
                         apModel,
@@ -1560,46 +1542,28 @@ final class RulesSuiteTest {
             zos.write("Manifest-Version: 1.0\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        var modelUnit = new BuildModel.UnitModel(
-                ":model/main",
-                ":model",
-                "main",
-                false,
-                false,
-                List.of(modelSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
-        var appUnit = new BuildModel.UnitModel(
-                ":app/main",
-                ":app",
-                "main",
-                false,
-                false,
-                List.of(appSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(fakeSpringDataJar),
-                List.of(),
-                List.of(":model/main"),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var modelUnit = BuildModel.UnitModel.builder()
+                .unitId(":model/main")
+                .projectPath(":model")
+                .sourceSet("main")
+                .javaDirs(List.of(modelSrc))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
+        var appUnit = BuildModel.UnitModel.builder()
+                .unitId(":app/main")
+                .projectPath(":app")
+                .sourceSet("main")
+                .javaDirs(List.of(appSrc))
+                .classpath(List.of(fakeSpringDataJar))
+                .dependencies(List.of(":model/main"))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var projModel = new BuildModel(projRoot, List.of(modelUnit, appUnit), Set.of(), List.of(), List.of());
         var projReport = Analyzer.analyze(
                         projModel, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
@@ -1757,26 +1721,17 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(src),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(root.resolve("src/main/resources")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(src))
+                .resourceDirs(List.of(root.resolve("src/main/resources")))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
                         model,
@@ -1859,26 +1814,17 @@ final class RulesSuiteTest {
                 }
                 """);
 
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(src),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(root.resolve("src/main/resources")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(src))
+                .resourceDirs(List.of(root.resolve("src/main/resources")))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
         var report = Analyzer.analyze(
                         model,

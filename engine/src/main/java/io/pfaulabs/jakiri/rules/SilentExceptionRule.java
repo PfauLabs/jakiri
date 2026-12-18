@@ -81,31 +81,35 @@ public final class SilentExceptionRule {
 
     private static Finding.Item interruptedFinding(
             Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
-        return new Finding.Item(
-                rule,
-                occurrences.nextKey(owner + "#interrupted"),
-                "`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status",
-                c.pos(),
-                List.of(
-                        "catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"),
-                "call `Thread.currentThread().interrupt()` before returning, or rethrow the exception",
-                "the thread is intentionally terminating immediately and nothing checks interruption — suppress with `"
-                        + rule.suppression() + "`",
-                null);
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(owner + "#interrupted"))
+                .message("`catch (" + caughtLabel + " " + c.varName() + ")` drops the thread interrupt status")
+                .pos(c.pos())
+                .evidence(
+                        List.of(
+                                "catches `java.lang.InterruptedException` without rethrowing or calling `Thread.currentThread().interrupt()`"))
+                .fix("call `Thread.currentThread().interrupt()` before returning, or rethrow the exception")
+                .legitIf(
+                        "the thread is intentionally terminating immediately and nothing checks interruption — suppress with `"
+                                + rule.suppression() + "`")
+                .build();
     }
 
     private static Finding.Item emptyCatchFinding(
             Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
-        return new Finding.Item(
-                rule,
-                occurrences.nextKey(owner + "#empty-catch:" + caughtLabel),
-                "empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure",
-                c.pos(),
-                List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"),
-                "propagate the exception, wrap it in a domain error, or handle the failure explicitly",
-                "failure is genuinely benign (e.g. best-effort cleanup) — rename the variable to `ignored` or suppress with `"
-                        + rule.suppression() + "`",
-                null);
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(owner + "#empty-catch:" + caughtLabel))
+                .message("empty `catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the failure")
+                .pos(c.pos())
+                .evidence(
+                        List.of("catch block has no statements and does not propagate or handle `" + caughtLabel + "`"))
+                .fix("propagate the exception, wrap it in a domain error, or handle the failure explicitly")
+                .legitIf(
+                        "failure is genuinely benign (e.g. best-effort cleanup) — rename the variable to `ignored` or suppress with `"
+                                + rule.suppression() + "`")
+                .build();
     }
 
     private static Finding.Item logSwallowFinding(
@@ -122,32 +126,33 @@ public final class SilentExceptionRule {
         var fix = c.printsToConsole()
                 ? "rethrow or handle the failure with a structured logger instead of printing to stderr/stdout"
                 : "rethrow the failure, or pass `" + c.varName() + "` to the logger so the stack trace is preserved";
-        return new Finding.Item(
-                rule,
-                occurrences.nextKey(owner + "#log-swallow:" + caughtLabel),
-                msg,
-                c.pos(),
-                List.of(evidence),
-                fix,
-                "this is a top-level boundary where a message-only log is intentional — suppress with `"
-                        + rule.suppression() + "`",
-                null);
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(owner + "#log-swallow:" + caughtLabel))
+                .message(msg)
+                .pos(c.pos())
+                .evidence(List.of(evidence))
+                .fix(fix)
+                .legitIf("this is a top-level boundary where a message-only log is intentional — suppress with `"
+                        + rule.suppression() + "`")
+                .build();
     }
 
     private static Finding.Item fallbackSwallowFinding(
             Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
-        return new Finding.Item(
-                rule,
-                occurrences.nextKey(owner + "#fallback-swallow:" + caughtLabel),
-                "`catch (" + caughtLabel + " " + c.varName() + ")` silently swallows the exception and returns `"
-                        + c.fallbackText() + "`",
-                c.pos(),
-                List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText()
-                        + "` without propagating or logging"),
-                "let the exception propagate, return an explicit error result, or log the failure before falling back",
-                "returning `" + c.fallbackText()
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(owner + "#fallback-swallow:" + caughtLabel))
+                .message("`catch (" + caughtLabel + " " + c.varName()
+                        + ")` silently swallows the exception and returns `" + c.fallbackText() + "`")
+                .pos(c.pos())
+                .evidence(List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText()
+                        + "` without propagating or logging"))
+                .fix(
+                        "let the exception propagate, return an explicit error result, or log the failure before falling back")
+                .legitIf("returning `" + c.fallbackText()
                         + "` silently is the documented contract for this error — suppress with `"
-                        + rule.suppression() + "`",
-                null);
+                        + rule.suppression() + "`")
+                .build();
     }
 }

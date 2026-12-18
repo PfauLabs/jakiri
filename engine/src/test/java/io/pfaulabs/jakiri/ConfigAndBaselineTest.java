@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -54,9 +53,7 @@ final class ConfigAndBaselineTest {
                 .hasMessageContaining("unknown config key");
 
         Files.writeString(dir.resolve("jakiri.toml"), "profile = \"all\"\n");
-        var dsl = new Configuration(
-                "slop", List.of(), List.of(), List.of(), List.of(), List.of(), Map.of(), List.of(), List.of(), null,
-                Map.of(), Map.of());
+        var dsl = Configuration.builder().profile("slop").build();
         assertThatThrownBy(() -> Config.resolve(dir, dsl))
                 .isInstanceOf(ToolError.class)
                 .hasMessageContaining("keep one");
@@ -65,15 +62,15 @@ final class ConfigAndBaselineTest {
     @Test
     void baselineRoundTrip(@TempDir Path dir) {
         var baseline = dir.resolve("baseline.json");
-        var item = new Finding.Item(
-                Rules.require("unwired-code"),
-                "demo.Dead",
-                "unreachable class `demo.Dead`",
-                new Pos("src/Dead.java", 0, 4, 1, 1, 1, 5),
-                List.of("0 refs"),
-                "delete",
-                "reflection",
-                null);
+        var item = Finding.Item.builder()
+                .rule(Rules.require("unwired-code"))
+                .key("demo.Dead")
+                .message("unreachable class `demo.Dead`")
+                .pos(new Pos("src/Dead.java", 0, 4, 1, 1, 1, 5))
+                .evidence(List.of("0 refs"))
+                .fix("delete")
+                .legitIf("reflection")
+                .build();
 
         assertThat(Baseline.write(baseline, List.of(item))).isEqualTo(1);
         assertThat(Baseline.readFingerprints(baseline)).containsExactly(item.fingerprint());

@@ -113,33 +113,34 @@ public final class JavacExtractor {
         private final Set<String> partialCommittedUnits = new TreeSet<>();
         private boolean incrementalVerifyEnabled = true;
 
-        @Getter
-        @Accessors(fluent = true)
+        public record CompileStats(
+                int diagnoseCompiles,
+                int partialUnits,
+                int fullUnits,
+                int compiledFiles,
+                int totalFiles,
+                int reextractCompiles) {}
+
         private int diagnoseCompileCount;
-
-        @Getter
-        @Accessors(fluent = true)
         private int diagnosePartialUnitCount;
-
-        @Getter
-        @Accessors(fluent = true)
         private int diagnoseFullUnitCount;
-
-        @Getter
-        @Accessors(fluent = true)
         private int diagnoseCompiledFileCount;
-
-        @Getter
-        @Accessors(fluent = true)
         private int diagnoseTotalFileCount;
-
-        @Getter
-        @Accessors(fluent = true)
         private int reextractCompileCount;
 
         @Getter(AccessLevel.PACKAGE)
         @Accessors(fluent = true)
         private int lastDiagnoseCompiledFiles;
+
+        public CompileStats compileStats() {
+            return new CompileStats(
+                    diagnoseCompileCount,
+                    diagnosePartialUnitCount,
+                    diagnoseFullUnitCount,
+                    diagnoseCompiledFileCount,
+                    diagnoseTotalFileCount,
+                    reextractCompileCount);
+        }
 
         private Session(
                 BuildModel model, ExecutionEnv env, ProgramFacts initialFacts, UnitGraph graph, BatchResult baseline) {

@@ -213,16 +213,17 @@ final class ClassBoilerplateAnalyzer {
         if (!hasInit && (isFinal || nonNull)) scan.requiredFieldNames.add(fieldName);
         if (!(isFinal && hasInit)) scan.allLombokFieldNames.add(fieldName);
         if (!isTransient) scan.nonTransientFieldNames.add(fieldName);
-        scan.instanceFields.add(new FieldStructureFact(
-                fieldName,
-                symbols.memberKey(ve),
-                symbols.erasedTypeName(ve.asType()),
-                SymbolKeys.visibilityOf(ve.getModifiers()),
-                isFinal,
-                ve.getModifiers().contains(Modifier.VOLATILE),
-                isTransient,
-                hasInit,
-                fieldLombok));
+        scan.instanceFields.add(FieldStructureFact.builder()
+                .name(fieldName)
+                .key(symbols.memberKey(ve))
+                .typeFq(symbols.erasedTypeName(ve.asType()))
+                .visibility(SymbolKeys.visibilityOf(ve.getModifiers()))
+                .isFinal(isFinal)
+                .isVolatile(ve.getModifiers().contains(Modifier.VOLATILE))
+                .isTransient(isTransient)
+                .hasInitializer(hasInit)
+                .lombokAnnotations(fieldLombok)
+                .build());
         scan.instanceFieldEls.put(fieldName, ve);
     }
 
@@ -596,16 +597,17 @@ final class ClassBoilerplateAnalyzer {
             SourceLocator locator) {
         var isOverride =
                 !symbols.collectOverriddenKeys(ee).isEmpty() || SymbolKeys.hasAnnotation(annos, "java.lang.Override");
-        return new AccessorFact(
-                methodName,
-                fieldName,
-                style,
-                SymbolKeys.visibilityOf(ee.getModifiers()),
-                isOverride,
-                hasNonOverrideAnnotation(annos),
-                ee.getModifiers().contains(Modifier.SYNCHRONIZED),
-                typeMatches,
-                locator.namePos(mt, methodName));
+        return AccessorFact.builder()
+                .methodName(methodName)
+                .fieldName(fieldName)
+                .style(style)
+                .visibility(SymbolKeys.visibilityOf(ee.getModifiers()))
+                .isOverride(isOverride)
+                .hasAnnotations(hasNonOverrideAnnotation(annos))
+                .isSynchronized(ee.getModifiers().contains(Modifier.SYNCHRONIZED))
+                .typeMatchesField(typeMatches)
+                .pos(locator.namePos(mt, methodName))
+                .build();
     }
 
     private @Nullable AccessorStyle classifySetterStyle(

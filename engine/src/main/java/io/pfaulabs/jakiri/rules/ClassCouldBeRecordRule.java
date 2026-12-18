@@ -28,20 +28,22 @@ public final class ClassCouldBeRecordRule {
                     ? " and update internal `getX()`/`isX()` call sites to record component accessors `x()`"
                     : "";
 
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "immutable data-carrier class `" + d.fqName() + "` can be replaced with a Java `record`",
-                    d.pos(),
-                    List.of(
-                            cs.instanceFields().size()
-                                    + " final instance field(s), extends `java.lang.Object`, 0 subclasses across all modules and tests",
-                            "Java " + entry.unit().effectiveLanguageLevel()
-                                    + " unit; all fields exposed as a data carrier with record-compatible constructor(s)"),
-                    "convert `" + d.name() + "` to `record " + d.name() + "(...)`" + getterNote,
-                    "the class needs subclassing, lazy/cached mutable fields, or binary-compatible JavaBean getters — suppress with `"
-                            + rule.suppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("immutable data-carrier class `" + d.fqName() + "` can be replaced with a Java `record`")
+                    .pos(d.pos())
+                    .evidence(
+                            List.of(
+                                    cs.instanceFields().size()
+                                            + " final instance field(s), extends `java.lang.Object`, 0 subclasses across all modules and tests",
+                                    "Java " + entry.unit().effectiveLanguageLevel()
+                                            + " unit; all fields exposed as a data carrier with record-compatible constructor(s)"))
+                    .fix("convert `" + d.name() + "` to `record " + d.name() + "(...)`" + getterNote)
+                    .legitIf(
+                            "the class needs subclassing, lazy/cached mutable fields, or binary-compatible JavaBean getters — suppress with `"
+                                    + rule.suppression() + "`")
+                    .build());
         });
         return findings;
     }

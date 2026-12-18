@@ -25,17 +25,18 @@ public final class LongFileRule {
             if (fe.file().codeLines() <= LIMIT) {
                 continue;
             }
-            findings.add(new Finding.Item(
-                    rule,
-                    fe.file().path(),
-                    "file `" + fe.file().path() + "` has " + fe.file().codeLines() + " lines of code (limit " + LIMIT
-                            + ")",
-                    new Pos(fe.file().path(), 0, 0, 1, 1, 1, 1),
-                    List.of(fe.file().codeLines() + " non-comment, non-blank code lines"),
-                    "split cohesive responsibilities into separate top-level classes",
-                    "this file is a cohesive parser, table, or state machine better kept together — suppress with `"
-                            + rule.fileSuppression() + "`",
-                    null));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(fe.file().path())
+                    .message("file `" + fe.file().path() + "` has " + fe.file().codeLines() + " lines of code (limit "
+                            + LIMIT + ")")
+                    .pos(new Pos(fe.file().path(), 0, 0, 1, 1, 1, 1))
+                    .evidence(List.of(fe.file().codeLines() + " non-comment, non-blank code lines"))
+                    .fix("split cohesive responsibilities into separate top-level classes")
+                    .legitIf(
+                            "this file is a cohesive parser, table, or state machine better kept together — suppress with `"
+                                    + rule.fileSuppression() + "`")
+                    .build());
         }
 
         return findings;

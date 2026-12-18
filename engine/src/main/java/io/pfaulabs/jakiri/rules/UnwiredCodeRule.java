@@ -53,15 +53,16 @@ public final class UnwiredCodeRule {
             }
 
             var kindLabel = d.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
-            findings.add(new Finding.Item(
-                    rule,
-                    d.key(),
-                    "unreachable " + kindLabel + " `" + d.fqName() + "`",
-                    d.pos(),
-                    evidence,
-                    "delete `" + d.name() + "` or wire it from a live caller",
-                    legitIf(program, d, rule),
-                    new Finding.DeleteDecl(d.key())));
+            findings.add(Finding.Item.builder()
+                    .rule(rule)
+                    .key(d.key())
+                    .message("unreachable " + kindLabel + " `" + d.fqName() + "`")
+                    .pos(d.pos())
+                    .evidence(evidence)
+                    .fix("delete `" + d.name() + "` or wire it from a live caller")
+                    .legitIf(legitIf(program, d, rule))
+                    .autofix(new Finding.DeleteDecl(d.key()))
+                    .build());
         }
 
         return findings;

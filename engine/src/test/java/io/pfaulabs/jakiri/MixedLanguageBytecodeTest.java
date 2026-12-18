@@ -257,46 +257,28 @@ final class MixedLanguageBytecodeTest {
             otherClassesDirs = List.of(appOtherClasses);
         }
 
-        var bridgeUnit = new BuildModel.UnitModel(
-                ":bridge/main",
-                ":bridge",
-                "main",
-                false,
-                false,
-                List.of(bridgeSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
-        var appUnit = new BuildModel.UnitModel(
-                ":app/main",
-                ":app",
-                "main",
-                false,
-                false,
-                List.of(),
-                List.of(),
-                appOtherSrc.isEmpty() ? List.of() : List.of(appOtherSrcDir),
-                otherClassesDirs,
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(":bridge/main"),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var bridgeUnit = BuildModel.UnitModel.builder()
+                .unitId(":bridge/main")
+                .projectPath(":bridge")
+                .sourceSet("main")
+                .javaDirs(List.of(bridgeSrc))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
+        var appUnit = BuildModel.UnitModel.builder()
+                .unitId(":app/main")
+                .projectPath(":app")
+                .sourceSet("main")
+                .otherSourceDirs(appOtherSrc.isEmpty() ? List.of() : List.of(appOtherSrcDir))
+                .otherClassesDirs(otherClassesDirs)
+                .dependencies(List.of(":bridge/main"))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         var model = new BuildModel(root, List.of(bridgeUnit, appUnit), Set.of(), List.of(), List.of());
         return Analyzer.analyze(model, Configuration.EMPTY, rules, null, Map.of(), Set.of())
                 .report();

@@ -482,20 +482,13 @@ final class GradleModelLoaderTest {
     }
 
     private static Request checkRequest(Path projectRoot, List<String> exclude, List<String> only) {
-        return new Request(
-                projectRoot.toString(),
-                null,
-                "text",
-                null,
-                List.of(),
-                only,
-                List.of(),
-                exclude,
-                null,
-                null,
-                null,
-                new Fixing(false, false, false),
-                false);
+        return Request.builder()
+                .projectRoot(projectRoot.toString())
+                .format("text")
+                .only(only)
+                .exclude(exclude)
+                .fixing(new Fixing(false, false, false))
+                .build();
     }
 
     private static void copyGradleWrapper(Path targetDir) throws IOException {

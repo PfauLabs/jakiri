@@ -111,15 +111,16 @@ public final class PackageCycleRule {
             return null;
         }
         var key = String.join(" <-> ", scc);
-        return new Finding.Item(
-                rule,
-                key,
-                "package cycle across " + scc.size() + " packages: " + key,
-                anchor,
-                evidence,
-                "break the cycle by moving shared types into a lower-level package or inverting one dependency",
-                "these packages are intentionally mutually recursive — suppress with `" + rule.suppression() + "`",
-                null);
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(key)
+                .message("package cycle across " + scc.size() + " packages: " + key)
+                .pos(anchor)
+                .evidence(evidence)
+                .fix("break the cycle by moving shared types into a lower-level package or inverting one dependency")
+                .legitIf("these packages are intentionally mutually recursive — suppress with `" + rule.suppression()
+                        + "`")
+                .build();
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)

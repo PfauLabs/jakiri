@@ -26,21 +26,22 @@ public final class LombokLoggerRule {
                 var renameNote = lf.fieldName().equals("log")
                         ? ""
                         : " (and rename `" + lf.fieldName() + "` references to `log`)";
-                findings.add(new Finding.Item(
-                        rule,
-                        lf.fieldKey(),
-                        "hand-written logger field `" + d.fqName() + "." + lf.fieldName()
-                                + "` can be replaced with Lombok `" + ann + "`",
-                        lf.pos(),
-                        List.of(
+                findings.add(Finding.Item.builder()
+                        .rule(rule)
+                        .key(lf.fieldKey())
+                        .message("hand-written logger field `" + d.fqName() + "." + lf.fieldName()
+                                + "` can be replaced with Lombok `" + ann + "`")
+                        .pos(lf.pos())
+                        .evidence(List.of(
                                 "standard `private static final` logger initialized for enclosing class `" + d.name()
                                         + "`",
-                                "Lombok is present on this unit's annotation processor path"),
-                        "annotate `" + d.name() + "` with `" + ann + "` and delete field `" + lf.fieldName() + "`"
-                                + renameNote,
-                        "the logger uses a custom topic/visibility or a non-standard field name required by tooling — suppress with `"
-                                + rule.suppression() + "`",
-                        null));
+                                "Lombok is present on this unit's annotation processor path"))
+                        .fix("annotate `" + d.name() + "` with `" + ann + "` and delete field `" + lf.fieldName() + "`"
+                                + renameNote)
+                        .legitIf(
+                                "the logger uses a custom topic/visibility or a non-standard field name required by tooling — suppress with `"
+                                        + rule.suppression() + "`")
+                        .build());
             }
         });
         return findings;

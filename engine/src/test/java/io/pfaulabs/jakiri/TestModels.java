@@ -48,49 +48,32 @@ final class TestModels {
             Path srcDir,
             List<String> deps,
             List<String> externalArtifacts) {
-        return new BuildModel.UnitModel(
-                unitId,
-                projectPath,
-                sourceSet,
-                isTest,
-                false,
-                List.of(srcDir),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                deps,
-                externalArtifacts,
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        return BuildModel.UnitModel.builder()
+                .unitId(unitId)
+                .projectPath(projectPath)
+                .sourceSet(sourceSet)
+                .isTest(isTest)
+                .javaDirs(List.of(srcDir))
+                .dependencies(deps)
+                .externalArtifacts(externalArtifacts)
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
     }
 
     static BuildModel singleUnitModel(Path dir) {
-        var unit = new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                false,
-                List.of(dir.resolve("src/main/java")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                21,
-                "21",
-                "21",
-                "UTF-8",
-                List.of());
+        var unit = BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .javaDirs(List.of(dir.resolve("src/main/java")))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8")
+                .build();
         return new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
     }
 
@@ -115,48 +98,35 @@ final class TestModels {
         var relStr = Integer.toString(release);
         writeSources(mainSrc, mainFiles);
         var units = new ArrayList<BuildModel.UnitModel>();
-        units.add(new BuildModel.UnitModel(
-                ":/main",
-                ":",
-                "main",
-                false,
-                isLibrary,
-                List.of(mainSrc),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                classpath,
-                annotationProcessorPath,
-                List.of(),
-                List.of(),
-                release,
-                relStr,
-                relStr,
-                "UTF-8",
-                List.of()));
+        units.add(BuildModel.UnitModel.builder()
+                .unitId(":/main")
+                .projectPath(":")
+                .sourceSet("main")
+                .isLibrary(isLibrary)
+                .javaDirs(List.of(mainSrc))
+                .classpath(classpath)
+                .annotationProcessorPath(annotationProcessorPath)
+                .release(release)
+                .sourceCompatibility(relStr)
+                .targetCompatibility(relStr)
+                .encoding("UTF-8")
+                .build());
         if (!testFiles.isEmpty()) {
             writeSources(testSrc, testFiles);
-            units.add(new BuildModel.UnitModel(
-                    ":/test",
-                    ":",
-                    "test",
-                    true,
-                    false,
-                    List.of(testSrc),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    List.of(),
-                    classpath,
-                    annotationProcessorPath,
-                    List.of(":/main"),
-                    List.of(),
-                    release,
-                    relStr,
-                    relStr,
-                    "UTF-8",
-                    List.of()));
+            units.add(BuildModel.UnitModel.builder()
+                    .unitId(":/test")
+                    .projectPath(":")
+                    .sourceSet("test")
+                    .isTest(true)
+                    .javaDirs(List.of(testSrc))
+                    .classpath(classpath)
+                    .annotationProcessorPath(annotationProcessorPath)
+                    .dependencies(List.of(":/main"))
+                    .release(release)
+                    .sourceCompatibility(relStr)
+                    .targetCompatibility(relStr)
+                    .encoding("UTF-8")
+                    .build());
         }
         var model = new BuildModel(dir, units, Set.of(), List.of(), List.of());
         return Analyzer.analyze(model, Configuration.EMPTY, new TreeSet<>(rules), null, Map.of(), Set.of())
