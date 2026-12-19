@@ -1,0 +1,12 @@
+package demo;
+
+import lombok.RequiredArgsConstructor;
+
+@RequiredArgsConstructor
+public class VaultService {
+%s    private final UnusedDep unusedDep;
+
+    public String run() {
+        return ""%s;
+    }%s
+}

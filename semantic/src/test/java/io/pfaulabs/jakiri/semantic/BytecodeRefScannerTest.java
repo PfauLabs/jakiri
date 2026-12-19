@@ -18,48 +18,12 @@ final class BytecodeRefScannerTest {
 
     @Test
     void extractsTypesMethodsFieldsSubclassesAndLambdasInSymbolKeysFormat(@TempDir Path root) throws IOException {
-        var bridgeSrc = root.resolve("bridge-src");
+        var bridgeSrc = SemanticTestFixtures.copyFixture("bytecode/bridge", root.resolve("bridge-src"));
         var bridgeOut = root.resolve("bridge-classes");
-        var callerSrc = root.resolve("caller-src");
+        var callerSrc = SemanticTestFixtures.copyFixture("bytecode/caller", root.resolve("caller-src"));
         var callerOut = root.resolve("caller-classes");
-        Files.createDirectories(bridgeSrc.resolve("demo/bridge"));
         Files.createDirectories(bridgeOut);
-        Files.createDirectories(callerSrc.resolve("demo/app"));
-        Files.createDirectories(callerSrc.resolve("demo/bridge"));
         Files.createDirectories(callerOut);
-
-        Files.writeString(bridgeSrc.resolve("demo/bridge/Notifier.java"), """
-                package demo.bridge;
-                @FunctionalInterface
-                public interface Notifier {
-                    void send(String message);
-                }
-                """);
-        Files.writeString(bridgeSrc.resolve("demo/bridge/BaseService.java"), """
-                package demo.bridge;
-                public abstract class BaseService {
-                    public int count;
-                    public static class Nested {
-                        public void work(int[] nums, String[][] grid) {}
-                    }
-                    public abstract void start();
-                }
-                """);
-        Files.writeString(bridgeSrc.resolve("demo/bridge/ConsoleNotifier.java"), """
-                package demo.bridge;
-                public final class ConsoleNotifier implements Notifier {
-                    public final String prefix;
-                    public ConsoleNotifier(String prefix) { this.prefix = prefix; }
-                    @Override
-                    public void send(String message) {}
-                }
-                """);
-        Files.writeString(bridgeSrc.resolve("demo/bridge/SamePkgTarget.java"), """
-                package demo.bridge;
-                public final class SamePkgTarget {
-                    public static void ping() {}
-                }
-                """);
 
         compile(
                 List.of(
@@ -69,38 +33,6 @@ final class BytecodeRefScannerTest {
                         bridgeSrc.resolve("demo/bridge/SamePkgTarget.java")),
                 List.of(),
                 bridgeOut);
-
-        Files.writeString(callerSrc.resolve("demo/app/AppCaller.java"), """
-                package demo.app;
-                import demo.bridge.BaseService;
-                import demo.bridge.ConsoleNotifier;
-                import demo.bridge.Notifier;
-                public final class AppCaller extends BaseService implements Notifier {
-                    private static final long LONG_CONST = 123456789012345L;
-                    private static final double DOUBLE_CONST = 3.1415926535;
-                    @Override
-                    public void start() {}
-                    @Override
-                    public void send(String message) {}
-                    public void run(Notifier n, String tag) {
-                        n.send(tag + LONG_CONST + DOUBLE_CONST);
-                        ConsoleNotifier c = new ConsoleNotifier("ok");
-                        String p = c.prefix;
-                        this.count = p.length();
-                        new BaseService.Nested().work(new int[]{1}, new String[][]{{"a"}});
-                        Notifier lambda = msg -> System.out.println(tag + msg);
-                        lambda.send("hi");
-                    }
-                }
-                """);
-        Files.writeString(callerSrc.resolve("demo/bridge/SamePkgCaller.java"), """
-                package demo.bridge;
-                public final class SamePkgCaller {
-                    public void call() {
-                        SamePkgTarget.ping();
-                    }
-                }
-                """);
 
         compile(
                 List.of(

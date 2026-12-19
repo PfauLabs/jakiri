@@ -134,53 +134,7 @@ final class LibraryModelsTest {
                 blocking_calls = ["demo.LegacyClient#callSync"]
                 """);
 
-        var src = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        Files.writeString(src.resolve("MyCodec.java"), """
-                package demo;
-                public class MyCodec implements CustomCodec {
-                    public MyCodec() {}
-                }
-                """);
-        Files.writeString(src.resolve("MyPlugin.java"), """
-                package demo;
-                public class MyPlugin implements PluginSpi {
-                    public void run() {}
-                }
-                """);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                import java.lang.annotation.*;
-                import java.util.concurrent.CompletableFuture;
-
-                @Retention(RetentionPolicy.RUNTIME)
-                @interface CustomQuery {}
-
-                interface CustomCodec {}
-                interface PluginSpi {}
-
-                final class LegacyClient {
-                    static String callSync() { return "ok"; }
-                }
-
-                class QueryDto {
-                    private String filter;
-                    QueryDto(String filter) { this.filter = filter; }
-                }
-
-                public class App {
-                    public static void main(String[] args) {
-                        send(new QueryDto("a"));
-                        Class<?> c = MyCodec.class;
-                        System.out.println(c.getName());
-                        CompletableFuture.supplyAsync(() -> LegacyClient.callSync());
-                    }
-
-                    static void send(@CustomQuery QueryDto q) {
-                        System.out.println(q.getClass().getName());
-                    }
-                }
-                """);
+        TestModels.copyFixture("library-models/custom-models", tempDir.resolve("src/main/java"));
 
         var cfg = TomlParser.parse("""
                 [models]
@@ -235,42 +189,7 @@ final class LibraryModelsTest {
 
     @Test
     void metaAnnotationsRespectAllProjectAndOffModes(@TempDir Path tempDir) throws IOException {
-        var feignDir = tempDir.resolve("src/main/java/feign");
-        Files.createDirectories(feignDir);
-        Files.writeString(feignDir.resolve("QueryMap.java"), """
-                package feign;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                @Target({ElementType.PARAMETER, ElementType.ANNOTATION_TYPE})
-                public @interface QueryMap {}
-                """);
-
-        var demoDir = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(demoDir);
-        Files.writeString(demoDir.resolve("App.java"), """
-                package demo;
-                import feign.QueryMap;
-                import java.lang.annotation.*;
-
-                @Retention(RetentionPolicy.RUNTIME)
-                @Target(ElementType.PARAMETER)
-                @QueryMap
-                @interface CompanyQuery {}
-
-                class FilterDto {
-                    private String status;
-                    FilterDto(String status) { this.status = status; }
-                }
-
-                public class App {
-                    public static void main(String[] args) {
-                        fetch(new FilterDto("OPEN"));
-                    }
-                    static void fetch(@CompanyQuery FilterDto dto) {
-                        System.out.println(dto.getClass().getName());
-                    }
-                }
-                """);
+        TestModels.copyFixture("library-models/meta-annotations", tempDir.resolve("src/main/java"));
 
         var model = TestModels.singleUnitModel(tempDir);
         var rules = Set.of("write-only-state");
@@ -300,54 +219,20 @@ final class LibraryModelsTest {
         // Compile a separate "library" module with @LibTarget and @LibComposed(@LibTarget)
         // so :app sees them only as external compiled annotations (not declared in :app's sources,
         // and :lib is excluded from Program declarations by putting its compiled jar on :app's classpath).
-        var libSrc = tempDir.resolve("lib-src/ext");
+        var libSrc = TestModels.copyFixture("library-models/meta-annotations-external/lib", tempDir.resolve("lib-src"));
         var libClasses = tempDir.resolve("lib-classes");
-        Files.createDirectories(libSrc);
         Files.createDirectories(libClasses);
-        var f1 = libSrc.resolve("LibBase.java");
-        var f2 = libSrc.resolve("LibComposed.java");
-        Files.writeString(f1, """
-                package ext;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                @Target({ElementType.PARAMETER, ElementType.ANNOTATION_TYPE})
-                public @interface LibBase {}
-                """);
-        Files.writeString(f2, """
-                package ext;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                @Target(ElementType.PARAMETER)
-                @LibBase
-                public @interface LibComposed {}
-                """);
+        var f1 = libSrc.resolve("ext/LibBase.java");
+        var f2 = libSrc.resolve("ext/LibComposed.java");
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
         var rc = compiler.run(null, null, null, "-d", libClasses.toString(), f1.toString(), f2.toString());
         assertThat(rc).isZero();
 
-        var appSrc = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(appSrc);
-        Files.writeString(appSrc.resolve("App.java"), """
-                package demo;
-                import ext.LibComposed;
-
-                class Payload {
-                    private String token;
-                    Payload(String token) { this.token = token; }
-                }
-
-                public class App {
-                    public static void main(String[] args) {
-                        call(new Payload("abc"));
-                    }
-                    static void call(@LibComposed Payload p) {
-                        System.out.println(p.getClass().getName());
-                    }
-                }
-                """);
+        var appSrc = TestModels.copyFixture(
+                "library-models/meta-annotations-external/app", tempDir.resolve("src/main/java"));
 
         var unit = TestModels.unitBuilder(":", "main")
-                .javaDirs(List.of(tempDir.resolve("src/main/java")))
+                .javaDirs(List.of(appSrc))
                 .classpath(List.of(libClasses))
                 .build();
         var model = new BuildModel(tempDir, List.of(unit), Set.of(), List.of("demo.App"), List.of());
@@ -380,49 +265,7 @@ final class LibraryModelsTest {
     @Test
     void positiveAllowlistFlagsUnknownAnnotationsWithModelHintsAndRespectsOverrides(@TempDir Path tempDir)
             throws IOException {
-        var src = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                import java.lang.annotation.*;
-
-                @Retention(RetentionPolicy.RUNTIME)
-                @interface InternalEndpoint {}
-
-                @Retention(RetentionPolicy.RUNTIME)
-                @interface CustomBind {}
-
-                @Retention(RetentionPolicy.RUNTIME)
-                @interface Nullable {}
-
-                @InternalEndpoint
-                class CustomService {
-                    void serve() {}
-                }
-
-                @Deprecated
-                @Nullable class TrulyDead {}
-
-                class UnreferencedWithBind {
-                    @CustomBind
-                    private String unused;
-                }
-
-                class LiveBean {
-                    @CustomBind
-                    private String bound;
-
-                    LiveBean(String bound) {
-                        this.bound = bound;
-                    }
-                }
-
-                public class App {
-                    public static void main(String[] args) {
-                        System.out.println(new LiveBean("x").getClass().getName());
-                    }
-                }
-                """);
+        TestModels.copyFixture("library-models/positive-allowlist", tempDir.resolve("src/main/java"));
 
         var model = TestModels.singleUnitModel(tempDir);
         var rules = Set.of("unwired-code", "write-only-state");
@@ -466,65 +309,7 @@ final class LibraryModelsTest {
     @Test
     void memberRefAttributesKeepResilience4jFallbacksLiveWithoutMisleadingTimedHint(@TempDir Path tempDir)
             throws IOException {
-        var r4jCb = tempDir.resolve("src/main/java/io/github/resilience4j/circuitbreaker/annotation");
-        var r4jRetry = tempDir.resolve("src/main/java/io/github/resilience4j/retry/annotation");
-        var micro = tempDir.resolve("src/main/java/io/micrometer/core/annotation");
-        var demo = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(r4jCb);
-        Files.createDirectories(r4jRetry);
-        Files.createDirectories(micro);
-        Files.createDirectories(demo);
-
-        Files.writeString(r4jCb.resolve("CircuitBreaker.java"), """
-                package io.github.resilience4j.circuitbreaker.annotation;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                public @interface CircuitBreaker { String name(); String fallbackMethod() default ""; }
-                """);
-        Files.writeString(r4jRetry.resolve("Retry.java"), """
-                package io.github.resilience4j.retry.annotation;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                public @interface Retry { String name(); String fallbackMethod() default ""; }
-                """);
-        Files.writeString(micro.resolve("Timed.java"), """
-                package io.micrometer.core.annotation;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                public @interface Timed { String value() default ""; }
-                """);
-        Files.writeString(demo.resolve("UserClient.java"), """
-                package demo;
-                import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-                import io.github.resilience4j.retry.annotation.Retry;
-                import io.micrometer.core.annotation.Timed;
-                import java.util.List;
-
-                public class UserClient {
-                    @CircuitBreaker(name = "users", fallbackMethod = "fetchFallback")
-                    public List<String> fetchUsers() { return List.of("a"); }
-
-                    List<String> fetchFallback(Exception ex) { return List.of(); }
-
-                    @Retry(name = "groups", fallbackMethod = "groupsFallback")
-                    public List<String> fetchGroups() { return List.of("g"); }
-
-                    @Timed("groups.fallback")
-                    List<String> groupsFallback(Exception ex) { return List.of(); }
-
-                    @Timed("dead.metric")
-                    void deadTimedHelper() {}
-
-                    public static void main(String[] args) {
-                        var c = new UserClient();
-                        System.out.println(c.fetchUsers() + "" + c.fetchGroups());
-                    }
-                }
-                """);
-
-        var model = TestModels.singleUnitModel(tempDir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
-                .report();
+        var report = TestModels.analyzeFixture(tempDir, "library-models/resilience4j-fallbacks", "unwired-code");
         assertThat(report.findings())
                 .extracting(f -> f.key())
                 .doesNotContain(
@@ -540,52 +325,7 @@ final class LibraryModelsTest {
     @Test
     void bukkitPaperPresetAndSingleSegmentPluginYmlKeepPluginAndEventHandlersLive(@TempDir Path tempDir)
             throws IOException {
-        var bukkitPlugin = tempDir.resolve("src/main/java/org/bukkit/plugin/java");
-        var bukkitEvent = tempDir.resolve("src/main/java/org/bukkit/event");
-        var demo = tempDir.resolve("src/main/java/demo");
-        var res = tempDir.resolve("src/main/resources");
-        Files.createDirectories(bukkitPlugin);
-        Files.createDirectories(bukkitEvent);
-        Files.createDirectories(demo);
-        Files.createDirectories(res);
-
-        Files.writeString(bukkitPlugin.resolve("JavaPlugin.java"), """
-                package org.bukkit.plugin.java;
-                public abstract class JavaPlugin { public void onEnable() {} }
-                """);
-        Files.writeString(bukkitEvent.resolve("EventHandler.java"), """
-                package org.bukkit.event;
-                import java.lang.annotation.*;
-                @Retention(RetentionPolicy.RUNTIME)
-                public @interface EventHandler {}
-                """);
-        Files.writeString(res.resolve("plugin.yml"), """
-                name: Demo
-                main: demo.DemoPlugin
-                """);
-        Files.writeString(demo.resolve("DemoPlugin.java"), """
-                package demo;
-                import org.bukkit.plugin.java.JavaPlugin;
-                public final class DemoPlugin extends JavaPlugin {
-                    @Override
-                    public void onEnable() {
-                        System.out.println(new JoinListener().getClass().getName());
-                    }
-                }
-                """);
-        Files.writeString(demo.resolve("JoinListener.java"), """
-                package demo;
-                import org.bukkit.event.EventHandler;
-                final class JoinListener {
-                    @EventHandler
-                    public void onJoin() { greet(); }
-                    private static void greet() { System.out.println("hi"); }
-                }
-                """);
-
-        var model = TestModels.singleUnitModel(tempDir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
-                .report();
+        var report = TestModels.analyzeFixture(tempDir, "library-models/bukkit-paper", "unwired-code");
         assertThat(report.findings())
                 .extracting(f -> f.key())
                 .doesNotContain("demo.DemoPlugin", "demo.JoinListener#onJoin()", "demo.JoinListener#greet()");

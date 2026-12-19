@@ -17,60 +17,18 @@ import java.util.Set;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
 import javax.tools.ToolProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class MixedLanguageBytecodeTest {
-    private static final String NOTIFIER_JAVA = """
-            package demo.bridge;
-            @FunctionalInterface
-            public interface Notifier {
-                void send(String message);
-            }
-            """;
-    private static final String CONSOLE_NOTIFIER_JAVA = """
-            package demo.bridge;
-            public final class ConsoleNotifier implements Notifier {
-                @Override
-                public void send(String message) {
-                    System.out.println(message);
-                }
-            }
-            """;
-
     @Test
     void issue7MixedBuildCallerThroughInterfaceProducesZeroFalsePositives(@TempDir Path root) throws IOException {
         var report = analyzeMixedBuild(
                 root,
-                Map.of(
-                        "demo/bridge/Notifier.java",
-                        NOTIFIER_JAVA,
-                        "demo/bridge/ConsoleNotifier.java",
-                        CONSOLE_NOTIFIER_JAVA),
-                Map.of("demo/app/App.kt", """
-                        package demo.app
-                        import demo.bridge.ConsoleNotifier
-                        import demo.bridge.Notifier
-                        fun main() {
-                            val notifier: Notifier = ConsoleNotifier()
-                            notifier.send("hello")
-                            val noop = Notifier { }
-                            noop.send("bye")
-                        }
-                        """),
-                Map.of("demo/app/AppKt.java", """
-                        package demo.app;
-                        import demo.bridge.ConsoleNotifier;
-                        import demo.bridge.Notifier;
-                        public final class AppKt {
-                            public static void main(String[] args) {
-                                Notifier notifier = new ConsoleNotifier();
-                                notifier.send("hello");
-                                Notifier noop = msg -> {};
-                                noop.send("bye");
-                            }
-                        }
-                        """),
+                "mixed-bytecode/shared-bridge",
+                "mixed-bytecode/issue7/kotlin",
+                "mixed-bytecode/issue7/stub",
                 Set.of("unused-contract-member", "single-impl-abstraction", "overwide-visibility", "unwired-code"));
 
         assertThat(report.findings()).isEmpty();
@@ -80,33 +38,9 @@ final class MixedLanguageBytecodeTest {
     void catchesUnusedSiblingMethodWhileRecognizingBytecodeCalledMethod(@TempDir Path root) throws IOException {
         var report = analyzeMixedBuild(
                 root,
-                Map.of(
-                        "demo/bridge/Notifier.java", """
-                                package demo.bridge;
-                                public interface Notifier {
-                                    void send(String message);
-                                    void unusedMethod();
-                                }
-                                """,
-                        "demo/bridge/ConsoleNotifier.java", """
-                                package demo.bridge;
-                                public final class ConsoleNotifier implements Notifier {
-                                    @Override public void send(String message) { System.out.println(message); }
-                                    @Override public void unusedMethod() {}
-                                }
-                                """),
-                Map.of(),
-                Map.of("demo/app/AppKt.java", """
-                        package demo.app;
-                        import demo.bridge.ConsoleNotifier;
-                        import demo.bridge.Notifier;
-                        public final class AppKt {
-                            public static void run() {
-                                Notifier n = new ConsoleNotifier();
-                                n.send("hello");
-                            }
-                        }
-                        """),
+                "mixed-bytecode/unused-sibling/bridge",
+                null,
+                "mixed-bytecode/unused-sibling/stub",
                 Set.of("unused-contract-member"));
 
         assertThat(report.findings())
@@ -118,21 +52,9 @@ final class MixedLanguageBytecodeTest {
     void conservativeFallbackSkipsInterfaceMentionedInUncompiledNonJavaSources(@TempDir Path root) throws IOException {
         var report = analyzeMixedBuild(
                 root,
-                Map.of(
-                        "demo/bridge/Notifier.java",
-                        NOTIFIER_JAVA,
-                        "demo/bridge/ConsoleNotifier.java",
-                        CONSOLE_NOTIFIER_JAVA),
-                Map.of("demo/app/App.kt", """
-                        package demo.app
-                        import demo.bridge.ConsoleNotifier
-                        import demo.bridge.Notifier
-                        fun main() {
-                            val notifier: Notifier = ConsoleNotifier()
-                            notifier.send("hello")
-                        }
-                        """),
-                Map.of(), // uncompiled mixed build -> empty otherClassesDirs
+                "mixed-bytecode/shared-bridge",
+                "mixed-bytecode/uncompiled-fallback/kotlin",
+                null, // uncompiled mixed build -> empty otherClassesDirs
                 Set.of("unused-contract-member"));
 
         assertThat(report.findings()).isEmpty();
@@ -142,61 +64,9 @@ final class MixedLanguageBytecodeTest {
     void respectsBytecodeFieldReadsConfigAccessorsAndImplementors(@TempDir Path root) throws IOException {
         var report = analyzeMixedBuild(
                 root,
-                Map.of(
-                        "org/springframework/boot/context/properties/ConfigurationProperties.java", """
-                                package org.springframework.boot.context.properties;
-                                public @interface ConfigurationProperties { String value(); }
-                                """,
-                        "demo/bridge/BridgeProps.java", """
-                                package demo.bridge;
-                                import org.springframework.boot.context.properties.ConfigurationProperties;
-                                @ConfigurationProperties("bridge")
-                                public record BridgeProps(String usedByKotlin, int deadTimeout) {}
-                                """,
-                        "demo/bridge/BridgeState.java", """
-                                package demo.bridge;
-                                public final class BridgeState {
-                                    public int readByKotlin;
-                                    private int neverRead;
-                                    public void record(int v) {
-                                        this.readByKotlin = v;
-                                        this.neverRead = v;
-                                    }
-                                }
-                                """,
-                        "demo/bridge/MultiPort.java", """
-                                package demo.bridge;
-                                public interface MultiPort {
-                                    void a();
-                                    void b();
-                                }
-                                """,
-                        "demo/bridge/JavaPort.java", """
-                                package demo.bridge;
-                                public final class JavaPort implements MultiPort {
-                                    @Override public void a() {}
-                                    @Override public void b() {}
-                                }
-                                """),
-                Map.of(),
-                Map.of("demo/app/KotlinConsumer.java", """
-                        package demo.app;
-                        import demo.bridge.BridgeProps;
-                        import demo.bridge.BridgeState;
-                        import demo.bridge.JavaPort;
-                        import demo.bridge.MultiPort;
-                        public final class KotlinConsumer implements MultiPort {
-                            @Override public void a() {}
-                            @Override public void b() {}
-                            public static int consume(BridgeProps props, BridgeState state) {
-                                MultiPort p = new JavaPort();
-                                p.a();
-                                p.b();
-                                state.record(1);
-                                return props.usedByKotlin().length() + state.readByKotlin;
-                            }
-                        }
-                        """),
+                "mixed-bytecode/fields-and-impls/bridge",
+                null,
+                "mixed-bytecode/fields-and-impls/stub",
                 Set.of("write-only-state", "inert-config-field", "single-impl-abstraction"));
 
         assertThat(report.findings())
@@ -235,25 +105,26 @@ final class MixedLanguageBytecodeTest {
 
     private static Finding.Report analyzeMixedBuild(
             Path root,
-            Map<String, String> bridgeJava,
-            Map<String, String> appOtherSrc,
-            Map<String, String> appStubJava,
+            String bridgeFixture,
+            @Nullable String appOtherFixture,
+            @Nullable String appStubFixture,
             Set<String> rules)
             throws IOException {
-        var bridgeSrc = root.resolve("bridge/src/main/java");
-        var bridgeFiles = writeSources(bridgeSrc, bridgeJava);
+        var bridgeSrc = TestModels.copyFixture(bridgeFixture, root.resolve("bridge/src/main/java"));
         var appOtherSrcDir = root.resolve("app/src/main/kotlin");
-        writeSources(appOtherSrcDir, appOtherSrc);
+        if (appOtherFixture != null) {
+            TestModels.copyFixture(appOtherFixture, appOtherSrcDir);
+        }
 
         List<Path> otherClassesDirs = List.of();
-        if (!appStubJava.isEmpty()) {
+        if (appStubFixture != null) {
             var bridgeCompiled = root.resolve("bridge/build/classes/java/main");
             var appOtherClasses = root.resolve("app/build/classes/kotlin/main");
             Files.createDirectories(bridgeCompiled);
             Files.createDirectories(appOtherClasses);
-            compile(bridgeFiles, List.of(), bridgeCompiled);
-            var stubFiles = writeSources(root.resolve("app-stub-src"), appStubJava);
-            compile(stubFiles, List.of(bridgeCompiled), appOtherClasses);
+            compile(listJavaFiles(bridgeSrc), List.of(), bridgeCompiled);
+            var stubSrc = TestModels.copyFixture(appStubFixture, root.resolve("app-stub-src"));
+            compile(listJavaFiles(stubSrc), List.of(bridgeCompiled), appOtherClasses);
             otherClassesDirs = List.of(appOtherClasses);
         }
 
@@ -261,7 +132,7 @@ final class MixedLanguageBytecodeTest {
                 .javaDirs(List.of(bridgeSrc))
                 .build();
         var appUnit = TestModels.unitBuilder(":app", "main")
-                .otherSourceDirs(appOtherSrc.isEmpty() ? List.of() : List.of(appOtherSrcDir))
+                .otherSourceDirs(appOtherFixture == null ? List.of() : List.of(appOtherSrcDir))
                 .otherClassesDirs(otherClassesDirs)
                 .dependencies(List.of(":bridge/main"))
                 .build();
@@ -270,15 +141,13 @@ final class MixedLanguageBytecodeTest {
                 .report();
     }
 
-    private static List<Path> writeSources(Path baseDir, Map<String, String> files) throws IOException {
-        var paths = new ArrayList<Path>(files.size());
-        for (var e : files.entrySet()) {
-            var target = baseDir.resolve(e.getKey());
-            Files.createDirectories(target.getParent());
-            Files.writeString(target, e.getValue());
-            paths.add(target);
+    private static List<Path> listJavaFiles(Path dir) throws IOException {
+        try (var walk = Files.walk(dir)) {
+            return walk.filter(Files::isRegularFile)
+                    .filter(p -> p.toString().endsWith(".java"))
+                    .sorted()
+                    .toList();
         }
-        return paths;
     }
 
     private static void compile(List<Path> sources, List<Path> classpath, Path outDir) throws IOException {

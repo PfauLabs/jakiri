@@ -2,47 +2,16 @@ package io.pfaulabs.jakiri;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Rules;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 final class SuppressionsAndRenderTest {
     @Test
     void inlineFileAnnotationAndUnusedSuppressions(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                public class App {
-                    public static void main(String[] args) {}
-
-                    // jakiri-ignore[unwired-code]: called by plugin reflection
-                    void keptByComment() {}
-
-                    // called via JMX
-                    @SuppressWarnings("jakiri:unwired-code")
-                    void keptByAnnotation() {}
-
-                    // jakiri-ignore[unwired-code]
-                    void missingReasonNotSuppressed() {}
-
-                    // jakiri-ignore[unwired-code]: stale ignore on live method
-                    public static void unusedIgnoreTarget() {}
-
-                    static { unusedIgnoreTarget(); }
-                }
-                """);
-
-        var model = TestModels.singleUnitModel(dir);
-        var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of("unwired-code"), null, Map.of(), Set.of())
-                .report();
+        var report = TestModels.analyzeFixture(dir, "suppressions/App.java", "unwired-code");
 
         assertThat(report.suppressed()).isEqualTo(2);
         assertThat(report.findings())
@@ -94,21 +63,7 @@ final class SuppressionsAndRenderTest {
 
     @Test
     void fileWideSuppressionSilencesWholeFile(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        Files.writeString(src.resolve("Dead.java"), """
-                // jakiri-ignore-file[unwired-code]: dynamic reflection entrypoints
-                package demo;
-                public class Dead {
-                    void a() {}
-                    void b() {}
-                }
-                """);
-
-        var model = TestModels.singleUnitModel(dir);
-        var report = Analyzer.analyze(
-                        model, Configuration.EMPTY, new TreeSet<>(Set.of("unwired-code")), null, Map.of(), Set.of())
-                .report();
+        var report = TestModels.analyzeFixture(dir, "suppressions/Dead.java", "unwired-code");
 
         assertThat(report.findings()).isEmpty();
         assertThat(report.suppressed()).isGreaterThanOrEqualTo(1);

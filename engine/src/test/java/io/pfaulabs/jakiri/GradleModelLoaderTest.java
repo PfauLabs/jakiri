@@ -61,13 +61,12 @@ final class GradleModelLoaderTest {
     @Test
     void modelCacheHitsUntilBuildFileMtimeOrClasspathChanges(@TempDir Path dir) throws IOException {
         var projDir = dir.resolve("proj");
-        var srcDir = projDir.resolve("src/main/java/demo");
-        Files.createDirectories(srcDir);
+        Files.createDirectories(projDir);
         Files.writeString(projDir.resolve("settings.gradle.kts"), "rootProject.name = \"demo\"\n");
         var buildFile = projDir.resolve("build.gradle.kts");
         Files.writeString(buildFile, "plugins { java }\n");
-        var javaFile = srcDir.resolve("App.java");
-        Files.writeString(javaFile, "package demo; public class App {}\n");
+        TestModels.copyFixture("gradle-model/model-cache/initial/App.java", projDir.resolve("src/main/java"));
+        var javaFile = projDir.resolve("src/main/java/demo/App.java");
 
         var extJar = dir.resolve("ext/lib.jar");
         Files.createDirectories(extJar.getParent());
@@ -101,7 +100,7 @@ final class GradleModelLoaderTest {
         }
 
         // Editing a regular Java source file does not invalidate the build fingerprint
-        Files.writeString(javaFile, "package demo; public class App { void ok() {} }\n");
+        Files.writeString(javaFile, TestModels.readFixture("gradle-model/model-cache/modified/App.java"));
         assertThat(GradleModelCache.computeBuildFingerprint(projDir, Set.of(), initHash))
                 .isEqualTo(fp1);
 
@@ -160,22 +159,12 @@ final class GradleModelLoaderTest {
                 include(":app", ":extra")
                 """);
 
-        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
-                package app;
-                public class Main {
-                    public static void main(String[] args) {}
-                }
-                """);
+        writeJavaSubproject(dir, "app", "java", "", "gradle-model/issue39-empty-test/app/Main.java");
         writeJavaSubproject(dir, "extra", "java", """
                 dependencies {
                     testImplementation("com.fasterxml.jackson.core:jackson-core")
                 }
-                """, "extra/Helper.java", """
-                package extra;
-                public class Helper {
-                    public static void main(String[] args) {}
-                }
-                """);
+                """, "gradle-model/issue39-empty-test/extra/Helper.java");
 
         // Without --exclude: :extra has no test sources, so :extra:testCompileClasspath is never resolved
         var model = GradleModelLoader.loadFromGradle(dir, Set.of());
@@ -199,27 +188,14 @@ final class GradleModelLoaderTest {
                 include(":app", ":core", ":extra")
                 """);
 
-        writeJavaSubproject(dir, "core", "`java-library`", "", "core/Shared.java", """
-                package core;
-                public class Shared {
-                    public static String greet() { return "hi"; }
-                }
-                """);
-        writeJavaSubproject(dir, "app", "java", "", "app/Main.java", """
-                package app;
-                public class Main {
-                    public static void main(String[] args) {}
-                }
-                """);
+        writeJavaSubproject(dir, "core", "`java-library`", "", "gradle-model/issue39-excluded/core/Shared.java");
+        writeJavaSubproject(dir, "app", "java", "", "gradle-model/issue39-excluded/app/Main.java");
         writeJavaSubproject(dir, "extra", "java", """
                 dependencies {
                     implementation(project(":core"))
                     implementation("com.fasterxml.jackson.core:jackson-core")
                 }
-                """, "extra/Broken.java", """
-                package extra;
-                public class Broken {}
-                """);
+                """, "gradle-model/issue39-excluded/extra/Broken.java");
 
         // Sanity check: without --exclude, :extra's broken compileClasspath fails model extraction
         assertThatThrownBy(() -> GradleModelLoader.loadFromGradle(dir, Set.of()))
@@ -245,12 +221,7 @@ final class GradleModelLoaderTest {
                 include(":lib", ":app")
                 """);
 
-        writeJavaSubproject(dir, "lib", "`java-library`", "", "lib/Lib.java", """
-                package lib;
-                public class Lib {
-                    public static String value() { return "ok"; }
-                }
-                """);
+        writeJavaSubproject(dir, "lib", "`java-library`", "", "gradle-model/issue39-codegen/lib/Lib.java");
         writeJavaSubproject(dir, "app", "java", """
                 dependencies {
                     implementation(project(":lib"))
@@ -267,7 +238,7 @@ final class GradleModelLoaderTest {
                 sourceSets.named("main") {
                     java.srcDir(genSources)
                 }
-                """, null, null);
+                """, null);
 
         var model = GradleModelLoader.loadFromGradle(dir, Set.of());
         var appMain = model.units().stream()
@@ -308,32 +279,8 @@ final class GradleModelLoaderTest {
                     mainClass.set("demo.app.Main")
                 }
                 """);
-        var mainFile = dir.resolve("src/main/java/demo/app/Main.java");
-        Files.createDirectories(mainFile.getParent());
-        Files.writeString(mainFile, """
-                package demo.app;
-
-                import demo.vendor.Greeter;
-
-                public final class Main {
-                    private Main() {}
-
-                    public static void main(String[] args) {
-                        System.out.println(new Greeter().greet(args.length > 0 ? args[0] : "world"));
-                    }
-                }
-                """);
-        var greeterFile = dir.resolve("src/vendor/java/demo/vendor/Greeter.java");
-        Files.createDirectories(greeterFile.getParent());
-        Files.writeString(greeterFile, """
-                package demo.vendor;
-
-                public final class Greeter {
-                    public String greet(String name) {
-                        return "hello " + name;
-                    }
-                }
-                """);
+        TestModels.copyFixture("gradle-model/issue49/main", dir.resolve("src/main/java"));
+        TestModels.copyFixture("gradle-model/issue49/vendor", dir.resolve("src/vendor/java"));
 
         var vendorJarPath = dir.resolve(".gradle/vendor-cache/vendor.jar");
         assertThat(vendorJarPath).doesNotExist();
@@ -383,42 +330,7 @@ final class GradleModelLoaderTest {
                     testImplementation("com.fasterxml.jackson.core:jackson-core")
                 }
                 """);
-        var mainFile = dir.resolve("src/main/java/demo/Main.java");
-        Files.createDirectories(mainFile.getParent());
-        Files.writeString(mainFile, """
-                package demo;
-                import demo.util.Labels;
-                public final class Main {
-                    private Main() {}
-                    public static void main(String[] args) {
-                        System.out.println(Labels.format(args.length > 0 ? args[0] : "ok"));
-                    }
-                }
-                """);
-        Files.writeString(dir.resolve("src/main/java/demo/Leftover.java"), """
-                package demo;
-                final class Leftover {
-                    private Leftover() {}
-                    static String dead() { return "dead"; }
-                }
-                """);
-        var labelsFile = dir.resolve("src/main/java/demo/util/Labels.java");
-        Files.createDirectories(labelsFile.getParent());
-        Files.writeString(labelsFile, """
-                package demo.util;
-                public final class Labels {
-                    private Labels() {}
-                    public static String format(String text) {
-                        return trim(text);
-                    }
-                    public static String trim(String text) {
-                        return text.trim();
-                    }
-                    static String shout(String text) {
-                        return text.toUpperCase();
-                    }
-                }
-                """);
+        TestModels.copyFixture("gradle-model/issue43-kotlin-layout", dir.resolve("src/main/java"));
 
         var model = GradleModelLoader.loadFromGradle(dir, Set.of());
         var mainUnit = model.units().stream()
@@ -451,12 +363,7 @@ final class GradleModelLoaderTest {
     }
 
     private static void writeJavaSubproject(
-            Path root,
-            String name,
-            String plugin,
-            String extraBuildKts,
-            @Nullable String relJavaPath,
-            @Nullable String javaSource)
+            Path root, String name, String plugin, String extraBuildKts, @Nullable String fixturePath)
             throws IOException {
         var sub = root.resolve(name);
         Files.createDirectories(sub);
@@ -469,10 +376,8 @@ final class GradleModelLoaderTest {
                 }
                 %s
                 """.formatted(plugin, extraBuildKts));
-        if (relJavaPath != null && javaSource != null) {
-            var javaFile = sub.resolve("src/main/java").resolve(relJavaPath);
-            Files.createDirectories(javaFile.getParent());
-            Files.writeString(javaFile, javaSource);
+        if (fixturePath != null) {
+            TestModels.copyFixture(fixturePath, sub.resolve("src/main/java"));
         }
     }
 

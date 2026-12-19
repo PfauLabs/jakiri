@@ -1,0 +1,2 @@
+[reflection]
+payload_param_annotations = ["sample.InternalQuery"]
