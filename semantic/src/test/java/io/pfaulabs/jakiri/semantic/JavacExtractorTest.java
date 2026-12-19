@@ -85,27 +85,10 @@ final class JavacExtractorTest {
         @Test
         void resolvesCrossUnitCallsAndImplicitOverridesInMemoryWithoutWritingClasses(@TempDir Path root)
                 throws IOException {
-            var coreSrc = root.resolve("core/src/main/java");
-            var appSrc = root.resolve("app/src/main/java");
-            Files.createDirectories(coreSrc.resolve("demo/core"));
-            Files.createDirectories(appSrc.resolve("demo/app"));
-
-            Files.writeString(coreSrc.resolve("demo/core/Greeter.java"), """
-                    package demo.core;
-                    public interface Greeter {
-                        String greet(String who);
-                    }
-                    """);
-            Files.writeString(appSrc.resolve("demo/app/AppGreeter.java"), """
-                    package demo.app;
-                    import demo.core.Greeter;
-                    public class AppGreeter implements Greeter {
-                        public String greet(String who) { return "hi " + who; }
-                        public static void main(String[] args) {
-                            new AppGreeter().greet("world");
-                        }
-                    }
-                    """);
+            var coreSrc =
+                    SemanticTestFixtures.copyFixture("extractor/multi-module/core", root.resolve("core/src/main/java"));
+            var appSrc =
+                    SemanticTestFixtures.copyFixture("extractor/multi-module/app", root.resolve("app/src/main/java"));
 
             // Pass units in reverse order to verify topological sorting
             var appUnit = unit(":app", appSrc, List.of(), List.of(), List.of(":core/main"));
@@ -135,20 +118,7 @@ final class JavacExtractorTest {
 
         @Test
         void extractsJpmsExportsOpensAndServiceProviders(@TempDir Path root) throws IOException {
-            var src = root.resolve("src/main/java");
-            Files.createDirectories(src.resolve("demo/api"));
-            Files.createDirectories(src.resolve("demo/internal"));
-
-            Files.writeString(src.resolve("demo/api/Spi.java"), "package demo.api; public interface Spi {}");
-            Files.writeString(
-                    src.resolve("demo/internal/SpiImpl.java"),
-                    "package demo.internal; import demo.api.Spi; public class SpiImpl implements Spi {}");
-            Files.writeString(src.resolve("module-info.java"), """
-                    module demo.mod {
-                        exports demo.api;
-                        provides demo.api.Spi with demo.internal.SpiImpl;
-                    }
-                    """);
+            var src = SemanticTestFixtures.copyFixture("extractor/jpms", root.resolve("src/main/java"));
 
             var model = singleUnitModel(root, src);
 
@@ -165,36 +135,12 @@ final class JavacExtractorTest {
     class SemanticAnalyses {
         @Test
         void extractsCatchesAsyncBlockingTimeAndExternalRefs(@TempDir Path root) throws IOException {
-            var src = root.resolve("src/main/java");
-            var res = root.resolve("src/main/resources");
-            var kt = root.resolve("src/main/kotlin");
-            Files.createDirectories(src.resolve("demo"));
-            Files.createDirectories(res.resolve("META-INF/services"));
-            Files.createDirectories(kt);
-
-            Files.writeString(res.resolve("META-INF/services/demo.Spi"), "demo.ServiceImpl\n");
-            Files.writeString(res.resolve("application.yml"), "handler: com.demo.YamlHandler\n");
-            Files.writeString(kt.resolve("Caller.kt"), "fun call() { KotlinCalled() }\n");
-            Files.writeString(src.resolve("demo/Sample.java"), """
-                    package demo;
-                    import java.io.IOException;
-                    import java.util.concurrent.CompletableFuture;
-                    public class Sample {
-                        void catches() {
-                            try { Thread.sleep(1); } catch (InterruptedException e) {}
-                            try { throw new IOException("x"); }
-                            catch (IOException e) { throw new IllegalStateException("fail: " + e.getMessage()); }
-                        }
-                        void asyncWork() {
-                            CompletableFuture.runAsync(() -> {
-                                try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                            });
-                            Thread.startVirtualThread(() -> {
-                                try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                            });
-                        }
-                    }
-                    """);
+            var src =
+                    SemanticTestFixtures.copyFixture("extractor/semantic-analyses/main", root.resolve("src/main/java"));
+            var res = SemanticTestFixtures.copyFixture(
+                    "extractor/semantic-analyses/resources", root.resolve("src/main/resources"));
+            var kt = SemanticTestFixtures.copyFixture(
+                    "extractor/semantic-analyses/kotlin", root.resolve("src/main/kotlin"));
 
             var model = singleUnitModel(root, src, List.of(res), List.of(kt));
             var facts = JavacExtractor.extract(model, Map.of(), Set.of(), SLEEP_MODELS);
@@ -219,12 +165,11 @@ final class JavacExtractorTest {
 
         @Test
         void abortsWithCompilationExceptionAndSupportsInMemoryDiagnoseOverlay(@TempDir Path root) throws IOException {
-            var src = root.resolve("src/main/java/demo");
-            Files.createDirectories(src);
-            var file = src.resolve("Broken.java").toAbsolutePath().normalize();
-            Files.writeString(file, "package demo; public class Broken { int x = \"oops\"; }\n");
+            var src =
+                    SemanticTestFixtures.copyFixture("extractor/broken-overlay/initial", root.resolve("src/main/java"));
+            var file = src.resolve("demo/Broken.java").toAbsolutePath().normalize();
 
-            var model = singleUnitModel(root, root.resolve("src/main/java"));
+            var model = singleUnitModel(root, src);
 
             assertThatThrownBy(() -> JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY))
                     .isInstanceOf(CompilationException.class)
@@ -234,7 +179,7 @@ final class JavacExtractorTest {
             // In-memory fix overlay resolves the compiler error without modifying disk
             var overlayFacts = JavacExtractor.extract(
                     model,
-                    Map.of(file, "package demo; public class Broken { int x = 42; }\n"),
+                    Map.of(file, SemanticTestFixtures.readFixture("extractor/broken-overlay/fixed/demo/Broken.java")),
                     Set.of(),
                     SemanticModels.EMPTY);
             assertThat(overlayFacts.units()).hasSize(1);
@@ -243,30 +188,9 @@ final class JavacExtractorTest {
 
         @Test
         void extractsRecordComponentsSyntheticAccessorsAndMethodBodySignals(@TempDir Path root) throws IOException {
-            var src = root.resolve("src/main/java/demo");
-            Files.createDirectories(src);
-            Files.writeString(src.resolve("Models.java"), """
-                    package demo;
-                    import java.util.ArrayList;
-                    import java.util.List;
-                    import java.util.Optional;
-                    public record Models(String id) {
-                        static Optional<String> alwaysOf(String s) { return Optional.of(s); }
-                        static Optional<String> maybeEmpty(String s) { return s.isEmpty() ? Optional.empty() : Optional.of(s); }
-                        static String stub() {
-                            // TODO implement
-                            return "";
-                        }
-                        static class Holder {
-                            private final List<String> own = new ArrayList<>();
-                            private final List<String> aliased;
-                            Holder(List<String> aliased) { this.aliased = aliased; }
-                            void mutate() { own.add("a"); aliased.add("b"); }
-                        }
-                    }
-                    """);
+            var src = SemanticTestFixtures.copyFixture("extractor/records-and-signals", root.resolve("src/main/java"));
 
-            var model = singleUnitModel(root, root.resolve("src/main/java"));
+            var model = singleUnitModel(root, src);
             var uf = JavacExtractor.extract(model, Map.of(), Set.of(), SemanticModels.EMPTY)
                     .units()
                     .get(0);
@@ -310,8 +234,8 @@ final class JavacExtractorTest {
 
     @Nested
     class AbiHasherTests {
-        private Map<String, byte[]> compileApi(String body) throws IOException {
-            var source = "package demo;\npublic class Api {\n" + body + "\n}\n";
+        private Map<String, byte[]> compileApi(String fixturePath) throws IOException {
+            var source = SemanticTestFixtures.readFixture(fixturePath);
             var compiler = ToolProvider.getSystemJavaCompiler();
             var stdFm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
             try (var fm = new InMemoryFileManager(stdFm, List.of(), true)) {
@@ -331,41 +255,25 @@ final class JavacExtractorTest {
 
         @Test
         void methodBodyAndStringLiteralChangesPreserveAbiHash() throws IOException {
-            var v1 = compileApi("""
-                    public static final int VERSION = 1;
-                    public String compute(int n) {
-                        return "initial";
-                    }
-                    """);
-            var v2 = compileApi("""
-                    public static final int VERSION = 1;
-                    public String compute(int n) {
-                        int localA = n * 3 + 7;
-                        String brandNewLiteral = "completely_different_constant_pool_entry";
-                        String anotherLiteral = "second_string_shifting_cp_indices";
-                        return localA > 10 ? brandNewLiteral : anotherLiteral;
-                    }
-                    """);
+            var v1 = compileApi("extractor/abi/body-v1/Api.java");
+            var v2 = compileApi("extractor/abi/body-v2/Api.java");
 
             assertThat(AbiHasher.hash(v1)).isEqualTo(AbiHasher.hash(v2));
         }
 
         @Test
         void compileVisibleSurfaceChangesAlterAbiHash() throws IOException {
-            var baseHash = AbiHasher.hash(compileApi("""
-                    public static final int VERSION = 1;
-                    public String compute(int n) { return "a"; }
-                    """));
+            var baseHash = AbiHasher.hash(compileApi("extractor/abi/surface-base/Api.java"));
 
             var variants = List.of(
                     // Different method descriptor (return type)
-                    "public static final int VERSION = 1;\npublic CharSequence compute(int n) { return \"a\"; }",
+                    "extractor/abi/surface-return-type/Api.java",
                     // Added public method
-                    "public static final int VERSION = 1;\npublic String compute(int n) { return \"a\"; }\npublic void extra() {}",
+                    "extractor/abi/surface-extra-method/Api.java",
                     // Changed static final ConstantValue
-                    "public static final int VERSION = 2;\npublic String compute(int n) { return \"a\"; }",
+                    "extractor/abi/surface-constant-value/Api.java",
                     // Added annotation
-                    "public static final int VERSION = 1;\n@Deprecated public String compute(int n) { return \"a\"; }");
+                    "extractor/abi/surface-annotation/Api.java");
             for (var variant : variants) {
                 assertThat(AbiHasher.hash(compileApi(variant))).isNotEqualTo(baseHash);
             }
@@ -384,46 +292,10 @@ final class JavacExtractorTest {
         @Test
         void roundTripsRichUnitFactsByteExactAndSurvivesCorruptCacheEntries(@TempDir Path root, @TempDir Path cacheDir)
                 throws IOException {
-            var coreSrc = root.resolve("core/src/main/java");
-            var appSrc = root.resolve("app/src/main/java");
-            Files.createDirectories(coreSrc.resolve("demo/core"));
-            Files.createDirectories(appSrc.resolve("demo/app"));
-
-            var coreFile = coreSrc.resolve("demo/core/CoreApi.java");
-            var coreSource = """
-                    package demo.core;
-                    import java.io.IOException;
-                    public record CoreApi(String label) {
-                        // jakiri:ignore unused-method - kept for test
-                        @SuppressWarnings("unchecked")
-                        public String format(int x) {
-                            try {
-                                if (x < 0) throw new IOException("bad input");
-                                return label;
-                            } catch (IOException e) {
-                                if (e.getMessage().contains("bad")) {
-                                    return "fallback";
-                                }
-                                throw new IllegalStateException("fail");
-                            }
-                        }
-                    }
-                    """;
-            Files.writeString(coreFile, coreSource);
-            Files.writeString(appSrc.resolve("demo/app/AppMain.java"), """
-                    package demo.app;
-                    import demo.core.CoreApi;
-                    import java.util.concurrent.CompletableFuture;
-                    public class AppMain {
-                        public static void main(String[] args) {
-                            var api = new CoreApi("demo.core.CoreApi");
-                            CompletableFuture.runAsync(() -> {
-                                try { Thread.sleep(1); } catch (InterruptedException e) {}
-                            });
-                            System.out.println(api.format(1));
-                        }
-                    }
-                    """);
+            var coreSrc =
+                    SemanticTestFixtures.copyFixture("extractor/unit-cache/core", root.resolve("core/src/main/java"));
+            var appSrc =
+                    SemanticTestFixtures.copyFixture("extractor/unit-cache/app", root.resolve("app/src/main/java"));
 
             var coreUnit = unit(":core", coreSrc, List.of(), List.of(), List.of());
             var appUnit = unit(":app", appSrc, List.of(), List.of(), List.of(":core/main"));
@@ -438,10 +310,7 @@ final class JavacExtractorTest {
             assertThat(listCacheFiles(cacheDir)).hasSize(2);
 
             // Body-only edit in :core preserves compile ABI, so :app stays a cache hit!
-            Files.writeString(
-                    coreFile,
-                    coreSource.replace(
-                            "return label;", "String extra = \"new_local_literal\"; return x == 0 ? extra : label;"));
+            SemanticTestFixtures.copyFixture("extractor/unit-cache/core-body-edit", coreSrc);
             var afterBodyEditCached = JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
             var afterBodyEditUncached =
                     JavacExtractor.extractWithCache(model, Map.of(), Set.of(), UnitCache.at(null), SLEEP_MODELS);
@@ -471,51 +340,20 @@ final class JavacExtractorTest {
         @Test
         void sessionDiagnoseAndReextractMatchFullExtractionAcrossAffectedSubgraph(@TempDir Path root)
                 throws IOException {
-            var coreSrc = root.resolve("core/src/main/java");
-            var svcSrc = root.resolve("svc/src/main/java");
-            var appSrc = root.resolve("app/src/main/java");
-            var toolsSrc = root.resolve("tools/src/main/java");
-            Files.createDirectories(coreSrc.resolve("demo/core"));
-            Files.createDirectories(svcSrc.resolve("demo/svc"));
-            Files.createDirectories(appSrc.resolve("demo/app"));
-            Files.createDirectories(toolsSrc.resolve("demo/tools"));
+            var coreSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/session-subgraph/core", root.resolve("core/src/main/java"));
+            var svcSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/session-subgraph/svc", root.resolve("svc/src/main/java"));
+            var appSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/session-subgraph/app", root.resolve("app/src/main/java"));
+            var toolsSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/session-subgraph/tools", root.resolve("tools/src/main/java"));
 
             var coreFile =
                     coreSrc.resolve("demo/core/Core.java").toAbsolutePath().normalize();
             var svcFile = svcSrc.resolve("demo/svc/Svc.java").toAbsolutePath().normalize();
-            var appFile = appSrc.resolve("demo/app/App.java").toAbsolutePath().normalize();
             var toolsFile =
                     toolsSrc.resolve("demo/tools/Tool.java").toAbsolutePath().normalize();
-
-            Files.writeString(coreFile, """
-                    package demo.core;
-                    public class Core {
-                        public String name() { return "com.example.CoreLit"; }
-                    }
-                    """);
-            Files.writeString(svcFile, """
-                    package demo.svc;
-                    import demo.core.Core;
-                    public class Svc {
-                        public String call(Core c) { return c.name(); }
-                    }
-                    """);
-            Files.writeString(appFile, """
-                    package demo.app;
-                    import demo.core.Core;
-                    import demo.svc.Svc;
-                    public class App {
-                        public static void main(String[] args) {
-                            new Svc().call(new Core());
-                        }
-                    }
-                    """);
-            Files.writeString(toolsFile, """
-                    package demo.tools;
-                    public class Tool {
-                        public int helper() { return 1; }
-                    }
-                    """);
 
             var model = new BuildModel(
                     root,
@@ -535,29 +373,20 @@ final class JavacExtractorTest {
             assertThat(session.diagnose(Map.of(), Set.of())).isEmpty();
 
             // Breaking upstream :core surfaces error in downstream :svc via session.diagnose
-            var brokenCore = Map.of(coreFile, """
-                    package demo.core;
-                    public class Core {
-                        public int name() { return 42; }
-                    }
-                    """);
+            var brokenCore = Map.of(
+                    coreFile,
+                    SemanticTestFixtures.readFixture(
+                            "extractor/session-subgraph/overlays/broken-core/demo/core/Core.java"));
             assertThat(session.diagnose(brokenCore, Set.of())).isNotEmpty();
 
             // Updating :core AND removing its string literal + updating :svc -> reextract matches full extract
             var updatedOverlay = Map.of(
-                    coreFile, """
-                    package demo.core;
-                    public class Core {
-                        public int value() { return 42; }
-                    }
-                    """,
-                    svcFile, """
-                    package demo.svc;
-                    import demo.core.Core;
-                    public class Svc {
-                        public int call(Core c) { return c.value(); }
-                    }
-                    """);
+                    coreFile,
+                    SemanticTestFixtures.readFixture(
+                            "extractor/session-subgraph/overlays/updated-core/demo/core/Core.java"),
+                    svcFile,
+                    SemanticTestFixtures.readFixture(
+                            "extractor/session-subgraph/overlays/updated-svc/demo/svc/Svc.java"));
             assertThat(session.diagnose(updatedOverlay, Set.of())).isEmpty();
             var reextracted = session.reextract(updatedOverlay, Set.of());
             var fullUpdated = JavacExtractor.extractWithCache(
@@ -605,10 +434,7 @@ final class JavacExtractorTest {
             }
 
             var units = new ArrayList<UnitModel>();
-            var baseSrc = root.resolve("u0/src/main/java");
-            Files.createDirectories(baseSrc.resolve("demo/u0"));
-            Files.writeString(
-                    baseSrc.resolve("demo/u0/Base.java"), "package demo.u0; public interface Base { int id(); }\n");
+            var baseSrc = SemanticTestFixtures.copyFixture("extractor/parallel/u0", root.resolve("u0/src/main/java"));
             var u0 = unitBuilder(":u0", "main")
                     .javaDirs(List.of(baseSrc))
                     .annotationProcessorPath(List.of(emptyApJar))
@@ -626,13 +452,8 @@ final class JavacExtractorTest {
             units.add(u0);
 
             for (int i = 1; i <= 5; i++) {
-                var src = root.resolve("u" + i + "/src/main/java");
-                Files.createDirectories(src.resolve("demo/u" + i));
-                Files.writeString(
-                        src.resolve("demo/u" + i + "/Impl" + i + ".java"),
-                        "package demo.u" + i + "; import demo.u0.Base; "
-                                + "public class Impl" + i + " implements Base { public int id() { return " + i
-                                + "; } }\n");
+                var src = SemanticTestFixtures.copyFixture(
+                        "extractor/parallel/u" + i, root.resolve("u" + i + "/src/main/java"));
                 units.add(unitBuilder(":u" + i, "main")
                         .javaDirs(List.of(src))
                         .annotationProcessorPath(List.of(metadataApJar))
@@ -689,33 +510,8 @@ final class JavacExtractorTest {
                 throws IOException {
             var apJar = buildMapperApJar(root.resolve("ap-build"));
 
-            var src = root.resolve("src/main/java");
-            Files.createDirectories(src.resolve("demo/mapper"));
-            Files.createDirectories(src.resolve("demo/dto"));
-            Files.writeString(src.resolve("demo/dto/RowDto.java"), """
-                    package demo.dto;
-                    public record RowDto(String userLogin, String realmId) {}
-                    """);
-            Files.writeString(src.resolve("demo/mapper/DemoMapper.java"), """
-                    package demo.mapper;
-                    import java.lang.annotation.Retention;
-                    import java.lang.annotation.RetentionPolicy;
-                    @Retention(RetentionPolicy.CLASS)
-                    public @interface DemoMapper {}
-                    """);
-            Files.writeString(src.resolve("demo/mapper/GrantRepairCandidateMapper.java"), """
-                    package demo.mapper;
-                    import demo.dto.RowDto;
-                    @DemoMapper
-                    public interface GrantRepairCandidateMapper {
-                        RowDto toRow(GrantRepairCandidateProjection projection);
-
-                        interface GrantRepairCandidateProjection {
-                            String getUserLogin();
-                            String getRealmId();
-                        }
-                    }
-                    """);
+            var src = SemanticTestFixtures.copyFixture(
+                    "extractor/annotation-processor/main", root.resolve("src/main/java"));
 
             var unit = unitBuilder(":", "main")
                     .javaDirs(List.of(src))
@@ -754,51 +550,11 @@ final class JavacExtractorTest {
         }
 
         private Path buildMapperApJar(Path workDir) throws IOException {
-            var apSrc = workDir.resolve("src");
+            var apSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/annotation-processor/processor", workDir.resolve("src"));
             var apClasses = workDir.resolve("classes");
-            Files.createDirectories(apSrc.resolve("testap"));
             Files.createDirectories(apClasses);
             var apJava = apSrc.resolve("testap/MiniMapperProcessor.java");
-            Files.writeString(apJava, """
-                    package testap;
-                    import java.io.IOException;
-                    import java.util.Set;
-                    import javax.annotation.processing.AbstractProcessor;
-                    import javax.annotation.processing.RoundEnvironment;
-                    import javax.annotation.processing.SupportedAnnotationTypes;
-                    import javax.annotation.processing.SupportedSourceVersion;
-                    import javax.lang.model.SourceVersion;
-                    import javax.lang.model.element.TypeElement;
-                    @SupportedAnnotationTypes("demo.mapper.DemoMapper")
-                    @SupportedSourceVersion(SourceVersion.RELEASE_21)
-                    public class MiniMapperProcessor extends AbstractProcessor {
-                        private boolean generated;
-                        @Override
-                        public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-                            if (generated || annotations.isEmpty()) return false;
-                            generated = true;
-                            try {
-                                var f = processingEnv.getFiler().createSourceFile(
-                                        "demo.mapper.GrantRepairCandidateMapperImpl");
-                                try (var w = f.openWriter()) {
-                                    w.write(\"""
-                                            package demo.mapper;
-                                            import demo.dto.RowDto;
-                                            public class GrantRepairCandidateMapperImpl implements GrantRepairCandidateMapper {
-                                                @Override
-                                                public RowDto toRow(GrantRepairCandidateProjection p) {
-                                                    return new RowDto(p.getUserLogin(), p.getRealmId());
-                                                }
-                                            }
-                                            \""");
-                                }
-                            } catch (IOException e) {
-                                throw new RuntimeException(e);
-                            }
-                            return true;
-                        }
-                    }
-                    """);
             var compiler = ToolProvider.getSystemJavaCompiler();
             try (var fm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
                 var ok = compiler.getTask(
@@ -826,40 +582,14 @@ final class JavacExtractorTest {
 
         @Test
         void sessionDiagnoseCompilesOnlyAffectedFilesAcrossMainAndTestUnits(@TempDir Path root) throws IOException {
-            var mainSrc = root.resolve("src/main/java");
-            var testSrc = root.resolve("src/test/java");
-            Files.createDirectories(mainSrc.resolve("demo"));
-            Files.createDirectories(testSrc.resolve("demo"));
+            var mainSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/incremental-diagnose/main", root.resolve("src/main/java"));
+            var testSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/incremental-diagnose/test", root.resolve("src/test/java"));
 
             var serviceA = mainSrc.resolve("demo/ServiceA.java");
-            Files.writeString(
-                    serviceA,
-                    "package demo; public class ServiceA { public int compute(int x) { return x + 1; } public int forTest(int x) { return x; } }\n");
-            Files.writeString(
-                    mainSrc.resolve("demo/CallerA.java"),
-                    "package demo; public class CallerA { int go(ServiceA s) { return s.compute(1); } }\n");
             var lonely = mainSrc.resolve("demo/Lonely.java");
-            Files.writeString(lonely, "package demo; public class Lonely { int v() { return 1; } }\n");
             var deadFile = mainSrc.resolve("demo/Dead.java");
-            Files.writeString(deadFile, "package demo; public class Dead { int x() { return 0; } }\n");
-            for (var i = 1; i <= 6; i++) {
-                Files.writeString(
-                        mainSrc.resolve("demo/Unrelated" + i + ".java"),
-                        "package demo; public class Unrelated" + i + " { public int n() { return " + i + "; } }\n");
-            }
-
-            Files.writeString(
-                    testSrc.resolve("demo/BaseTest.java"),
-                    "package demo; abstract class BaseTest { int base() { return 10; } }\n");
-            Files.writeString(
-                    testSrc.resolve("demo/ServiceATest.java"),
-                    "package demo; class ServiceATest extends BaseTest { void t() { int r = new ServiceA().forTest(base()); } }\n");
-            for (var i = 1; i <= 5; i++) {
-                Files.writeString(
-                        testSrc.resolve("demo/Unrelated" + i + "Test.java"),
-                        "package demo; class Unrelated" + i + "Test { void t() { int r = new Unrelated" + i
-                                + "().n(); } }\n");
-            }
 
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
             var testUnit = testUnit(testSrc);
@@ -871,7 +601,8 @@ final class JavacExtractorTest {
             // of 17 files).
             var updatedServiceA = Map.of(
                     serviceA,
-                    "package demo; public class ServiceA { public int compute(int x) { return x + 2; } public int forTest(int x) { return x + 1; } }\n");
+                    SemanticTestFixtures.readFixture(
+                            "extractor/incremental-diagnose/overlays/updated-service-a/demo/ServiceA.java"));
             assertThat(session.diagnoseAndCommit(updatedServiceA, Set.of())).isEmpty();
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
 
@@ -879,7 +610,8 @@ final class JavacExtractorTest {
             // while incremental test verify catches ServiceATest (4 of 17 files).
             var brokenServiceA = Map.of(
                     serviceA,
-                    "package demo; public class ServiceA { public int compute(int x) { return x + 2; } public int forTest() { return 0; } }\n");
+                    SemanticTestFixtures.readFixture(
+                            "extractor/incremental-diagnose/overlays/broken-service-a/demo/ServiceA.java"));
             var errors = session.diagnoseAndCommit(brokenServiceA, Set.of());
             assertThat(errors).anyMatch(e -> e.contains("ServiceATest.java") && e.contains("forTest"));
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(4);
@@ -890,7 +622,10 @@ final class JavacExtractorTest {
 
             // 4. Edit Lonely (zero callers in main or test): compiles ONLY 1 file total, skipping test unit completely.
             var updatedLonely = new TreeMap<>(updatedServiceA);
-            updatedLonely.put(lonely, "package demo; public class Lonely { int v() { return 42; } }\n");
+            updatedLonely.put(
+                    lonely,
+                    SemanticTestFixtures.readFixture(
+                            "extractor/incremental-diagnose/overlays/updated-lonely/demo/Lonely.java"));
             assertThat(session.diagnoseAndCommit(updatedLonely, Set.of())).isEmpty();
             assertThat(session.lastDiagnoseCompiledFiles()).isEqualTo(1);
 
@@ -908,28 +643,20 @@ final class JavacExtractorTest {
         @Test
         void perUnitCheckpointReusesMainAcrossTestFailureAndReextractsWithoutCompile(@TempDir Path root)
                 throws Exception {
-            var mainSrc = root.resolve("src/main/java");
-            var testSrc = root.resolve("src/test/java");
+            var mainSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/per-unit-checkpoint/main", root.resolve("src/main/java"));
+            var testSrc = SemanticTestFixtures.copyFixture(
+                    "extractor/per-unit-checkpoint/test", root.resolve("src/test/java"));
             var demoMain = mainSrc.resolve("demo");
-            var demoTest = testSrc.resolve("demo");
-            Files.createDirectories(demoMain);
-            Files.createDirectories(demoTest);
 
             var editedMain = new TreeMap<Path, String>();
             for (var i = 1; i <= 10; i++) {
-                var p = demoMain.resolve("Svc" + i + ".java");
-                Files.writeString(
-                        p, "package demo; public class Svc" + i + " { public int v() { return " + i + "; } }\n");
-                editedMain.put(p, "package demo; class Svc" + i + " { int v() { return " + (i + 100) + "; } }\n");
-                Files.writeString(
-                        demoTest.resolve("Svc" + i + "Test.java"),
-                        "package demo; class Svc" + i + "Test { int check() { return new Svc" + i + "().v(); } }\n");
+                editedMain.put(
+                        demoMain.resolve("Svc" + i + ".java"),
+                        SemanticTestFixtures.readFixture(
+                                "extractor/per-unit-checkpoint/overlays/edited-main/demo/Svc" + i + ".java"));
             }
             var vault = demoMain.resolve("Vault.java");
-            Files.writeString(vault, "package demo; public class Vault { public Vault(int a, int b) {} }\n");
-            Files.writeString(
-                    demoTest.resolve("VaultTest.java"),
-                    "package demo; class VaultTest { Vault make() { return new Vault(1, 2); } }\n");
 
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
             var testUnit = testUnit(testSrc);
@@ -938,7 +665,10 @@ final class JavacExtractorTest {
 
             // Round 1: all 10 Svc files + breaking Vault edit. main compiles full (11 files) and commits; test fails.
             var round1 = new TreeMap<>(editedMain);
-            round1.put(vault, "package demo; public class Vault { public Vault(int a) {} }\n");
+            round1.put(
+                    vault,
+                    SemanticTestFixtures.readFixture(
+                            "extractor/per-unit-checkpoint/overlays/broken-vault/demo/Vault.java"));
             var errors = session.diagnoseAndCommit(round1, Set.of());
             assertThat(errors).anyMatch(e -> e.contains("VaultTest.java"));
 
@@ -959,17 +689,10 @@ final class JavacExtractorTest {
 
         @Test
         void fileDepIndexAllowsPartialCompileWhenEditsAvoidGeneratedTriggerFiles(@TempDir Path root) throws Exception {
-            var mainSrc = root.resolve("src/main/java");
+            var mainSrc = SemanticTestFixtures.copyFixture("extractor/file-dep-index", root.resolve("src/main/java"));
             var demo = mainSrc.resolve("demo");
-            Files.createDirectories(demo);
-            var mapper = demo.resolve("UserMapper.java");
             var dto = demo.resolve("UserDto.java");
             var unrelated = demo.resolve("Unrelated.java");
-            var peer = demo.resolve("Peer.java");
-            Files.writeString(mapper, "package demo; public interface UserMapper { UserDto map(String s); }\n");
-            Files.writeString(dto, "package demo; public record UserDto(String name) {}\n");
-            Files.writeString(unrelated, "package demo; public class Unrelated { int x() { return 1; } }\n");
-            Files.writeString(peer, "package demo; public class Peer { int y() { return 2; } }\n");
 
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
             var model = new BuildModel(root, List.of(mainUnit), Set.of(), List.of(), List.of());

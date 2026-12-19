@@ -34,7 +34,7 @@ nullaway {
 
 spotless {
     java {
-        target("src/**/*.java")
+        target("src/*/java/**/*.java")
         palantirJavaFormat().style("PALANTIR").formatJavadoc(false)
         removeUnusedImports()
         forbidWildcardImports()

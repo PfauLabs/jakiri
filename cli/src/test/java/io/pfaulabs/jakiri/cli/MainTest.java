@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.Version;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -72,16 +75,7 @@ final class MainTest {
 
     @Test
     void checkWriteBaselineAndCompileErrorThroughPrebuiltModel(@TempDir Path dir) throws IOException {
-        Files.writeString(dir.resolve("settings.gradle.kts"), "rootProject.name = \"demo\"\n");
-        var srcDir = dir.resolve("src/main/java/demo");
-        Files.createDirectories(srcDir);
-        Files.writeString(srcDir.resolve("Main.java"), """
-                package demo;
-                public class Main {
-                    public static void main(String[] args) {}
-                    static void dead() {}
-                }
-                """);
+        copyFixture("prebuilt-model", dir);
 
         var modelDir = dir.resolve("model");
         writeMinimalModelJson(modelDir, dir, dir.resolve("src/main/java"));
@@ -126,11 +120,33 @@ final class MainTest {
                 .contains("jakiri timings:", "verify=", "compiles=", "units=", "files=", "reextract=");
 
         // Compiler error aborts with exit 2 (no partial results)
-        Files.writeString(srcDir.resolve("Main.java"), "package demo; public class Main { int x = \"bad\"; }\n");
+        copyFixture("prebuilt-model-broken", dir);
         var broken =
                 Main.execute(new String[] {"check", dir.toString(), "--only", "unwired-code"}, modelDir.toString());
         assertThat(broken.exitCode()).isEqualTo(Main.EXIT_ERROR);
         assertThat(broken.stderr()).contains("javac failed", "fix compiler errors");
+    }
+
+    private static void copyFixture(String fixturePath, Path targetDir) throws IOException {
+        var resource = "/fixtures/" + fixturePath;
+        var url = Objects.requireNonNull(MainTest.class.getResource(resource), "Missing fixture: " + resource);
+        Path sourceDir;
+        try {
+            sourceDir = Path.of(url.toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException("Invalid fixture URI: " + url, e);
+        }
+        Files.createDirectories(targetDir);
+        try (var walk = Files.walk(sourceDir)) {
+            for (var file : walk.filter(Files::isRegularFile).sorted().toList()) {
+                var dest = targetDir.resolve(sourceDir.relativize(file));
+                var parent = dest.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
     }
 
     private static void writeMinimalModelJson(Path modelDir, Path projectDir, Path srcDir) throws IOException {

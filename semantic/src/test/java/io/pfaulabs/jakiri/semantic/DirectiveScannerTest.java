@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.semantic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
+import java.io.IOException;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -10,18 +11,8 @@ final class DirectiveScannerTest {
     @Nested
     class Suppressions {
         @Test
-        void coversDeclarationBelowStackedMultiLineAnnotations() {
-            var source = """
-                    package demo;
-                    class A {
-                        // jakiri-ignore[unwired-code, pass-through]: reflective plugin hook
-                        @Deprecated(
-                            since = "1.0"
-                        )
-                        @SuppressWarnings("rawtypes")
-                        void hook() {}
-                    }
-                    """;
+        void coversDeclarationBelowStackedMultiLineAnnotations() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/stacked-annotations/A.java");
 
             var scan = DirectiveScanner.scan("src/A.java", source);
 
@@ -35,14 +26,8 @@ final class DirectiveScannerTest {
         }
 
         @Test
-        void parsesTrailingInlineAndFileWideDirectives() {
-            var source = """
-                    // jakiri-ignore-file[long-file]: state table
-                    package demo;
-                    class A {
-                        int x; // jakiri-ignore[write-only-state]: read by debugger
-                    }
-                    """;
+        void parsesTrailingInlineAndFileWideDirectives() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/file-and-inline/A.java");
 
             var scan = DirectiveScanner.scan("src/A.java", source);
 
@@ -60,13 +45,8 @@ final class DirectiveScannerTest {
         }
 
         @Test
-        void flagsMissingRuleAndMissingReasonAsMalformed() {
-            var source = """
-                    // jakiri-ignore: forgot brackets
-                    // jakiri-ignore[unwired-code]
-                    // jakiri-ignore[<rule>]: placeholder in doc comment
-                    class A {}
-                    """;
+        void flagsMissingRuleAndMissingReasonAsMalformed() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/malformed/A.java");
 
             var scan = DirectiveScanner.scan("src/A.java", source);
 
@@ -78,12 +58,8 @@ final class DirectiveScannerTest {
         }
 
         @Test
-        void ignoresDirectiveTextInsideStringLiterals() {
-            var source = """
-                    class A {
-                        String s = "// jakiri-ignore[unwired-code]: not a comment";
-                    }
-                    """;
+        void ignoresDirectiveTextInsideStringLiterals() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/string-literal/A.java");
 
             var scan = DirectiveScanner.scan("src/A.java", source);
 
@@ -91,17 +67,8 @@ final class DirectiveScannerTest {
         }
 
         @Test
-        void parsesMultiLineBlockCommentDirectiveAndStopsAtAnnotationInterface() {
-            var source = """
-                    package demo;
-                    /* jakiri-ignore[unwired-code]: reflective annotation type
-                     * additional context on second line
-                     */
-                    @Deprecated
-                    @interface CustomAnno {
-                        String value() default "";
-                    }
-                    """;
+        void parsesMultiLineBlockCommentDirectiveAndStopsAtAnnotationInterface() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/block-comment/CustomAnno.java");
 
             var scan = DirectiveScanner.scan("src/CustomAnno.java", source);
 
@@ -118,21 +85,8 @@ final class DirectiveScannerTest {
     @Nested
     class CodeLinesAndMetadata {
         @Test
-        void countsOnlyNonBlankNonCommentCodeLinesIncludingTextBlocks() {
-            var source = """
-                    // single line comment
-                    /*
-                     * block comment
-                     */
-                    package demo;
-
-                    class A {
-                        String sql = \"\"\"
-                                SELECT 1
-                                FROM dual
-                                \"\"\";
-                    }
-                    """;
+        void countsOnlyNonBlankNonCommentCodeLinesIncludingTextBlocks() throws IOException {
+            var source = SemanticTestFixtures.readFixture("directives/code-lines/A.java");
 
             var scan = DirectiveScanner.scan("src/A.java", source);
 
@@ -141,14 +95,16 @@ final class DirectiveScannerTest {
         }
 
         @Test
-        void detectsGeneratedByPathOrHeader() {
-            assertThat(DirectiveScanner.scan("build/generated/Foo.java", "class Foo {}")
+        void detectsGeneratedByPathOrHeader() throws IOException {
+            var plainFoo = SemanticTestFixtures.readFixture("directives/generated/Foo.java");
+            var generatedFoo = SemanticTestFixtures.readFixture("directives/generated/AutoGeneratedFoo.java");
+
+            assertThat(DirectiveScanner.scan("build/generated/Foo.java", plainFoo)
                             .isGenerated())
                     .isTrue();
-            assertThat(DirectiveScanner.scan("src/Foo.java", "// Auto-generated by protoc\nclass Foo {}")
-                            .isGenerated())
+            assertThat(DirectiveScanner.scan("src/Foo.java", generatedFoo).isGenerated())
                     .isTrue();
-            assertThat(DirectiveScanner.scan("src/Foo.java", "class Foo {}").isGenerated())
+            assertThat(DirectiveScanner.scan("src/Foo.java", plainFoo).isGenerated())
                     .isFalse();
         }
 

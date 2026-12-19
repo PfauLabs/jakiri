@@ -109,26 +109,7 @@ final class ModuleBoundaryAndDeterminismTest {
 
     @Test
     void analysisIsByteIdenticalAcrossRuns(@TempDir Path tempDir) throws IOException {
-        var srcDir = tempDir.resolve("src/main/java/demo");
-        Files.createDirectories(srcDir);
-        Files.writeString(srcDir.resolve("App.java"), """
-                package demo;
-                public class App {
-                    private int writtenOnly = 0;
-                    public static void main(String[] args) {
-                        new App().run();
-                    }
-                    void run() {
-                        writtenOnly = 42;
-                        try {
-                            risky();
-                        } catch (Exception e) {
-                        }
-                    }
-                    void risky() throws Exception {}
-                    void deadHelper() {}
-                }
-                """);
+        TestModels.copyFixture("determinism/App.java", tempDir.resolve("src/main/java"));
 
         var model = TestModels.singleUnitModel(tempDir);
         var allRules = new TreeSet<>(Rules.BY_NAME.keySet());

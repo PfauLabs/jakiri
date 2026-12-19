@@ -12,9 +12,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,27 +25,13 @@ final class FixTest {
 
     @Test
     void fixesUnwiredWriteOnlyNullableAndPreservesCrlfAndBom(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        Files.writeString(src.resolve("Nullable.java"), "package demo; public @interface Nullable {}\n");
+        var mainSrc = TestModels.copyFixture("fix/crlf-bom", dir.resolve("src/main/java"));
+        var src = mainSrc.resolve("demo");
         var deadFile = src.resolve("DeadClass.java");
-        Files.writeString(deadFile, "package demo;\nclass DeadClass { void unused() {} }\n");
 
         var appFile = src.resolve("App.java");
-        var crlfBom = "\uFEFF" + """
-                package demo;
-                public class App {
-                    private int deadCounter = 0;
-                    // jakiri-ignore[unwired-code]: stale comment
-                    public static void main(String[] args) {
-                        new App().run("hi");
-                    }
-                    void run(@Nullable String msg) {
-                        deadCounter = 1;
-                        System.out.println(msg);
-                    }
-                }
-                """.replace("\n", "\r\n");
+        var crlfBom =
+                "\uFEFF" + TestModels.readFixture("fix/crlf-bom/demo/App.java").replace("\n", "\r\n");
         Files.writeString(appFile, crlfBom, StandardCharsets.UTF_8);
 
         var model = singleUnitModel(dir);
@@ -75,16 +63,8 @@ final class FixTest {
 
     @Test
     void enforcesCleanGitTreeAndAllowsCommittedRepoWithoutAllowDirty(@TempDir Path dir) throws Exception {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        var appFile = src.resolve("App.java");
-        Files.writeString(appFile, """
-                package demo;
-                public class App {
-                    public static void main(String[] args) {}
-                    static void unusedMethod() {}
-                }
-                """);
+        TestModels.copyFixture("fix/clean-git/App.java", dir.resolve("src/main/java"));
+        var appFile = dir.resolve("src/main/java/demo/App.java");
         var model = singleUnitModel(dir);
 
         // Outside git repo -> refused without --allow-dirty
@@ -115,22 +95,10 @@ final class FixTest {
 
     @Test
     void bisectsOutBreakingEditWhileKeepingValidFixes(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        // DeadA and DeadB reference each other, and DeadC is imported in Main (so deleting DeadC
-        // breaks Main's unused single-type import, while deleting DeadA's standalone dead method succeeds).
-        Files.writeString(src.resolve("DeadHelper.java"), """
-                package demo;
-                public class DeadHelper {}
-                """);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                import demo.DeadHelper;
-                public class App {
-                    public static void main(String[] args) {}
-                    static void safeDeadMethod() {}
-                }
-                """);
+        // DeadHelper is imported in App (so deleting DeadHelper breaks App's unused single-type import,
+        // while deleting App's standalone dead method succeeds).
+        var src = TestModels.copyFixture("fix/bisect", dir.resolve("src/main/java"))
+                .resolve("demo");
 
         var model = singleUnitModel(dir);
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
@@ -149,24 +117,8 @@ final class FixTest {
 
     @Test
     void narrowsOverwideVisibilityToPrivateAndPackagePrivate(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
-        var helperFile = src.resolve("Helper.java");
-        Files.writeString(helperFile, """
-                package demo;
-                public class Helper {
-                    public static int compute(int x) { return scale(x); }
-                    public static int scale(int x) { return x * 2; }
-                }
-                """);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                public class App {
-                    public static void main(String[] args) {
-                        System.out.println(Helper.compute(5));
-                    }
-                }
-                """);
+        var helperFile = TestModels.copyFixture("fix/narrow-visibility", dir.resolve("src/main/java"))
+                .resolve("demo/Helper.java");
 
         var model = singleUnitModel(dir);
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("overwide-visibility"), null, false, true);
@@ -183,46 +135,10 @@ final class FixTest {
 
     @Test
     void preservesUnrelatedBlankLinesWhenFixingFindings(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        Files.createDirectories(src);
+        var src = TestModels.copyFixture("fix/blank-lines", dir.resolve("src/main/java"))
+                .resolve("demo");
         var mapperFile = src.resolve("CandidateMapper.java");
-        Files.writeString(mapperFile, """
-                package demo;
-
-                public class CandidateMapper {
-
-                    public static String live() {
-                        return "ok";
-                    }
-
-                    static class Nested {
-                        static void deadOne() {}
-                        static void deadTwo() {}
-                        static String keep() { return "k"; }
-                    }
-                }
-                """);
         var narrowedFile = src.resolve("NarrowMe.java");
-        Files.writeString(narrowedFile, """
-                package demo;
-
-                public class NarrowMe {
-
-                    public static String ping() {
-                        return "pong";
-                    }
-
-                }
-                """);
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-
-                public class App {
-                    public static void main(String[] args) {
-                        System.out.println(CandidateMapper.live() + CandidateMapper.Nested.keep() + NarrowMe.ping());
-                    }
-                }
-                """);
 
         var model = singleUnitModel(dir);
         var summary = Fix.run(
@@ -250,49 +166,25 @@ final class FixTest {
         var fakeGitExe = gitBinDir.resolve("git.exe");
         Files.writeString(fakeGitExe, "");
 
-        assertThat(GitWorktreeGuard.resolveGitExecutable(java.util.Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
+        assertThat(GitWorktreeGuard.resolveGitExecutable(Map.of("JAKIRI_GIT", "/custom/git"), "Linux"))
                 .isEqualTo("/custom/git");
         assertThat(GitWorktreeGuard.resolveGitExecutable(
-                        java.util.Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
+                        Map.of("Path", "\"" + gitBinDir + "\";C:\\Windows\\System32"), "Windows 10"))
                 .isEqualTo(fakeGitExe.toString());
-        assertThat(GitWorktreeGuard.resolveGitExecutable(java.util.Map.of(), "Mac OS X"))
-                .isEqualTo("git");
+        assertThat(GitWorktreeGuard.resolveGitExecutable(Map.of(), "Mac OS X")).isEqualTo("git");
     }
 
     @Test
     void peelsBreakingSuspectsAndCommitsSessionCheckpoint(@TempDir Path dir) throws IOException {
-        var src = dir.resolve("src/main/java/demo");
-        var extra = dir.resolve("src/main/java/demo/extra");
-        Files.createDirectories(src);
-        Files.createDirectories(extra);
+        var mainSrc = TestModels.copyFixture("fix/peel-checkpoint/src", dir.resolve("src/main/java"));
+        var src = mainSrc.resolve("demo");
+        var extra = src.resolve("extra");
+        var cleanDeadTemplate = TestModels.readFixture("fix/peel-checkpoint/CleanDead.java.tmpl");
 
-        // 3 dead classes imported by live App (deleting them breaks App's unused single-type imports)
-        for (var i = 1; i <= 3; i++) {
-            Files.writeString(extra.resolve("ImportedDead" + i + ".java"), """
-                    package demo.extra;
-                    public final class ImportedDead%d {}
-                    """.formatted(i));
-        }
         // 24 clean dead classes that can be deleted safely
         for (var i = 1; i <= 24; i++) {
-            Files.writeString(src.resolve("CleanDead" + i + ".java"), """
-                    package demo;
-                    final class CleanDead%d {
-                        static int val() { return %d; }
-                    }
-                    """.formatted(i, i));
+            Files.writeString(src.resolve("CleanDead" + i + ".java"), cleanDeadTemplate.formatted(i, i));
         }
-        Files.writeString(src.resolve("App.java"), """
-                package demo;
-                import demo.extra.ImportedDead1;
-                import demo.extra.ImportedDead2;
-                import demo.extra.ImportedDead3;
-                public final class App {
-                    public static void main(String[] args) {
-                        System.out.println("ok");
-                    }
-                }
-                """);
 
         var model = singleUnitModel(dir);
         var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of("unwired-code"), null, false, true);
@@ -309,59 +201,7 @@ final class FixTest {
     @Test
     void issue56_prunesNewlyUnusedImportsAndDeletesOrphanedTypes(@TempDir Path dir) throws IOException {
         var jars = List.of(lombokJar());
-        var mainSrc = dir.resolve("src/main/java");
-        TestModels.writeSources(
-                mainSrc,
-                Map.of(
-                        "demo/dto/Change.java", """
-                        package demo.dto;
-                        public record Change(String roleId) {}
-                        """,
-                        "demo/dto/Diff.java", """
-                        package demo.dto;
-                        import java.util.Set;
-                        public record Diff(Set<String> grant) {}
-                        """,
-                        "demo/strategy/Resolver.java", """
-                        package demo.strategy;
-                        import java.util.Set;
-                        public class Resolver {
-                            public Set<String> resolve(String id) {
-                                return Set.of(id);
-                            }
-                        }
-                        """,
-                        "demo/strategy/Strategy.java", """
-                        package demo.strategy;
-
-                        import demo.dto.Change;
-                        import demo.dto.Diff;
-                        import java.util.HashSet;
-                        import lombok.RequiredArgsConstructor;
-
-                        @RequiredArgsConstructor
-                        public class Strategy {
-                            private final Resolver resolver;
-
-                            public String name() {
-                                return "strategy:" + resolver.getClass().getSimpleName();
-                            }
-
-                            public Diff compute(Change change) {
-                                return new Diff(new HashSet<>(resolver.resolve(change.roleId())));
-                            }
-                        }
-                        """,
-                        "demo/Main.java", """
-                        package demo;
-                        import demo.strategy.Resolver;
-                        import demo.strategy.Strategy;
-                        public class Main {
-                            public static void main(String[] args) {
-                                System.out.println(new Strategy(new Resolver()).name());
-                            }
-                        }
-                        """));
+        var mainSrc = TestModels.copyFixture("fix/issue56", dir.resolve("src/main/java"));
         var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(jars)
@@ -383,65 +223,7 @@ final class FixTest {
     @Test
     void issue57_lombokRequiredArgsConstructorWriteOnlyFixKeepsAnnotation(@TempDir Path dir) throws IOException {
         var jars = List.of(lombokJar());
-        var mainSrc = dir.resolve("src/main/java");
-        TestModels.writeSources(
-                mainSrc,
-                Map.of(
-                        "org/springframework/stereotype/Service.java", """
-                        package org.springframework.stereotype;
-                        import java.lang.annotation.*;
-                        @Retention(RetentionPolicy.RUNTIME)
-                        @Target(ElementType.TYPE)
-                        public @interface Service {}
-                        """,
-                        "demo/Repo.java", """
-                        package demo;
-                        public class Repo {
-                            public String fetch() { return "ok"; }
-                        }
-                        """,
-                        "demo/UnusedRepo.java", """
-                        package demo;
-                        public class UnusedRepo {}
-                        """,
-                        "demo/DiService.java", """
-                        package demo;
-                        import lombok.RequiredArgsConstructor;
-                        import org.springframework.stereotype.Service;
-
-                        @Service
-                        @RequiredArgsConstructor
-                        public class DiService {
-                            private final Repo repo;
-                            private final UnusedRepo unusedRepo;
-
-                            public String run() {
-                                return repo.fetch();
-                            }
-                        }
-                        """,
-                        "demo/Planner.java", """
-                        package demo;
-                        import lombok.RequiredArgsConstructor;
-
-                        @RequiredArgsConstructor
-                        public class Planner {
-                            private final Repo repo;
-                            private final UnusedRepo unusedRepo;
-
-                            public String run() {
-                                return repo.fetch();
-                            }
-                        }
-                        """,
-                        "demo/Main.java", """
-                        package demo;
-                        public class Main {
-                            public static void main(String[] args) {
-                                System.out.println(new Planner(new Repo(), new UnusedRepo()).run());
-                            }
-                        }
-                        """));
+        var mainSrc = TestModels.copyFixture("fix/issue57", dir.resolve("src/main/java"));
         var unit = TestModels.unitBuilder(":", "main")
                 .javaDirs(List.of(mainSrc))
                 .classpath(jars)
@@ -531,20 +313,20 @@ final class FixTest {
         var lombokJar = lombokJar();
         var mainSrc = dir.resolve("src/main/java");
         var testSrc = dir.resolve("src/test/java");
-        var mainFiles = new java.util.TreeMap<String, String>();
-        var testFiles = new java.util.TreeMap<String, String>();
+        var mainFiles = new TreeMap<String, String>();
+        var testFiles = new TreeMap<String, String>();
+        var depServiceTemplate = TestModels.readFixture("fix/lombok-vault/DepService.java.tmpl");
+        var cleanModuleTemplate = TestModels.readFixture("fix/lombok-vault/CleanModule.java.tmpl");
+        var cleanModuleTestTemplate = TestModels.readFixture("fix/lombok-vault/CleanModuleTest.java.tmpl");
+        var vaultServiceTemplate = TestModels.readFixture("fix/lombok-vault/VaultService.java.tmpl");
+        var appTemplate = TestModels.readFixture("fix/lombok-vault/App.java.tmpl");
+        var vaultServiceTestTemplate = TestModels.readFixture("fix/lombok-vault/VaultServiceTest.java.tmpl");
         var params = new StringBuilder();
         var fields = new StringBuilder();
         var args = new StringBuilder();
         for (var i = 1; i <= depCount; i++) {
             var cls = "DepService" + i;
-            mainFiles.put("demo/" + cls + ".java", """
-                    package demo;
-                    public class %s {
-                        public String ping() { return "%s"; }
-                        public void deadHelper%d() {}
-                    }
-                    """.formatted(cls, cls, i));
+            mainFiles.put("demo/" + cls + ".java", depServiceTemplate.formatted(cls, cls, i));
             fields.append("    private final ")
                     .append(cls)
                     .append(" dep")
@@ -558,54 +340,16 @@ final class FixTest {
         if (withCleanModules) {
             for (var i = 1; i <= depCount; i++) {
                 var cls = "CleanModule" + i;
-                mainFiles.put("demo/" + cls + ".java", """
-                        package demo;
-                        class %s {
-                            String value() { return "%s"; }
-                        }
-                        """.formatted(cls, cls));
-                testFiles.put("demo/" + cls + "Test.java", """
-                        package demo;
-                        class %sTest {
-                            void verify() { System.out.println(new %s().value()); }
-                        }
-                        """.formatted(cls, cls));
+                mainFiles.put("demo/" + cls + ".java", cleanModuleTemplate.formatted(cls, cls));
+                testFiles.put("demo/" + cls + "Test.java", cleanModuleTestTemplate.formatted(cls, cls));
                 keepRefs.append(cls).append(".class.getName(), ");
             }
         }
-        mainFiles.put("demo/UnusedDep.java", "package demo;\npublic class UnusedDep {}\n");
-        var extraMethod = withDeadVaultHelper ? "\n                    public void deadVaultHelper() {}\n" : "";
-        mainFiles.put("demo/VaultService.java", """
-                package demo;
-                import lombok.RequiredArgsConstructor;
-
-                @RequiredArgsConstructor
-                public class VaultService {
-                %s    private final UnusedDep unusedDep;
-
-                    public String run() {
-                        return ""%s;
-                    }%s
-                }
-                """.formatted(fields, params, extraMethod));
-        mainFiles.put("demo/App.java", """
-                package demo;
-                public class App {
-                    public static void main(String[] args) {
-                        var keep = new String[] { %sVaultService.class.getName() };
-                        System.out.println(keep.length);
-                    }
-                }
-                """.formatted(keepRefs));
-        testFiles.put("demo/VaultServiceTest.java", """
-                package demo;
-                class VaultServiceTest {
-                    void exercise() {
-                        var svc = new VaultService(%s, new UnusedDep());
-                        System.out.println(svc.run());
-                    }
-                }
-                """.formatted(args));
+        TestModels.copyFixture("fix/lombok-vault/UnusedDep.java", mainSrc);
+        var extraMethod = withDeadVaultHelper ? "\n\n    public void deadVaultHelper() {}\n" : "";
+        mainFiles.put("demo/VaultService.java", vaultServiceTemplate.formatted(fields, params, extraMethod));
+        mainFiles.put("demo/App.java", appTemplate.formatted(keepRefs));
+        testFiles.put("demo/VaultServiceTest.java", vaultServiceTestTemplate.formatted(args));
         TestModels.writeSources(mainSrc, mainFiles);
         TestModels.writeSources(testSrc, testFiles);
 
@@ -625,7 +369,7 @@ final class FixTest {
     }
 
     private static void runGit(Path dir, String... args) throws Exception {
-        var cmd = new java.util.ArrayList<String>();
+        var cmd = new ArrayList<String>();
         cmd.add("git");
         cmd.add("-C");
         cmd.add(dir.toString());

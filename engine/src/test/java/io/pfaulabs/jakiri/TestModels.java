@@ -6,16 +6,182 @@ import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 final class TestModels {
+    private static final Pattern PACKAGE_DECL = Pattern.compile("^package\\s+([\\w.]+)\\s*;");
+
     private TestModels() {}
+
+    static Path copyFixture(String fixturePath, Path targetDir) throws IOException {
+        copyFixtureSource(resolveFixture(fixturePath), targetDir);
+        return targetDir;
+    }
+
+    static Path copyFixtures(Path targetDir, String... fixturePaths) throws IOException {
+        for (var fixturePath : fixturePaths) {
+            copyFixtureSource(resolveFixture(fixturePath), targetDir);
+        }
+        return targetDir;
+    }
+
+    static String readFixture(String fixturePath) throws IOException {
+        return Files.readString(resolveFixture(fixturePath), StandardCharsets.UTF_8);
+    }
+
+    static BuildModel singleProjectFixtureModel(
+            Path dir,
+            String fixturePath,
+            boolean isLibrary,
+            List<Path> classpath,
+            List<Path> annotationProcessorPath,
+            int release)
+            throws IOException {
+        var source = resolveFixture(fixturePath);
+        var mainSrc = dir.resolve("src/main/java");
+        var relStr = Integer.toString(release);
+        var units = new ArrayList<BuildModel.UnitModel>();
+        if (Files.isDirectory(source) && Files.isDirectory(source.resolve("main"))) {
+            copyTree(source.resolve("main"), mainSrc);
+            var resourceDirs = List.<Path>of();
+            var resFixture = source.resolve("resources");
+            if (Files.isDirectory(resFixture)) {
+                var resDir = dir.resolve("src/main/resources");
+                copyTree(resFixture, resDir);
+                resourceDirs = List.of(resDir);
+            }
+            units.add(unitBuilder(":", "main")
+                    .isLibrary(isLibrary)
+                    .javaDirs(List.of(mainSrc))
+                    .resourceDirs(resourceDirs)
+                    .classpath(classpath)
+                    .annotationProcessorPath(annotationProcessorPath)
+                    .release(release)
+                    .sourceCompatibility(relStr)
+                    .targetCompatibility(relStr)
+                    .build());
+            var testFixture = source.resolve("test");
+            if (Files.isDirectory(testFixture)) {
+                var testSrc = dir.resolve("src/test/java");
+                copyTree(testFixture, testSrc);
+                units.add(unitBuilder(":", "test")
+                        .isTest(true)
+                        .javaDirs(List.of(testSrc))
+                        .classpath(classpath)
+                        .annotationProcessorPath(annotationProcessorPath)
+                        .dependencies(List.of(":/main"))
+                        .release(release)
+                        .sourceCompatibility(relStr)
+                        .targetCompatibility(relStr)
+                        .build());
+            }
+        } else {
+            copyFixtureSource(source, mainSrc);
+            units.add(unitBuilder(":", "main")
+                    .isLibrary(isLibrary)
+                    .javaDirs(List.of(mainSrc))
+                    .classpath(classpath)
+                    .annotationProcessorPath(annotationProcessorPath)
+                    .release(release)
+                    .sourceCompatibility(relStr)
+                    .targetCompatibility(relStr)
+                    .build());
+        }
+        return new BuildModel(dir, units, Set.of(), List.of(), List.of());
+    }
+
+    static Finding.Report analyzeFixture(Path dir, String fixturePath, String... rules) throws IOException {
+        return analyzeFixture(dir, fixturePath, false, Configuration.EMPTY, List.of(), List.of(), 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeFixture(Path dir, String fixturePath, boolean isLibrary, String... rules)
+            throws IOException {
+        return analyzeFixture(
+                dir, fixturePath, isLibrary, Configuration.EMPTY, List.of(), List.of(), 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeFixture(
+            Path dir, String fixturePath, boolean isLibrary, Configuration config, String... rules) throws IOException {
+        return analyzeFixture(dir, fixturePath, isLibrary, config, List.of(), List.of(), 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, String... rules) throws IOException {
+        var jars = List.of(lombokJar());
+        return analyzeFixture(dir, fixturePath, false, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, boolean isLibrary, String... rules)
+            throws IOException {
+        var jars = List.of(lombokJar());
+        return analyzeFixture(dir, fixturePath, isLibrary, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeFixture(
+            Path dir,
+            String fixturePath,
+            boolean isLibrary,
+            Configuration config,
+            List<Path> classpath,
+            List<Path> annotationProcessorPath,
+            int release,
+            Set<String> rules)
+            throws IOException {
+        var model = singleProjectFixtureModel(dir, fixturePath, isLibrary, classpath, annotationProcessorPath, release);
+        return Analyzer.analyze(model, config, new TreeSet<>(rules), null, Map.of(), Set.of())
+                .report();
+    }
+
+    private static Path resolveFixture(String fixturePath) {
+        var resource = "/fixtures/" + fixturePath;
+        var url = Objects.requireNonNull(TestModels.class.getResource(resource), "Missing fixture: " + resource);
+        try {
+            return Path.of(url.toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException("Invalid fixture URI: " + url, e);
+        }
+    }
+
+    private static void copyFixtureSource(Path source, Path targetDir) throws IOException {
+        if (Files.isDirectory(source)) {
+            copyTree(source, targetDir);
+            return;
+        }
+        var destDir = targetDir;
+        for (var line : Files.readAllLines(source, StandardCharsets.UTF_8)) {
+            var matcher = PACKAGE_DECL.matcher(line.trim());
+            if (matcher.matches()) {
+                destDir = targetDir.resolve(matcher.group(1).replace('.', '/'));
+                break;
+            }
+        }
+        Files.createDirectories(destDir);
+        Files.copy(source, destDir.resolve(source.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static void copyTree(Path sourceDir, Path targetDir) throws IOException {
+        Files.createDirectories(targetDir);
+        try (var walk = Files.walk(sourceDir)) {
+            for (var file : walk.filter(Files::isRegularFile).sorted().toList()) {
+                var dest = targetDir.resolve(sourceDir.relativize(file));
+                var parent = dest.getParent();
+                if (parent != null) {
+                    Files.createDirectories(parent);
+                }
+                Files.copy(file, dest, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
 
     static Path lombokJar() {
         var raw = System.getProperty("jakiri.lombokJar");

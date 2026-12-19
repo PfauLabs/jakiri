@@ -1,0 +1,17 @@
+type Query {
+    loadBalancer: LoadBalancerInstallation
+}
+
+type LoadBalancerInstallation {
+    listeners: [LbListener]
+}
+
+type LbListener {
+    name: String
+    defaultPool: LbPool
+}
+
+type LbPool {
+    name: String
+    healthMonitor: String
+}
