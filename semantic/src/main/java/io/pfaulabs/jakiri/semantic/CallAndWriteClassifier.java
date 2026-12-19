@@ -1,27 +1,35 @@
 package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompoundAssignmentTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.ImportTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.PackageTree;
+import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.Trees;
+import io.pfaulabs.jakiri.semantic.Facts.BoundMethodArg;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -328,5 +336,187 @@ final class CallAndWriteClassifier {
         return parent.getParentPath() != null
                 && parent.getParentPath().getLeaf() instanceof ExpressionStatementTree
                 && AstTrees.isPureExpr(at.getExpression());
+    }
+
+    /**
+     * Classifies constructor arguments that are bound instance method references ({@code link::send})
+     * or pure forwarding lambdas ({@code b -> link.send(b)}), returning empty unless at least two
+     * arguments are bound to an instance method.
+     */
+    static List<BoundMethodArg> classifyBoundMethodArgs(
+            List<? extends ExpressionTree> args, TreePath callPath, Trees trees, SymbolKeys symbols) {
+        if (args.size() < 2) {
+            return List.of();
+        }
+        List<BoundMethodArg> found = null;
+        for (var i = 0; i < args.size(); i++) {
+            var argPath = AstTrees.unwrapParensPath(new TreePath(callPath, args.get(i)));
+            var classified = classifyBoundMethodArg(i, argPath, trees, symbols);
+            if (classified != null) {
+                if (found == null) found = new ArrayList<>();
+                found.add(classified);
+            }
+        }
+        return found == null || found.size() < 2 ? List.of() : found;
+    }
+
+    private static @Nullable BoundMethodArg classifyBoundMethodArg(
+            int paramIndex, TreePath argPath, Trees trees, SymbolKeys symbols) {
+        var leaf = argPath.getLeaf();
+        if (leaf instanceof MemberReferenceTree mr) {
+            return classifyBoundMemberRef(paramIndex, mr, argPath, trees, symbols);
+        }
+        if (leaf instanceof LambdaExpressionTree lambda) {
+            return classifyForwardingLambda(paramIndex, lambda, argPath, trees, symbols);
+        }
+        return null;
+    }
+
+    private static @Nullable BoundMethodArg classifyBoundMemberRef(
+            int paramIndex, MemberReferenceTree mr, TreePath mrPath, Trees trees, SymbolKeys symbols) {
+        if (mr.getMode() == MemberReferenceTree.ReferenceMode.NEW) {
+            return null;
+        }
+        if (!(trees.getElement(mrPath) instanceof ExecutableElement methodEl)
+                || methodEl.getModifiers().contains(Modifier.STATIC)) {
+            return null;
+        }
+        var qualPath = AstTrees.unwrapParensPath(new TreePath(mrPath, mr.getQualifierExpression()));
+        var receiver = resolveInstanceReceiver(qualPath, trees, symbols);
+        if (receiver == null) {
+            return null;
+        }
+        return new BoundMethodArg(
+                paramIndex,
+                receiver.key(),
+                receiver.typeFq(),
+                methodEl.getSimpleName().toString());
+    }
+
+    private static @Nullable BoundMethodArg classifyForwardingLambda(
+            int paramIndex, LambdaExpressionTree lambda, TreePath lambdaPath, Trees trees, SymbolKeys symbols) {
+        var bodyPath = unwrapSingleExprLambdaBody(lambda, lambdaPath);
+        if (bodyPath == null || !(bodyPath.getLeaf() instanceof MethodInvocationTree mi)) {
+            return null;
+        }
+        if (!(trees.getElement(bodyPath) instanceof ExecutableElement methodEl)
+                || methodEl.getModifiers().contains(Modifier.STATIC)) {
+            return null;
+        }
+        var lambdaParams = lambda.getParameters();
+        var miArgs = mi.getArguments();
+        if (lambdaParams.size() != miArgs.size()) {
+            return null;
+        }
+        for (var i = 0; i < lambdaParams.size(); i++) {
+            var paramEl = trees.getElement(new TreePath(lambdaPath, lambdaParams.get(i)));
+            var argPath = AstTrees.unwrapParensPath(new TreePath(bodyPath, miArgs.get(i)));
+            if (paramEl == null
+                    || !(argPath.getLeaf() instanceof IdentifierTree)
+                    || !paramEl.equals(trees.getElement(argPath))) {
+                return null;
+            }
+        }
+        var select = mi.getMethodSelect();
+        ReceiverInfo receiver;
+        if (select instanceof MemberSelectTree ms) {
+            var selectPath = new TreePath(bodyPath, ms);
+            var qualPath = AstTrees.unwrapParensPath(new TreePath(selectPath, ms.getExpression()));
+            receiver = resolveInstanceReceiver(qualPath, trees, symbols);
+        } else if (select instanceof IdentifierTree) {
+            var enclosingFq = enclosingTypeFq(lambdaPath, trees);
+            receiver = enclosingFq != null ? new ReceiverInfo("this", enclosingFq) : null;
+        } else {
+            return null;
+        }
+        if (receiver == null) {
+            return null;
+        }
+        return new BoundMethodArg(
+                paramIndex,
+                receiver.key(),
+                receiver.typeFq(),
+                methodEl.getSimpleName().toString());
+    }
+
+    private static @Nullable TreePath unwrapSingleExprLambdaBody(LambdaExpressionTree lambda, TreePath lambdaPath) {
+        var body = lambda.getBody();
+        var bodyPath = new TreePath(lambdaPath, body);
+        if (body instanceof ExpressionTree) {
+            return AstTrees.unwrapParensPath(bodyPath);
+        }
+        if (body instanceof BlockTree block && block.getStatements().size() == 1) {
+            var stmt = block.getStatements().getFirst();
+            var stmtPath = new TreePath(bodyPath, stmt);
+            if (stmt instanceof ReturnTree rt && rt.getExpression() != null) {
+                return AstTrees.unwrapParensPath(new TreePath(stmtPath, rt.getExpression()));
+            }
+            if (stmt instanceof ExpressionStatementTree est) {
+                return AstTrees.unwrapParensPath(new TreePath(stmtPath, est.getExpression()));
+            }
+        }
+        return null;
+    }
+
+    private record ReceiverInfo(String key, String typeFq) {}
+
+    private static @Nullable ReceiverInfo resolveInstanceReceiver(TreePath qualPath, Trees trees, SymbolKeys symbols) {
+        if (trees.getElement(qualPath) instanceof TypeElement) {
+            return null;
+        }
+        var key = receiverKey(qualPath, trees, symbols);
+        if (key == null) {
+            return null;
+        }
+        var tm = trees.getTypeMirror(qualPath);
+        if (tm == null || tm.getKind().isPrimitive()) {
+            return null;
+        }
+        var typeFq = symbols.erasedTypeName(tm);
+        if (typeFq.isEmpty() || typeFq.equals("java.lang.Object") || typeFq.startsWith("[")) {
+            return null;
+        }
+        return new ReceiverInfo(key, typeFq);
+    }
+
+    private static @Nullable String receiverKey(TreePath exprPath, Trees trees, SymbolKeys symbols) {
+        var leaf = exprPath.getLeaf();
+        if (leaf instanceof IdentifierTree id) {
+            var name = id.getName().toString();
+            if (name.equals("this") || name.equals("super")) {
+                return name;
+            }
+            if (trees.getElement(exprPath) instanceof VariableElement ve) {
+                if (ve.getKind() == ElementKind.FIELD) {
+                    return "field:" + symbols.memberKey(ve);
+                }
+                return "var:" + ve.getSimpleName();
+            }
+            return null;
+        }
+        if (leaf instanceof MemberSelectTree ms) {
+            if (ms.getIdentifier().contentEquals("this")) {
+                return "this:" + ms.getExpression();
+            }
+            if (trees.getElement(exprPath) instanceof VariableElement ve && ve.getKind() == ElementKind.FIELD) {
+                var basePath = AstTrees.unwrapParensPath(new TreePath(exprPath, ms.getExpression()));
+                if (basePath.getLeaf() instanceof IdentifierTree id
+                        && id.getName().contentEquals("this")) {
+                    return "field:" + symbols.memberKey(ve);
+                }
+                var baseKey = receiverKey(basePath, trees, symbols);
+                return baseKey != null ? baseKey + "." + ve.getSimpleName() : null;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable String enclosingTypeFq(TreePath path, Trees trees) {
+        for (var cur = path; cur != null; cur = cur.getParentPath()) {
+            if (cur.getLeaf() instanceof ClassTree && trees.getElement(cur) instanceof TypeElement te) {
+                return te.getQualifiedName().toString();
+            }
+        }
+        return null;
     }
 }
