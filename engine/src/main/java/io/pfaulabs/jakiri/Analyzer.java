@@ -11,6 +11,7 @@ import io.pfaulabs.jakiri.rules.ClassCouldBeRecordRule;
 import io.pfaulabs.jakiri.rules.ExceptionCauseErasureRule;
 import io.pfaulabs.jakiri.rules.FakeImplementationRule;
 import io.pfaulabs.jakiri.rules.InertConfigFieldRule;
+import io.pfaulabs.jakiri.rules.InjectedMethodsRule;
 import io.pfaulabs.jakiri.rules.LombokAccessorRule;
 import io.pfaulabs.jakiri.rules.LombokBuilderRule;
 import io.pfaulabs.jakiri.rules.LombokConstructorRule;
@@ -68,6 +69,7 @@ final class Analyzer {
         checks.put("single-impl-abstraction", SingleImplAbstractionRule::check);
         checks.put("pass-through", PassThroughRule::check);
         checks.put("pass-through-layer", PassThroughLayerRule::check);
+        checks.put("injected-methods", InjectedMethodsRule::check);
         checks.put("unused-contract-member", UnusedContractMemberRule::check);
         checks.put("overwide-contract", OverwideContractRule::check);
         checks.put("semantic-clone", SemanticCloneRule::check);

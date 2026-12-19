@@ -348,13 +348,17 @@ public final class Facts {
         UNKNOWN
     }
 
+    public record BoundMethodArg(int paramIndex, String receiverKey, String receiverTypeFq, String methodName) {}
+
     public record CallFact(
             String targetKey,
             List<ArgNullability> argNullabilities,
             @Nullable String mockedTypeFqName,
+            List<BoundMethodArg> boundMethodArgs,
             String file) {
         public CallFact {
-            argNullabilities = List.copyOf(argNullabilities);
+            argNullabilities = immutableList(argNullabilities);
+            boundMethodArgs = immutableList(boundMethodArgs);
         }
     }
 

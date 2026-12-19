@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `injected-methods` (`experimental`) rule detecting constructors that inject two or more methods of the same collaborator instance as separate function-typed parameters (`link::ready`, `link::send`, or pure forwarding lambdas) at every production call site (bumping unit cache format to v15).
+
 ## [0.5.6] - 2026-12-18
 
 ### Changed

@@ -601,9 +601,9 @@ final class AstExtractor {
             if (reflectiveClass != null) fileLiterals.add(reflectiveClass);
             var skipArgs = (args.isEmpty() && !ee.isVarArgs()) || ownerFq.startsWith("java.");
             if (!skipArgs) {
-                out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), mockedType, relPath));
+                out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), mockedType, List.of(), relPath));
             } else if (mockedType != null) {
-                out.calls.add(new CallFact(targetKey, List.of(), mockedType, relPath));
+                out.calls.add(new CallFact(targetKey, List.of(), mockedType, List.of(), relPath));
             }
 
             var tc = timeAnalyzer.detectTimeCall(currentDeclKey(), ownerFq, methodName, node, getCurrentPath(), pos);
@@ -627,7 +627,9 @@ final class AstExtractor {
                     }
                     var args = node.getArguments();
                     if ((!args.isEmpty() || ee.isVarArgs()) && !ownerFq.startsWith("java.")) {
-                        out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), null, relPath));
+                        var bound =
+                                CallAndWriteClassifier.classifyBoundMethodArgs(args, getCurrentPath(), trees, symbols);
+                        out.calls.add(new CallFact(targetKey, classifyArgs(args, ee), null, bound, relPath));
                     }
                 }
                 var tc = timeAnalyzer.detectTimeConstructor(currentDeclKey(), ownerFq, node, getCurrentPath(), pos);

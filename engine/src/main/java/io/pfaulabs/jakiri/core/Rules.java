@@ -127,6 +127,12 @@ public final class Rules {
                     "Hollow layers",
                     "Concrete class whose public methods mostly forward unchanged to a single internal dependency"),
             new Rule(
+                    "injected-methods",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Hollow layers",
+                    "Constructor injecting multiple methods of the same collaborator as separate function parameters"),
+            new Rule(
                     "unused-contract-member",
                     Profile.EXPERIMENTAL,
                     Severity.WARNING,
