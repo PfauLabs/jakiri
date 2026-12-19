@@ -432,11 +432,22 @@ final class UnitFactsCodec {
         w.str(c.targetKey());
         w.list(c.argNullabilities(), BodyWriter::enm);
         w.str(c.mockedTypeFqName());
+        w.list(c.boundMethodArgs(), (bw, b) -> {
+            bw.i32(b.paramIndex());
+            bw.str(b.receiverKey());
+            bw.str(b.receiverTypeFq());
+            bw.str(b.methodName());
+        });
         w.str(c.file());
     }
 
     private static Facts.CallFact readCallFact(BodyReader r) throws IOException {
-        return new Facts.CallFact(r.reqStr(), r.list(br -> br.enm(Facts.ArgNullability.class)), r.str(), r.reqStr());
+        return new Facts.CallFact(
+                r.reqStr(),
+                r.list(br -> br.enm(Facts.ArgNullability.class)),
+                r.str(),
+                r.list(br -> new Facts.BoundMethodArg(br.i32(), br.reqStr(), br.reqStr(), br.reqStr())),
+                r.reqStr());
     }
 
     private static void writeCatchFact(BodyWriter w, Facts.CatchFact c) throws IOException {
