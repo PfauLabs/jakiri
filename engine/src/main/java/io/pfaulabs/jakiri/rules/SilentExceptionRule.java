@@ -76,7 +76,7 @@ public final class SilentExceptionRule {
             return false;
         }
         var ownerDecl = program.declsByKey.get(c.fromDeclKey());
-        return ownerDecl != null && "clone".equals(ownerDecl.decl().name());
+        return ownerDecl != null && ownerDecl.decl().name().equals("clone");
     }
 
     private static Finding.Item interruptedFinding(

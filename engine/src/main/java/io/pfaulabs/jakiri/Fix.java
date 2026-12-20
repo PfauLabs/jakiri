@@ -333,8 +333,7 @@ final class Fix {
 
         var order = 0;
         for (var f : fixable) {
-            var label = (f.pos() != null ? f.pos().location() + ": " : "")
-                    + f.rule().name() + " `" + f.key() + "`";
+            var label = f.pos().location() + ": " + f.rule().name() + " `" + f.key() + "`";
             try {
                 var spans = buildSpansForFinding(program, sourceCache, f);
                 if (spans.isEmpty()) {

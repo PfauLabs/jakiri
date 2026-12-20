@@ -216,7 +216,7 @@ public final class Program {
     }
 
     public boolean isConfigClass(DeclFact d) {
-        return d != null && directConfigClassFqNames.contains(d.fqName());
+        return directConfigClassFqNames.contains(d.fqName());
     }
 
     boolean isNestedInConfigClass(DeclFact d) {
@@ -375,7 +375,7 @@ public final class Program {
     }
 
     private static boolean hasParamType(ParamFact param, String expectedFqName) {
-        return param.type() != null && expectedFqName.equals(param.type().fqName());
+        return expectedFqName.equals(param.type().fqName());
     }
 
     public static int visibilityRank(Visibility v) {
@@ -438,11 +438,9 @@ public final class Program {
                 indexRef(r);
             }
             for (var c : u.calls()) {
-                if (c.targetKey() != null) {
-                    callsByTarget
-                            .computeIfAbsent(c.targetKey(), k -> new ArrayList<>())
-                            .add(c);
-                }
+                callsByTarget
+                        .computeIfAbsent(c.targetKey(), k -> new ArrayList<>())
+                        .add(c);
                 if (c.mockedTypeFqName() != null && !c.mockedTypeFqName().isEmpty()) {
                     mockedTypeFqNames.add(c.mockedTypeFqName());
                 }
@@ -478,29 +476,23 @@ public final class Program {
         }
 
         private void indexRef(RefFact r) {
-            if (r.targetKey() != null) {
-                refsByTarget
-                        .computeIfAbsent(r.targetKey(), k -> new ArrayList<>())
-                        .add(r);
-                if (r.kind() == RefKind.ANONYMOUS_IMPL) {
-                    var anonKey = "<anonymous>@" + r.pos().location();
-                    implementorsBySuperFq
-                            .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
-                            .add(anonKey);
-                }
-                if (r.kind() == RefKind.OVERRIDE) {
-                    var anonKey = "<anonymous>@" + r.pos().location();
-                    overridesBySuperKey
-                            .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
-                            .add(anonKey);
-                }
-                if ((r.kind() == RefKind.NEW
-                                || (r.kind() == RefKind.METHOD_REF
-                                        && r.targetKey().contains("#<init>(")))
-                        && r.targetOwnerFqName() != null
-                        && !r.targetOwnerFqName().isEmpty()) {
-                    instantiatedTypeFqNames.add(r.targetOwnerFqName());
-                }
+            refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
+            if (r.kind() == RefKind.ANONYMOUS_IMPL) {
+                var anonKey = "<anonymous>@" + r.pos().location();
+                implementorsBySuperFq
+                        .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
+                        .add(anonKey);
+            }
+            if (r.kind() == RefKind.OVERRIDE) {
+                var anonKey = "<anonymous>@" + r.pos().location();
+                overridesBySuperKey
+                        .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
+                        .add(anonKey);
+            }
+            if ((r.kind() == RefKind.NEW
+                            || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
+                    && !r.targetOwnerFqName().isEmpty()) {
+                instantiatedTypeFqNames.add(r.targetOwnerFqName());
             }
             if (r.fromDeclKey() != null) {
                 refsBySourceDecl

@@ -83,6 +83,7 @@ public final class OverwideContractRule {
         var lastParamIndex = d.params().size() - 1;
         for (var param : d.params()) {
             var isLastParam = param.index() == lastParamIndex;
+            var paramKey = d.key() + "#param:" + param.name();
             if (param.type().isNullableAnnotated()
                     && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.NON_NULL)) {
                 Finding.Autofix autofix = param.type().nullableAnnotationPos() != null
@@ -90,7 +91,7 @@ public final class OverwideContractRule {
                         : null;
                 findings.add(Finding.Item.builder()
                         .rule(rule)
-                        .key(d.key() + "#param:" + param.name())
+                        .key(paramKey)
                         .message("parameter `" + param.name() + "` of `" + d.fqName()
                                 + "` is `@Nullable` but every caller passes a non-null value")
                         .pos(param.pos())
@@ -106,7 +107,7 @@ public final class OverwideContractRule {
                     && allCallArgsMatch(calls, param.index(), isLastParam, ArgNullability.OPTIONAL_OF)) {
                 findings.add(Finding.Item.builder()
                         .rule(rule)
-                        .key(d.key() + "#param:" + param.name())
+                        .key(paramKey)
                         .message("parameter `" + param.name() + "` of `" + d.fqName()
                                 + "` is `Optional` but every caller passes `Optional.of(...)`")
                         .pos(param.pos())

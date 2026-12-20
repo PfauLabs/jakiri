@@ -61,7 +61,7 @@ final class TomlParser {
 
             if (table.startsWith("rules.")) {
                 var ruleName = parseRuleName(table, source, line);
-                if (!"enabled".equals(key)) {
+                if (!key.equals("enabled")) {
                     throw new ToolError(
                             source + ":" + line + ": unknown key `" + key + "` in [rules." + ruleName + "]");
                 }
@@ -69,8 +69,8 @@ final class TomlParser {
                 continue;
             }
 
-            if ("models".equals(table)) {
-                if ("files".equals(key)) {
+            if (table.equals("models")) {
+                if (key.equals("files")) {
                     modelFiles.addAll(TomlReader.parseStringList(val, source, line));
                 } else {
                     throw new ToolError(source + ":" + line + ": unknown key `" + key + "` in [models]");

@@ -21,6 +21,8 @@ public record Request(
         Fixing fixing,
         boolean timings)
         implements Serializable {
+    // Lombok @Builder passes null for unset record components
+    @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
     public Request {
         modelDir = blankToNull(modelDir);
         format = (format == null || format.isBlank()) ? "text" : format.trim();
@@ -31,7 +33,9 @@ public record Request(
         exclude = exclude == null ? List.of() : List.copyOf(exclude);
         baseline = blankToNull(baseline);
         writeBaseline = blankToNull(writeBaseline);
-        fixing = fixing == null ? Fixing.DISABLED : fixing;
+        if (fixing == null) {
+            fixing = Fixing.DISABLED;
+        }
     }
 
     private static @Nullable String blankToNull(@Nullable String value) {

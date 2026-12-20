@@ -89,7 +89,7 @@ final class AnnotationRefResolver {
             return;
         }
         var targetKey = r.targetKey();
-        var targetEntry = targetKey != null ? program.declsByKey.get(targetKey) : null;
+        var targetEntry = program.declsByKey.get(targetKey);
         if (targetEntry == null
                 || targetEntry.decl().kind() != DeclKind.ANNOTATION
                 || !(isTypeQuery ? queriedTypeAnnos : queriedMemberAnnos).add(targetKey)) {
@@ -129,7 +129,7 @@ final class AnnotationRefResolver {
             } else if (d.kind() == DeclKind.METHOD
                     && d.returnType() != null
                     && !d.returnType().isPrimitive()
-                    && !"void".equals(d.returnType().fqName())) {
+                    && !d.returnType().fqName().equals("void")) {
                 registerMatchingBeanNames(d, d.returnType().fqName(), d.name(), false, byName);
             }
         }
@@ -199,7 +199,7 @@ final class AnnotationRefResolver {
     }
 
     private void enqueueMemberRefTarget(DeclFact source, String rawRef) {
-        if (rawRef == null || rawRef.isBlank()) {
+        if (rawRef.isBlank()) {
             return;
         }
         var cleaned = rawRef.trim();
@@ -215,13 +215,13 @@ final class AnnotationRefResolver {
             return;
         }
         enqueueOnEnclosingOwners(source, cleaned, true);
-        if (source.returnType() != null && source.returnType().fqName() != null) {
+        if (source.returnType() != null) {
             liveness.enqueueMatchingMembers(source.returnType().fqName(), cleaned);
         }
     }
 
     private void enqueueExprRefTargets(DeclFact source, String expr) {
-        if (expr == null || expr.isBlank()) {
+        if (expr.isBlank()) {
             return;
         }
         if (expr.indexOf('@') >= 0) {
@@ -288,13 +288,13 @@ final class AnnotationRefResolver {
     }
 
     private static void registerBeanName(String beanName, String targetKey, Map<String, Set<String>> byName) {
-        if (beanName != null && !beanName.isEmpty() && targetKey != null && !targetKey.isEmpty()) {
+        if (!beanName.isEmpty() && !targetKey.isEmpty()) {
             byName.computeIfAbsent(beanName, k -> new TreeSet<>()).add(targetKey);
         }
     }
 
     private static boolean isSimpleIdentifier(String s) {
-        if (s == null || s.isEmpty() || !Character.isJavaIdentifierStart(s.charAt(0))) {
+        if (s.isEmpty() || !Character.isJavaIdentifierStart(s.charAt(0))) {
             return false;
         }
         for (var i = 1; i < s.length(); i++) {
@@ -313,7 +313,7 @@ final class AnnotationRefResolver {
             if (annos.isEmpty()) continue;
             var seen = new HashSet<String>();
             for (var a : annos) {
-                if (a.fqName() != null && !a.fqName().isEmpty() && seen.add(a.fqName())) {
+                if (!a.fqName().isEmpty() && seen.add(a.fqName())) {
                     byAnn.computeIfAbsent(a.fqName(), k -> new ArrayList<>()).add(entry);
                 }
                 var metas = switch (mode) {
@@ -332,7 +332,7 @@ final class AnnotationRefResolver {
     }
 
     private static String decapitalizeBeanName(String name) {
-        if (name == null || name.isEmpty()) {
+        if (name.isEmpty()) {
             return "";
         }
         if (name.length() > 1 && Character.isUpperCase(name.charAt(0)) && Character.isUpperCase(name.charAt(1))) {

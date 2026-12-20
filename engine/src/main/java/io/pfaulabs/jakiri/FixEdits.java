@@ -36,14 +36,13 @@ final class FixEdits {
 
     record SourceFile(Path absPath, String lfText, boolean hasBom, boolean hasCrlf, boolean hasCode, Charset charset) {
         static SourceFile read(Path projectRoot, String relPath, Charset charset) throws IOException {
-            var cs = charset != null ? charset : StandardCharsets.UTF_8;
             var abs = projectRoot.resolve(relPath).toAbsolutePath().normalize();
-            var raw = Files.readString(abs, cs);
+            var raw = Files.readString(abs, charset);
             var bom = !raw.isEmpty() && raw.charAt(0) == '\uFEFF';
             var noBom = bom ? raw.substring(1) : raw;
             var crlf = noBom.contains("\r\n");
             var lf = crlf ? noBom.replace("\r\n", "\n") : noBom;
-            return new SourceFile(abs, lf, bom, crlf, hasCodeDeclarations(lf), cs);
+            return new SourceFile(abs, lf, bom, crlf, hasCodeDeclarations(lf), charset);
         }
 
         String restoreFormatting(String editedLf) {

@@ -46,7 +46,7 @@ final class UnitFactsCodec {
         w.str(entry.abiHash());
 
         var bc = entry.bytecode();
-        if (bc == null || bc.isEmpty()) {
+        if (bc.isEmpty()) {
             w.i32(0);
         } else {
             var sorted = bc instanceof TreeMap<String, byte[]> tm ? tm : new TreeMap<>(bc);

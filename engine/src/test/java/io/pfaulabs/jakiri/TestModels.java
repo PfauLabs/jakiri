@@ -116,17 +116,6 @@ final class TestModels {
         return analyzeFixture(dir, fixturePath, isLibrary, config, List.of(), List.of(), 21, Set.of(rules));
     }
 
-    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, String... rules) throws IOException {
-        var jars = List.of(lombokJar());
-        return analyzeFixture(dir, fixturePath, false, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
-    }
-
-    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, boolean isLibrary, String... rules)
-            throws IOException {
-        var jars = List.of(lombokJar());
-        return analyzeFixture(dir, fixturePath, isLibrary, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
-    }
-
     static Finding.Report analyzeFixture(
             Path dir,
             String fixturePath,
@@ -140,6 +129,17 @@ final class TestModels {
         var model = singleProjectFixtureModel(dir, fixturePath, isLibrary, classpath, annotationProcessorPath, release);
         return Analyzer.analyze(model, config, new TreeSet<>(rules), null, Map.of(), Set.of())
                 .report();
+    }
+
+    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, String... rules) throws IOException {
+        var jars = List.of(lombokJar());
+        return analyzeFixture(dir, fixturePath, false, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
+    }
+
+    static Finding.Report analyzeLombokFixture(Path dir, String fixturePath, boolean isLibrary, String... rules)
+            throws IOException {
+        var jars = List.of(lombokJar());
+        return analyzeFixture(dir, fixturePath, isLibrary, Configuration.EMPTY, jars, jars, 21, Set.of(rules));
     }
 
     private static Path resolveFixture(String fixturePath) {
@@ -206,17 +206,6 @@ final class TestModels {
         return unit(unitId, projectPath, sourceSet, isTest, srcDir, deps, List.of());
     }
 
-    static BuildModel.UnitModel.UnitModelBuilder unitBuilder(String projectPath, String sourceSet) {
-        return BuildModel.UnitModel.builder()
-                .unitId(projectPath + "/" + sourceSet)
-                .projectPath(projectPath)
-                .sourceSet(sourceSet)
-                .release(21)
-                .sourceCompatibility("21")
-                .targetCompatibility("21")
-                .encoding("UTF-8");
-    }
-
     static BuildModel.UnitModel unit(
             String unitId,
             String projectPath,
@@ -232,6 +221,17 @@ final class TestModels {
                 .dependencies(deps)
                 .externalArtifacts(externalArtifacts)
                 .build();
+    }
+
+    static BuildModel.UnitModel.UnitModelBuilder unitBuilder(String projectPath, String sourceSet) {
+        return BuildModel.UnitModel.builder()
+                .unitId(projectPath + "/" + sourceSet)
+                .projectPath(projectPath)
+                .sourceSet(sourceSet)
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .encoding("UTF-8");
     }
 
     static BuildModel singleUnitModel(Path dir) {

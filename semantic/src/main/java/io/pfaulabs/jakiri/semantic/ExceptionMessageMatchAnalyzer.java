@@ -66,8 +66,9 @@ final class ExceptionMessageMatchAnalyzer {
             if (catchVar.isEmpty() || catchVar.equals("_")) {
                 continue;
             }
-            new CatchMessageMatchScanner(catchVar, locator, pending)
-                    .scan(new TreePath(new TreePath(tryPath, ct), block), null);
+            AstTrees.scan(
+                    new CatchMessageMatchScanner(catchVar, locator, pending),
+                    new TreePath(new TreePath(tryPath, ct), block));
         }
         if (pending.isEmpty()) {
             return List.of();
@@ -96,13 +97,13 @@ final class ExceptionMessageMatchAnalyzer {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
                 recordCallee(getCurrentPath(), directCallees);
-                return super.visitMethodInvocation(mi, null);
+                return super.visitMethodInvocation(mi, p);
             }
 
             @Override
             public Void visitNewClass(NewClassTree nc, Void p) {
                 recordCallee(getCurrentPath(), directCallees);
-                return super.visitNewClass(nc, null);
+                return super.visitNewClass(nc, p);
             }
 
             @Override
@@ -111,14 +112,14 @@ final class ExceptionMessageMatchAnalyzer {
                 if (tf != null) {
                     directThrows.add(tf);
                 }
-                return super.visitThrow(tt, null);
+                return super.visitThrow(tt, p);
             }
         };
         for (var res : tryNode.getResources()) {
-            tryScanner.scan(new TreePath(tryPath, res), null);
+            AstTrees.scan(tryScanner, new TreePath(tryPath, res));
         }
         if (tryNode.getBlock() != null) {
-            tryScanner.scan(new TreePath(tryPath, tryNode.getBlock()), null);
+            AstTrees.scan(tryScanner, new TreePath(tryPath, tryNode.getBlock()));
         }
         return new TryBodyInfo(List.copyOf(directCallees), directThrows);
     }
@@ -150,13 +151,13 @@ final class ExceptionMessageMatchAnalyzer {
                     caseFoldedVars.add(name);
                 }
             }
-            return super.visitVariable(vt, null);
+            return super.visitVariable(vt, p);
         }
 
         @Override
         public Void visitMethodInvocation(MethodInvocationTree mi, Void p) {
             checkMatchCall(mi, getCurrentPath());
-            return super.visitMethodInvocation(mi, null);
+            return super.visitMethodInvocation(mi, p);
         }
 
         private void checkMatchCall(MethodInvocationTree mi, TreePath miPath) {

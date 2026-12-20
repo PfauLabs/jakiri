@@ -12,6 +12,7 @@ import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,11 +90,11 @@ final class SemanticCloneIssuesTest {
         var outDir = workDir.resolve("classes");
         Files.createDirectories(outDir);
         var compiler = ToolProvider.getSystemJavaCompiler();
-        var javaFiles = new java.util.ArrayList<String>();
+        var javaFiles = new ArrayList<String>();
         try (var walk = Files.walk(srcDir)) {
             walk.filter(p -> p.toString().endsWith(".java")).sorted().forEach(p -> javaFiles.add(p.toString()));
         }
-        var args = new java.util.ArrayList<String>(List.of("--release", "21", "-d", outDir.toString()));
+        var args = new ArrayList<String>(List.of("--release", "21", "-d", outDir.toString()));
         args.addAll(javaFiles);
         var rc = compiler.run(null, null, null, args.toArray(String[]::new));
         assertThat(rc).as("compile test jar %s", jarPath.getFileName()).isZero();

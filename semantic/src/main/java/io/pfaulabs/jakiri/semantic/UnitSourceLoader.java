@@ -266,7 +266,7 @@ final class UnitSourceLoader {
     }
 
     private static Map<Path, String> normalizeOverrides(Map<Path, String> fileOverrides) {
-        if (fileOverrides == null || fileOverrides.isEmpty()) {
+        if (fileOverrides.isEmpty()) {
             return Map.of();
         }
         var out = new TreeMap<Path, String>();
@@ -277,7 +277,7 @@ final class UnitSourceLoader {
     }
 
     private static Set<Path> normalizeDeleted(Set<Path> deletedFiles) {
-        if (deletedFiles == null || deletedFiles.isEmpty()) {
+        if (deletedFiles.isEmpty()) {
             return Set.of();
         }
         var out = new TreeSet<Path>();

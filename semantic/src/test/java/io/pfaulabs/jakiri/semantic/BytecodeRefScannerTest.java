@@ -3,9 +3,11 @@ package io.pfaulabs.jakiri.semantic;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.deslop.jvm.bytecode.BytecodeRefScanner;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import javax.tools.DiagnosticCollector;
@@ -92,7 +94,7 @@ final class BytecodeRefScannerTest {
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         try (var fm = compiler.getStandardFileManager(diagnostics, Locale.ROOT, null)) {
             var units = fm.getJavaFileObjectsFromPaths(sources);
-            var opts = new java.util.ArrayList<String>();
+            var opts = new ArrayList<String>();
             opts.add("--release");
             opts.add("21");
             opts.add("-d");
@@ -100,7 +102,7 @@ final class BytecodeRefScannerTest {
             if (!classpath.isEmpty()) {
                 opts.add("-classpath");
                 opts.add(String.join(
-                        java.io.File.pathSeparator,
+                        File.pathSeparator,
                         classpath.stream().map(Path::toString).toList()));
             }
             var ok = compiler.getTask(null, fm, diagnostics, opts, null, units).call();

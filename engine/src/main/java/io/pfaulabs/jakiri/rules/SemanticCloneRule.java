@@ -261,22 +261,7 @@ public final class SemanticCloneRule {
         for (var u : units) {
             allIds.add(u.unitId());
         }
-        var direct = new TreeMap<String, Set<String>>();
-        for (var u : units) {
-            var deps = new TreeSet<String>();
-            for (var dep : u.dependencies()) {
-                if (allIds.contains(dep) && !dep.equals(u.unitId())) {
-                    deps.add(dep);
-                }
-            }
-            if (!"main".equals(u.sourceSet())) {
-                var ownMain = u.projectPath() + "/main";
-                if (allIds.contains(ownMain) && !ownMain.equals(u.unitId())) {
-                    deps.add(ownMain);
-                }
-            }
-            direct.put(u.unitId(), deps);
-        }
+        var direct = buildDirectUnitDeps(units, allIds);
         var trans = new TreeMap<String, Set<String>>();
         for (var id : allIds) {
             var reachable = new TreeSet<String>();
@@ -290,6 +275,26 @@ public final class SemanticCloneRule {
             trans.put(id, reachable);
         }
         return trans;
+    }
+
+    private static Map<String, Set<String>> buildDirectUnitDeps(List<UnitFacts> units, Set<String> allIds) {
+        var direct = new TreeMap<String, Set<String>>();
+        for (var u : units) {
+            var deps = new TreeSet<String>();
+            for (var dep : u.dependencies()) {
+                if (allIds.contains(dep) && !dep.equals(u.unitId())) {
+                    deps.add(dep);
+                }
+            }
+            if (!u.sourceSet().equals("main")) {
+                var ownMain = u.projectPath() + "/main";
+                if (allIds.contains(ownMain) && !ownMain.equals(u.unitId())) {
+                    deps.add(ownMain);
+                }
+            }
+            direct.put(u.unitId(), deps);
+        }
+        return direct;
     }
 
     private static Map<String, Integer> computeTransitiveDependentCounts(Map<String, Set<String>> transDeps) {
@@ -318,7 +323,7 @@ public final class SemanticCloneRule {
                 continue;
             }
             var otherOrigin = o2.get(typeFq);
-            if (otherOrigin == null || !e.getValue().equals(otherOrigin)) {
+            if (!e.getValue().equals(otherOrigin)) {
                 return true;
             }
         }

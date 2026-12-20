@@ -78,7 +78,7 @@ final class SymbolKeys {
         return symbolKeyCache.computeIfAbsent(el, k -> enclosingTypeFq(el) + "#" + el.getSimpleName());
     }
 
-    @Nullable String symbolKey(Element el) {
+    @Nullable String symbolKey(@Nullable Element el) {
         if (el == null) {
             return null;
         }
@@ -92,7 +92,7 @@ final class SymbolKeys {
     }
 
     static String enclosingTypeFq(Element el) {
-        return el != null && el.getEnclosingElement() instanceof TypeElement te
+        return el.getEnclosingElement() instanceof TypeElement te
                 ? te.getQualifiedName().toString()
                 : "";
     }
@@ -120,7 +120,7 @@ final class SymbolKeys {
         return sb.append(')').toString();
     }
 
-    String erasedTypeName(TypeMirror mirror) {
+    String erasedTypeName(@Nullable TypeMirror mirror) {
         if (mirror == null) {
             return "";
         }
@@ -150,7 +150,7 @@ final class SymbolKeys {
         return result;
     }
 
-    boolean isSubtypeOf(TypeMirror type, String targetFqName) {
+    boolean isSubtypeOf(@Nullable TypeMirror type, String targetFqName) {
         if (type == null) {
             return false;
         }
@@ -177,7 +177,7 @@ final class SymbolKeys {
     }
 
     private boolean isSubtypeOfErased(TypeMirror type, TypeMirror targetErased, int depth) {
-        if (type == null || depth >= 8) {
+        if (depth >= 8) {
             return false;
         }
         if (type instanceof IntersectionType it) {
@@ -309,7 +309,7 @@ final class SymbolKeys {
                 isNullable,
                 nullablePos,
                 fq.equals("java.util.Optional"),
-                mirror != null && mirror.getKind().isPrimitive());
+                mirror.getKind().isPrimitive());
     }
 
     private static boolean hasNullableOnArrayComponent(ArrayType at) {
@@ -321,7 +321,7 @@ final class SymbolKeys {
         return hasNullableTypeAnnotation(cur);
     }
 
-    List<AnnotationFact> extractAnnotations(ModifiersTree mods, Element el, TreePath declPath) {
+    List<AnnotationFact> extractAnnotations(@Nullable ModifiersTree mods, Element el, TreePath declPath) {
         var result = new ArrayList<AnnotationFact>();
         if (mods == null) {
             return result;
@@ -446,7 +446,6 @@ final class SymbolKeys {
     }
 
     private static boolean hasNullableTypeAnnotation(TypeMirror mirror) {
-        if (mirror == null) return false;
         for (var am : mirror.getAnnotationMirrors()) {
             if (NULLABLE_SIMPLE_NAMES.contains(
                     am.getAnnotationType().asElement().getSimpleName().toString())) {

@@ -84,7 +84,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "ignore-profile", description = "Comma-separated rule profiles to skip")
     public void setIgnoreProfile(List<String> ignoreProfile) {
-        this.ignoreProfile = ignoreProfile == null ? List.of() : List.copyOf(ignoreProfile);
+        this.ignoreProfile = List.copyOf(ignoreProfile);
     }
 
     @Input
@@ -94,7 +94,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "only", description = "Comma-separated rules to run")
     public void setOnly(List<String> only) {
-        this.only = only == null ? List.of() : List.copyOf(only);
+        this.only = List.copyOf(only);
     }
 
     @Input
@@ -104,7 +104,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "ignore", description = "Comma-separated rules to skip")
     public void setIgnore(List<String> ignore) {
-        this.ignore = ignore == null ? List.of() : List.copyOf(ignore);
+        this.ignore = List.copyOf(ignore);
     }
 
     @Input
@@ -114,7 +114,7 @@ public abstract class JakiriTask extends DefaultTask {
 
     @Option(option = "exclude", description = "Comma-separated Gradle project paths to exclude")
     public void setExclude(List<String> exclude) {
-        this.exclude = exclude == null ? List.of() : List.copyOf(exclude);
+        this.exclude = List.copyOf(exclude);
     }
 
     @Input
@@ -272,9 +272,6 @@ public abstract class JakiriTask extends DefaultTask {
 
     private static List<String> splitCsv(List<String> raw) {
         var out = new ArrayList<String>();
-        if (raw == null) {
-            return out;
-        }
         for (var item : raw) {
             RuntimeManifest.addCsvEntries(item, out);
         }

@@ -94,7 +94,7 @@ final class LivenessAnalyzer {
     }
 
     void enqueueMatchingMembers(String ownerKey, String memberName) {
-        if (ownerKey == null || memberName.isEmpty()) {
+        if (memberName.isEmpty()) {
             return;
         }
         for (var cur : program.supertypeClosure(ownerKey)) {
@@ -188,7 +188,7 @@ final class LivenessAnalyzer {
         // the parent resolver returned, even when the GraphQL type name differs from the Java class name.
         if (member.params().isEmpty()
                 && member.returnType() != null
-                && !"void".equals(member.returnType().fqName())) {
+                && !member.returnType().fqName().equals("void")) {
             return allGraphqlFields.contains(name)
                     || matchesPrefixedProperty(name, "get", allGraphqlFields)
                     || matchesPrefixedProperty(name, "is", allGraphqlFields);
@@ -289,6 +289,6 @@ final class LivenessAnalyzer {
                 && !member.isStatic()
                 && member.params().isEmpty()
                 && member.returnType() != null
-                && !"void".equals(member.returnType().fqName());
+                && !member.returnType().fqName().equals("void");
     }
 }

@@ -701,10 +701,10 @@ final class ClassBoilerplateAnalyzer {
     private boolean typesMatch(VariableElement field, VariableElement param) {
         var fieldType = field.asType();
         var paramType = param.asType();
-        if (fieldType != null && paramType != null) {
-            return types.isSameType(fieldType, paramType);
+        if (fieldType == null || paramType == null) {
+            return false;
         }
-        return symbols.erasedTypeName(fieldType).equals(symbols.erasedTypeName(paramType));
+        return types.isSameType(fieldType, paramType);
     }
 
     private static Set<String> extractLombokSimpleNames(List<AnnotationFact> annos) {
@@ -717,7 +717,7 @@ final class ClassBoilerplateAnalyzer {
 
     private static boolean isExtendsObject(TypeElement te) {
         var sup = te.getSuperclass();
-        if (sup == null || sup.getKind() == TypeKind.NONE) return true;
+        if (sup.getKind() == TypeKind.NONE) return true;
         return sup instanceof DeclaredType dt
                 && dt.asElement() instanceof TypeElement ste
                 && ste.getQualifiedName().toString().equals("java.lang.Object");
@@ -727,7 +727,7 @@ final class ClassBoilerplateAnalyzer {
         return symbols.isSubtypeOf(te.asType(), "java.io.Externalizable");
     }
 
-    private static boolean containsSynchronizedBlock(BlockTree body) {
+    private static boolean containsSynchronizedBlock(@Nullable BlockTree body) {
         if (body == null) return false;
         return new AstTrees.PredicateScanner() {
             @Override

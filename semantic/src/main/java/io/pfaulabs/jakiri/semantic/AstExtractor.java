@@ -148,7 +148,8 @@ final class AstExtractor {
 
         var suppressAnnotations = new ArrayList<SuppressAnnotationFact>();
         var fileLiterals = new TreeSet<String>();
-        new FileWalker(
+        AstTrees.scan(
+                new FileWalker(
                         relPath,
                         scan.lines(),
                         locator,
@@ -157,8 +158,8 @@ final class AstExtractor {
                         generated,
                         suppressAnnotations,
                         fileLiterals,
-                        out)
-                .scan(new TreePath(cu), null);
+                        out),
+                new TreePath(cu));
         if (!fileLiterals.isEmpty()) out.stringLiteralsByFile.put(relPath, fileLiterals);
 
         out.files.add(new FileFact(
@@ -234,7 +235,7 @@ final class AstExtractor {
 
         @Override
         public Void visitClass(ClassTree node, Void p) {
-            if (!(trees.getElement(getCurrentPath()) instanceof TypeElement te)) return super.visitClass(node, null);
+            if (!(trees.getElement(getCurrentPath()) instanceof TypeElement te)) return super.visitClass(node, p);
             var fqName = te.getQualifiedName().toString();
             if (fqName.isEmpty()) {
                 var pos = locator.treePos(node);
@@ -242,7 +243,7 @@ final class AstExtractor {
                     out.references.add(new RefFact(currentDeclKey(), s, s, RefKind.ANONYMOUS_IMPL, pos, null, false));
                     recordPackageDep(s, pos.line());
                 }
-                return super.visitClass(node, null);
+                return super.visitClass(node, p);
             }
 
             var kind = declKindOf(te);
@@ -298,7 +299,7 @@ final class AstExtractor {
             declKeyStack.push(fqName);
             typeStack.push(te);
             try {
-                super.visitClass(node, null);
+                super.visitClass(node, p);
             } finally {
                 typeStack.pop();
                 declKeyStack.pop();
@@ -349,7 +350,7 @@ final class AstExtractor {
         public Void visitMethod(MethodTree node, Void p) {
             if (!(trees.getElement(getCurrentPath()) instanceof ExecutableElement ee)
                     || !(ee.getEnclosingElement() instanceof TypeElement owner)) {
-                return super.visitMethod(node, null);
+                return super.visitMethod(node, p);
             }
             var ownerFq = owner.getQualifiedName().toString();
             if (ownerFq.isEmpty()) {
@@ -367,7 +368,7 @@ final class AstExtractor {
                                 false));
                     }
                 }
-                return super.visitMethod(node, null);
+                return super.visitMethod(node, p);
             }
 
             var key = symbols.executableKey(ee);
@@ -428,7 +429,7 @@ final class AstExtractor {
             declKeyStack.push(key);
             if (synthetic) syntheticMethodDepth++;
             try {
-                return super.visitMethod(node, null);
+                return super.visitMethod(node, p);
             } finally {
                 if (synthetic) syntheticMethodDepth--;
                 declKeyStack.pop();
@@ -535,7 +536,7 @@ final class AstExtractor {
 
                 declKeyStack.push(key);
                 try {
-                    return super.visitVariable(node, null);
+                    return super.visitVariable(node, p);
                 } finally {
                     declKeyStack.pop();
                 }
@@ -545,7 +546,7 @@ final class AstExtractor {
                     && (ve.getKind() == ElementKind.LOCAL_VARIABLE || ve.getKind() == ElementKind.RESOURCE_VARIABLE)) {
                 asyncState.recordVirtualThreadExecutorIfApplicable(node, ve, getCurrentPath());
             }
-            return super.visitVariable(node, null);
+            return super.visitVariable(node, p);
         }
 
         @Override
@@ -566,17 +567,17 @@ final class AstExtractor {
                     : asyncState.enterInvocation(ownerFq, methodName, node, getCurrentPath());
             try {
                 if (frame.downstreamBlockingArgs()) {
-                    scan(node.getTypeArguments(), null);
-                    scan(node.getMethodSelect(), null);
+                    scan(node.getTypeArguments(), p);
+                    scan(node.getMethodSelect(), p);
                     asyncState.enterBlockingScheduler();
                     try {
-                        scan(node.getArguments(), null);
+                        scan(node.getArguments(), p);
                     } finally {
                         asyncState.exitBlockingScheduler();
                     }
                     return null;
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             } finally {
                 asyncState.exitInvocation(frame);
             }
@@ -635,13 +636,13 @@ final class AstExtractor {
                 var tc = timeAnalyzer.detectTimeConstructor(currentDeclKey(), ownerFq, node, getCurrentPath(), pos);
                 if (tc != null) out.timeCalls.add(tc);
             }
-            return super.visitNewClass(node, null);
+            return super.visitNewClass(node, p);
         }
 
         @Override
         public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
             recordFunctionalTargetType(trees.getTypeMirror(getCurrentPath()), locator.treePos(node));
-            return super.visitLambdaExpression(node, null);
+            return super.visitLambdaExpression(node, p);
         }
 
         @Override
@@ -659,10 +660,10 @@ final class AstExtractor {
                 }
                 recordBlockingCallIfAsync(ownerFq, methodName, ee, pos);
             }
-            return super.visitMemberReference(node, null);
+            return super.visitMemberReference(node, p);
         }
 
-        private void recordFunctionalTargetType(TypeMirror tm, Pos pos) {
+        private void recordFunctionalTargetType(@Nullable TypeMirror tm, Pos pos) {
             if (tm == null) {
                 return;
             }
@@ -708,7 +709,7 @@ final class AstExtractor {
         @Override
         public Void visitIdentifier(IdentifierTree node, Void p) {
             recordIdentifierOrMemberRef(getCurrentPath(), node);
-            return super.visitIdentifier(node, null);
+            return super.visitIdentifier(node, p);
         }
 
         @Override
@@ -724,7 +725,7 @@ final class AstExtractor {
             } else {
                 recordIdentifierOrMemberRef(getCurrentPath(), node);
             }
-            return super.visitMemberSelect(node, null);
+            return super.visitMemberSelect(node, p);
         }
 
         @Override
@@ -736,7 +737,7 @@ final class AstExtractor {
                 out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANNOTATION, pos, null, false));
                 recordPackageDep(fq, pos.line());
             }
-            return super.visitAnnotation(node, null);
+            return super.visitAnnotation(node, p);
         }
 
         @Override
@@ -744,7 +745,7 @@ final class AstExtractor {
             if (node.getKind() == Tree.Kind.STRING_LITERAL && node.getValue() instanceof String s) {
                 ExternalResourceScanner.scanTextForFqNames(s, fileLiterals);
             }
-            return super.visitLiteral(node, null);
+            return super.visitLiteral(node, p);
         }
 
         @Override
@@ -753,7 +754,7 @@ final class AstExtractor {
                 var tf = ExceptionMessageMatchAnalyzer.extractThrowFact(node, currentDeclKey(), locator);
                 if (tf != null) out.throwSites.add(tf);
             }
-            return super.visitThrow(node, null);
+            return super.visitThrow(node, p);
         }
 
         @Override
@@ -762,7 +763,7 @@ final class AstExtractor {
                 out.messageMatches.addAll(messageMatchAnalyzer.analyzeTryMessageMatches(
                         node, getCurrentPath(), currentDeclKey(), locator));
             }
-            return super.visitTry(node, null);
+            return super.visitTry(node, p);
         }
 
         @Override
@@ -771,7 +772,7 @@ final class AstExtractor {
                 var cf = catchAnalyzer.analyze(node, getCurrentPath(), currentDeclKey(), locator);
                 if (cf != null) out.catches.add(cf);
             }
-            return super.visitCatch(node, null);
+            return super.visitCatch(node, p);
         }
 
         private void recordIdentifierOrMemberRef(TreePath path, Tree node) {
@@ -807,7 +808,7 @@ final class AstExtractor {
             recordPackageDep(ownerFq, pos.line());
         }
 
-        private void extractSuppressWarnings(ModifiersTree mods, Tree targetTree) {
+        private void extractSuppressWarnings(@Nullable ModifiersTree mods, Tree targetTree) {
             if (mods == null || mods.getAnnotations().isEmpty()) return;
             Pos covers = null;
             for (var at : mods.getAnnotations()) {
@@ -824,11 +825,7 @@ final class AstExtractor {
         }
 
         private void recordPackageDep(String targetFqName, int line) {
-            if (isTestUnit
-                    || fileIsGenerated
-                    || targetFqName == null
-                    || targetFqName.isEmpty()
-                    || targetFqName.indexOf('.') <= 0) return;
+            if (isTestUnit || fileIsGenerated || targetFqName.isEmpty() || targetFqName.indexOf('.') <= 0) return;
             var targetPkg = SymbolKeys.packageFromFqName(targetFqName);
             if (targetPkg.isEmpty()
                     || targetPkg.equals(packageName)

@@ -73,7 +73,7 @@ final class GitWorktreeGuard {
         if (explicit != null && !explicit.isBlank()) {
             return explicit.trim();
         }
-        var isWindows = osName != null && osName.toLowerCase(Locale.ROOT).contains("win");
+        var isWindows = osName.toLowerCase(Locale.ROOT).contains("win");
         if (!isWindows) {
             return "git";
         }
@@ -118,15 +118,12 @@ final class GitWorktreeGuard {
     }
 
     private static @Nullable String envLookupIgnoreCase(Map<String, String> env, String targetKey) {
-        if (env == null) {
-            return null;
-        }
         var direct = env.get(targetKey);
         if (direct != null) {
             return direct;
         }
         for (var e : env.entrySet()) {
-            if (e.getKey() != null && e.getKey().equalsIgnoreCase(targetKey)) {
+            if (e.getKey().equalsIgnoreCase(targetKey)) {
                 return e.getValue();
             }
         }

@@ -268,7 +268,6 @@ final class MethodBodyAnalyzer {
     }
 
     ArgNullability classifyArgNullability(ExpressionTree expr, @Nullable TreePath exprPath) {
-        if (expr == null) return ArgNullability.UNKNOWN;
         if (expr instanceof ParenthesizedTree) {
             if (exprPath != null) {
                 var unwrapped = AstTrees.unwrapParensPath(exprPath);
@@ -333,25 +332,27 @@ final class MethodBodyAnalyzer {
             return ReturnNullability.UNKNOWN;
         }
         var returns = new ArrayList<TreePath>();
-        new TreePathScanner<Void, Void>() {
-            @Override
-            public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
-                return null;
-            }
+        AstTrees.scan(
+                new TreePathScanner<Void, Void>() {
+                    @Override
+                    public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
+                        return null;
+                    }
 
-            @Override
-            public Void visitClass(ClassTree node, Void p) {
-                return null;
-            }
+                    @Override
+                    public Void visitClass(ClassTree node, Void p) {
+                        return null;
+                    }
 
-            @Override
-            public Void visitReturn(ReturnTree node, Void p) {
-                if (node.getExpression() != null) {
-                    returns.add(new TreePath(getCurrentPath(), node.getExpression()));
-                }
-                return null;
-            }
-        }.scan(new TreePath(methodPath, body), null);
+                    @Override
+                    public Void visitReturn(ReturnTree node, Void p) {
+                        if (node.getExpression() != null) {
+                            returns.add(new TreePath(getCurrentPath(), node.getExpression()));
+                        }
+                        return null;
+                    }
+                },
+                new TreePath(methodPath, body));
 
         if (returns.isEmpty()) return ReturnNullability.UNKNOWN;
         if (retType.isOptional()) {
@@ -418,11 +419,9 @@ final class MethodBodyAnalyzer {
                 return el instanceof TypeElement
                         || (el instanceof VariableElement ve && ve.getKind() == ElementKind.FIELD);
             }
-            if (recv instanceof MemberSelectTree inner
+            return recv instanceof MemberSelectTree inner
                     && inner.getExpression() instanceof IdentifierTree id
-                    && id.getName().contentEquals("this")) {
-                return true;
-            }
+                    && id.getName().contentEquals("this");
         }
         return false;
     }

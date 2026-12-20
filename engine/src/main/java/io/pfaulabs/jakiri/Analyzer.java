@@ -133,7 +133,7 @@ final class Analyzer {
         var isExcluded = Config.pathExcluder(config);
         var inScope = new ArrayList<Finding.Item>(raw.size());
         for (var f : raw) {
-            if (f.pos() == null || !isExcluded.test(f.pos().file())) {
+            if (!isExcluded.test(f.pos().file())) {
                 inScope.add(f);
             }
         }

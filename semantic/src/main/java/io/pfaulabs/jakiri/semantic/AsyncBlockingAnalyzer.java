@@ -21,6 +21,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -52,16 +53,16 @@ final class AsyncBlockingAnalyzer {
     AsyncBlockingAnalyzer(Trees trees, SymbolKeys symbols, SemanticModels models) {
         this.trees = trees;
         this.symbols = symbols;
-        var m = models != null ? models : SemanticModels.EMPTY;
-        this.blockingMatcher = CallMatcher.compile(m.blockingCalls());
-        this.nonBlockingMatcher = CallMatcher.compile(m.nonBlockingCalls());
-        this.reactiveTypeMatcher = FqMatcher.compile(m.reactiveTypes());
-        this.asyncCallbackMatcher = FqMatcher.compile(m.asyncCallbackOwners());
-        this.asyncHandlerMatcher = FqMatcher.compile(m.asyncHandlerSupertypes());
-        this.blockingOffloadMethods = m.blockingOffloadMethods();
-        this.blockingSchedulerMethods = m.blockingSchedulerMethods();
-        this.blockingSchedulerTokens =
-                m.blockingSchedulerTokens().stream().map(SchedulerToken::parse).toList();
+        this.blockingMatcher = CallMatcher.compile(models.blockingCalls());
+        this.nonBlockingMatcher = CallMatcher.compile(models.nonBlockingCalls());
+        this.reactiveTypeMatcher = FqMatcher.compile(models.reactiveTypes());
+        this.asyncCallbackMatcher = FqMatcher.compile(models.asyncCallbackOwners());
+        this.asyncHandlerMatcher = FqMatcher.compile(models.asyncHandlerSupertypes());
+        this.blockingOffloadMethods = models.blockingOffloadMethods();
+        this.blockingSchedulerMethods = models.blockingSchedulerMethods();
+        this.blockingSchedulerTokens = models.blockingSchedulerTokens().stream()
+                .map(SchedulerToken::parse)
+                .toList();
     }
 
     AsyncWalkState newWalkState() {
@@ -158,7 +159,6 @@ final class AsyncBlockingAnalyzer {
                 return true;
             }
             if ((subtypeOwnersByExactMethod.isEmpty() && wildcardSubtypeRules.isEmpty())
-                    || ee == null
                     || !(ee.getEnclosingElement() instanceof TypeElement te)) {
                 return false;
             }
@@ -401,7 +401,7 @@ final class AsyncBlockingAnalyzer {
                         return markFound();
                     }
                 }
-                return super.visitMemberSelect(node, null);
+                return super.visitMemberSelect(node, p);
             }
         }.matchesAny(args);
     }
@@ -424,10 +424,10 @@ final class AsyncBlockingAnalyzer {
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 if (node.getMethodSelect() instanceof MemberSelectTree ms
                         && ms.getIdentifier().contentEquals("allOf")
-                        && "CompletableFuture".equals(AstTrees.simpleReceiverName(ms.getExpression()))) {
+                        && Objects.equals(AstTrees.simpleReceiverName(ms.getExpression()), "CompletableFuture")) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             }
         }.matches(body);
     }

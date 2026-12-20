@@ -56,7 +56,6 @@ final class JsonRenderer {
     }
 
     private static Json.Value posJson(Pos pos) {
-        if (pos == null) return Json.Null.INSTANCE;
         return Json.obj()
                 .put("file", pos.file())
                 .put("line", pos.line())

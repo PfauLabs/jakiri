@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -140,7 +141,7 @@ final class Json {
         private final Map<String, Value> map = new LinkedHashMap<>();
 
         ObjBuilder put(String key, Value value) {
-            map.put(key, value == null ? Null.INSTANCE : value);
+            map.put(key, value);
             return this;
         }
 
@@ -173,7 +174,7 @@ final class Json {
         private final List<Value> list = new ArrayList<>();
 
         ArrBuilder add(Value value) {
-            list.add(value == null ? Null.INSTANCE : value);
+            list.add(value);
             return this;
         }
 
@@ -185,7 +186,7 @@ final class Json {
     private static void write(Value value, StringBuilder sb, int indent) {
         switch (value) {
             case Null ignored -> sb.append("null");
-            case Bool b -> sb.append(b.value() ? "true" : "false");
+            case Bool b -> sb.append(b.value());
             case Num n -> sb.append(n.raw());
             case Str s -> writeString(s.value(), sb);
             case Arr a -> {
@@ -238,7 +239,7 @@ final class Json {
                 case '\t' -> sb.append("\\t");
                 default -> {
                     if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
+                        sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
                     } else {
                         sb.append(c);
                     }

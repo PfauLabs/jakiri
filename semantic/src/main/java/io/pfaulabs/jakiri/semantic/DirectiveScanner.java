@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
 final class DirectiveScanner {
     private static final Pattern RULE_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern DIRECTIVE_PREFIX =
-            Pattern.compile("^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^\\]]*)\\])?(.*)$");
+            Pattern.compile("^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^]]*)])?(.*)$");
 
     private record LineSpan(int start, int end) {}
 
@@ -182,7 +182,6 @@ final class DirectiveScanner {
                     continue;
                 }
                 if (inString || inChar) {
-                    lineHasCode = true;
                     if (c == '\\' && i + 1 < len) {
                         i++;
                     } else if ((inString && c == '"') || (inChar && c == '\'')) {

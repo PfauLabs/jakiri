@@ -97,7 +97,6 @@ public final class StringlyMatchedExceptionRule {
                 }
                 for (var ref : u.references()) {
                     if (ref.fromDeclKey() != null
-                            && ref.targetKey() != null
                             && (ref.kind() == RefKind.CALL
                                     || ref.kind() == RefKind.NEW
                                     || ref.kind() == RefKind.METHOD_REF)) {
@@ -114,7 +113,7 @@ public final class StringlyMatchedExceptionRule {
 
         @Nullable ThrowFact findMatchingThrow(MessageMatchFact mm) {
             Pattern compiledRegex = null;
-            if ("matches".equals(mm.matchMethod())) {
+            if (mm.matchMethod().equals("matches")) {
                 try {
                     var flags = mm.caseInsensitive() ? Pattern.CASE_INSENSITIVE : 0;
                     compiledRegex = Pattern.compile(mm.needle(), flags);

@@ -26,18 +26,18 @@ import org.jspecify.annotations.Nullable;
 final class FixVerifier {
     private static final int MAX_PEEL_ROUNDS = 6;
     private static final Pattern ERROR_LOC_PATTERN = Pattern.compile("^([^:]+):\\d+:\\d+:\\s*(.*)$", Pattern.DOTALL);
-    private static final Pattern IDENT_PATTERN = Pattern.compile("\\b([A-Za-z_$][A-Za-z0-9_$]{1,})\\b");
+    private static final Pattern IDENT_PATTERN = Pattern.compile("\\b([A-Za-z_$][A-Za-z0-9_$]+)\\b");
     private static final Pattern CONSTRUCTOR_ERROR_PATTERN = Pattern.compile(
-            "(?:\\bconstructor\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b)"
-                    + "|(?:\\bno suitable constructor found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b)");
+            "\\bconstructor\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b"
+                    + "|\\bno suitable constructor found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b");
     private static final Pattern STRICT_SYMBOL_PATTERN = Pattern.compile(
-            "(?:symbol:\\s*(?:class|interface|enum|record|method|variable|constructor)\\s+([A-Za-z_$][A-Za-z0-9_$]*))"
-                    + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+is not public in\\b)"
-                    + "|(?:\\b([A-Za-z_$][A-Za-z0-9_$]*)(?:\\([^)]*\\))?\\s+has (?:private|protected) access in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
-                    + "|(?:\\b(?:constructor|method)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|interface|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b)"
-                    + "|(?:\\bno suitable (?:constructor|method) found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b)"
-                    + "|(?:\\bdoes not override abstract method\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\([^)]*\\)\\s+in\\s+([A-Za-z_$][A-Za-z0-9_$.]*))"
-                    + "|(?:\\bclass\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+is public, should be declared in\\b)");
+            "symbol:\\s*(?:class|interface|enum|record|method|variable|constructor)\\s+([A-Za-z_$][A-Za-z0-9_$]*)"
+                    + "|\\b([A-Za-z_$][A-Za-z0-9_$]*)\\s+is not public in\\b"
+                    + "|\\b([A-Za-z_$][A-Za-z0-9_$]*)(?:\\([^)]*\\))?\\s+has (?:private|protected) access in\\s+([A-Za-z_$][A-Za-z0-9_$.]*)"
+                    + "|\\b(?:constructor|method)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+in\\s+(?:class|interface|enum|record)\\s+([A-Za-z_$][A-Za-z0-9_$.]*)(?:<[^\\n]*?>)?\\s+cannot be applied\\b"
+                    + "|\\bno suitable (?:constructor|method) found for\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\b"
+                    + "|\\bdoes not override abstract method\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\([^)]*\\)\\s+in\\s+([A-Za-z_$][A-Za-z0-9_$.]*)"
+                    + "|\\bclass\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s+is public, should be declared in\\b");
     private static final Set<String> ERROR_NOISE_TOKENS = Set.of(
             "error",
             "cannot",
@@ -436,7 +436,7 @@ final class FixVerifier {
     }
 
     private static void addToken(Set<String> out, String token) {
-        if (token != null && token.length() >= 2 && !ERROR_NOISE_TOKENS.contains(token)) {
+        if (token.length() >= 2 && !ERROR_NOISE_TOKENS.contains(token)) {
             out.add(token);
         }
     }

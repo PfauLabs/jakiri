@@ -1,0 +1,32 @@
+version: "1.0"
+linter: qodana-jvm-community
+projectJDK: "21"
+profile:
+  name: qodana.recommended
+
+failureConditions:
+  severityThresholds:
+    any: 0
+
+exclude:
+  - name: All
+    paths:
+      - cli/src/test/resources/fixtures
+      - engine/src/test/resources/fixtures
+      - gradle-plugin/src/test/resources/fixtures
+      - semantic/src/test/resources/fixtures
+      - scripts/corpus
+      - docs
+  - name: UnstableApiUsage
+    paths:
+      - settings.gradle.kts
+      - build.gradle.kts
+      - buildSrc
+      - cli/build.gradle.kts
+      - engine/build.gradle.kts
+      - engine-api/build.gradle.kts
+      - gradle-plugin/build.gradle.kts
+      - semantic/build.gradle.kts
+  - name: CanConvertToMultiDollarString
+    paths:
+      - cli/build.gradle.kts

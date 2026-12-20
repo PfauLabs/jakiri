@@ -249,7 +249,7 @@ public final class InertConfigFieldRule {
         }
 
         private static String normalizeKey(String raw) {
-            if (raw == null || raw.isEmpty()) {
+            if (raw.isEmpty()) {
                 return "";
             }
             var sb = new StringBuilder(raw.length());

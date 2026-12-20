@@ -62,7 +62,7 @@ final class SourceLocator {
     }
 
     int findHeaderIndex(long start, long end, String name) {
-        if (start < 0 || name == null || name.isEmpty() || name.equals("<init>")) {
+        if (start < 0 || name.isEmpty() || name.equals("<init>")) {
             return -1;
         }
         return findIdentifierInRange(clampOffset(start), clampOffset(Math.max(end, start)), name, true, false);
@@ -72,12 +72,12 @@ final class SourceLocator {
         if (start < 0) {
             return emptyPos();
         }
-        if (headerIdx >= 0 && name != null && !name.isEmpty()) {
+        if (headerIdx >= 0 && !name.isEmpty()) {
             return lineTable.posOf(relPath, headerIdx, headerIdx + name.length());
         }
         var s = clampOffset(start);
         var e = clampOffset(Math.max(end, start));
-        return lineTable.posOf(relPath, s, Math.min(e, s + Math.max(1, name == null ? 1 : name.length())));
+        return lineTable.posOf(relPath, s, Math.min(e, s + Math.max(1, name.length())));
     }
 
     String slice(Pos pos) {
@@ -115,17 +115,17 @@ final class SourceLocator {
     }
 
     boolean hasMethodOrCtorHeader(long start, long end, String name) {
-        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        if (start < 0 || end <= start || name.isEmpty()) return false;
         return findIdentifierInRange(clampOffset(start), clampOffset(end), name, true, true) >= 0;
     }
 
     boolean hasFieldDeclaration(long start, long end, String name) {
-        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        if (start < 0 || end <= start || name.isEmpty()) return false;
         return findIdentifierInRange(clampOffset(start), clampOffset(end), name, false, false) >= 0;
     }
 
     boolean hasClassHeader(long start, long end, String name) {
-        if (start < 0 || end <= start || name == null || name.isEmpty()) return false;
+        if (start < 0 || end <= start || name.isEmpty()) return false;
         var s = clampOffset(start);
         var e = clampOffset(end);
         var classIdx = findIdentifierInRange(s, e, "class", true, false);

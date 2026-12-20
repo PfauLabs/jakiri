@@ -128,7 +128,7 @@ final class CallAndWriteClassifier {
                 ? symbols.erasedTypeName(
                         trees.getTypeMirror(new TreePath(new TreePath(callPath, ms), ms.getExpression())))
                 : "";
-        var kind = "java.lang.Class".equals(recvFq.isEmpty() ? ownerFq : recvFq)
+        var kind = (recvFq.isEmpty() ? ownerFq : recvFq).equals("java.lang.Class")
                 ? RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY
                 : RefKind.REFLECTIVE_ANNOTATION_QUERY;
         return new RefFact(fromDeclKey, annFq, annFq, kind, pos, null, false);
@@ -151,9 +151,6 @@ final class CallAndWriteClassifier {
     }
 
     private static boolean isContainerMutation(TypeMirror tm, String methodName, SymbolKeys symbols) {
-        if (tm == null) {
-            return false;
-        }
         if (COLLECTION_MUTATORS.contains(methodName) && isMutableContainerType(tm, symbols)) {
             return true;
         }
@@ -191,22 +188,24 @@ final class CallAndWriteClassifier {
         }
         if (ownerFq.equals("java.lang.reflect.Proxy") && methodName.equals("newProxyInstance") && args.size() >= 2) {
             var found = new @Nullable String[1];
-            new TreePathScanner<Void, Void>() {
-                @Override
-                public Void scan(Tree tree, Void p) {
-                    return found[0] != null ? null : super.scan(tree, null);
-                }
+            AstTrees.scan(
+                    new TreePathScanner<Void, Void>() {
+                        @Override
+                        public Void scan(@Nullable Tree tree, Void p) {
+                            return found[0] != null ? null : super.scan(tree, p);
+                        }
 
-                @Override
-                public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                    var fq = AstTrees.classLiteralType(node, getCurrentPath(), trees, symbols);
-                    if (fq != null) {
-                        found[0] = fq;
-                        return null;
-                    }
-                    return super.visitMemberSelect(node, null);
-                }
-            }.scan(new TreePath(callPath, args.get(1)), null);
+                        @Override
+                        public Void visitMemberSelect(MemberSelectTree node, Void p) {
+                            var fq = AstTrees.classLiteralType(node, getCurrentPath(), trees, symbols);
+                            if (fq != null) {
+                                found[0] = fq;
+                                return null;
+                            }
+                            return super.visitMemberSelect(node, p);
+                        }
+                    },
+                    new TreePath(callPath, args.get(1)));
             return found[0];
         }
         return null;
@@ -286,12 +285,11 @@ final class CallAndWriteClassifier {
             var kind = isAliasParameterAssign(path, trees, symbols) ? RefKind.ALIAS_WRITE : RefKind.WRITE;
             return List.of(new RefFact(fromDeclKey, key, ownerFq, kind, pos, stmtPos, isWriteStatementPure(path)));
         }
+        var readRef = new RefFact(fromDeclKey, key, ownerFq, RefKind.READ, pos, null, false);
         if (isCompoundOrUnaryWrite(path)) {
-            return List.of(
-                    new RefFact(fromDeclKey, key, ownerFq, RefKind.WRITE, pos, stmtPos, false),
-                    new RefFact(fromDeclKey, key, ownerFq, RefKind.READ, pos, null, false));
+            return List.of(new RefFact(fromDeclKey, key, ownerFq, RefKind.WRITE, pos, stmtPos, false), readRef);
         }
-        return List.of(new RefFact(fromDeclKey, key, ownerFq, RefKind.READ, pos, null, false));
+        return List.of(readRef);
     }
 
     private static boolean isAliasParameterAssign(TreePath lhsPath, Trees trees, SymbolKeys symbols) {
@@ -306,9 +304,7 @@ final class CallAndWriteClassifier {
     }
 
     private static boolean isStatementResultUnused(TreePath path) {
-        return path != null
-                && path.getParentPath() != null
-                && path.getParentPath().getLeaf() instanceof ExpressionStatementTree;
+        return path.getParentPath() != null && path.getParentPath().getLeaf() instanceof ExpressionStatementTree;
     }
 
     private static boolean isAssignmentTarget(TreePath path) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import java.io.IOException;
+import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -110,7 +111,7 @@ final class DirectiveScannerTest {
 
         @Test
         void findsAdjacentReasonCommentAboveOrTrailing() {
-            var lines = java.util.List.of(
+            var lines = List.of(
                     "// accessed reflectively by JMX",
                     "@SuppressWarnings(\"jakiri:unwired-code\")",
                     "void m() {}",

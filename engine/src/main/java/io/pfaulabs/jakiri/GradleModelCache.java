@@ -83,7 +83,7 @@ final class GradleModelCache {
 
     static boolean isEnabled() {
         var env = System.getenv("JAKIRI_NO_CACHE");
-        if ("1".equals(env) || "true".equalsIgnoreCase(env)) {
+        if (env != null && (env.equals("1") || env.equalsIgnoreCase("true"))) {
             return false;
         }
         return !Boolean.getBoolean("jakiri.noCache");
@@ -188,9 +188,10 @@ final class GradleModelCache {
 
     static void writeAtomic(Path target, byte[] bytes) throws IOException {
         var parent = target.toAbsolutePath().normalize().getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
+        if (parent == null) {
+            throw new IOException("target path has no parent directory: " + target);
         }
+        Files.createDirectories(parent);
         var tmp = Files.createTempFile(parent, target.getFileName().toString() + "-", ".tmp");
         try {
             Files.write(tmp, bytes);

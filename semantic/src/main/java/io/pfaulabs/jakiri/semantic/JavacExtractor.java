@@ -56,7 +56,7 @@ public final class JavacExtractor {
             SemanticModels semanticModels) {
         var overlay = Overlay.of(fileOverrides, deletedFiles);
         var graph = UnitGraph.of(model.units());
-        var activeCache = overlay.isEmpty() && cache != null && cache.isEnabled() ? cache : null;
+        var activeCache = overlay.isEmpty() && cache.isEnabled() ? cache : null;
         var env = buildEnv(model, activeCache, semanticModels);
 
         var batch = JavacBatchRunner.executeSubgraph(
@@ -77,7 +77,7 @@ public final class JavacExtractor {
 
     static Session openSessionWithCache(BuildModel model, UnitCache cache, SemanticModels semanticModels) {
         var graph = UnitGraph.of(model.units());
-        var activeCache = cache != null && cache.isEnabled() ? cache : null;
+        var activeCache = cache.isEnabled() ? cache : null;
         var env = buildEnv(model, activeCache, semanticModels);
 
         var batch = JavacBatchRunner.executeSubgraph(new SubgraphRequest(
@@ -469,14 +469,13 @@ public final class JavacExtractor {
 
     private static ExecutionEnv buildEnv(
             BuildModel model, @Nullable UnitCache activeCache, SemanticModels semanticModels) {
-        var models = semanticModels != null ? semanticModels : SemanticModels.EMPTY;
         return new ExecutionEnv(
                 requireCompiler(),
                 model.rootDir().toAbsolutePath().normalize(),
                 new RunCaches(),
                 isFullApMode(),
-                models,
-                models.fingerprint(),
+                semanticModels,
+                semanticModels.fingerprint(),
                 activeCache);
     }
 
@@ -564,6 +563,6 @@ public final class JavacExtractor {
 
     private static boolean isFullApMode() {
         var env = System.getenv("JAKIRI_FULL_AP");
-        return "1".equals(env) || "true".equalsIgnoreCase(env);
+        return env != null && (env.equals("1") || env.equalsIgnoreCase("true"));
     }
 }

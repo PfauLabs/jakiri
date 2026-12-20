@@ -194,8 +194,8 @@ public final class Facts {
             List<String> metaAnnotationFqNames,
             Map<String, List<String>> attrStrings) {
         public AnnotationFact {
-            metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
-            if (attrStrings == null || attrStrings.isEmpty()) {
+            metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);
+            if (attrStrings.isEmpty()) {
                 attrStrings = Map.of();
             } else {
                 var sorted = new TreeMap<String, List<String>>();
@@ -235,7 +235,7 @@ public final class Facts {
             List<String> metaAnnotationFqNames) {
         public ParamFact {
             annotationFqNames = List.copyOf(annotationFqNames);
-            metaAnnotationFqNames = metaAnnotationFqNames == null ? List.of() : List.copyOf(metaAnnotationFqNames);
+            metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);
         }
     }
 
@@ -249,7 +249,7 @@ public final class Facts {
 
     public record CloneFact(String hash, int nodeCount, int statementCount, Map<String, String> externalTypeOrigins) {
         public CloneFact {
-            if (externalTypeOrigins == null || externalTypeOrigins.isEmpty()) {
+            if (externalTypeOrigins.isEmpty()) {
                 externalTypeOrigins = Map.of();
             } else {
                 externalTypeOrigins = Collections.unmodifiableMap(new TreeMap<>(externalTypeOrigins));
@@ -271,8 +271,12 @@ public final class Facts {
             boolean isTestMethod,
             boolean isMainMethod,
             @Nullable CloneFact cloneFact) {
+        // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public BodyFact {
-            returnNullability = returnNullability == null ? ReturnNullability.UNKNOWN : returnNullability;
+            if (returnNullability == null) {
+                returnNullability = ReturnNullability.UNKNOWN;
+            }
         }
     }
 
@@ -311,7 +315,7 @@ public final class Facts {
         }
 
         public boolean isSerialVersionUid() {
-            return kind == DeclKind.FIELD && isStatic && isFinal && "serialVersionUID".equals(name);
+            return kind == DeclKind.FIELD && isStatic && isFinal && name.equals("serialVersionUID");
         }
     }
 
@@ -386,8 +390,10 @@ public final class Facts {
             boolean hasErrorHandlerCall,
             boolean erasedUsesMessage,
             boolean inCleanupOrBoundary) {
+        // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public CatchFact {
-            caughtTypes = immutableList(caughtTypes);
+            caughtTypes = caughtTypes == null ? List.of() : immutableList(caughtTypes);
             varName = (varName == null || varName.isEmpty()) ? "_" : varName;
         }
 
