@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add standalone PowerShell Windows installer (`install.ps1`) with Java 21+ check, SHA-256 verification against `SHA256SUMS.txt`, and automatic user `PATH` setup.
+
 ## [0.5.7] - 2026-12-19
 
 ### Added

@@ -9,7 +9,7 @@ VERSION="${JAKIRI_VERSION:-}"
 
 case "$(uname -s 2>/dev/null || true)" in
     MINGW*|MSYS*|CYGWIN*)
-        printf '%s\n' "jakiri: install.sh is for macOS and Linux; on Windows download the .zip archive and run bin\\jakiri.bat" >&2
+        printf '%s\n' "jakiri: install.sh is for macOS and Linux; on Windows run: irm https://github.com/PfauLabs/jakiri/releases/latest/download/install.ps1 | iex" >&2
         exit 1
         ;;
 esac

@@ -30,3 +30,30 @@ jobs:
         run: |
           sh .github/scripts/smoke.sh cli/build/distributions/jakiri-*.tar.gz
           sh .github/scripts/test-install.sh cli/build/distributions/jakiri-*.tar.gz
+      - name: Upload Windows zip for installer test
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-dist
+          path: cli/build/distributions/jakiri-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  windows-installer:
+    name: Smoke test install.ps1 (Windows)
+    needs: build-and-test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-dist
+          path: dist
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Test install.ps1
+        shell: pwsh
+        run: |
+          $zip = (Get-Item dist\jakiri-*.zip | Select-Object -First 1).FullName
+          pwsh -File .github/scripts/test-install.ps1 $zip
