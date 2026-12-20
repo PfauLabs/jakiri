@@ -1,30 +1,44 @@
 <p align="center">
-  <img src="assets/banner.png" alt="jakiri (邪切り) — Cut Java slop clean." width="900" />
+  <img src="assets/banner.jpg" alt="jakiri — Compiler-grade anti-slop linter for Java." width="900" />
 </p>
 
 <p align="center">
-  <b>Whole-program Java linter for the structural bloat coding agents leave behind.</b>
+  <a href="https://github.com/PfauLabs/jakiri/releases/latest"><img src="https://img.shields.io/github/v/release/PfauLabs/jakiri?style=flat-square&color=ea580c" alt="Latest release"></a>
+  <a href="https://plugins.gradle.org/plugin/io.pfaulabs.jakiri"><img src="https://img.shields.io/gradle-plugin-portal/v/io.pfaulabs.jakiri?style=flat-square&color=334155" alt="Gradle plugin"></a>
+  <a href="https://github.com/PfauLabs/jakiri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/PfauLabs/jakiri/ci.yml?style=flat-square&label=CI" alt="CI"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/Java%208%2B-JDK%2021%2B-334155?style=flat-square" alt="Analyzes Java 8+, runs on JDK 21+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-334155?style=flat-square" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/PfauLabs/jakiri/releases/latest"><img src="https://img.shields.io/github/v/release/PfauLabs/jakiri" alt="Latest release"></a>
-  <a href="https://plugins.gradle.org/plugin/io.pfaulabs.jakiri"><img src="https://img.shields.io/gradle-plugin-portal/v/io.pfaulabs.jakiri" alt="Gradle plugin"></a>
-  <a href="https://github.com/PfauLabs/jakiri/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/PfauLabs/jakiri/ci.yml?label=CI" alt="CI"></a>
-  <a href="#getting-started"><img src="https://img.shields.io/badge/Java%208%2B-JDK%2021%2B-2f81f7" alt="Analyzes Java 8+, runs on JDK 21+"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="#install">Install</a> ·
+  <a href="#measured-on-722k-lines-of-java">Benchmarks</a> ·
+  <a href="#coding-agents--ci">Coding agents</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#what-it-catches">What it catches</a> ·
+  <a href="#configuration--suppressions">Config</a>
 </p>
+
+> **`./gradlew check` passes. `javac -Xlint` is silent. Every test is green — and cross-module bloat still ships.**
+
+`javac`, Error Prone, and Checkstyle inspect one file at a time. Regex and tree-sitter linters cannot resolve inheritance hierarchies, Lombok-generated members, annotation processors, or Spring and Jakarta entry points. LLM reviewers are slow, pricey, and say something different on every run.
+
+**jakiri** reads your Gradle build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
+
+- **Sees the whole Gradle build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test`.
+- **Zero LLMs, zero runtime dependencies** — deterministic, offline, byte-identical output on **JDK 21+**, analyzing **Java 8+** builds up to the host JDK.
+- **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 34 built-in framework model packs.
+- **Verified `jakiri fix`** — mechanically removes dead code, write-only fields, redundant `@Nullable` annotations, overwide `public` modifiers, and unused suppressions, verifying every batch in memory with `javac`.
 
 <p align="center">
-  <img src="assets/demo-check.png" width="900" alt="jakiriCheck output on ClawRunr/JavaClaw showing write-only-state and semantic-clone with evidence, fix, and legit if">
+  <img src="assets/demo.gif" width="900" alt="./gradlew test passes cleanly, then jakiri check --profile slop catches write-only-state, semantic-clone, and unwired-code on ClawRunr/JavaClaw, and jakiri fix applies mechanical fixes verified in memory with javac">
 </p>
 
-`javac`, Error Prone, and Checkstyle look at one file at a time. Coding agents fail across files: unreachable helper clusters, copy-pasted logic with renamed locals, fields injected and never read, hollow wrappers, and flaky `Thread.sleep` tests.
+## Install
 
-**jakiri** (*邪切り*) reads your Gradle build model, compiles every module and test source set together with `javac`, and proves those cross-file defects deterministically — no LLM, zero runtime dependencies, byte-identical output.
+### Gradle plugin (recommended)
 
-## Getting started
-
-Add the settings plugin to `settings.gradle.kts`:
+Add the settings plugin to `settings.gradle.kts` (wires into `./gradlew check` and supports Configuration Cache and Isolated Projects):
 
 ```kotlin
 plugins {
@@ -32,123 +46,88 @@ plugins {
 }
 ```
 
-Then run it from Gradle (it also wires into `./gradlew check`):
-
 ```bash
-./gradlew jakiriCheck                      # lint the entire build (all 27 rules)
+./gradlew jakiriCheck                      # lint the entire build (all 28 rules)
 ./gradlew jakiriCheck --rule-profile=slop  # only the 5 highest-precision rules
 ./gradlew jakiriFix --preview              # preview mechanical fixes
-./gradlew jakiriFix                        # apply fixes, verified with javac
+./gradlew jakiriFix                        # apply fixes, verified in memory with javac
 ```
 
-Runs offline on **JDK 21+** and analyzes **Java 8+** builds up to the host JDK (including JPMS `module-info.java`, Multi-Release JARs, Lombok, and annotation processors). Tested with **Configuration Cache** and **Isolated Projects**.
+### Standalone CLI
 
-<details>
-<summary><b>Standalone CLI (optional — Homebrew, install script, flags)</b></summary>
-
-The Gradle plugin is the recommended setup. To run `jakiri` outside Gradle:
+Runs offline on **JDK 21+** across **macOS**, **Linux**, and **Windows**:
 
 ```bash
+# macOS / Linux (Homebrew)
 brew install PfauLabs/tap/jakiri
-# or: curl -LsSf https://github.com/PfauLabs/jakiri/releases/latest/download/install.sh | sh
 
-jakiri check . --profile slop
-jakiri check . --format json
-jakiri check . --format sarif > jakiri.sarif
-jakiri fix . --dry-run
+# macOS / Linux (shell)
+curl -LsSf https://github.com/PfauLabs/jakiri/releases/latest/download/install.sh | sh
 ```
 
-Supports `--profile`, `--ignore-profile`, `--only`, `--ignore`, `--exclude`, `--format` (`text`, `json`, `sarif`), `--baseline`, `--write-baseline`, `--dry-run`, `--allow-dirty`, and `--color`. Exit codes: `0` clean (or info-only), `1` warning/error findings, `2` compiler or config error. Uses `JAKIRI_JAVA_HOME` / `JAVA_HOME` and strips `JAKIRI_*` before spawning Gradle.
+```powershell
+# Windows (PowerShell)
+irm https://github.com/PfauLabs/jakiri/releases/latest/download/install.ps1 | iex
+```
+
+Run from any Gradle build root:
+
+```bash
+jakiri check --profile slop   # high-precision structural bugs & AI slop
+jakiri check                  # all 28 rules
+jakiri fix --dry-run          # preview mechanical fixes verified with javac
+```
+
+<details>
+<summary><b>Manual Windows ZIP, CLI flags &amp; exit codes</b></summary>
+
+**Manual Windows ZIP:** download `jakiri-<version>.zip` from [GitHub Releases](https://github.com/PfauLabs/jakiri/releases), unpack it, and put `bin\` on `PATH`.
+
+**Useful flags:**
+
+```bash
+jakiri check path/to/project --only write-only-state,unwired-code
+jakiri check . --ignore long-file,wide-directory
+jakiri check . --ignore-profile lombok,experimental
+jakiri check . --exclude :benchmarks,:samples
+jakiri check . --format json
+jakiri check . --format sarif > jakiri.sarif
+jakiri check . --write-baseline jakiri-baseline.json
+jakiri check . --baseline jakiri-baseline.json
+jakiri fix . --allow-dirty
+```
+
+Also supports `--color` (`auto`, `always`, `never`), `--timings` (per-phase timing breakdown on `stderr`), and `JAKIRI_JAVA_HOME` / `JAVA_HOME` (stripping `JAKIRI_*` before spawning Gradle). Exit codes: `0` clean (or info-only), `1` warning/error findings, `2` compiler or config error. Pin installer versions with `JAKIRI_VERSION=<version>`.
 
 </details>
 
-## Features
+## Measured on 722K lines of Java
 
-<img align="right" width="52%" hspace="16" src="assets/demo-fix.png" alt="jakiriFix applying mechanical fixes verified in memory with javac, with a git diff">
-
-### Mechanical fixes, verified by `javac`
-
-`./gradlew jakiriFix` removes dead code and emptied files (`unwired-code`), private write-only fields (`write-only-state`), redundant `@Nullable` annotations (`overwide-contract`), closed-world `public` modifiers (`overwide-visibility`), and unused suppressions.
-
-Every batch is compiled in memory with `javac` against your classpath; any breaking edit is bisected out automatically. Refuses uncommitted changes unless `--allow-dirty` is passed.
-
-<br clear="all">
-
-### Built for coding agents and CI
-
-Every diagnostic carries `evidence`, a concrete `fix`, `legit_if`, a ready-to-paste `suppress` comment, and a line-free `fingerprint` — so an agent repairs the code instead of muting warnings.
-
-Install the [Pfau Labs agent plugin](https://github.com/PfauLabs/linters-agent-plugins) once for Claude Code, Codex, and Antigravity (covers `tsuka`, `korsai`, `kotachi`, and `jakiri`):
-
-```bash
-# Claude Code
-claude plugin install deslop-linters --marketplace PfauLabs/linters-agent-plugins
-# Codex
-codex plugin marketplace add PfauLabs/linters-agent-plugins
-codex plugin add deslop-linters@deslop-linters
-# Antigravity
-agy plugin install https://github.com/PfauLabs/linters-agent-plugins
-```
-
-Without the plugin, add one line to your `AGENTS.md` or `CLAUDE.md`:
-
-> After Java changes, run `./gradlew jakiriCheck` and fix what it reports (or add `// jakiri-ignore[<rule>]: <reason>` only when `legit if` holds).
-
-### Honest about real Java builds
-
-- **Published libraries stay safe.** Modules publishing artifacts (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) keep their exported API (respecting JPMS `exports`), while internal packages and closed-world apps are checked in full.
-- **Frameworks and generators are understood.** Respects Spring, Micronaut, Quarkus, Jakarta EE, JPA, Picocli, JUnit (`@MethodSource`, `@FieldSource`, `@EnabledIf`), `META-INF/services`, cross-language Kotlin/Groovy/Scala refs, and never flags generated code.
-- **No partial results.** If a module doesn't compile, `jakiri` prints `javac`'s errors and aborts with exit code `2`.
-
-## What it checks
-
-All **27 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules enter the **`slop`** profile only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories.
-
-| Rule (`slop`) | Precision | Autofix | Catches |
-|---|---:|:---:|---|
-| [`write-only-state`](docs/rules/write-only-state.md) | 100% | Yes | Fields or collections written in production and never read |
-| [`unwired-code`](docs/rules/unwired-code.md) | 97% | Yes | Declarations and clusters unreachable from any entry point or public API |
-| [`time-in-test`](docs/rules/time-in-test.md) | 96% | — | `Thread.sleep` (outside polling loops) and assertions against wall-clock `now()` |
-| [`semantic-clone`](docs/rules/semantic-clone.md) | 95% | — | Methods with identical normalized AST and symbol resolution after renaming locals |
-| [`class-could-be-record`](docs/rules/class-could-be-record.md) | — | — | Immutable data-carrier classes (Java 16+) with 0 subclasses across the build |
-
-Plus **4 `architecture`**, **7 `lombok`**, and **11 `experimental`** rules (see every rule page under [`docs/rules/`](docs/rules/)):
-
-| Group | Rules |
-|---|---|
-| **Architecture** | [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)* · [`package-cycle`](docs/rules/package-cycle.md) · [`long-file`](docs/rules/long-file.md) · [`wide-directory`](docs/rules/wide-directory.md) |
-| **Lombok** | [`lombok-utility-class`](docs/rules/lombok-utility-class.md) · [`lombok-logger`](docs/rules/lombok-logger.md) · [`lombok-data-class`](docs/rules/lombok-data-class.md) · [`lombok-constructor`](docs/rules/lombok-constructor.md) · [`lombok-accessor`](docs/rules/lombok-accessor.md) *(info)* · [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md) *(info)* · [`lombok-builder`](docs/rules/lombok-builder.md) *(info)* |
-| **Hollow layers** | [`pass-through`](docs/rules/pass-through.md) · [`pass-through-layer`](docs/rules/pass-through-layer.md) · [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md) · [`injected-methods`](docs/rules/injected-methods.md) · [`fake-implementation`](docs/rules/fake-implementation.md) |
-| **Overwide contracts** | [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)* · [`unused-contract-member`](docs/rules/unused-contract-member.md) · [`inert-config-field`](docs/rules/inert-config-field.md) |
-| **Error & async** | [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md) · [`silent-exception`](docs/rules/silent-exception.md) · [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md) · [`blocking-in-async`](docs/rules/blocking-in-async.md) |
-
-## Measured on real repositories
+Evaluated across **11 pinned Java + Gradle repositories** (**722K LOC** of production Java, **353 hand-labeled findings** in [`scripts/corpus/`](scripts/corpus/)). Reference libraries and `kestra` average **1.42–1.43 findings/KLOC**, while unchecked agent-written repos reach **9.15–22.22 findings/KLOC** — and CI-gated `apache/solr-mcp` scores **0.00**. Wall time: `disruptor` in **2.6s**, `NullAway` in **3.9s**, `JUnit 6` (97K LOC) in **11.7s**, `kestra` (179K LOC) in **70.9s**.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/corpus-signal-dark.png">
-    <img src="assets/corpus-signal-light.png" width="900" alt="Corpus signal: agent-written repos average 2.88 findings/KLOC vs 1.42–1.43 for reference repos; precision 95%–100% across 353 hand-labeled findings">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/leaderboard-dark.png">
+    <img src="assets/leaderboard-light.png" width="880" alt="Findings per 1,000 lines of Java across 11 real repositories (722K LOC)">
   </picture>
 </p>
 
-Evaluated across **11 pinned Java + Gradle repositories** (**722 KLOC** of production Java, **353 hand-labeled findings** in [`scripts/corpus/`](scripts/corpus/)). Reproduce with `python3 scripts/corpus/run.py`.
-
 <details>
-<summary><b>Full 11-repository corpus &amp; precision tables</b></summary>
+<summary><b>Full 11-repository corpus &amp; precision tables (353 hand-labeled findings)</b></summary>
 
 | Repository | Kind | Prod KLOC | Findings (`all`) | /KLOC | Wall time |
 |---|---|---:|---:|---:|---:|
-| [`kora-projects/kora`](https://github.com/kora-projects/kora) | reference-library | 115.54 | 209 | 1.81 | 13.7s |
-| [`uber/NullAway`](https://github.com/uber/NullAway) | reference-library | 38.50 | 39 | 1.01 | 3.9s |
-| [`junit-team/junit-framework`](https://github.com/junit-team/junit-framework) (JUnit 6) | reference-library | 96.70 | 71 | 0.73 | 11.7s |
-| [`RoaringBitmap/RoaringBitmap`](https://github.com/RoaringBitmap/RoaringBitmap) | reference-library | 55.48 | 102 | 1.84 | 3.7s |
-| [`LMAX-Exchange/disruptor`](https://github.com/LMAX-Exchange/disruptor) | reference-library | 15.58 | 38 | 2.44 | 2.6s |
-| [`kestra-io/kestra`](https://github.com/kestra-io/kestra) | reference-app | 178.61 | 254 | 1.42 | 70.9s |
-| [`ClawRunr/JavaClaw`](https://github.com/ClawRunr/JavaClaw) | agent | 11.58 | 106 | 9.15 | 7.6s |
-| [`silentchainai/SILENTCHAIN`](https://github.com/silentchainai/SILENTCHAIN) | agent | 6.74 | 93 | 13.80 | 3.1s |
-| [`themoah/klag`](https://github.com/themoah/klag) | agent | 7.56 | 168 | 22.22 | 21.3s |
-| [`PIsberg/async-test-lib`](https://github.com/PIsberg/async-test-lib) | agent | 188.34 | 270 | 1.43 | 59.8s |
-| [`apache/solr-mcp`](https://github.com/apache/solr-mcp) | agent | 7.31 | 0 | 0.00 | 5.0s |
+| [`junit-team/junit-framework`](https://github.com/junit-team/junit-framework) (JUnit 6) | reference library | 96.70 | 71 | 0.73 | 11.7s |
+| [`uber/NullAway`](https://github.com/uber/NullAway) | reference library | 38.50 | 39 | 1.01 | 3.9s |
+| [`kora-projects/kora`](https://github.com/kora-projects/kora) | reference library | 115.54 | 209 | 1.81 | 13.7s |
+| [`RoaringBitmap/RoaringBitmap`](https://github.com/RoaringBitmap/RoaringBitmap) | reference library | 55.48 | 102 | 1.84 | 3.7s |
+| [`LMAX-Exchange/disruptor`](https://github.com/LMAX-Exchange/disruptor) | reference library | 15.58 | 38 | 2.44 | 2.6s |
+| [`kestra-io/kestra`](https://github.com/kestra-io/kestra) | reference app | 178.61 | 254 | 1.42 | 70.9s |
+| [`apache/solr-mcp`](https://github.com/apache/solr-mcp) | agent-written | 7.31 | 0 | 0.00 | 5.0s |
+| [`PIsberg/async-test-lib`](https://github.com/PIsberg/async-test-lib) | agent-written | 188.34 | 270 | 1.43 | 59.8s |
+| [`ClawRunr/JavaClaw`](https://github.com/ClawRunr/JavaClaw) | agent-written | 11.58 | 106 | 9.15 | 7.6s |
+| [`silentchainai/SILENTCHAIN`](https://github.com/silentchainai/SILENTCHAIN) | agent-written | 6.74 | 93 | 13.80 | 3.1s |
+| [`themoah/klag`](https://github.com/themoah/klag) | agent-written | 7.56 | 168 | 22.22 | 21.3s |
 
 Hand-labeled precision ([`precision.md`](scripts/corpus/results/precision.md), 95% Wilson CI):
 
@@ -168,11 +147,76 @@ Hand-labeled precision ([`precision.md`](scripts/corpus/results/precision.md), 9
 | `single-impl-abstraction` | `experimental` | 7 | 1 | **0.88** | `[0.53, 0.98]` | 5 |
 | `silent-exception` | `experimental` | 34 | 11 | **0.76** | `[0.61, 0.86]` | 3 |
 
+Reproduce with `python3 scripts/corpus/run.py` ([`scripts/corpus/manifest.tsv`](scripts/corpus/manifest.tsv)).
+
 </details>
 
-## Configuration & suppressions
+## Coding agents &amp; CI
 
-Every option is optional. Configure in `settings.gradle.kts` when you want to narrow profiles or exclude modules:
+Every finding (`--format json`) is structured as a repair contract — `evidence`, `fix`, `legit_if`, a ready-to-paste `suppress` comment, and a symbol-keyed `fingerprint` (or `--format sarif` for GitHub Code Scanning).
+
+Install the [**deslop-linters** agent plugin](https://github.com/PfauLabs/linters-agent-plugins) once for Claude Code, Codex, and Antigravity so coding agents run `jakiri fix` first and repair structural issues instead of muting warnings:
+
+```bash
+# Claude Code
+claude plugin install deslop-linters --marketplace PfauLabs/linters-agent-plugins
+# Codex
+codex plugin marketplace add PfauLabs/linters-agent-plugins && codex plugin add deslop-linters@deslop-linters
+# Antigravity
+agy plugin install https://github.com/PfauLabs/linters-agent-plugins
+```
+
+Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
+
+> After Java changes, run `./gradlew jakiriCheck` and fix what it reports (or add `// jakiri-ignore[<rule>]: <reason>` only when `legit if` holds).
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/arch-dark.png">
+    <img src="assets/arch-light.png" width="880" alt="Two-phase jakiri architecture: :semantic in-memory javac extraction into pointer-free ProgramFacts and :engine whole-program analysis">
+  </picture>
+</p>
+
+- **Zero disruption to analyzed builds.** Compiles every unit in memory via `javac`'s Compiler Tree API with per-unit incremental caching under `$TMPDIR`; project build files and lockfiles stay untouched.
+- **Published libraries stay safe.** Modules publishing artifacts (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) keep their exported API (respecting JPMS `exports`), while internal packages and closed-world apps are checked in full.
+- **Honest on real Java stacks.** Understands Spring, Micronaut, Quarkus, Jakarta EE, JPA, Picocli, JUnit (`@MethodSource`, `@FieldSource`, `@EnabledIf`), `META-INF/services`, cross-language Kotlin/Groovy/Scala refs, and never flags generated code. Fails fast with exit code `2` on compiler errors — never partial results.
+
+## What it catches
+
+All **28 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules graduate to **`slop`** only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories:
+
+- **Dead code &amp; state** — [`unwired-code`](docs/rules/unwired-code.md) *(autofix, 97%)* (declarations and clusters unreachable from any entry point or public API), [`write-only-state`](docs/rules/write-only-state.md) *(autofix, 100%)* (fields or collections written and never read), [`inert-config-field`](docs/rules/inert-config-field.md), [`fake-implementation`](docs/rules/fake-implementation.md).
+- **Duplication &amp; boilerplate** — [`semantic-clone`](docs/rules/semantic-clone.md) *(95%)* (methods with identical normalized AST and symbol resolution after renaming locals), [`class-could-be-record`](docs/rules/class-could-be-record.md) (immutable Java 16+ data carriers with 0 subclasses), plus 7 auto-activated Lombok rules ([`lombok-utility-class`](docs/rules/lombok-utility-class.md), [`lombok-logger`](docs/rules/lombok-logger.md), [`lombok-data-class`](docs/rules/lombok-data-class.md), [`lombok-constructor`](docs/rules/lombok-constructor.md), [`lombok-accessor`](docs/rules/lombok-accessor.md), [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md), [`lombok-builder`](docs/rules/lombok-builder.md)).
+- **Hollow layers &amp; overwide contracts** — [`pass-through`](docs/rules/pass-through.md), [`pass-through-layer`](docs/rules/pass-through-layer.md), [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md), [`injected-methods`](docs/rules/injected-methods.md), [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)*, [`unused-contract-member`](docs/rules/unused-contract-member.md).
+- **Errors, async &amp; tests** — [`time-in-test`](docs/rules/time-in-test.md) *(96%)* (`Thread.sleep` outside polling loops and wall-clock `now()` assertions), [`blocking-in-async`](docs/rules/blocking-in-async.md), [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md), [`silent-exception`](docs/rules/silent-exception.md), [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md).
+- **Architecture** — [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)*, [`package-cycle`](docs/rules/package-cycle.md), [`long-file`](docs/rules/long-file.md), [`wide-directory`](docs/rules/wide-directory.md).
+
+<details>
+<summary><b>Full rule catalog (5 <code>slop</code> + 4 <code>architecture</code> + 7 <code>lombok</code> + 12 <code>experimental</code> rules)</b></summary>
+
+| Rule (`slop`) | Precision | Autofix | Catches |
+|---|---:|:---:|---|
+| [`write-only-state`](docs/rules/write-only-state.md) | 100% | Yes | Fields or collections written in production and never read |
+| [`unwired-code`](docs/rules/unwired-code.md) | 97% | Yes | Declarations and clusters unreachable from any entry point or public API |
+| [`time-in-test`](docs/rules/time-in-test.md) | 96% | — | `Thread.sleep` (outside polling loops) and assertions against wall-clock `now()` |
+| [`semantic-clone`](docs/rules/semantic-clone.md) | 95% | — | Methods with identical normalized AST and symbol resolution after renaming locals |
+| [`class-could-be-record`](docs/rules/class-could-be-record.md) | — | — | Immutable data-carrier classes (Java 16+) with 0 subclasses across the build |
+
+| Profile / Group | Rules |
+|---|---|
+| **Architecture** (`architecture`) | [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)* · [`package-cycle`](docs/rules/package-cycle.md) · [`long-file`](docs/rules/long-file.md) · [`wide-directory`](docs/rules/wide-directory.md) |
+| **Lombok** (`lombok`) | [`lombok-utility-class`](docs/rules/lombok-utility-class.md) · [`lombok-logger`](docs/rules/lombok-logger.md) · [`lombok-data-class`](docs/rules/lombok-data-class.md) · [`lombok-constructor`](docs/rules/lombok-constructor.md) · [`lombok-accessor`](docs/rules/lombok-accessor.md) *(info)* · [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md) *(info)* · [`lombok-builder`](docs/rules/lombok-builder.md) *(info)* |
+| **Hollow layers** (`experimental`) | [`pass-through`](docs/rules/pass-through.md) · [`pass-through-layer`](docs/rules/pass-through-layer.md) · [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md) · [`injected-methods`](docs/rules/injected-methods.md) · [`fake-implementation`](docs/rules/fake-implementation.md) |
+| **Overwide contracts** (`experimental`) | [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)* · [`unused-contract-member`](docs/rules/unused-contract-member.md) · [`inert-config-field`](docs/rules/inert-config-field.md) |
+| **Error &amp; async** (`experimental`) | [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md) · [`silent-exception`](docs/rules/silent-exception.md) · [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md) · [`blocking-in-async`](docs/rules/blocking-in-async.md) |
+
+</details>
+
+## Configuration &amp; suppressions
+
+Zero configuration required. Optional overrides live in `settings.gradle.kts`, `settings.gradle`, or `jakiri.toml`:
 
 ```kotlin
 jakiri {
@@ -218,7 +262,7 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (34 presets in engine/src/main/resources/.../models/)
+# Extend built-in Library Models (34 built-in packs)
 [models]
 files = ["config/jakiri-models/*.toml"]
 
@@ -239,11 +283,11 @@ proxy_type_annotations = ["com.company.tx.Transactional"]
 blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
 
-Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist (`entry_annotations`, `instantiated_annotations`, `binding_annotations`, `entry_supertypes`, `member_ref_attributes`, `expr_ref_attributes`), so unknown annotations never silently hide dead code and findings suggest the exact `jakiri.toml` key when a custom annotation is present. Unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules whose resolved Gradle dependencies match the preset's `[library]` coordinates. Composed meta-annotations (e.g. `@AppService` meta-annotated with `@Service`) resolve transitively according to `meta_annotations`.
+Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist so unknown annotations never silently hide dead code, and unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules matching the preset's resolved Gradle coordinates.
 
 </details>
 
-**Suppressions** always require a reason; unused ones are flagged as notes and removed by `jakiriFix`:
+Suppressions always require a reason; bare comments are ignored and unused suppressions are reported as notes and removed by `jakiriFix`:
 
 ```java
 // jakiri-ignore[unwired-code]: invoked reflectively by plugin host
@@ -252,9 +296,7 @@ public class DynamicHook {}
 // jakiri-ignore-file[long-file]: cohesive protocol state table
 ```
 
-`@SuppressWarnings("jakiri:<rule>")` works the same with an adjacent `// <reason>` comment.
-
-**Gradual adoption & CI:** snapshot existing findings with `--write-baseline=jakiri-baseline.json` and pass `--baseline=jakiri-baseline.json` (keyed by symbol, not line number), or emit SARIF 2.1.0 with `--format=sarif --output=build/jakiri.sarif` for GitHub code scanning.
+`@SuppressWarnings("jakiri:<rule>")` works the same with an adjacent `// <reason>` comment. Adopt gradually on existing builds with `--write-baseline=jakiri-baseline.json` / `--baseline=jakiri-baseline.json` (keyed by symbol, not line number), or emit SARIF 2.1.0 with `--format=sarif --output=build/jakiri.sarif` for GitHub Code Scanning.
 
 ---
 

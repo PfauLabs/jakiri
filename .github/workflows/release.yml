@@ -149,11 +149,12 @@ jobs:
           sh .github/scripts/smoke.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
           sh .github/scripts/test-install.sh "dist/jakiri-${{ inputs.version }}.tar.gz"
 
-      - name: Smoke test (Windows launcher)
+      - name: Smoke test (Windows launcher + install.ps1)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          pwsh -File .github/scripts/test-install.ps1 "dist/jakiri-${{ inputs.version }}.zip"
           $expected = "jakiri ${{ inputs.version }}"
           Expand-Archive "dist/jakiri-${{ inputs.version }}.zip" -DestinationPath "$env:RUNNER_TEMP\jakiri"
           $dist = "$env:RUNNER_TEMP\jakiri\jakiri-${{ inputs.version }}"
@@ -246,11 +247,12 @@ jobs:
           git tag -a "v${VERSION}" -m "${VERSION}"
           git push origin "v${VERSION}"
 
-      - name: Add install.sh and checksums
+      - name: Add installers and checksums
         run: |
           cp install.sh release-assets/install.sh
+          cp install.ps1 release-assets/install.ps1
           cd release-assets
-          sha256sum jakiri-* install.sh > SHA256SUMS.txt
+          sha256sum jakiri-* install.sh install.ps1 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
