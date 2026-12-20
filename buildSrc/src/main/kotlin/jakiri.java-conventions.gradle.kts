@@ -85,6 +85,7 @@ tasks.withType<JavaCompile>().configureEach {
             "UnnecessaryParentheses",
             "FieldCanBeFinal",
             "ClassInitializationDeadlock",
+            "RedundantNullCheck",
         )
         nullaway {
             error()

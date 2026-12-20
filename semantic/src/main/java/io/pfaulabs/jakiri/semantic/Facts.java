@@ -271,7 +271,8 @@ public final class Facts {
             boolean isTestMethod,
             boolean isMainMethod,
             @Nullable CloneFact cloneFact) {
-        @SuppressWarnings("ConstantValue") // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"
+        }) // Lombok @Builder passes null for unset record components
         public BodyFact {
             if (returnNullability == null) {
                 returnNullability = ReturnNullability.UNKNOWN;
@@ -389,7 +390,8 @@ public final class Facts {
             boolean hasErrorHandlerCall,
             boolean erasedUsesMessage,
             boolean inCleanupOrBoundary) {
-        @SuppressWarnings("ConstantValue") // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"
+        }) // Lombok @Builder passes null for unset record components
         public CatchFact {
             caughtTypes = caughtTypes == null ? List.of() : immutableList(caughtTypes);
             varName = (varName == null || varName.isEmpty()) ? "_" : varName;

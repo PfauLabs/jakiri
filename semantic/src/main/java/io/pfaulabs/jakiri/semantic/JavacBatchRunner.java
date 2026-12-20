@@ -151,7 +151,8 @@ final class JavacBatchRunner {
             List<String> notes,
             List<SourceEntry> sources)
             implements UnitOutcome {
-        @SuppressWarnings("ConstantValue") // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"
+        }) // Lombok @Builder passes null for unset record components
         private CompiledOutcome {
             if (index == null) index = UnitIndex.EMPTY;
             if (abiHash == null) abiHash = "";
