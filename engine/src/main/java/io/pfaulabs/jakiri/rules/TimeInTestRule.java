@@ -99,7 +99,7 @@ public final class TimeInTestRule {
     }
 
     private static boolean isSlowSuiteName(String text) {
-        if (text == null || text.isEmpty()) {
+        if (text.isEmpty()) {
             return false;
         }
         var tokens = splitTokens(text);
@@ -112,7 +112,7 @@ public final class TimeInTestRule {
     }
 
     private static boolean isSlowSuitePath(String path) {
-        if (path == null || path.isEmpty()) {
+        if (path.isEmpty()) {
             return false;
         }
         var normalized = path.replace('\\', '/');

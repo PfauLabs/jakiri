@@ -261,6 +261,23 @@ public final class SemanticCloneRule {
         for (var u : units) {
             allIds.add(u.unitId());
         }
+        var direct = buildDirectUnitDeps(units, allIds);
+        var trans = new TreeMap<String, Set<String>>();
+        for (var id : allIds) {
+            var reachable = new TreeSet<String>();
+            var queue = new ArrayDeque<>(direct.getOrDefault(id, Set.of()));
+            while (!queue.isEmpty()) {
+                var cur = queue.poll();
+                if (!cur.equals(id) && reachable.add(cur)) {
+                    queue.addAll(direct.getOrDefault(cur, Set.of()));
+                }
+            }
+            trans.put(id, reachable);
+        }
+        return trans;
+    }
+
+    private static Map<String, Set<String>> buildDirectUnitDeps(List<UnitFacts> units, Set<String> allIds) {
         var direct = new TreeMap<String, Set<String>>();
         for (var u : units) {
             var deps = new TreeSet<String>();
@@ -277,19 +294,7 @@ public final class SemanticCloneRule {
             }
             direct.put(u.unitId(), deps);
         }
-        var trans = new TreeMap<String, Set<String>>();
-        for (var id : allIds) {
-            var reachable = new TreeSet<String>();
-            var queue = new ArrayDeque<>(direct.getOrDefault(id, Set.of()));
-            while (!queue.isEmpty()) {
-                var cur = queue.poll();
-                if (!cur.equals(id) && reachable.add(cur)) {
-                    queue.addAll(direct.getOrDefault(cur, Set.of()));
-                }
-            }
-            trans.put(id, reachable);
-        }
-        return trans;
+        return direct;
     }
 
     private static Map<String, Integer> computeTransitiveDependentCounts(Map<String, Set<String>> transDeps) {
@@ -318,7 +323,7 @@ public final class SemanticCloneRule {
                 continue;
             }
             var otherOrigin = o2.get(typeFq);
-            if (otherOrigin == null || !e.getValue().equals(otherOrigin)) {
+            if (!e.getValue().equals(otherOrigin)) {
                 return true;
             }
         }

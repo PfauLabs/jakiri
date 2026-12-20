@@ -94,7 +94,7 @@ final class LivenessAnalyzer {
     }
 
     void enqueueMatchingMembers(String ownerKey, String memberName) {
-        if (ownerKey == null || memberName.isEmpty()) {
+        if (memberName.isEmpty()) {
             return;
         }
         for (var cur : program.supertypeClosure(ownerKey)) {

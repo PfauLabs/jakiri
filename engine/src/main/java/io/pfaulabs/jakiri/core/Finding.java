@@ -39,6 +39,7 @@ public final class Finding {
             String fix,
             String legitIf,
             @Nullable Autofix autofix) {
+        @SuppressWarnings("ConstantValue") // Lombok @Builder passes null for unset record components
         public Item {
             evidence = evidence == null ? List.of() : List.copyOf(evidence);
         }

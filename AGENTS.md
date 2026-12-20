@@ -12,7 +12,7 @@
 1. **Module boundary:** Only `:semantic` may import `com.sun.source.*`, `javax.tools.*`, or `javax.lang.model.*`. `:engine` consumes pointer-free `Facts.ProgramFacts`; `:cli` is a thin CLI wrapper around `:engine`; `:jakiri-gradle-plugin` bundles `:engine`, `:semantic`, `:engine-api`, and `deslop-jvm-core` without depending on `:cli`. Enforced by `ModuleBoundaryAndDeterminismTest`.
 2. **Determinism:** Use `TreeMap`, `TreeSet`, and explicit sorting everywhere in main sources. `HashMap`/`HashSet` are forbidden unless explicitly annotated `// determinism: lookup only`. Enforced by `ModuleBoundaryAndDeterminismTest`.
 3. **Zero third-party runtime dependencies:** `:engine-api`, `:semantic`, `:engine`, and `:cli` compile with `-Xlint:all -Werror` on Java 21 (`--release 21`) with zero third-party runtime dependencies (only internal zero-dep `io.pfaulabs:deslop-jvm-core`). JSpecify and Lombok are `compileOnly` / `annotationProcessor` only.
-4. **Nullability & static analysis:** Every main source package (`src/main/java/...`) must declare `package-info.java` annotated with `@NullMarked` (JSpecify). All modules compile with strict Error Prone + NullAway (`ERROR` mode, `jspecifyMode = true`) across main and test sources — never add `@SuppressWarnings("NullAway")`; fix nullability contracts cleanly instead. Enforced by `ModuleBoundaryAndDeterminismTest`.
+4. **Nullability & static analysis:** Every main source package (`src/main/java/...`) must declare `package-info.java` annotated with `@NullMarked` (JSpecify). All modules compile with strict Error Prone + NullAway (`ERROR` mode, `jspecifyMode = true`) across main and test sources — never add `@SuppressWarnings("NullAway")`; fix nullability contracts cleanly instead. Enforced by `ModuleBoundaryAndDeterminismTest`. CI also runs JetBrains Qodana (`qodana-jvm-community`, `qodana.recommended` profile via `qodana.yaml`) with a zero-findings gate.
 5. **Never touch analyzed projects:** Build files, lockfiles, and project roots of analyzed projects and corpus repos remain untouched. Crash dumps and temp init scripts go under `$TMPDIR` or build dirs.
 6. **No environment leakage:** Launchers unset `JAKIRI_OPTS` and `JAKIRI_JAVA_HOME`; `GradleModelLoader` strips all `JAKIRI_*` variables before spawning Gradle.
 7. **Single rule registry:** `Rules.ALL` drives `--help`, config validation, JSON, SARIF, and `docs/rules/<rule>.md`. Every rule must have a matching docs page verified by `RulesAndDocsTest`.
@@ -24,4 +24,5 @@
 ```sh
 ./gradlew check :cli:installDist
 ./cli/build/install/jakiri/bin/jakiri check .
+CI=true qodana scan --within-docker=true --print-problems --no-statistics
 ```

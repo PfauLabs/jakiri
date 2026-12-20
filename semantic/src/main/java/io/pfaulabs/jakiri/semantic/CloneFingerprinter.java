@@ -103,7 +103,7 @@ final class CloneFingerprinter {
 
         var tokenizer = new BodyTokenizer(new TreePath(methodPath, body), cu, bodyStart, bodyEnd);
         tokenizer.appendHeader(ee);
-        tokenizer.scan(stmts, null);
+        AstTrees.scan(tokenizer, stmts);
 
         if (tokenizer.nodeCount < MIN_AST_NODES || tokenizer.statementCount < MIN_STATEMENTS) {
             return null;
@@ -140,14 +140,14 @@ final class CloneFingerprinter {
         private final Map<Element, String> typeVars = new HashMap<>();
         private final Set<TypeElement> referencedTypes = new HashSet<>();
         private final StringBuilder tokens = new StringBuilder(256);
-        private final CompilationUnitTree cu;
+        private final @Nullable CompilationUnitTree cu;
         private final long bodyStart;
         private final long bodyEnd;
         private TreePath currentPath;
         private int nodeCount;
         private int statementCount;
 
-        BodyTokenizer(TreePath bodyPath, CompilationUnitTree cu, long bodyStart, long bodyEnd) {
+        BodyTokenizer(TreePath bodyPath, @Nullable CompilationUnitTree cu, long bodyStart, long bodyEnd) {
             this.currentPath = bodyPath;
             this.cu = cu;
             this.bodyStart = bodyStart;
@@ -193,7 +193,7 @@ final class CloneFingerprinter {
         }
 
         @Override
-        public Void scan(Tree tree, Void p) {
+        public Void scan(@Nullable Tree tree, Void p) {
             if (tree == null) {
                 return null;
             }
@@ -221,7 +221,7 @@ final class CloneFingerprinter {
             currentPath = nodePath;
             try {
                 appendNodeSpecifics(tree, nodePath);
-                super.scan(tree, null);
+                super.scan(tree, p);
                 tokens.append(')');
                 return null;
             } finally {
@@ -309,9 +309,6 @@ final class CloneFingerprinter {
         }
 
         private void appendCanonicalType(TypeMirror mirror, int depth) {
-            if (mirror == null) {
-                return;
-            }
             if (depth >= MAX_TYPE_DEPTH) {
                 tokens.append(symbols.erasedTypeName(mirror));
                 return;
@@ -444,7 +441,8 @@ final class CloneFingerprinter {
         return tree instanceof StatementTree && !(tree instanceof BlockTree);
     }
 
-    private boolean isGeneratedNullCheck(StatementTree stmt, CompilationUnitTree cu, long bodyStart, long bodyEnd) {
+    private boolean isGeneratedNullCheck(
+            StatementTree stmt, @Nullable CompilationUnitTree cu, long bodyStart, long bodyEnd) {
         if (cu == null || bodyStart < 0) {
             return false;
         }
@@ -477,24 +475,24 @@ final class CloneFingerprinter {
     private boolean hasAtLeastUserStatements(
             List<? extends StatementTree> stmts,
             int minStatements,
-            CompilationUnitTree cu,
+            @Nullable CompilationUnitTree cu,
             long bodyStart,
             long bodyEnd) {
         var counter = new StatementCounter(minStatements, cu, bodyStart, bodyEnd);
-        counter.scan(stmts, null);
+        AstTrees.scan(counter, stmts);
         return counter.count >= minStatements;
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class StatementCounter extends TreeScanner<Void, Void> {
         private final int limit;
-        private final CompilationUnitTree cu;
+        private final @Nullable CompilationUnitTree cu;
         private final long bodyStart;
         private final long bodyEnd;
         private int count;
 
         @Override
-        public Void scan(Tree tree, Void p) {
+        public Void scan(@Nullable Tree tree, Void p) {
             if (tree == null || count >= limit) {
                 return null;
             }
@@ -507,7 +505,7 @@ final class CloneFingerprinter {
                     return null;
                 }
             }
-            return super.scan(tree, null);
+            return super.scan(tree, p);
         }
     }
 

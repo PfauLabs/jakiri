@@ -151,7 +151,7 @@ final class UnitCache {
             Sha256Writer h) {
         h.writeInt(CACHE_FORMAT_VERSION);
         h.writeString(Runtime.version().toString());
-        h.writeString(semanticModelsFingerprint == null ? "" : semanticModelsFingerprint);
+        h.writeString(semanticModelsFingerprint);
         h.writeString(unit.unitId());
         h.writeString(unit.projectPath());
         h.writeString(unit.sourceSet());
@@ -279,11 +279,12 @@ final class UnitCache {
         }
         var target = entryPath(dir, key);
         var parent = target.getParent();
+        if (parent == null) {
+            return;
+        }
         Path tmp = null;
         try {
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
+            Files.createDirectories(parent);
             tmp = Files.createTempFile(parent, key + ".", ".tmp");
             try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp), 65536))) {
                 UnitFactsCodec.writeEntry(out, entry);

@@ -151,12 +151,13 @@ final class JavacBatchRunner {
             List<String> notes,
             List<SourceEntry> sources)
             implements UnitOutcome {
-        CompiledOutcome {
-            index = index == null ? UnitIndex.EMPTY : index;
-            abiHash = abiHash == null ? "" : abiHash;
-            stringLiteralsByFile = stringLiteralsByFile == null ? Map.of() : stringLiteralsByFile;
-            notes = notes == null ? List.of() : notes;
-            sources = sources == null ? List.of() : sources;
+        @SuppressWarnings("ConstantValue") // Lombok @Builder passes null for unset record components
+        private CompiledOutcome {
+            if (index == null) index = UnitIndex.EMPTY;
+            if (abiHash == null) abiHash = "";
+            if (stringLiteralsByFile == null) stringLiteralsByFile = Map.of();
+            if (notes == null) notes = List.of();
+            if (sources == null) sources = List.of();
         }
     }
 
@@ -328,8 +329,8 @@ final class JavacBatchRunner {
         try {
             while (!ready.isEmpty() || inFlight > 0) {
                 while (!ready.isEmpty()) {
-                    var nextId = ready.poll();
-                    if (nextId == null || orderIndex.getOrDefault(nextId, Integer.MAX_VALUE) >= earliestFailedOrder) {
+                    var nextId = ready.remove();
+                    if (orderIndex.getOrDefault(nextId, Integer.MAX_VALUE) >= earliestFailedOrder) {
                         continue;
                     }
                     submitUnit(nextId, executor, completed);
@@ -487,8 +488,9 @@ final class JavacBatchRunner {
         }
 
         var unitCache = req.env().unitCache();
-        var cacheKey = computeCacheKeyIfEnabled(unit, sources, upstream, needBytecode, unitCache);
-        if (cacheKey != null && unitCache != null) {
+        var cacheKey =
+                unitCache != null ? computeCacheKeyIfEnabled(unit, sources, upstream, needBytecode, unitCache) : null;
+        if (unitCache != null && cacheKey != null) {
             var hit = unitCache.get(cacheKey);
             if (hit != null) {
                 return buildUnitOutcome(
@@ -508,7 +510,7 @@ final class JavacBatchRunner {
         var bytecode = compiled.bytecode();
         var abiHash = (needBytecode && unitCache != null) ? AbiHasher.hash(bytecode) : "";
 
-        if (cacheKey != null && unitCache != null && cacheWriter != null && compiled.facts() != null) {
+        if (unitCache != null && cacheKey != null && cacheWriter != null && compiled.facts() != null) {
             var entry = new CachedUnit(
                     compiled.facts(), compiled.stringLiteralsByFile(), compiled.notes(), abiHash, bytecode);
             cacheWriter.execute(() -> unitCache.put(cacheKey, entry));
@@ -529,8 +531,8 @@ final class JavacBatchRunner {
             List<SourceEntry> sources,
             UpstreamSnapshot upstream,
             boolean needBytecode,
-            @Nullable UnitCache unitCache) {
-        if (unitCache == null || !req.mode().extractFacts()) {
+            UnitCache unitCache) {
+        if (!req.mode().extractFacts()) {
             return null;
         }
         var sourceInputs = new ArrayList<SourceInput>(sources.size());
@@ -686,7 +688,7 @@ final class JavacBatchRunner {
             boolean extractFacts,
             CompilerOptions opts,
             List<String> unitNotes) {
-        var diagnostics = new DiagnosticCollector<JavaFileObject>();
+        var diagnostics = new DiagnosticCollector<@Nullable JavaFileObject>();
         var pooled = opts.canPoolFileManager();
         var stdFm = acquireFileManager(unit, opts, diagnostics, pooled);
         var effectiveUpstream = unitSources.compileModuleInfo() ? List.<UnitIndex>of() : upstreamIndices;
@@ -746,7 +748,10 @@ final class JavacBatchRunner {
     }
 
     private StandardJavaFileManager acquireFileManager(
-            UnitModel unit, CompilerOptions opts, DiagnosticCollector<JavaFileObject> diagnostics, boolean pooled) {
+            UnitModel unit,
+            CompilerOptions opts,
+            DiagnosticCollector<@Nullable JavaFileObject> diagnostics,
+            boolean pooled) {
         var encodingName = unit.encoding() == null || unit.encoding().isBlank() ? "UTF-8" : unit.encoding();
         var charset = Charset.forName(encodingName);
         if (!pooled) {

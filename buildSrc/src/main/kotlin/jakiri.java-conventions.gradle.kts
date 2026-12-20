@@ -56,6 +56,7 @@ tasks.withType<JavaCompile>().configureEach {
     )
     options.errorprone {
         allErrorsAsWarnings.set(false)
+        disable("VoidUsed")
         error(
             "DefaultCharset",
             "MissingOverride",

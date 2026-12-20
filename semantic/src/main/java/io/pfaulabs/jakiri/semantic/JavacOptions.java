@@ -171,7 +171,9 @@ final class JavacOptions {
         executor.shutdownNow();
         var wasInterrupted = Thread.interrupted();
         try {
-            executor.awaitTermination(5, TimeUnit.SECONDS);
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
         } catch (InterruptedException ie) {
             wasInterrupted = true;
         } finally {
@@ -229,16 +231,18 @@ final class JavacOptions {
         return raw != null && !raw.isBlank() ? parseJavaVersion(raw) : null;
     }
 
-    static List<String> collectErrors(Path normRootDir, DiagnosticCollector<JavaFileObject> diagnostics) {
+    static List<String> collectErrors(
+            Path normRootDir, DiagnosticCollector<? extends @Nullable JavaFileObject> diagnostics) {
         var errors = new ArrayList<String>();
         for (var d : diagnostics.getDiagnostics()) {
             if (d.getKind() == Diagnostic.Kind.ERROR) {
                 var loc = "<compiler>";
-                if (d.getSource() != null) {
-                    var uri = d.getSource().toUri();
+                var source = d.getSource();
+                if (source != null) {
+                    var uri = source.toUri();
                     var fileLabel = "file".equals(uri.getScheme())
                             ? UnitSourceLoader.relativePath(normRootDir, Path.of(uri))
-                            : d.getSource().getName();
+                            : source.getName();
                     loc = fileLabel + ":" + d.getLineNumber() + ":" + d.getColumnNumber();
                 }
                 errors.add(loc + ": " + d.getMessage(Locale.ROOT));

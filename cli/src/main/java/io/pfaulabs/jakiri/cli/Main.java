@@ -181,7 +181,7 @@ public final class Main {
         };
     }
 
-    @SuppressWarnings("SystemConsoleNull")
+    @SuppressWarnings({"SystemConsoleNull", "JavaReflectionMemberAccess"})
     private static boolean isInteractiveConsole() {
         var console = System.console();
         if (console == null) {

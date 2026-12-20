@@ -97,7 +97,6 @@ public final class StringlyMatchedExceptionRule {
                 }
                 for (var ref : u.references()) {
                     if (ref.fromDeclKey() != null
-                            && ref.targetKey() != null
                             && (ref.kind() == RefKind.CALL
                                     || ref.kind() == RefKind.NEW
                                     || ref.kind() == RefKind.METHOD_REF)) {

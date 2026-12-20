@@ -122,8 +122,7 @@ final class AnnotationMatcher {
         var found = new TreeSet<String>();
         for (var a : d.annotations()) {
             var fq = a.fqName();
-            if (fq != null
-                    && !fq.isEmpty()
+            if (!fq.isEmpty()
                     && !DIAGNOSTIC_IGNORED_ANNOTATIONS.matches(fq)
                     && !DIAGNOSTIC_IGNORED_SIMPLE_NAMES.contains(Program.simpleName(fq))
                     && (entryAnnotations.isEmpty() || !annotationMatchesAny(a, entryAnnotations))

@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.gradle;
 import io.pfaulabs.jakiri.api.Configuration;
 import java.io.File;
 import java.io.IOException;
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,6 +30,7 @@ public final class JakiriPlugin implements Plugin<Settings> {
     private static final String PROPS_RESOURCE = "/io/pfaulabs/jakiri/jakiri.properties";
 
     @Override
+    @SuppressWarnings("UnstableApiUsage")
     public void apply(Settings settings) {
         var version = loadVersion();
         var extension = settings.getExtensions().create("jakiri", JakiriExtension.class);
@@ -112,8 +114,11 @@ public final class JakiriPlugin implements Plugin<Settings> {
 
     // Kept as a class (not a private record): Gradle's JavaRecordCodec uses public getConstructor()
     // when deserializing Configuration Cache / Isolated Projects state.
+    @SuppressWarnings("UnstableApiUsage")
     private static final class AddTasks implements IsolatedAction<Project>, Serializable {
+        @Serial
         private static final long serialVersionUID = 2L;
+
         private final String buildRoot;
         private final String modelDir;
         private final String bundledHome;

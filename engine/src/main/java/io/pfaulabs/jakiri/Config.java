@@ -85,7 +85,7 @@ final class Config {
         if (!cliOnly.isEmpty()) {
             selected.addAll(cliOnly);
             removeProfiles(cliIgnoreProfiles, selected);
-            selected.removeAll(cliIgnore);
+            cliIgnore.forEach(selected::remove);
             return selected;
         }
         if (cliProfile != null) {
@@ -113,15 +113,13 @@ final class Config {
             removeProfiles(cliIgnoreProfiles, selected);
         }
 
-        if (!cliIgnore.isEmpty()) selected.removeAll(cliIgnore);
-        else selected.removeAll(config.ignore());
+        if (!cliIgnore.isEmpty()) cliIgnore.forEach(selected::remove);
+        else config.ignore().forEach(selected::remove);
         return selected;
     }
 
     static Set<String> effectiveExcludes(Configuration config, List<String> cliExclude) {
-        var out = new TreeSet<String>();
-        out.addAll(!cliExclude.isEmpty() ? cliExclude : config.exclude());
-        return out;
+        return new TreeSet<>(!cliExclude.isEmpty() ? cliExclude : config.exclude());
     }
 
     private static void addProfileRules(String profile, Set<String> out) {
@@ -170,15 +168,14 @@ final class Config {
     }
 
     static LibraryModels resolveModels(@Nullable Path projectRoot, Configuration config) {
-        var cfg = config != null ? config : Configuration.EMPTY;
         try {
-            var mode = MetaAnnotationMode.parse(cfg.metaAnnotations(), "configuration");
+            var mode = MetaAnnotationMode.parse(config.metaAnnotations(), "configuration");
             return LibraryModels.load(
                     projectRoot,
-                    new TreeSet<>(cfg.disableModels()),
-                    cfg.modelFiles(),
-                    cfg.inlineModels(),
-                    cfg.inlineModelFlags(),
+                    new TreeSet<>(config.disableModels()),
+                    config.modelFiles(),
+                    config.inlineModels(),
+                    config.inlineModelFlags(),
                     mode);
         } catch (ModelException | TomlParseException e) {
             throw new ToolError(e.getMessage() != null ? e.getMessage() : "failed to load library models", e);

@@ -93,14 +93,14 @@ public final class PassThroughLayerRule {
         }
         var targetTypeFq = fieldEntry.decl().fieldType().fqName();
         var rawFieldType = fieldEntry.decl().fieldType().rawText();
-        var targetTypeEntry = targetTypeFq != null ? program.declsByKey.get(targetTypeFq) : null;
+        var targetTypeEntry = program.declsByKey.get(targetTypeFq);
         // Wrapping an external library class is an intentional anti-corruption layer; generic specialization narrows
         // the contract;
         // wrapping a narrower-visibility or cross-module type is an intentional facade
         if (targetTypeEntry == null
                 || !targetTypeEntry.unit().projectPath().equals(entry.unit().projectPath())
                 || program.hasNarrowerVisibility(targetTypeEntry.decl(), d.visibility())
-                || (rawFieldType != null && rawFieldType.contains("<"))) {
+                || rawFieldType.contains("<")) {
             return null;
         }
         return new DelegateSummary(totalMethods, fieldEntry.decl(), targetTypeFq, bestForwarders);

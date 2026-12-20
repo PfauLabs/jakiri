@@ -67,7 +67,7 @@ public final class WriteOnlyStateRule {
         var queue = new ArrayDeque<String>();
         for (var entry : program.declsByKey.values()) {
             for (var param : entry.decl().params()) {
-                if (param.type() != null && program.hasMatchingParamAnnotation(param, payloadAnnos)) {
+                if (program.hasMatchingParamAnnotation(param, payloadAnnos)) {
                     TypeNames.collectTypeNames(param.type(), fq -> {
                         if (!fq.isEmpty() && payloadTypes.add(fq)) {
                             queue.add(fq);

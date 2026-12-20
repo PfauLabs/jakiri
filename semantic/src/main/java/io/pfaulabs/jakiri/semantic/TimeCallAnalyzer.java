@@ -70,11 +70,10 @@ final class TimeCallAnalyzer {
     private final CallMatcher wallClockCallMatcher;
 
     TimeCallAnalyzer(SemanticModels models) {
-        var m = models != null ? models : SemanticModels.EMPTY;
-        this.sleepMatcher = CallMatcher.compile(m.sleepCalls());
+        this.sleepMatcher = CallMatcher.compile(models.sleepCalls());
         var zeroArgTypes = new HashSet<String>();
         var clockCalls = new ArrayList<String>();
-        for (var entry : m.wallClocks()) {
+        for (var entry : models.wallClocks()) {
             if (entry.indexOf('#') >= 0) {
                 clockCalls.add(entry);
             } else {
@@ -251,7 +250,7 @@ final class TimeCallAnalyzer {
                 if (isAssertCallName(name) || name.startsWith("check")) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             }
         }.matches(body);
     }
@@ -287,7 +286,7 @@ final class TimeCallAnalyzer {
                     }
                 }
                 return true;
-            } else if (leaf instanceof ClassTree ct && ct.getSimpleName().length() == 0) {
+            } else if (leaf instanceof ClassTree ct && ct.getSimpleName().isEmpty()) {
                 return true;
             } else if (leaf instanceof MethodTree) {
                 break;
@@ -297,9 +296,6 @@ final class TimeCallAnalyzer {
     }
 
     private static boolean containsEarlyExit(StatementTree st) {
-        if (st == null) {
-            return false;
-        }
         return new AstTrees.PredicateScanner() {
             @Override
             public Void visitBreak(BreakTree node, Void p) {

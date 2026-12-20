@@ -50,7 +50,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     InMemoryFileManager(StandardJavaFileManager delegate, List<UnitIndex> upstream, boolean closeDelegate) {
         super(delegate);
-        this.upstream = upstream == null ? List.of() : upstream;
+        this.upstream = upstream;
         this.closeDelegate = closeDelegate;
     }
 
@@ -69,7 +69,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         private final Map<String, byte[]> rawClasses;
 
         private UnitIndex(Map<String, byte[]> classes) {
-            if (classes == null || classes.isEmpty()) {
+            if (classes.isEmpty()) {
                 this.byPackage = Map.of();
                 this.sortedByPackage = new TreeMap<>();
                 this.rawClasses = Map.of();
@@ -97,7 +97,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
 
         static UnitIndex of(Map<String, byte[]> classes) {
-            return classes == null || classes.isEmpty() ? EMPTY : new UnitIndex(classes);
+            return classes.isEmpty() ? EMPTY : new UnitIndex(classes);
         }
 
         boolean isEmpty() {
@@ -155,15 +155,12 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     @Nullable String resolveExternalClassOrigin(
             String binaryName, String moduleName, boolean hasModuleInfo, @Nullable Path jpmsScratch) {
-        if (binaryName == null || binaryName.isEmpty() || isUpstreamClass(binaryName)) {
+        if (binaryName.isEmpty() || isUpstreamClass(binaryName)) {
             return null;
         }
         try {
             JavaFileObject jfo = null;
-            if (hasModuleInfo
-                    && moduleName != null
-                    && !moduleName.isEmpty()
-                    && fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
+            if (hasModuleInfo && !moduleName.isEmpty() && fileManager.hasLocation(StandardLocation.MODULE_PATH)) {
                 var modLoc = fileManager.getLocationForModule(StandardLocation.MODULE_PATH, moduleName);
                 if (modLoc != null) {
                     jfo = fileManager.getJavaFileForInput(modLoc, binaryName, JavaFileObject.Kind.CLASS);
@@ -182,7 +179,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     private static @Nullable String extractClassContainerOrigin(
             URI uri, String binaryName, @Nullable Path jpmsScratch) {
-        if (uri == null || uri.getScheme() == null) {
+        if (uri.getScheme() == null) {
             return null;
         }
         return switch (uri.getScheme()) {
@@ -298,7 +295,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     }
 
     private static String resourceKey(Location location, String packageName, String relativeName) {
-        return (location == null ? "" : location.getName()) + ":" + resourcePath(packageName, relativeName);
+        return location.getName() + ":" + resourcePath(packageName, relativeName);
     }
 
     private static String toClassName(String packageName, String relativeName, String ext) {

@@ -53,7 +53,7 @@ final class Suppressions {
         }
 
         boolean matches(Finding.Item f) {
-            if (!rules.contains(f.rule().name()) || f.pos() == null) {
+            if (!rules.contains(f.rule().name())) {
                 return false;
             }
             if (f.rule().name().equals(Rules.WIDE_DIRECTORY)) {
@@ -102,7 +102,7 @@ final class Suppressions {
         for (var f : rawFindings) {
             var candidates = f.rule().name().equals(Rules.WIDE_DIRECTORY)
                     ? fileWideEntries
-                    : (f.pos() != null ? byFile.getOrDefault(f.pos().file(), List.of()) : List.<Entry>of());
+                    : byFile.getOrDefault(f.pos().file(), List.of());
             if (markFirstMatching(candidates, f)) {
                 suppressed++;
             } else {
@@ -119,7 +119,7 @@ final class Suppressions {
         var topLevelStartsByFile = new HashMap<String, Set<Integer>>();
         for (var de : program.declsByKey.values()) {
             var d = de.decl();
-            if (d.ownerKey() == null && Program.isTypeDecl(d.kind()) && d.declPos() != null) {
+            if (d.ownerKey() == null && Program.isTypeDecl(d.kind())) {
                 topLevelStartsByFile
                         .computeIfAbsent(d.declPos().file(), k -> new HashSet<>())
                         .add(d.declPos().startOffset());
@@ -199,7 +199,7 @@ final class Suppressions {
             if (e.used) {
                 continue;
             }
-            if (!e.rules.isEmpty() && e.rules.stream().allMatch(selectedRules::contains)) {
+            if (!e.rules.isEmpty() && selectedRules.containsAll(e.rules)) {
                 notes.add(new Finding.Note(
                         "unused " + e.label + ": nothing here is reported any more; remove it",
                         e.pos,

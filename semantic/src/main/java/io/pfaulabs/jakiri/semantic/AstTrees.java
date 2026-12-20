@@ -18,6 +18,7 @@ import com.sun.source.tree.Tree;
 import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.TreePath;
+import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.util.List;
@@ -53,7 +54,7 @@ final class AstTrees {
 
     static TreePath unwrapParensPath(TreePath path) {
         var cur = path;
-        while (cur != null && cur.getLeaf() instanceof ParenthesizedTree pt) {
+        while (cur.getLeaf() instanceof ParenthesizedTree pt) {
             cur = new TreePath(cur, pt.getExpression());
         }
         return cur;
@@ -127,9 +128,6 @@ final class AstTrees {
     }
 
     static boolean isPureExpr(ExpressionTree expr) {
-        if (expr == null) {
-            return true;
-        }
         return switch (expr) {
             case LiteralTree ignored -> true;
             case IdentifierTree ignored -> true;
@@ -172,6 +170,21 @@ final class AstTrees {
         return true;
     }
 
+    @SuppressWarnings("DataFlowIssue")
+    static void scan(TreeScanner<Void, Void> scanner, @Nullable Tree tree) {
+        scanner.scan(tree, null);
+    }
+
+    @SuppressWarnings("DataFlowIssue")
+    static void scan(TreeScanner<Void, Void> scanner, Iterable<? extends Tree> trees) {
+        scanner.scan(trees, null);
+    }
+
+    @SuppressWarnings("DataFlowIssue")
+    static void scan(TreePathScanner<Void, Void> scanner, TreePath path) {
+        scanner.scan(path, null);
+    }
+
     /**
      * Short-circuiting AST scanner that stops traversing as soon as a subclass calls {@link #markFound()}.
      */
@@ -184,18 +197,18 @@ final class AstTrees {
         }
 
         @Override
-        public final Void scan(Tree tree, Void p) {
-            return found ? null : super.scan(tree, null);
+        public final Void scan(@Nullable Tree tree, Void p) {
+            return found ? null : super.scan(tree, p);
         }
 
         final boolean matches(Tree root) {
-            scan(root, null);
+            AstTrees.scan(this, root);
             return found;
         }
 
         final boolean matchesAny(Iterable<? extends Tree> roots) {
             for (var root : roots) {
-                scan(root, null);
+                AstTrees.scan(this, root);
                 if (found) {
                     return true;
                 }

@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.semantic;
 
 import java.io.ByteArrayOutputStream;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
@@ -41,7 +42,7 @@ final class AbiHasher {
 
     static String hash(Map<String, byte[]> bytecode) {
         var out = new Sha256Writer();
-        if (bytecode != null && !bytecode.isEmpty()) {
+        if (!bytecode.isEmpty()) {
             Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm ? tm : new TreeMap<>(bytecode);
             for (var entry : sorted.entrySet()) {
                 out.writeString(entry.getKey());
@@ -609,6 +610,7 @@ final class AbiHasher {
     }
 
     private static final class AbiParseException extends Exception {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         AbiParseException(String message) {

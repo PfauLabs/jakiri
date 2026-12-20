@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.api.Configuration;
 import java.util.List;
 import java.util.TreeMap;
 import javax.inject.Inject;
+import lombok.Getter;
 import org.gradle.api.Action;
 import org.gradle.api.NamedDomainObjectContainer;
 import org.gradle.api.model.ObjectFactory;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * Settings DSL extension configured as {@code jakiri { ... }} in {@code settings.gradle(.kts)}.
  */
 public abstract class JakiriExtension {
+    @Getter
     private final NamedDomainObjectContainer<JakiriRuleConfig> rules;
 
     @SuppressWarnings("InjectOnConstructorOfAbstractClass")
@@ -42,10 +44,6 @@ public abstract class JakiriExtension {
     public abstract Property<String> getMetaAnnotations();
 
     public abstract Property<String> getMaxHeapSize();
-
-    public NamedDomainObjectContainer<JakiriRuleConfig> getRules() {
-        return rules;
-    }
 
     public void rules(Action<? super NamedDomainObjectContainer<JakiriRuleConfig>> action) {
         action.execute(rules);

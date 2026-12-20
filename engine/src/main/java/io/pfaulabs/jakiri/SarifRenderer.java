@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -88,7 +87,7 @@ final class SarifRenderer {
         msgText.append("\nfix: ").append(f.fix());
         msgText.append("\nlegit if: ").append(f.legitIf());
 
-        var pos = f.pos() != null ? f.pos() : new Pos("build.gradle.kts", 0, 0, 1, 1, 1, 1);
+        var pos = f.pos();
         var startLine = Math.max(1, pos.line());
         var startColumn = Math.max(1, pos.column());
         var endLine = Math.max(startLine, pos.endLine());

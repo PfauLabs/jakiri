@@ -144,7 +144,7 @@ final class GradleModelLoader {
         cmd.add("-Pjakiri.modelDir=" + modelDir);
         cmd.add("-Pjakiri.version=" + Version.CURRENT);
         var excludedCsv = excludedProjects.stream()
-                .filter(ex -> ex != null && !ex.isBlank())
+                .filter(ex -> !ex.isBlank())
                 .map(String::trim)
                 .sorted()
                 .distinct()
@@ -182,7 +182,7 @@ final class GradleModelLoader {
     }
 
     private static boolean isConfigCacheFailure(String output) {
-        if (output == null || output.isEmpty()) {
+        if (output.isEmpty()) {
             return false;
         }
         var lower = output.toLowerCase(Locale.ROOT);

@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import java.io.Serial;
 import java.util.List;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -11,7 +12,9 @@ import lombok.experimental.Accessors;
 @Getter
 @Accessors(fluent = true)
 public final class CompilationException extends RuntimeException {
+    @Serial
     private static final long serialVersionUID = 1L;
+
     private final transient List<String> errors;
 
     CompilationException(String message, List<String> errors) {

@@ -295,7 +295,6 @@ final class CatchAstMatchers {
     }
 
     static void collectStringLiterals(ExpressionTree expr, List<String> out) {
-        if (expr == null) return;
         switch (expr) {
             case LiteralTree lt -> {
                 if (lt.getValue() instanceof String s && !s.isEmpty()) out.add(s);
@@ -338,7 +337,7 @@ final class CatchAstMatchers {
                                         || m.equals("strip"))
                                 && isExceptionMessageExpr(recv, catchVar, messageVars));
             }
-            case null, default -> false;
+            default -> false;
         };
     }
 
@@ -349,7 +348,7 @@ final class CatchAstMatchers {
             when mi.getArguments().isEmpty()
                     && mi.getMethodSelect() instanceof MemberSelectTree ms
                     && ms.getIdentifier().contentEquals("getCause") -> isExceptionVarRef(ms.getExpression(), varName);
-            case null, default -> false;
+            default -> false;
         };
     }
 
@@ -363,7 +362,7 @@ final class CatchAstMatchers {
                         || m.equals("toUpperCase")
                         || isCaseFolded(ms.getExpression(), caseFoldedVars);
             }
-            case null, default -> false;
+            default -> false;
         };
     }
 
@@ -419,7 +418,7 @@ final class CatchAstMatchers {
                     }
                     default -> {}
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             }
         }.matches(block);
     }
@@ -430,7 +429,7 @@ final class CatchAstMatchers {
 
     static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
         if (!returnsFallback) return false;
-        var benignType = !caughtTypes.isEmpty() && caughtTypes.stream().allMatch(BENIGN_PROBE_EXCEPTIONS::contains);
+        var benignType = !caughtTypes.isEmpty() && BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes);
         var specificNonGeneric = !caughtTypes.isEmpty() && caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
         var enclosing = AstTrees.enclosingMethod(catchPath);
         if (enclosing != null) {
@@ -450,7 +449,7 @@ final class CatchAstMatchers {
     }
 
     static boolean isFallbackReturn(ExpressionTree expr) {
-        if (expr == null || expr.getKind() == Tree.Kind.NULL_LITERAL) {
+        if (expr.getKind() == Tree.Kind.NULL_LITERAL) {
             return true;
         }
         if (expr instanceof LiteralTree lt) {
@@ -491,12 +490,12 @@ final class CatchAstMatchers {
 
             @Override
             public Void visitMemberSelect(MemberSelectTree node, Void p) {
-                return containsInterrupt(node.getIdentifier()) ? markFound() : super.visitMemberSelect(node, null);
+                return containsInterrupt(node.getIdentifier()) ? markFound() : super.visitMemberSelect(node, p);
             }
 
             @Override
             public Void visitVariable(VariableTree node, Void p) {
-                return containsInterrupt(node.getName()) ? markFound() : super.visitVariable(node, null);
+                return containsInterrupt(node.getName()) ? markFound() : super.visitVariable(node, p);
             }
 
             @Override
@@ -600,7 +599,7 @@ final class CatchAstMatchers {
         return new AstTrees.PredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, null);
+                return isThreadInterruptCall(node) ? markFound() : super.visitMethodInvocation(node, p);
             }
         }.matches(st);
     }
@@ -660,9 +659,6 @@ final class CatchAstMatchers {
     }
 
     static boolean isPureLocalInitializer(ExpressionTree expr) {
-        if (expr == null) {
-            return true;
-        }
         return switch (expr) {
             case ParenthesizedTree pt -> isPureLocalInitializer(pt.getExpression());
             case LiteralTree ignored -> true;
@@ -716,9 +712,6 @@ final class CatchAstMatchers {
 
     static boolean isExceptionRef(TreePath exprPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
         var cur = AstTrees.unwrapParensPath(exprPath);
-        if (cur == null) {
-            return false;
-        }
         return switch (cur.getLeaf()) {
             case IdentifierTree id -> identMatcher.test(cur, id);
             case MethodInvocationTree mi
@@ -743,9 +736,6 @@ final class CatchAstMatchers {
     }
 
     static boolean referencesIdent(TreePath rootPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {
-        if (rootPath == null) {
-            return false;
-        }
         return new PathPredicateScanner() {
             @Override
             public Void visitIdentifier(IdentifierTree node, Void p) {
@@ -764,7 +754,7 @@ final class CatchAstMatchers {
                         return markFound();
                     }
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             }
         }.matches(exprPath);
     }
@@ -780,7 +770,7 @@ final class CatchAstMatchers {
                         && identMatcher.test(new TreePath(getCurrentPath(), id), id)) {
                     return markFound();
                 }
-                return super.visitMethodInvocation(node, null);
+                return super.visitMethodInvocation(node, p);
             }
         }.matches(blockPath);
     }
@@ -795,11 +785,11 @@ final class CatchAstMatchers {
 
         @Override
         public final Void scan(Tree tree, Void p) {
-            return found ? null : super.scan(tree, null);
+            return found ? null : super.scan(tree, p);
         }
 
         final boolean matches(TreePath root) {
-            scan(root, null);
+            AstTrees.scan(this, root);
             return found;
         }
     }

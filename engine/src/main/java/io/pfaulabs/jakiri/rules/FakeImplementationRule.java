@@ -26,13 +26,17 @@ public final class FakeImplementationRule {
             if (!program.isLive(d.key())) {
                 continue;
             }
+            var reason = d.body().fakeReason();
+            if (reason == null) {
+                continue;
+            }
 
             findings.add(Finding.Item.builder()
                     .rule(rule)
                     .key(d.key())
                     .message("reachable production method `" + d.fqName() + "` has a placeholder implementation")
                     .pos(d.pos())
-                    .evidence(List.of(d.body().fakeReason()))
+                    .evidence(List.of(reason))
                     .fix("implement `" + d.name() + "` or remove it if the feature is not supported")
                     .legitIf(
                             "intentionally unsupported operation on a read-only/immutable implementation — suppress with `"

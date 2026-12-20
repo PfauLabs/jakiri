@@ -107,21 +107,21 @@ final class BoilerplateMethodMatcher {
     boolean isBoilerplateEquals(MethodTree mt, TreePath methodPath, TypeElement owner, Set<String> expectedFields) {
         if (expectedFields.isEmpty()) return false;
         var scanner = new EqualsBodyScanner(owner, owner.getQualifiedName().toString());
-        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        AstTrees.scan(scanner, new TreePath(methodPath, mt.getBody()));
         return !scanner.disallowed && scanner.hasTypeCheck && scanner.referencedFields.containsAll(expectedFields);
     }
 
     boolean isBoilerplateHashCode(MethodTree mt, TreePath methodPath, TypeElement owner, Set<String> expectedFields) {
         if (expectedFields.isEmpty()) return false;
         var scanner = new HashCodeBodyScanner(owner);
-        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        AstTrees.scan(scanner, new TreePath(methodPath, mt.getBody()));
         return !scanner.disallowed && scanner.referencedFields.containsAll(expectedFields);
     }
 
     boolean isBoilerplateToString(MethodTree mt, TreePath methodPath, TypeElement owner, Set<String> expectedFields) {
         if (expectedFields.isEmpty()) return false;
         var scanner = new ToStringBodyScanner(owner, owner.getSimpleName().toString(), expectedFields);
-        scanner.scan(new TreePath(methodPath, mt.getBody()), null);
+        AstTrees.scan(scanner, new TreePath(methodPath, mt.getBody()));
         return !scanner.disallowed
                 && scanner.hasClassName
                 && !scanner.referencedFields.isEmpty()
@@ -308,7 +308,7 @@ final class BoilerplateMethodMatcher {
         boolean disallowed;
 
         @Override
-        public Void scan(Tree tree, Void p) {
+        public Void scan(@Nullable Tree tree, Void p) {
             if (disallowed || tree == null) return null;
             var bad = switch (tree) {
                 case ForLoopTree ignored -> true;
@@ -325,7 +325,7 @@ final class BoilerplateMethodMatcher {
                 disallowed = true;
                 return null;
             }
-            return super.scan(tree, null);
+            return super.scan(tree, p);
         }
 
         @Override
@@ -334,19 +334,19 @@ final class BoilerplateMethodMatcher {
                 disallowed = true;
                 return null;
             }
-            return super.visitAssignment(n, null);
+            return super.visitAssignment(n, p);
         }
 
         @Override
         public Void visitIdentifier(IdentifierTree n, Void p) {
             recordField(getCurrentPath());
-            return super.visitIdentifier(n, null);
+            return super.visitIdentifier(n, p);
         }
 
         @Override
         public Void visitMemberSelect(MemberSelectTree n, Void p) {
             recordField(getCurrentPath());
-            return super.visitMemberSelect(n, null);
+            return super.visitMemberSelect(n, p);
         }
 
         private void recordField(TreePath path) {
@@ -373,7 +373,7 @@ final class BoilerplateMethodMatcher {
                 var tm = trees.getTypeMirror(new TreePath(getCurrentPath(), targetTree));
                 if (tm != null && symbols.erasedTypeName(tm).equals(ownerFq)) hasTypeCheck = true;
             }
-            return super.visitInstanceOf(n, null);
+            return super.visitInstanceOf(n, p);
         }
 
         @Override
@@ -386,7 +386,7 @@ final class BoilerplateMethodMatcher {
                     return null;
                 }
             }
-            return super.visitMethodInvocation(n, null);
+            return super.visitMethodInvocation(n, p);
         }
     }
 
@@ -402,7 +402,7 @@ final class BoilerplateMethodMatcher {
                 disallowed = true;
                 return null;
             }
-            return super.visitMethodInvocation(n, null);
+            return super.visitMethodInvocation(n, p);
         }
     }
 
@@ -426,7 +426,7 @@ final class BoilerplateMethodMatcher {
                     if (containsFieldLabel(s, field)) labeledFields.add(field);
                 }
             }
-            return super.visitLiteral(n, null);
+            return super.visitLiteral(n, p);
         }
 
         @Override
@@ -442,7 +442,7 @@ final class BoilerplateMethodMatcher {
                     return null;
                 }
             }
-            return super.visitMethodInvocation(n, null);
+            return super.visitMethodInvocation(n, p);
         }
     }
 }

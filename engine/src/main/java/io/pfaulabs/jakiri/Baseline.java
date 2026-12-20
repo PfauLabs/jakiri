@@ -36,24 +36,28 @@ final class Baseline {
                 throw new ToolError(
                         "baseline " + path + ": unsupported version " + ver + " (expected " + VERSION + ")");
             }
-            var fps = new TreeSet<String>();
-            for (var v : root.array("findings").items()) {
-                if (!(v instanceof Json.Obj o)) {
-                    throw new ToolError("baseline " + path + ": finding entry must be an object");
-                }
-                for (var k : o.fields().keySet()) {
-                    if (!k.equals("rule") && !k.equals("key") && !k.equals("fingerprint")) {
-                        throw new ToolError("baseline " + path + ": unknown entry field `" + k + "`");
-                    }
-                }
-                fps.add(o.requireString("fingerprint"));
-            }
-            return fps;
+            return parseFindings(path, root.array("findings"));
         } catch (IllegalArgumentException e) {
             throw new ToolError("invalid baseline " + path + ": " + e.getMessage(), e);
         } catch (IOException e) {
             throw new ToolError("cannot read baseline " + path + ": " + e.getMessage(), e);
         }
+    }
+
+    private static Set<String> parseFindings(Path path, Json.Arr findings) {
+        var fps = new TreeSet<String>();
+        for (var v : findings.items()) {
+            if (!(v instanceof Json.Obj o)) {
+                throw new ToolError("baseline " + path + ": finding entry must be an object");
+            }
+            for (var k : o.fields().keySet()) {
+                if (!k.equals("rule") && !k.equals("key") && !k.equals("fingerprint")) {
+                    throw new ToolError("baseline " + path + ": unknown entry field `" + k + "`");
+                }
+            }
+            fps.add(o.requireString("fingerprint"));
+        }
+        return fps;
     }
 
     static int write(Path path, List<Finding.Item> findings) {

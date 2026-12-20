@@ -21,7 +21,7 @@ public final class TypeNames {
             out.accept(base);
         }
         var raw = type.rawText();
-        if (raw == null || raw.isEmpty() || raw.equals(type.fqName())) {
+        if (raw.isEmpty() || raw.equals(type.fqName())) {
             return;
         }
         extractReferencedTypeNames(raw, out);
@@ -60,10 +60,9 @@ public final class TypeNames {
     }
 
     private static int skipTypeUseAnnotation(String raw, int i, int len) {
-        i++;
-        while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
+        do {
             i++;
-        }
+        } while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.'));
         if (i < len && raw.charAt(i) == '(') {
             var depth = 1;
             i++;

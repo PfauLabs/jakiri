@@ -70,20 +70,18 @@ final class TextRenderer {
                 .append(paint(BOLD, ": " + f.message()))
                 .append('\n');
 
-        if (f.pos() != null) {
-            var gutter = Math.max(2, Integer.toString(f.pos().line()).length());
-            sb.repeat(' ', gutter - 1)
-                    .append(paint(BOLD_CYAN, "-->"))
-                    .append(' ')
-                    .append(f.pos().location())
-                    .append('\n');
+        var gutter = Math.max(2, Integer.toString(f.pos().line()).length());
+        sb.repeat(' ', gutter - 1)
+                .append(paint(BOLD_CYAN, "-->"))
+                .append(' ')
+                .append(f.pos().location())
+                .append('\n');
 
-            var snippet = formatSnippet(f.pos(), gutter, sevColor);
-            if (snippet != null) {
-                sb.append(snippet);
-            } else {
-                sb.repeat(' ', gutter).append(' ').append(paint(BOLD_CYAN, "|")).append('\n');
-            }
+        var snippet = formatSnippet(f.pos(), gutter, sevColor);
+        if (snippet != null) {
+            sb.append(snippet);
+        } else {
+            sb.repeat(' ', gutter).append(' ').append(paint(BOLD_CYAN, "|")).append('\n');
         }
 
         for (var ev : f.evidence()) {
@@ -136,14 +134,14 @@ final class TextRenderer {
         }
         var files = new TreeSet<String>();
         for (var f : report.findings()) {
-            if (f.pos() != null) {
-                files.add(f.pos().file());
-            }
+            files.add(f.pos().file());
         }
         var count = report.findings().size();
         var summary = count
                 + (count == 1 ? " finding" : " findings")
-                + (files.isEmpty() ? "" : " in " + files.size() + (files.size() == 1 ? " file" : " files"))
+                + " in "
+                + files.size()
+                + (files.size() == 1 ? " file" : " files")
                 + tail;
         sb.append(paint(BOLD, summary)).append('\n');
     }
@@ -200,7 +198,8 @@ final class TextRenderer {
 
         var win = buildSnippetWindow(raw, pos);
         var pad = " ".repeat(gutter);
-        var lineNumStr = String.format("%" + gutter + "d", pos.line());
+        var rawLineNum = Integer.toString(pos.line());
+        var lineNumStr = " ".repeat(Math.max(0, gutter - rawLineNum.length())) + rawLineNum;
         var pipe = paint(BOLD_CYAN, "|");
 
         return pad + " " + pipe + "\n"

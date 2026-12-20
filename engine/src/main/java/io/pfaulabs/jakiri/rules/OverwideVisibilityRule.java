@@ -285,7 +285,7 @@ public final class OverwideVisibilityRule {
         }
         for (var a : d.annotations()) {
             var fq = a.fqName();
-            if (fq == null || fq.isEmpty() || !INERT_ANNOTATIONS.matches(fq)) {
+            if (fq.isEmpty() || !INERT_ANNOTATIONS.matches(fq)) {
                 return true;
             }
         }
@@ -392,7 +392,7 @@ public final class OverwideVisibilityRule {
             for (var u : program.facts.units()) {
                 for (var ref : u.references()) {
                     var ownerFq = ref.targetOwnerFqName();
-                    if (ownerFq == null || ownerFq.isEmpty() || exposed.contains(ownerFq)) continue;
+                    if (ownerFq.isEmpty() || exposed.contains(ownerFq)) continue;
                     var ownerEntry = program.declsByKey.get(ownerFq);
                     if (ownerEntry == null) continue;
                     var fe = program.filesByPath.get(ref.pos().file());
@@ -481,7 +481,7 @@ public final class OverwideVisibilityRule {
         }
 
         private void markExposed(String fqName) {
-            if (fqName != null && !fqName.isEmpty() && exposed.add(fqName)) {
+            if (!fqName.isEmpty() && exposed.add(fqName)) {
                 queue.add(fqName);
             }
         }

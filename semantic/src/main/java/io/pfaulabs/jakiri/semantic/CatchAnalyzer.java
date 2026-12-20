@@ -119,7 +119,7 @@ final class CatchAnalyzer {
         }
 
         boolean matchesIdent(TreePath identPath, IdentifierTree id) {
-            var el = identPath != null ? trees.getElement(identPath) : null;
+            var el = trees.getElement(identPath);
             if (el != null) {
                 return elements.contains(el);
             }
@@ -360,9 +360,7 @@ final class CatchAnalyzer {
             }
             if (methodSelect instanceof MemberSelectTree ms) {
                 var recvName = AstTrees.simpleReceiverName(ms.getExpression());
-                if (recvName != null && CatchAstMatchers.isErrorReportingCollaborator(recvName)) {
-                    return true;
-                }
+                return recvName != null && CatchAstMatchers.isErrorReportingCollaborator(recvName);
             }
             return false;
         }
@@ -433,98 +431,100 @@ final class CatchAnalyzer {
         }
 
         private void inspectNestedStatement(TreePath stPath) {
-            new TreePathScanner<Void, Void>() {
-                private int nestedScopeDepth;
+            AstTrees.scan(
+                    new TreePathScanner<Void, Void>() {
+                        private int nestedScopeDepth;
 
-                @Override
-                public Void visitCatch(CatchTree node, Void p) {
-                    nestedScopeDepth++;
-                    try {
-                        return super.visitCatch(node, null);
-                    } finally {
-                        nestedScopeDepth--;
-                    }
-                }
-
-                @Override
-                public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
-                    nestedScopeDepth++;
-                    try {
-                        return super.visitLambdaExpression(node, null);
-                    } finally {
-                        nestedScopeDepth--;
-                    }
-                }
-
-                @Override
-                public Void visitClass(ClassTree node, Void p) {
-                    nestedScopeDepth++;
-                    try {
-                        return super.visitClass(node, null);
-                    } finally {
-                        nestedScopeDepth--;
-                    }
-                }
-
-                @Override
-                public Void visitVariable(VariableTree vt, Void p) {
-                    if (nestedScopeDepth == 0) {
-                        recordLocalVariable(vt, getCurrentPath());
-                    }
-                    return super.visitVariable(vt, null);
-                }
-
-                @Override
-                public Void visitReturn(ReturnTree node, Void p) {
-                    if (nestedScopeDepth == 0) {
-                        inspectReturn(node, getCurrentPath());
-                    }
-                    return super.visitReturn(node, null);
-                }
-
-                @Override
-                public Void visitExpressionStatement(ExpressionStatementTree node, Void p) {
-                    var expr = node.getExpression();
-                    if (CatchAstMatchers.isConsolePrintCall(expr)) {
-                        printsToConsole = true;
-                        return null;
-                    }
-                    if (nestedScopeDepth == 0) {
-                        var exprPath = new TreePath(getCurrentPath(), expr);
-                        if (CatchAstMatchers.isStructuredLogCall(expr)) {
-                            hasLoggingCall = true;
-                            if (!causeVars.isEmpty()
-                                    && CatchAstMatchers.passesExceptionObjectToCall(
-                                            exprPath, causeVars::matchesIdent)) {
-                                logsExceptionObject = true;
+                        @Override
+                        public Void visitCatch(CatchTree node, Void p) {
+                            nestedScopeDepth++;
+                            try {
+                                return super.visitCatch(node, p);
+                            } finally {
+                                nestedScopeDepth--;
                             }
-                            return null;
                         }
-                        if (!hasErrorHandlerCall && isObservableErrorHandlingExpr(expr, exprPath)) {
-                            hasErrorHandlerCall = true;
+
+                        @Override
+                        public Void visitLambdaExpression(LambdaExpressionTree node, Void p) {
+                            nestedScopeDepth++;
+                            try {
+                                return super.visitLambdaExpression(node, p);
+                            } finally {
+                                nestedScopeDepth--;
+                            }
                         }
-                    }
-                    return super.visitExpressionStatement(node, null);
-                }
 
-                @Override
-                public Void visitThrow(ThrowTree node, Void p) {
-                    if (nestedScopeDepth == 0) {
-                        inspectThrow(node, getCurrentPath());
-                    } else {
-                        rethrows = true;
-                    }
-                    return super.visitThrow(node, null);
-                }
+                        @Override
+                        public Void visitClass(ClassTree node, Void p) {
+                            nestedScopeDepth++;
+                            try {
+                                return super.visitClass(node, p);
+                            } finally {
+                                nestedScopeDepth--;
+                            }
+                        }
 
-                @Override
-                public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                    if (!restoresInterrupt && CatchAstMatchers.isThreadInterruptCall(node)) {
-                        restoresInterrupt = true;
-                    }
-                    return super.visitMethodInvocation(node, null);
-                }
-            }.scan(stPath, null);
+                        @Override
+                        public Void visitVariable(VariableTree vt, Void p) {
+                            if (nestedScopeDepth == 0) {
+                                recordLocalVariable(vt, getCurrentPath());
+                            }
+                            return super.visitVariable(vt, p);
+                        }
+
+                        @Override
+                        public Void visitReturn(ReturnTree node, Void p) {
+                            if (nestedScopeDepth == 0) {
+                                inspectReturn(node, getCurrentPath());
+                            }
+                            return super.visitReturn(node, p);
+                        }
+
+                        @Override
+                        public Void visitExpressionStatement(ExpressionStatementTree node, Void p) {
+                            var expr = node.getExpression();
+                            if (CatchAstMatchers.isConsolePrintCall(expr)) {
+                                printsToConsole = true;
+                                return null;
+                            }
+                            if (nestedScopeDepth == 0) {
+                                var exprPath = new TreePath(getCurrentPath(), expr);
+                                if (CatchAstMatchers.isStructuredLogCall(expr)) {
+                                    hasLoggingCall = true;
+                                    if (!causeVars.isEmpty()
+                                            && CatchAstMatchers.passesExceptionObjectToCall(
+                                                    exprPath, causeVars::matchesIdent)) {
+                                        logsExceptionObject = true;
+                                    }
+                                    return null;
+                                }
+                                if (!hasErrorHandlerCall && isObservableErrorHandlingExpr(expr, exprPath)) {
+                                    hasErrorHandlerCall = true;
+                                }
+                            }
+                            return super.visitExpressionStatement(node, p);
+                        }
+
+                        @Override
+                        public Void visitThrow(ThrowTree node, Void p) {
+                            if (nestedScopeDepth == 0) {
+                                inspectThrow(node, getCurrentPath());
+                            } else {
+                                rethrows = true;
+                            }
+                            return super.visitThrow(node, p);
+                        }
+
+                        @Override
+                        public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
+                            if (!restoresInterrupt && CatchAstMatchers.isThreadInterruptCall(node)) {
+                                restoresInterrupt = true;
+                            }
+                            return super.visitMethodInvocation(node, p);
+                        }
+                    },
+                    stPath);
         }
 
         CatchFact toFact(CatchTree node, @Nullable String fromDeclKey, CaughtTypes caught) {
@@ -542,7 +542,7 @@ final class CatchAnalyzer {
                     || (onlyLogs
                             && !printsToConsole
                             && !caughtTypes.isEmpty()
-                            && caughtTypes.stream().allMatch(CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS::contains));
+                            && CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes));
             var inCleanupOrBoundary =
                     onlyLogs && (printsToConsole || !logsExceptionObject) && isCleanupOrBoundaryContext(catchPath);
 
