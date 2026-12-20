@@ -25,8 +25,8 @@ public record Configuration(
         implements Serializable {
     public static final Configuration EMPTY = Configuration.builder().build();
 
-    @SuppressWarnings({"ConstantValue", "RedundantNullCheck"
-    }) // Lombok @Builder passes null for unset record components
+    // Lombok @Builder passes null for unset record components
+    @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
     public Configuration {
         ignoreProfiles = ignoreProfiles == null ? List.of() : List.copyOf(ignoreProfiles);
         only = only == null ? List.of() : List.copyOf(only);
