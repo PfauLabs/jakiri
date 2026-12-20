@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -129,7 +130,7 @@ final class TimeCallAnalyzer {
             if (isZeroLiteral(arg)) {
                 return true;
             }
-            return "ZERO".equals(AstTrees.simpleReceiverName(arg));
+            return Objects.equals(AstTrees.simpleReceiverName(arg), "ZERO");
         }
         if (args.size() == 2) {
             return isZeroLiteral(AstTrees.unwrapParens(args.get(0)))

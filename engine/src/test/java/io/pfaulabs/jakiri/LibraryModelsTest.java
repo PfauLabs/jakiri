@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -224,7 +225,7 @@ final class LibraryModelsTest {
         Files.createDirectories(libClasses);
         var f1 = libSrc.resolve("ext/LibBase.java");
         var f2 = libSrc.resolve("ext/LibComposed.java");
-        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
+        var compiler = ToolProvider.getSystemJavaCompiler();
         var rc = compiler.run(null, null, null, "-d", libClasses.toString(), f1.toString(), f2.toString());
         assertThat(rc).isZero();
 

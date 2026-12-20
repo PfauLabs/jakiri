@@ -21,6 +21,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
@@ -423,7 +424,7 @@ final class AsyncBlockingAnalyzer {
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
                 if (node.getMethodSelect() instanceof MemberSelectTree ms
                         && ms.getIdentifier().contentEquals("allOf")
-                        && "CompletableFuture".equals(AstTrees.simpleReceiverName(ms.getExpression()))) {
+                        && Objects.equals(AstTrees.simpleReceiverName(ms.getExpression()), "CompletableFuture")) {
                     return markFound();
                 }
                 return super.visitMethodInvocation(node, p);

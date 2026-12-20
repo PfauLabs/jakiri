@@ -18,6 +18,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -196,7 +197,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
             return null;
         }
         var jarUri = URI.create(ssp.substring(0, bang));
-        if (!"file".equals(jarUri.getScheme())) {
+        if (!Objects.equals(jarUri.getScheme(), "file")) {
             return null;
         }
         var jarPath = Path.of(jarUri).toAbsolutePath().normalize();

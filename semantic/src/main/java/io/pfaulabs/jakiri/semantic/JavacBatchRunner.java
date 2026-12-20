@@ -17,6 +17,7 @@ import io.pfaulabs.jakiri.semantic.UnitGraph.PartialUnitPlan;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
 import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -363,6 +364,8 @@ final class JavacBatchRunner {
         executor.execute(() -> {
             try {
                 completed.put(compileOneUnit(unit, upstream, needBytecode));
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
             } catch (Throwable t) {
                 try {
                     completed.put(new FailedOutcome(unitId, t));
@@ -702,7 +705,7 @@ final class JavacBatchRunner {
             }
             var task = (JavacTask) req.env()
                     .compiler()
-                    .getTask(java.io.Writer.nullWriter(), fm, diagnostics, opts.options(), null, compilationUnits);
+                    .getTask(Writer.nullWriter(), fm, diagnostics, opts.options(), null, compilationUnits);
 
             var analyzedCus = new TreeMap<String, CompilationUnitTree>();
             if (extractFacts) {

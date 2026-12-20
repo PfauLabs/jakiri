@@ -286,7 +286,7 @@ public final class SemanticCloneRule {
                     deps.add(dep);
                 }
             }
-            if (!"main".equals(u.sourceSet())) {
+            if (!u.sourceSet().equals("main")) {
                 var ownMain = u.projectPath() + "/main";
                 if (allIds.contains(ownMain) && !ownMain.equals(u.unitId())) {
                     deps.add(ownMain);

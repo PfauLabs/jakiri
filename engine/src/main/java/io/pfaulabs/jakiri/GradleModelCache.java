@@ -83,7 +83,7 @@ final class GradleModelCache {
 
     static boolean isEnabled() {
         var env = System.getenv("JAKIRI_NO_CACHE");
-        if ("1".equals(env) || "true".equalsIgnoreCase(env)) {
+        if (env != null && (env.equals("1") || env.equalsIgnoreCase("true"))) {
             return false;
         }
         return !Boolean.getBoolean("jakiri.noCache");

@@ -60,8 +60,8 @@ final class UnitCache {
         if (Boolean.parseBoolean(System.getProperty("jakiri.noCache"))) {
             return true;
         }
-        String env = System.getenv("JAKIRI_NO_CACHE");
-        return "1".equals(env) || "true".equalsIgnoreCase(env);
+        var env = System.getenv("JAKIRI_NO_CACHE");
+        return env != null && (env.equals("1") || env.equalsIgnoreCase("true"));
     }
 
     private static Path resolveDefaultCacheDir() {

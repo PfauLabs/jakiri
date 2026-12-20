@@ -11,6 +11,8 @@ import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.io.IOException;
+import java.io.Writer;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -234,20 +236,15 @@ final class JavacExtractorTest {
 
     @Nested
     class AbiHasherTests {
-        private Map<String, byte[]> compileApi(String fixturePath) throws IOException {
+        private static Map<String, byte[]> compileApi(String fixturePath) throws IOException {
             var source = SemanticTestFixtures.readFixture(fixturePath);
             var compiler = ToolProvider.getSystemJavaCompiler();
             var stdFm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8);
             try (var fm = new InMemoryFileManager(stdFm, List.of(), true)) {
-                var uri = java.net.URI.create("file:///abi-test/demo/Api.java");
+                var uri = URI.create("file:///abi-test/demo/Api.java");
                 var jfo = InMemoryFileManager.inMemorySource(uri, source);
                 var task = compiler.getTask(
-                        java.io.Writer.nullWriter(),
-                        fm,
-                        null,
-                        List.of("--release", "21", "-proc:none"),
-                        null,
-                        List.of(jfo));
+                        Writer.nullWriter(), fm, null, List.of("--release", "21", "-proc:none"), null, List.of(jfo));
                 assertThat(task.call()).isTrue();
                 return fm.compiledClasses();
             }
@@ -328,7 +325,7 @@ final class JavacExtractorTest {
             assertThat(recovered).isEqualTo(afterBodyEditUncached);
         }
 
-        private List<Path> listCacheFiles(Path cacheDir) throws IOException {
+        private static List<Path> listCacheFiles(Path cacheDir) throws IOException {
             try (var walk = Files.walk(cacheDir)) {
                 return walk.filter(p -> p.toString().endsWith(".jku")).sorted().toList();
             }
@@ -549,7 +546,7 @@ final class JavacExtractorTest {
             assertThat(uf.packageDeps()).noneMatch(pd -> pd.file().startsWith("generated/"));
         }
 
-        private Path buildMapperApJar(Path workDir) throws IOException {
+        private static Path buildMapperApJar(Path workDir) throws IOException {
             var apSrc = SemanticTestFixtures.copyFixture(
                     "extractor/annotation-processor/processor", workDir.resolve("src"));
             var apClasses = workDir.resolve("classes");

@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -240,7 +241,7 @@ final class JavacOptions {
                 var source = d.getSource();
                 if (source != null) {
                     var uri = source.toUri();
-                    var fileLabel = "file".equals(uri.getScheme())
+                    var fileLabel = Objects.equals(uri.getScheme(), "file")
                             ? UnitSourceLoader.relativePath(normRootDir, Path.of(uri))
                             : source.getName();
                     loc = fileLabel + ":" + d.getLineNumber() + ":" + d.getColumnNumber();

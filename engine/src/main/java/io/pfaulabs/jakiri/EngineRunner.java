@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.CompilationException;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
@@ -164,32 +165,40 @@ public final class EngineRunner {
 
     private static String formatCheckTimings(
             long modelMs, long extractMs, long analyzeMs, long renderMs, long totalMs, int units) {
-        return "jakiri timings: model=%dms extract=%dms analyze=%dms render=%dms total=%dms (units=%d)%n"
-                .formatted(modelMs, extractMs, analyzeMs, renderMs, totalMs, units);
+        return String.format(
+                Locale.ROOT,
+                "jakiri timings: model=%dms extract=%dms analyze=%dms render=%dms total=%dms (units=%d)%n",
+                modelMs,
+                extractMs,
+                analyzeMs,
+                renderMs,
+                totalMs,
+                units);
     }
 
     private static String formatFixTimings(long modelMs, Fix.FixTimings t, long totalMs, int units) {
         var c = t.compileStats();
         var s = t.verifyStats();
-        return ("jakiri timings: model=%dms extract=%dms analyze=%dms verify=%dms "
+        return String.format(
+                Locale.ROOT,
+                "jakiri timings: model=%dms extract=%dms analyze=%dms verify=%dms "
                         + "(compiles=%d, units=%dp/%df, files=%d/%d, peels=%d, bisects=%d, retries=%d) "
-                        + "reextract=%dms (compiles=%d) total=%dms (units=%d)%n")
-                .formatted(
-                        modelMs,
-                        t.extractMs(),
-                        t.analyzeMs(),
-                        t.verifyMs(),
-                        c.diagnoseCompiles(),
-                        c.partialUnits(),
-                        c.fullUnits(),
-                        c.compiledFiles(),
-                        c.totalFiles(),
-                        s.peelRounds(),
-                        s.bisectSplits(),
-                        s.retriedCandidates(),
-                        t.reextractMs(),
-                        c.reextractCompiles(),
-                        totalMs,
-                        units);
+                        + "reextract=%dms (compiles=%d) total=%dms (units=%d)%n",
+                modelMs,
+                t.extractMs(),
+                t.analyzeMs(),
+                t.verifyMs(),
+                c.diagnoseCompiles(),
+                c.partialUnits(),
+                c.fullUnits(),
+                c.compiledFiles(),
+                c.totalFiles(),
+                s.peelRounds(),
+                s.bisectSplits(),
+                s.retriedCandidates(),
+                t.reextractMs(),
+                c.reextractCompiles(),
+                totalMs,
+                units);
     }
 }

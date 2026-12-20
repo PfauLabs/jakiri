@@ -128,7 +128,7 @@ final class CallAndWriteClassifier {
                 ? symbols.erasedTypeName(
                         trees.getTypeMirror(new TreePath(new TreePath(callPath, ms), ms.getExpression())))
                 : "";
-        var kind = "java.lang.Class".equals(recvFq.isEmpty() ? ownerFq : recvFq)
+        var kind = (recvFq.isEmpty() ? ownerFq : recvFq).equals("java.lang.Class")
                 ? RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY
                 : RefKind.REFLECTIVE_ANNOTATION_QUERY;
         return new RefFact(fromDeclKey, annFq, annFq, kind, pos, null, false);

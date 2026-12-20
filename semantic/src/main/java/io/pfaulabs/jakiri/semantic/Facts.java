@@ -315,7 +315,7 @@ public final class Facts {
         }
 
         public boolean isSerialVersionUid() {
-            return kind == DeclKind.FIELD && isStatic && isFinal && "serialVersionUID".equals(name);
+            return kind == DeclKind.FIELD && isStatic && isFinal && name.equals("serialVersionUID");
         }
     }
 

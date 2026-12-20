@@ -12,9 +12,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -234,8 +238,8 @@ final class RulesSuiteTest {
         // Simulate dagger-2.51.jar on unit classpath so Dagger/Guice non-root semantics activate
         var fakeDaggerJar = dir.resolve("libs/dagger-2.51.jar");
         Files.createDirectories(fakeDaggerJar.getParent());
-        try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(fakeDaggerJar))) {
-            zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"));
+        try (var zos = new ZipOutputStream(Files.newOutputStream(fakeDaggerJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
             zos.write("Manifest-Version: 1.0\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
@@ -424,8 +428,8 @@ final class RulesSuiteTest {
         var modelSrc = TestModels.copyFixture("rules-suite/spring-proj/model", projRoot.resolve("model/src/main/java"));
         var appSrc = TestModels.copyFixture("rules-suite/spring-proj/app", projRoot.resolve("app/src/main/java"));
         var fakeSpringDataJar = projRoot.resolve("spring-data-jpa-3.3.0.jar");
-        try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(fakeSpringDataJar))) {
-            zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/MANIFEST.MF"));
+        try (var zos = new ZipOutputStream(Files.newOutputStream(fakeSpringDataJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
             zos.write("Manifest-Version: 1.0\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
@@ -489,8 +493,8 @@ final class RulesSuiteTest {
         var apClasses = workDir.resolve("classes");
         Files.createDirectories(apClasses);
         var apJava = apSrc.resolve("testap/MiniMapperAp.java");
-        var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
-        try (var fm = compiler.getStandardFileManager(null, java.util.Locale.ROOT, StandardCharsets.UTF_8)) {
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        try (var fm = compiler.getStandardFileManager(null, Locale.ROOT, StandardCharsets.UTF_8)) {
             var ok = compiler.getTask(
                             null,
                             fm,
@@ -502,11 +506,11 @@ final class RulesSuiteTest {
             assertThat(ok).isTrue();
         }
         var jar = workDir.resolve("mini-mapper-ap.jar");
-        try (var zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
-            zos.putNextEntry(new java.util.zip.ZipEntry("META-INF/services/javax.annotation.processing.Processor"));
+        try (var zos = new ZipOutputStream(Files.newOutputStream(jar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/services/javax.annotation.processing.Processor"));
             zos.write("testap.MiniMapperAp\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
-            zos.putNextEntry(new java.util.zip.ZipEntry("testap/MiniMapperAp.class"));
+            zos.putNextEntry(new ZipEntry("testap/MiniMapperAp.class"));
             zos.write(Files.readAllBytes(apClasses.resolve("testap/MiniMapperAp.class")));
             zos.closeEntry();
         }

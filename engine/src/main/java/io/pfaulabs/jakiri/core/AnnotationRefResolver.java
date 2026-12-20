@@ -129,7 +129,7 @@ final class AnnotationRefResolver {
             } else if (d.kind() == DeclKind.METHOD
                     && d.returnType() != null
                     && !d.returnType().isPrimitive()
-                    && !"void".equals(d.returnType().fqName())) {
+                    && !d.returnType().fqName().equals("void")) {
                 registerMatchingBeanNames(d, d.returnType().fqName(), d.name(), false, byName);
             }
         }

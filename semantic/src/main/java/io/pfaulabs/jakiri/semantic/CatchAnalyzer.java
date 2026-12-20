@@ -246,7 +246,7 @@ final class CatchAnalyzer {
                     && nc.getArguments().size() == 1
                     && nc.getArguments().get(0) instanceof IdentifierTree) {
                 var thrownTm = trees.getTypeMirror(thrownPath);
-                if ("java.lang.RuntimeException".equals(symbols.erasedTypeName(thrownTm))) {
+                if (symbols.erasedTypeName(thrownTm).equals("java.lang.RuntimeException")) {
                     reWrapsUnchecked = true;
                     erasedThrowPos = locator.treePos(tt);
                     erasedThrownType = "java.lang.RuntimeException";

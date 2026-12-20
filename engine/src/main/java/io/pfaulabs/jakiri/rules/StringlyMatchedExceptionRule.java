@@ -113,7 +113,7 @@ public final class StringlyMatchedExceptionRule {
 
         @Nullable ThrowFact findMatchingThrow(MessageMatchFact mm) {
             Pattern compiledRegex = null;
-            if ("matches".equals(mm.matchMethod())) {
+            if (mm.matchMethod().equals("matches")) {
                 try {
                     var flags = mm.caseInsensitive() ? Pattern.CASE_INSENSITIVE : 0;
                     compiledRegex = Pattern.compile(mm.needle(), flags);

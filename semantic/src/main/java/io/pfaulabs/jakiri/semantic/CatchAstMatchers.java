@@ -26,6 +26,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import lombok.experimental.UtilityClass;
@@ -454,10 +455,7 @@ final class CatchAstMatchers {
         }
         if (expr instanceof LiteralTree lt) {
             var v = lt.getValue();
-            return Boolean.FALSE.equals(v)
-                    || Integer.valueOf(0).equals(v)
-                    || Long.valueOf(0L).equals(v)
-                    || "".equals(v);
+            return Objects.equals(v, false) || Objects.equals(v, 0) || Objects.equals(v, 0L) || Objects.equals(v, "");
         }
         return AstTrees.isEmptyCollectionOrOptionalFactory(expr);
     }
@@ -468,7 +466,7 @@ final class CatchAstMatchers {
         }
         var method = ms.getIdentifier().toString();
         return (method.equals("completedFuture") || method.equals("completedStage"))
-                && "CompletableFuture".equals(AstTrees.simpleReceiverName(ms.getExpression()));
+                && Objects.equals(AstTrees.simpleReceiverName(ms.getExpression()), "CompletableFuture");
     }
 
     static boolean restoresInterruptInEnclosingMethod(TreePath catchPath, BlockTree catchBlock) {

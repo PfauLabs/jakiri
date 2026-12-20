@@ -563,6 +563,6 @@ public final class JavacExtractor {
 
     private static boolean isFullApMode() {
         var env = System.getenv("JAKIRI_FULL_AP");
-        return "1".equals(env) || "true".equalsIgnoreCase(env);
+        return env != null && (env.equals("1") || env.equalsIgnoreCase("true"));
     }
 }

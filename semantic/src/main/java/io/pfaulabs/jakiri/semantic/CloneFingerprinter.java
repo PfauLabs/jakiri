@@ -276,7 +276,7 @@ final class CloneFingerprinter {
 
         private void appendIdentifier(IdentifierTree id, TreePath path) {
             var raw = id.getName().toString();
-            if ("this".equals(raw) || "super".equals(raw)) {
+            if (raw.equals("this") || raw.equals("super")) {
                 tokens.append('=').append(raw);
                 return;
             }

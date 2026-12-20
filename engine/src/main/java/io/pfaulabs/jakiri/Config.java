@@ -104,7 +104,7 @@ final class Config {
 
         if (cliProfile == null && config.only().isEmpty()) {
             for (var e : config.ruleEnabled().entrySet()) {
-                if (Boolean.TRUE.equals(e.getValue())) selected.add(e.getKey());
+                if (e.getValue()) selected.add(e.getKey());
                 else selected.remove(e.getKey());
             }
         }
@@ -123,7 +123,7 @@ final class Config {
     }
 
     private static void addProfileRules(String profile, Set<String> out) {
-        if ("all".equals(profile)) {
+        if (profile.equals("all")) {
             for (var r : Rules.ALL) out.add(r.name());
             return;
         }
@@ -183,7 +183,7 @@ final class Config {
     }
 
     private static void validateProfile(String profile, String source) {
-        if (!"all".equals(profile) && Rules.Profile.parse(profile) == null) {
+        if (!profile.equals("all") && Rules.Profile.parse(profile) == null) {
             throw new ToolError(source + ": unknown profile `" + profile
                     + "`; expected slop, architecture, lombok, experimental, or all");
         }

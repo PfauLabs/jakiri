@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -60,7 +61,7 @@ final class RulesIssuesTest {
                 .satisfies(f -> {
                     assertThat(f.autofix()).isInstanceOf(Finding.NarrowVisibility.class);
                     var nv = (Finding.NarrowVisibility) f.autofix();
-                    assertThat(nv.targetVisibility()).isEqualTo(io.pfaulabs.jakiri.semantic.Facts.Visibility.PACKAGE);
+                    assertThat(nv.targetVisibility()).isEqualTo(Visibility.PACKAGE);
                 });
 
         // Applying `jakiri fix` must compile BOTH main and test units without breaking compileTestJava.
