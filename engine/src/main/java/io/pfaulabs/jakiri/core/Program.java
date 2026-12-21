@@ -58,7 +58,6 @@ public final class Program {
     public final Map<String, List<CallFact>> callsByTarget;
     public final Map<String, Set<String>> implementorsBySuperFq;
     public final Map<String, Set<String>> overridesBySuperKey;
-    public final Set<String> inheritedOverrideMethods;
     public final Map<String, ClassStructureFact> classStructuresByKey;
     public final Set<String> allProdPackages;
     public final Set<String> configClassFqNames;
@@ -96,8 +95,6 @@ public final class Program {
         this.implementorsBySuperFq = acc.implementorsBySuperFq;
         this.overridesBySuperKey = acc.overridesBySuperKey;
         this.inheritedOverridesByMethod = acc.inheritedOverridesByMethod;
-        this.inheritedOverrideMethods =
-                Collections.unmodifiableSet(new TreeSet<>(acc.inheritedOverridesByMethod.keySet()));
         this.classStructuresByKey = acc.classStructuresByKey;
         this.allProdPackages = Collections.unmodifiableSet(acc.prodPackages);
         this.annotations = new AnnotationMatcher(models, declsByKey);
@@ -189,6 +186,10 @@ public final class Program {
 
     public boolean hasNativeMethod(String typeKey) {
         return nativeMethodOwnerKeys.contains(typeKey);
+    }
+
+    public boolean isInheritedOverride(String methodKey) {
+        return inheritedOverridesByMethod.containsKey(methodKey);
     }
 
     Set<String> inheritedOverriddenKeys(String methodKey) {

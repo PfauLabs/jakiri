@@ -318,7 +318,7 @@ public final class OverwideVisibilityRule {
     private static boolean isStructurallyExposedMember(Program program, @Nullable DeclFact owner, DeclFact d) {
         return d.isOverride()
                 || d.hidesSuperMethod()
-                || program.inheritedOverrideMethods.contains(d.key())
+                || program.isInheritedOverride(d.key())
                 || d.isNative()
                 || (d.kind() == DeclKind.METHOD && d.isAbstract())
                 || hasNonInertAnnotation(program, d)

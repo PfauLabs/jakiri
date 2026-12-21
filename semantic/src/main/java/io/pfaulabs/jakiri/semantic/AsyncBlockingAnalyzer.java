@@ -253,21 +253,15 @@ final class AsyncBlockingAnalyzer {
                     }
                     try {
                         var callbackAsync = frame.callbackArgsAsync();
-                        if (callbackAsync != null) {
-                            for (var arg : node.getArguments()) {
-                                if (isDeferredCallbackArg(arg)) {
-                                    asyncStack.push(callbackAsync);
-                                    try {
-                                        scanChild.accept(arg);
-                                    } finally {
-                                        asyncStack.pop();
-                                    }
-                                } else {
+                        for (var arg : node.getArguments()) {
+                            if (callbackAsync != null && isDeferredCallbackArg(arg)) {
+                                asyncStack.push(callbackAsync);
+                                try {
                                     scanChild.accept(arg);
+                                } finally {
+                                    asyncStack.pop();
                                 }
-                            }
-                        } else {
-                            for (var arg : node.getArguments()) {
+                            } else {
                                 scanChild.accept(arg);
                             }
                         }

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -200,13 +201,8 @@ final class ReflectiveAccessClassifier {
     }
 
     private static @Nullable String resolveRuntimeAnnotationArgFq(TreePath callPath, ExpressionTree arg, Trees trees) {
-        if (!(trees.getTypeMirror(new TreePath(callPath, arg)) instanceof DeclaredType dt)
-                || !(dt.asElement() instanceof TypeElement clsTe)
-                || !clsTe.getQualifiedName().contentEquals("java.lang.Class")
-                || dt.getTypeArguments().size() != 1
-                || !(dt.getTypeArguments().get(0) instanceof DeclaredType adt)
-                || !(adt.asElement() instanceof TypeElement annTe)
-                || annTe.getKind() != ElementKind.ANNOTATION_TYPE) {
+        var annTe = extractClassTypeArg(new TreePath(callPath, arg), trees);
+        if (annTe == null || annTe.getKind() != ElementKind.ANNOTATION_TYPE) {
             return null;
         }
         var fq = annTe.getQualifiedName().toString();
@@ -253,25 +249,16 @@ final class ReflectiveAccessClassifier {
             if (nested != null) {
                 return nested;
             }
-        } else if (leaf instanceof IdentifierTree && trees.getElement(unwrapped) instanceof VariableElement ve) {
-            var varPath = trees.getPath(ve);
-            if (varPath != null && varPath.getLeaf() instanceof VariableTree vt && vt.getInitializer() != null) {
-                var initTarget =
-                        resolveClassTargetFromExpr(new TreePath(varPath, vt.getInitializer()), trees, depth + 1);
+        } else {
+            var initPath = variableInitializerPath(unwrapped, trees);
+            if (initPath != null) {
+                var initTarget = resolveClassTargetFromExpr(initPath, trees, depth + 1);
                 if (initTarget != null) {
                     return initTarget;
                 }
             }
         }
-        if (trees.getTypeMirror(unwrapped) instanceof DeclaredType dt
-                && dt.asElement() instanceof TypeElement clsTe
-                && clsTe.getQualifiedName().contentEquals("java.lang.Class")
-                && dt.getTypeArguments().size() == 1
-                && dt.getTypeArguments().get(0) instanceof DeclaredType argDt
-                && argDt.asElement() instanceof TypeElement targetTe) {
-            return targetTe;
-        }
-        return null;
+        return extractClassTypeArg(unwrapped, trees);
     }
 
     private static boolean isSameClassLookupReceiver(MethodInvocationTree callNode, TreePath callPath, Trees trees) {
@@ -282,14 +269,32 @@ final class ReflectiveAccessClassifier {
         if (isMethodHandlesLookupCall(recvPath, trees)) {
             return true;
         }
-        if (recvPath.getLeaf() instanceof IdentifierTree && trees.getElement(recvPath) instanceof VariableElement ve) {
-            var varPath = trees.getPath(ve);
-            if (varPath != null && varPath.getLeaf() instanceof VariableTree vt && vt.getInitializer() != null) {
-                return isMethodHandlesLookupCall(
-                        AstTrees.unwrapParensAndCastsPath(new TreePath(varPath, vt.getInitializer())), trees);
-            }
+        var initPath = variableInitializerPath(recvPath, trees);
+        return initPath != null && isMethodHandlesLookupCall(AstTrees.unwrapParensAndCastsPath(initPath), trees);
+    }
+
+    private static @Nullable TreePath variableInitializerPath(TreePath exprPath, Trees trees) {
+        if (!(exprPath.getLeaf() instanceof IdentifierTree)
+                || !(trees.getElement(exprPath) instanceof VariableElement ve)) {
+            return null;
         }
-        return false;
+        var varPath = trees.getPath(ve);
+        if (varPath != null && varPath.getLeaf() instanceof VariableTree vt && vt.getInitializer() != null) {
+            return new TreePath(varPath, vt.getInitializer());
+        }
+        return null;
+    }
+
+    private static @Nullable TypeElement extractClassTypeArg(TreePath exprPath, Trees trees) {
+        if (trees.getTypeMirror(exprPath) instanceof DeclaredType dt
+                && dt.asElement() instanceof TypeElement clsTe
+                && clsTe.getQualifiedName().contentEquals("java.lang.Class")
+                && dt.getTypeArguments().size() == 1
+                && dt.getTypeArguments().get(0) instanceof DeclaredType argDt
+                && argDt.asElement() instanceof TypeElement targetTe) {
+            return targetTe;
+        }
+        return null;
     }
 
     private static boolean isMethodHandlesLookupCall(TreePath exprPath, Trees trees) {
@@ -319,29 +324,22 @@ final class ReflectiveAccessClassifier {
             var arg1Path = AstTrees.unwrapParensAndCastsPath(new TreePath(mtPath, mtArgs.get(1)));
             if (arg1Path.getLeaf() instanceof NewArrayTree nat) {
                 var inits = nat.getInitializers();
-                if (inits == null) {
-                    return null;
-                }
-                var out = new ArrayList<String>(inits.size());
-                for (var init : inits) {
-                    var typeName = resolveClassLiteralErasedName(
-                            AstTrees.unwrapParensAndCastsPath(new TreePath(arg1Path, init)), trees, symbols);
-                    if (typeName == null) {
-                        return null;
-                    }
-                    out.add(typeName);
-                }
-                return List.copyOf(out);
+                return inits == null ? null : resolveClassLiteralList(arg1Path, inits, trees, symbols);
             }
             if (eeParams.size() == 2
                     && !symbols.erasedTypeName(eeParams.get(1).asType()).equals("java.lang.Class")) {
                 return null;
             }
         }
-        var out = new ArrayList<String>(mtArgs.size() - 1);
-        for (var i = 1; i < mtArgs.size(); i++) {
+        return resolveClassLiteralList(mtPath, mtArgs.subList(1, mtArgs.size()), trees, symbols);
+    }
+
+    private static @Nullable List<String> resolveClassLiteralList(
+            TreePath parentPath, List<? extends ExpressionTree> exprs, Trees trees, SymbolKeys symbols) {
+        var out = new ArrayList<String>(exprs.size());
+        for (var expr : exprs) {
             var typeName = resolveClassLiteralErasedName(
-                    AstTrees.unwrapParensAndCastsPath(new TreePath(mtPath, mtArgs.get(i))), trees, symbols);
+                    AstTrees.unwrapParensAndCastsPath(new TreePath(parentPath, expr)), trees, symbols);
             if (typeName == null) {
                 return null;
             }
@@ -380,38 +378,13 @@ final class ReflectiveAccessClassifier {
             boolean wantStatic,
             @Nullable List<String> exactParams,
             SymbolKeys symbols) {
-        var visited = new TreeSet<String>();
-        var interfaces = new ArrayDeque<TypeElement>();
         var seenSignatures = new TreeSet<String>();
         var matches = new TreeMap<String, ExecutableElement>();
-
-        TypeElement cur = start;
-        while (cur != null) {
-            var fq = cur.getQualifiedName().toString();
-            if (fq.isEmpty() || !visited.add(fq)) {
-                break;
-            }
-            if (collectMatchingMethods(cur, methodName, wantStatic, exactParams, seenSignatures, matches, symbols)) {
-                return List.copyOf(matches.values());
-            }
-            if (!wantStatic) {
-                SymbolKeys.enqueueDirectInterfaces(cur, interfaces);
-            }
-            cur = cur.getSuperclass() instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ste
-                    ? ste
-                    : null;
-        }
-        while (!interfaces.isEmpty()) {
-            var iface = interfaces.poll();
-            var fq = iface.getQualifiedName().toString();
-            if (fq.isEmpty() || !visited.add(fq)) {
-                continue;
-            }
-            if (collectMatchingMethods(iface, methodName, false, exactParams, seenSignatures, matches, symbols)) {
-                return List.copyOf(matches.values());
-            }
-            SymbolKeys.enqueueDirectInterfaces(iface, interfaces);
-        }
+        forEachTypeInHierarchy(
+                start,
+                !wantStatic,
+                owner -> collectMatchingMethods(
+                        owner, methodName, wantStatic, exactParams, seenSignatures, matches, symbols));
         return List.copyOf(matches.values());
     }
 
@@ -474,34 +447,48 @@ final class ReflectiveAccessClassifier {
     }
 
     private static @Nullable VariableElement findDeclaredOrInheritedField(TypeElement start, String fieldName) {
+        var found = new ArrayList<VariableElement>(1);
+        forEachTypeInHierarchy(start, true, owner -> {
+            var direct = findDirectField(owner, fieldName);
+            if (direct != null) {
+                found.add(direct);
+                return true;
+            }
+            return false;
+        });
+        return found.isEmpty() ? null : found.getFirst();
+    }
+
+    /** Walks superclasses then superinterfaces in deterministic order, stopping early when {@code stopOn} returns true. */
+    private static void forEachTypeInHierarchy(
+            TypeElement start, boolean walkInterfaces, Predicate<TypeElement> stopOn) {
         var visited = new TreeSet<String>();
         var interfaces = new ArrayDeque<TypeElement>();
-        TypeElement cur = start;
+        var cur = start;
         while (cur != null) {
-            if (!visited.add(cur.getQualifiedName().toString())) {
+            var fq = cur.getQualifiedName().toString();
+            if (fq.isEmpty() || !visited.add(fq)) {
                 break;
             }
-            var found = findDirectField(cur, fieldName);
-            if (found != null) {
-                return found;
+            if (stopOn.test(cur)) {
+                return;
             }
-            SymbolKeys.enqueueDirectInterfaces(cur, interfaces);
-            cur = cur.getSuperclass() instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ste
-                    ? ste
-                    : null;
+            if (walkInterfaces) {
+                SymbolKeys.enqueueDirectInterfaces(cur, interfaces);
+            }
+            cur = SymbolKeys.superclassElement(cur);
         }
         while (!interfaces.isEmpty()) {
             var iface = interfaces.poll();
-            if (!visited.add(iface.getQualifiedName().toString())) {
+            var fq = iface.getQualifiedName().toString();
+            if (fq.isEmpty() || !visited.add(fq)) {
                 continue;
             }
-            var found = findDirectField(iface, fieldName);
-            if (found != null) {
-                return found;
+            if (stopOn.test(iface)) {
+                return;
             }
             SymbolKeys.enqueueDirectInterfaces(iface, interfaces);
         }
-        return null;
     }
 
     private static @Nullable VariableElement findDirectField(TypeElement owner, String fieldName) {

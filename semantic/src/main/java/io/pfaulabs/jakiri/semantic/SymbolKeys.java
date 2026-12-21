@@ -256,29 +256,11 @@ final class SymbolKeys {
         }
 
         var directByName = new HashMap<Name, List<ExecutableElement>>();
-        for (var member : te.getEnclosedElements()) {
-            if (member instanceof ExecutableElement ee
-                    && ee.getKind() == ElementKind.METHOD
-                    && !ee.getModifiers().contains(Modifier.STATIC)
-                    && !ee.getModifiers().contains(Modifier.PRIVATE)) {
-                directByName
-                        .computeIfAbsent(ee.getSimpleName(), k -> new ArrayList<>())
-                        .add(ee);
-            }
-        }
+        indexInheritableMethods(te, directByName);
 
         var superByName = new HashMap<Name, List<ExecutableElement>>();
         for (var sc : superclasses) {
-            for (var member : sc.getEnclosedElements()) {
-                if (member instanceof ExecutableElement ee
-                        && ee.getKind() == ElementKind.METHOD
-                        && !ee.getModifiers().contains(Modifier.STATIC)
-                        && !ee.getModifiers().contains(Modifier.PRIVATE)) {
-                    superByName
-                            .computeIfAbsent(ee.getSimpleName(), k -> new ArrayList<>())
-                            .add(ee);
-                }
-            }
+            indexInheritableMethods(sc, superByName);
         }
         if (superByName.isEmpty()) {
             return List.of();
@@ -287,12 +269,10 @@ final class SymbolKeys {
         var result = new TreeSet<InheritedOverride>();
         for (var iface : interfaces) {
             for (var member : iface.getEnclosedElements()) {
-                if (!(member instanceof ExecutableElement ifaceMethod)
-                        || ifaceMethod.getKind() != ElementKind.METHOD
-                        || ifaceMethod.getModifiers().contains(Modifier.STATIC)
-                        || ifaceMethod.getModifiers().contains(Modifier.PRIVATE)) {
+                if (!isInheritableInstanceMethod(member)) {
                     continue;
                 }
+                var ifaceMethod = (ExecutableElement) member;
                 var superCandidates = superByName.get(ifaceMethod.getSimpleName());
                 if (superCandidates == null || superCandidates.isEmpty()) {
                     continue;
@@ -375,7 +355,23 @@ final class SymbolKeys {
         return false;
     }
 
-    private static @Nullable TypeElement superclassElement(TypeElement te) {
+    private static boolean isInheritableInstanceMethod(Element member) {
+        return member instanceof ExecutableElement ee
+                && ee.getKind() == ElementKind.METHOD
+                && !ee.getModifiers().contains(Modifier.STATIC)
+                && !ee.getModifiers().contains(Modifier.PRIVATE);
+    }
+
+    private static void indexInheritableMethods(TypeElement type, Map<Name, List<ExecutableElement>> out) {
+        for (var member : type.getEnclosedElements()) {
+            if (isInheritableInstanceMethod(member)) {
+                var ee = (ExecutableElement) member;
+                out.computeIfAbsent(ee.getSimpleName(), k -> new ArrayList<>()).add(ee);
+            }
+        }
+    }
+
+    static @Nullable TypeElement superclassElement(TypeElement te) {
         return te.getSuperclass() instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ste ? ste : null;
     }
 

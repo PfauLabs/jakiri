@@ -572,15 +572,15 @@ public final class MavenMetadataExtractor {
         if ("true".equalsIgnoreCase(previewFlag)) {
             raw.add("--enable-preview");
         }
-        collectArgsFromElement(topCfg, isTest ? "testCompilerArgs" : "compilerArgs", raw);
+        collectChildValues(topCfg, isTest ? "testCompilerArgs" : "compilerArgs", raw);
         if (isTest) {
-            collectArgsFromElement(topCfg, "compilerArgs", raw);
+            collectChildValues(topCfg, "compilerArgs", raw);
         }
-        collectArgsFromElement(execCfg, "compilerArgs", raw);
+        collectChildValues(execCfg, "compilerArgs", raw);
         return filterSafeCompilerArgs(raw);
     }
 
-    private static void collectArgsFromElement(@Nullable XmlElement cfg, String tag, List<String> out) {
+    private static void collectChildValues(@Nullable XmlElement cfg, String tag, List<String> out) {
         var container = cfg != null ? cfg.child(tag) : null;
         if (container == null) {
             return;
@@ -724,17 +724,8 @@ public final class MavenMetadataExtractor {
     }
 
     private static List<String> extractCompileSourceRoots(XmlElement cfg) {
-        var container = cfg.child("compileSourceRoots");
-        if (container == null) {
-            return List.of();
-        }
         var roots = new ArrayList<String>();
-        for (var child : container.children()) {
-            var val = child.value();
-            if (val != null && !val.isBlank()) {
-                roots.add(val.trim());
-            }
-        }
+        collectChildValues(cfg, "compileSourceRoots", roots);
         return List.copyOf(roots);
     }
 

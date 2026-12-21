@@ -252,16 +252,19 @@ final class MethodBodyAnalyzer {
                         || ownerSimple.contains("readonly")
                         || ownerSimple.contains("noop")
                         || ownerSimple.startsWith("empty");
-                var intentionalUnsupported = isImmutableOwner || mentionsIntentionalUnsupported(nc.getArguments());
-                var explicitNotImplemented = mentionsNotImplemented(nc.getArguments())
-                        || JavaLex.containsTodoMarker(locator.slice(locator.treePos(body)));
-                if (!intentionalUnsupported) {
-                    if (explicitNotImplemented) {
-                        return "throws " + thrownDisplay + " (not implemented)";
-                    }
-                    if (!ctx.isOverride() && !SymbolKeys.hasAnnotation(ctx.annotations(), "java.lang.Deprecated")) {
-                        return "throws " + thrownDisplay + " placeholder";
-                    }
+                if (isImmutableOwner) {
+                    return null;
+                }
+                var argLiterals = collectArgStringLiterals(nc.getArguments());
+                if (mentionsIntentionalUnsupported(argLiterals)) {
+                    return null;
+                }
+                if (mentionsNotImplemented(argLiterals)
+                        || JavaLex.containsTodoMarker(locator.slice(locator.treePos(body)))) {
+                    return "throws " + thrownDisplay + " (not implemented)";
+                }
+                if (!ctx.isOverride() && !SymbolKeys.hasAnnotation(ctx.annotations(), "java.lang.Deprecated")) {
+                    return "throws " + thrownDisplay + " placeholder";
                 }
             }
         } else if (st instanceof ReturnTree rt
@@ -468,11 +471,15 @@ final class MethodBodyAnalyzer {
         return expr instanceof LiteralTree || AstTrees.isEmptyCollectionOrOptionalFactory(expr);
     }
 
-    private static boolean mentionsIntentionalUnsupported(List<? extends ExpressionTree> args) {
+    private static List<String> collectArgStringLiterals(List<? extends ExpressionTree> args) {
         var literals = new ArrayList<String>();
         for (var arg : args) {
             CatchAstMatchers.collectStringLiterals(arg, literals);
         }
+        return literals;
+    }
+
+    private static boolean mentionsIntentionalUnsupported(List<String> literals) {
         for (var s : literals) {
             var lower = s.toLowerCase(Locale.ROOT);
             if (lower.contains("immutable")
@@ -490,11 +497,7 @@ final class MethodBodyAnalyzer {
         return false;
     }
 
-    private static boolean mentionsNotImplemented(List<? extends ExpressionTree> args) {
-        var literals = new ArrayList<String>();
-        for (var arg : args) {
-            CatchAstMatchers.collectStringLiterals(arg, literals);
-        }
+    private static boolean mentionsNotImplemented(List<String> literals) {
         for (var s : literals) {
             var lower = s.toLowerCase(Locale.ROOT);
             if (JavaLex.hasTodoKeyword(s) || lower.contains("unimplemented") || lower.contains("stub")) {

@@ -120,6 +120,28 @@ def scrubbed_env(java_major: str | None = None, maven_heap: str | None = None) -
     return env
 
 
+def write_meta(
+    name: str,
+    row: dict[str, str],
+    build: str,
+    exit_code: int,
+    elapsed: float,
+    prod_kloc: float,
+    count: int,
+) -> None:
+    meta = {
+        "name": name,
+        "kind": row["kind"],
+        "build": build,
+        "commit": row["commit"],
+        "exit_code": exit_code,
+        "seconds": elapsed,
+        "prod_kloc": prod_kloc,
+        "count": count,
+    }
+    (RAW_DIR / f"{name}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", default=str(ROOT / "manifest.tsv"))
@@ -142,17 +164,14 @@ def main() -> int:
 
     jakiri_version = read_jakiri_version()
     need_gradle_cli = any((row.get("build") or "").strip() in ("", "gradle") for row in rows)
-    need_maven3 = any((row.get("build") or "").strip() in ("", "maven") for row in rows)
-    need_maven4 = any((row.get("build") or "").strip() == "maven4" for row in rows)
+    need_maven = any((row.get("build") or "").strip() in ("", "maven") for row in rows)
 
     if not args.skip_build:
         gradle_tasks = []
         if need_gradle_cli:
             gradle_tasks.append(":cli:installDist")
-        if need_maven3:
+        if need_maven:
             gradle_tasks.append(":jakiri-maven-plugin:publishToMavenLocal")
-        if need_maven4:
-            gradle_tasks.append(":jakiri-maven4-plugin:publishToMavenLocal")
         if gradle_tasks:
             subprocess.run(["./gradlew", *gradle_tasks, "--no-daemon"], cwd=REPO_ROOT, check=True)
 
@@ -174,9 +193,8 @@ def main() -> int:
 
         t0 = time.monotonic()
         pre_cmd = (row.get("pre_cmd") or "").strip()
-        if build in ("maven", "maven4"):
+        if build == "maven":
             mvn_bin = ensure_maven_binary(repo_dir, args.mvn)
-            artifact = "jakiri-maven4-plugin" if build == "maven4" else "jakiri-maven-plugin"
             raw_out.unlink(missing_ok=True)
             env = scrubbed_env(java_major, maven_heap=args.maven_heap)
             if pre_cmd:
@@ -195,23 +213,13 @@ def main() -> int:
                     (RAW_DIR / f"{name}.stderr").write_text(
                         (pre_proc.stdout + "\n" + pre_proc.stderr).strip() + "\n", encoding="utf-8"
                     )
-                    meta = {
-                        "name": name,
-                        "kind": row["kind"],
-                        "build": build,
-                        "commit": row["commit"],
-                        "exit_code": pre_proc.returncode,
-                        "seconds": elapsed,
-                        "prod_kloc": prod_kloc,
-                        "count": -1,
-                    }
-                    (RAW_DIR / f"{name}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+                    write_meta(name, row, build, pre_proc.returncode, elapsed, prod_kloc, -1)
                     print(f"  pre_cmd failed exit={pre_proc.returncode} time={elapsed}s", flush=True)
                     continue
             cmd = [
                 mvn_bin,
                 "-B",
-                f"io.pfaulabs:{artifact}:{jakiri_version}:check",
+                f"io.pfaulabs:jakiri-maven-plugin:{jakiri_version}:check",
                 "-Djakiri.format=json",
                 f"-Djakiri.output={raw_out}",
                 "-Djakiri.profile=all",
@@ -246,7 +254,7 @@ def main() -> int:
             stderr = f"timeout after {args.timeout}s\n" + (exc.stderr.decode("utf-8", "ignore") if isinstance(exc.stderr, bytes) else (exc.stderr or ""))
         elapsed = round(time.monotonic() - t0, 2)
 
-        if build in ("maven", "maven4"):
+        if build == "maven":
             if returncode == 0 and raw_out.is_file():
                 parsed = json.loads(raw_out.read_text(encoding="utf-8"))
                 count = parsed.get("count", 0)
@@ -265,17 +273,7 @@ def main() -> int:
                 count = -1
                 (RAW_DIR / f"{name}.stderr").write_text(stderr, encoding="utf-8")
 
-        meta = {
-            "name": name,
-            "kind": row["kind"],
-            "build": build,
-            "commit": row["commit"],
-            "exit_code": returncode,
-            "seconds": elapsed,
-            "prod_kloc": prod_kloc,
-            "count": count,
-        }
-        (RAW_DIR / f"{name}.meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        write_meta(name, row, build, returncode, elapsed, prod_kloc, count)
         print(f"  build={build} exit={returncode} findings={count} prod_kloc={prod_kloc} time={elapsed}s", flush=True)
 
     return 0

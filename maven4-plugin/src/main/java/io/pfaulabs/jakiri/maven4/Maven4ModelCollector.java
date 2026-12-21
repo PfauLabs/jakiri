@@ -3,11 +3,13 @@ package io.pfaulabs.jakiri.maven4;
 import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.maven.MavenMetadataExtractor;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.CollectedReactor;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.CompileOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.Coord;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ExecutionData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
@@ -176,7 +178,11 @@ final class Maven4ModelCollector {
                     entry.baseDir(), MavenMetadataExtractor.extractMainCompileOverlays(plugins, props), capturedMrDirs);
             var hasOverlays = !activeOverlays.isEmpty();
 
-            if (hasMain || !mrMainDirs.isEmpty() || hasOverlays) {
+            var emittedMain = hasMain || !mrMainDirs.isEmpty();
+            if (!emittedMain && !mainResources.isEmpty()) {
+                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
+            }
+            if (emittedMain || hasOverlays) {
                 var mainDeps = resolveUnitDeps(
                         session,
                         projectManager,
@@ -187,50 +193,31 @@ final class Maven4ModelCollector {
                         compiler.proc(),
                         apCache,
                         projectDeps);
-                var emittedMain = hasMain || !mrMainDirs.isEmpty();
                 if (emittedMain) {
                     units.add(MavenMetadataExtractor.buildMainUnit(
                             entry.buildDir(), mainJava, mainGen, mainOther, mainResources, mainDeps, compiler));
-                } else if (!mainResources.isEmpty()) {
-                    units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
                 }
 
-                var usedSourceSets = new TreeSet<>(Set.of("main", "test"));
+                var combinedOverlays = new ArrayList<ResolvedOverlay>(mrMainDirs.size() + activeOverlays.size());
                 for (var mrEntry : mrMainDirs.entrySet()) {
                     if (!MavenMetadataExtractor.containsAnySourceFile(mrEntry.getValue())) {
                         continue;
                     }
-                    var mrSourceSet = "java" + mrEntry.getKey();
-                    usedSourceSets.add(mrSourceSet);
-                    var mrDeps = new TreeSet<>(mainDeps.reactorDeps());
-                    mrDeps.add(entry.projectPath() + "/main");
-                    units.add(UnitData.builder()
-                            .sourceSet(mrSourceSet)
-                            .javaDirs(List.copyOf(mrEntry.getValue()))
-                            .generatedDirs(List.of())
-                            .otherSourceDirs(List.of())
-                            .otherClassesDirs(List.of())
-                            .resourceDirs(List.of())
-                            .classpath(mainDeps.classpath())
-                            .annotationProcessorPath(mainDeps.apPath())
-                            .dependencies(List.copyOf(mrDeps))
-                            .projectVariants(mainDeps.projectVariants())
-                            .externalArtifacts(mainDeps.externalArtifacts())
-                            .release(mrEntry.getKey())
-                            .encoding(compiler.encoding())
-                            .compilerArgs(compiler.mainArgs())
-                            .build());
+                    var release = mrEntry.getKey();
+                    combinedOverlays.add(new ResolvedOverlay(
+                            new CompileOverlay("java" + release, List.of(), release, null, null, compiler.mainArgs()),
+                            List.copyOf(mrEntry.getValue())));
                 }
+                combinedOverlays.addAll(activeOverlays);
 
+                var usedSourceSets = new TreeSet<>(Set.of("main", "test"));
                 units.addAll(MavenMetadataExtractor.buildOverlayUnits(
                         entry.projectPath(),
                         emittedMain,
-                        activeOverlays,
+                        combinedOverlays,
                         usedSourceSets,
                         mainDeps,
                         compiler.encoding()));
-            } else if (!mainResources.isEmpty()) {
-                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
             }
 
             if (hasTest) {
@@ -247,7 +234,7 @@ final class Maven4ModelCollector {
                 units.add(MavenMetadataExtractor.buildTestUnit(
                         entry.projectPath(),
                         entry.buildDir(),
-                        hasMain || !mrMainDirs.isEmpty(),
+                        emittedMain,
                         testJava,
                         testGen,
                         testOther,

@@ -131,6 +131,9 @@ final class Maven3ModelCollector {
             var hasTest =
                     MavenMetadataExtractor.hasAnySources(testDirs.javaDirs(), testDirs.generatedDirs(), testOther);
 
+            if (!hasMain && !mainResources.isEmpty()) {
+                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
+            }
             if (hasMain || hasOverlays || hasTest) {
                 var resolvedGraph = resolveProjectDependencies(proj, entriesByGa, repoSession, resolver);
 
@@ -155,8 +158,6 @@ final class Maven3ModelCollector {
                                 mainResources,
                                 mainDeps,
                                 compiler));
-                    } else if (!mainResources.isEmpty()) {
-                        units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
                     }
                     var usedSourceSets = new TreeSet<>(Set.of("main", "test"));
                     units.addAll(MavenMetadataExtractor.buildOverlayUnits(
@@ -166,8 +167,6 @@ final class Maven3ModelCollector {
                             usedSourceSets,
                             mainDeps,
                             compiler.encoding()));
-                } else if (!mainResources.isEmpty()) {
-                    units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
                 }
 
                 if (hasTest) {
@@ -193,8 +192,6 @@ final class Maven3ModelCollector {
                             testDeps,
                             compiler));
                 }
-            } else if (!mainResources.isEmpty()) {
-                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
             }
         }
 
