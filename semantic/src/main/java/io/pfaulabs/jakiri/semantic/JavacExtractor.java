@@ -558,6 +558,8 @@ public final class JavacExtractor {
                 .bytecodeImplementorsBySuperFq(bytecode.implementorsBySuperFq())
                 .scannedOtherBytecode(bytecode.scannedOtherBytecode())
                 .graphqlTypeFields(scanned.graphqlTypeFields())
+                .nativeImageMembers(scanned.nativeImageMembers())
+                .nativeImageAllFieldsTypes(scanned.nativeImageAllFieldsTypes())
                 .build();
     }
 

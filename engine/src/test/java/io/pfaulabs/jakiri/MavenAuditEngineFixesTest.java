@@ -8,6 +8,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.FakeImplementationRule;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Facts.BodyFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
@@ -18,11 +19,14 @@ import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -846,5 +850,158 @@ final class MavenAuditEngineFixesTest {
                     }
                 }
                 """.formatted(className);
+    }
+
+    @Test
+    void graalvmAnnotationsAndFeatureSupertypeKeepSubstitutionsLive(@TempDir Path dir) throws IOException {
+        var files = Map.of(
+                "com/oracle/svm/core/annotate/AutomaticFeature.java", """
+                        package com.oracle.svm.core.annotate;
+                        public @interface AutomaticFeature {}
+                        """,
+                "com/oracle/svm/core/annotate/TargetClass.java", """
+                        package com.oracle.svm.core.annotate;
+                        public @interface TargetClass {
+                            Class<?> value();
+                        }
+                        """,
+                "com/oracle/svm/core/annotate/Alias.java", """
+                        package com.oracle.svm.core.annotate;
+                        public @interface Alias {}
+                        """,
+                "com/oracle/svm/core/annotate/Substitute.java", """
+                        package com.oracle.svm.core.annotate;
+                        public @interface Substitute {}
+                        """,
+                "org/graalvm/nativeimage/hosted/Feature.java", """
+                        package org.graalvm.nativeimage.hosted;
+                        public interface Feature {
+                            default void beforeAnalysis() {}
+                        }
+                        """,
+                "demo/NettyFeature.java", """
+                        package demo;
+                        import com.oracle.svm.core.annotate.AutomaticFeature;
+                        import org.graalvm.nativeimage.hosted.Feature;
+                        @AutomaticFeature
+                        final class NettyFeature implements Feature {
+                            @Override
+                            public void beforeAnalysis() {}
+                        }
+                        """,
+                "demo/TargetSub.java", """
+                        package demo;
+                        import com.oracle.svm.core.annotate.Alias;
+                        import com.oracle.svm.core.annotate.Substitute;
+                        import com.oracle.svm.core.annotate.TargetClass;
+                        @TargetClass(String.class)
+                        final class TargetSub {
+                            @Alias
+                            private int aliasedField = 1;
+                            @Substitute
+                            private String substitutedMethod() {
+                                return "";
+                            }
+                            private void deadSiblingMethod() {}
+                        }
+                        """,
+                "demo/DeadClass.java", """
+                        package demo;
+                        final class DeadClass {
+                            private void unused() {}
+                        }
+                        """);
+
+        var report = analyze(dir, files, "unwired-code", "write-only-state");
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .contains("demo.TargetSub#deadSiblingMethod()", "demo.DeadClass")
+                .doesNotContain(
+                        "demo.NettyFeature",
+                        "demo.NettyFeature#beforeAnalysis()",
+                        "demo.TargetSub",
+                        "demo.TargetSub#aliasedField",
+                        "demo.TargetSub#substitutedMethod()");
+    }
+
+    @Test
+    void nativeImageMetadataKeepsListedNonPublicMembersLiveAndExemptFromWriteOnlyState(@TempDir Path dir)
+            throws IOException {
+        var mainSrc = dir.resolve("src/main/java");
+        var resDir = dir.resolve("src/main/resources");
+        var files = Map.of(
+                "demo/QuicCodec.java", """
+                        package demo;
+                        final class QuicCodec {
+                            private int nativeHandle;
+                            private int deadField;
+                            private QuicCodec(int h) {
+                                this.nativeHandle = h;
+                                this.deadField = h;
+                            }
+                            private void nativeCallback() {}
+                            private void unusedHelper() {}
+                        }
+                        """,
+                "demo/AllFieldsHolder.java", """
+                        package demo;
+                        final class AllFieldsHolder {
+                            private int reflectedField;
+                            AllFieldsHolder(int v) {
+                                this.reflectedField = v;
+                            }
+                        }
+                        """);
+        for (var e : files.entrySet()) {
+            var p = mainSrc.resolve(e.getKey());
+            Files.createDirectories(p.getParent());
+            Files.writeString(p, e.getValue(), StandardCharsets.UTF_8);
+        }
+        var jniConfig = resDir.resolve("META-INF/native-image/io.netty/codec-native-quic/jni-config.json");
+        Files.createDirectories(jniConfig.getParent());
+        Files.writeString(jniConfig, """
+                [
+                  {
+                    "name": "demo.QuicCodec",
+                    "fields": [{"name": "nativeHandle"}],
+                    "methods": [
+                      {"name": "<init>", "parameterTypes": ["int"]},
+                      {"name": "nativeCallback", "parameterTypes": []}
+                    ]
+                  },
+                  {
+                    "name": "demo.AllFieldsHolder",
+                    "allDeclaredFields": true
+                  }
+                ]
+                """, StandardCharsets.UTF_8);
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(mainSrc))
+                .resourceDirs(List.of(resDir))
+                .release(21)
+                .sourceCompatibility("21")
+                .targetCompatibility("21")
+                .build();
+        var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
+
+        var report = Analyzer.analyze(
+                        model,
+                        Configuration.EMPTY,
+                        new TreeSet<>(Set.of("unwired-code", "write-only-state")),
+                        null,
+                        Map.of(),
+                        Set.of())
+                .report();
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .contains("demo.QuicCodec#unusedHelper()", "demo.QuicCodec#deadField")
+                .doesNotContain(
+                        "demo.QuicCodec",
+                        "demo.QuicCodec#<init>(int)",
+                        "demo.QuicCodec#nativeHandle",
+                        "demo.QuicCodec#nativeCallback()",
+                        "demo.AllFieldsHolder",
+                        "demo.AllFieldsHolder#reflectedField");
     }
 }

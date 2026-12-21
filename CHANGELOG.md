@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.6` (adds built-in GraalVM Native Image `graalvm.toml` model pack, `META-INF/native-image/**` `jni-config.json` / `reflect-config.json` / `reachability-metadata.json` member scanning wired into `unwired-code` and `write-only-state`, and narrowed Netty `async_handler_supertypes`).
+
 ### Fixed
 
 - Maven plugins & JPMS/MR-JAR builds: resolve `<annotationProcessorPaths>` transitively in `jakiri-maven-plugin` and `jakiri-maven4-plugin` (fixing multi-artifact processors like `vertx-codegen`); collect Maven 3/4 `<compileSourceRoots>` multi-release overlay executions (e.g., `src/main/java11` / `src/main/java21`), emit resource-only units for native modules carrying `META-INF/native-image/**`, record consumer sibling reactor GAVs in `externalArtifacts` for reflective-serializer detection, and pass `--patch-module` (deduplicating build-file `--patch-module` args) for in-module JPMS tests and MR-JAR overlays (`jackson-databind`, `jsoup`, `vertx`).

@@ -126,7 +126,19 @@ public final class WriteOnlyStateRule {
                 || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
                 || program.hasFrameworkBindingAnnotation(d)
                 || (d.ownerKey() != null && program.hasNativeMethod(d.ownerKey()))
+                || isNativeImageReferencedField(program, d)
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
+    }
+
+    private static boolean isNativeImageReferencedField(Program program, DeclFact field) {
+        if (field.ownerFqName() == null) {
+            return false;
+        }
+        var ext = program.facts.externalRefs();
+        return ext.nativeImageAllFieldsTypes().contains(field.ownerFqName())
+                || ext.nativeImageMembers()
+                        .getOrDefault(field.ownerFqName(), Set.of())
+                        .contains(field.name());
     }
 
     private static boolean isJfrEventField(Program program, DeclFact field) {

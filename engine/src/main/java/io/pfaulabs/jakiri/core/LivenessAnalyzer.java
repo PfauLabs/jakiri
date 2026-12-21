@@ -175,8 +175,10 @@ final class LivenessAnalyzer {
                 && !d.isAbstract()
                 && program.supertypeClosure(d.fqName()).contains("java.io.Externalizable");
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
-        var directGraphqlFields =
-                program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
+        var ext = program.facts.externalRefs();
+        var directGraphqlFields = ext.graphqlTypeFields().getOrDefault(d.name(), Set.of());
+        var nativeImageMembers = ext.nativeImageMembers().getOrDefault(d.fqName(), Set.of());
+        var nativeImageAllFields = ext.nativeImageAllFieldsTypes().contains(d.fqName());
         for (var member : members) {
             var md = member.decl();
             var reflectivelyActivated = !Program.isTypeDecl(md.kind()) && annotationRefs.hasQueriedMemberAnnotation(md);
@@ -184,11 +186,13 @@ final class LivenessAnalyzer {
                     && md.kind() == DeclKind.CONSTRUCTOR
                     && md.visibility() == Visibility.PUBLIC
                     && md.params().isEmpty();
-            if (reflectivelyActivated || externalizableCtor) {
+            var nativeImageReferenced = isNativeImageReferencedMember(md, nativeImageMembers, nativeImageAllFields);
+            if (reflectivelyActivated || externalizableCtor || nativeImageReferenced) {
                 rootKeys.add(md.key());
             }
             if ((reflectivelyActivated
                             || externalizableCtor
+                            || nativeImageReferenced
                             || isInheritedExternalOverride(md.key())
                             || shouldKeepTypeMemberLive(
                                     d,
@@ -207,6 +211,16 @@ final class LivenessAnalyzer {
                 queue.add(md.key());
             }
         }
+    }
+
+    private static boolean isNativeImageReferencedMember(
+            DeclFact member, Set<String> nativeImageMembers, boolean nativeImageAllFields) {
+        return switch (member.kind()) {
+            case FIELD -> nativeImageAllFields || nativeImageMembers.contains(member.name());
+            case CONSTRUCTOR -> nativeImageMembers.contains("<init>");
+            case METHOD -> nativeImageMembers.contains(member.name());
+            default -> false;
+        };
     }
 
     private static Set<String> collectAllGraphqlFields(Program program) {

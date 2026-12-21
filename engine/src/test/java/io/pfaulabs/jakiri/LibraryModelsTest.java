@@ -30,6 +30,7 @@ final class LibraryModelsTest {
                         "database",
                         "feign",
                         "firebase",
+                        "graalvm",
                         "gradle-android",
                         "graphql",
                         "grpc",

@@ -639,7 +639,9 @@ public final class Facts {
             Set<String> bytecodeFields,
             Map<String, Set<String>> bytecodeImplementorsBySuperFq,
             boolean scannedOtherBytecode,
-            Map<String, Set<String>> graphqlTypeFields) {
+            Map<String, Set<String>> graphqlTypeFields,
+            Map<String, Set<String>> nativeImageMembers,
+            Set<String> nativeImageAllFieldsTypes) {
         public ExternalRefs {
             resourceFqNames = sortedSet(resourceFqNames);
             stringLiteralFqNames = sortedSet(stringLiteralFqNames);
@@ -651,6 +653,8 @@ public final class Facts {
             bytecodeFields = sortedSet(bytecodeFields);
             bytecodeImplementorsBySuperFq = sortedSetMap(bytecodeImplementorsBySuperFq);
             graphqlTypeFields = sortedSetMap(graphqlTypeFields);
+            nativeImageMembers = sortedSetMap(nativeImageMembers);
+            nativeImageAllFieldsTypes = sortedSet(nativeImageAllFieldsTypes);
         }
     }
 }
