@@ -343,7 +343,7 @@ final class JavacOptions {
                 cp.add(p.toString());
             }
         }
-        if (!patchDirs.isEmpty() && unitModuleName != null) {
+        if (unitModuleName != null && !patchDirs.isEmpty()) {
             opts.add("--patch-module");
             opts.add(unitModuleName + "=" + String.join(File.pathSeparator, patchDirs));
         }
