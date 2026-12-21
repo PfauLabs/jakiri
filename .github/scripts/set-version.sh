@@ -18,7 +18,7 @@ text = re.sub(r'id\("io\.pfaulabs\.jakiri"\) version "[^"]+"',
 text = re.sub(r'(io\.pfaulabs:jakiri-maven4?-plugin:)[^:\s`"]+',
               rf'\g<1>{version}',
               text)
-text = re.sub(r'(<artifactId>jakiri-maven4?-plugin</artifactId>\s*<version>)[^<]+(</version>)',
+text = re.sub(r'(<artifactId>jakiri-maven4?-plugin</artifactId>(?:\s*<!--.*?-->)*\s*<version>)[^<]+(</version>)',
               rf'\g<1>{version}\g<2>',
               text)
 rm.write_text(text, encoding="utf-8")

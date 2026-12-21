@@ -71,7 +71,7 @@ Or wire into `mvn verify` in your root `pom.xml` (`jakiri-maven-plugin` for Mave
 <plugin>
   <groupId>io.pfaulabs</groupId>
   <artifactId>jakiri-maven-plugin</artifactId> <!-- or jakiri-maven4-plugin for Maven 4 -->
-  <version>0.5.8</version>
+  <version>0.6.0</version>
   <executions>
     <execution>
       <goals><goal>check</goal></goals>
