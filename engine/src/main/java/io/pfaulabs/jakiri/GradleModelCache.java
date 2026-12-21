@@ -1,10 +1,10 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -105,7 +105,7 @@ final class GradleModelCache {
     }
 
     static Path resolveCacheDir(Path buildRoot) {
-        var hash = rootHash(canonicalize(buildRoot));
+        var hash = rootHash(RuntimeFiles.canonicalize(buildRoot));
         var prop = System.getProperty("jakiri.cacheDir");
         if (prop != null && !prop.isBlank()) {
             return Path.of(prop).resolve("models").resolve(hash);
@@ -119,7 +119,7 @@ final class GradleModelCache {
 
     static @Nullable String computeBuildFingerprint(
             Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
-        var root = canonicalize(buildRoot);
+        var root = RuntimeFiles.canonicalize(buildRoot);
         if (!Files.isDirectory(root)) {
             return null;
         }
@@ -176,32 +176,13 @@ final class GradleModelCache {
             for (var src : jsonFiles) {
                 Files.copy(src, cacheDir.resolve(src.getFileName()), StandardCopyOption.REPLACE_EXISTING);
             }
-            writeAtomic(metaFile, (fingerprint + "\n").getBytes(StandardCharsets.UTF_8));
+            RuntimeFiles.writeAtomic(metaFile, (fingerprint + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) {
             try {
                 Files.deleteIfExists(metaFile);
             } catch (IOException ignore) {
                 // Best-effort cleanup of stale metadata after cache write failure.
             }
-        }
-    }
-
-    static void writeAtomic(Path target, byte[] bytes) throws IOException {
-        var parent = target.toAbsolutePath().normalize().getParent();
-        if (parent == null) {
-            throw new IOException("target path has no parent directory: " + target);
-        }
-        Files.createDirectories(parent);
-        var tmp = Files.createTempFile(parent, target.getFileName().toString() + "-", ".tmp");
-        try {
-            Files.write(tmp, bytes);
-            try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(tmp);
         }
     }
 
@@ -233,14 +214,6 @@ final class GradleModelCache {
             }
         }
         return Path.of(System.getProperty("java.io.tmpdir"));
-    }
-
-    static Path canonicalize(Path p) {
-        try {
-            return p.toRealPath();
-        } catch (IOException ignored) {
-            return p.toAbsolutePath().normalize();
-        }
     }
 
     static String rootHash(Path canonicalRoot) {

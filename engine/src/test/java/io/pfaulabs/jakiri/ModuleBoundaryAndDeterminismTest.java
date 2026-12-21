@@ -23,7 +23,13 @@ final class ModuleBoundaryAndDeterminismTest {
     @Test
     void onlySemanticImportsCompilerApis() throws IOException {
         var nonSemanticModules = List.of(
-                "engine-api/src/main/java", "engine/src/main/java", "cli/src/main/java", "gradle-plugin/src/main/java");
+                "engine-api/src/main/java",
+                "engine/src/main/java",
+                "cli/src/main/java",
+                "gradle-plugin/src/main/java",
+                "maven-plugin-common/src/main/java",
+                "maven-plugin/src/main/java",
+                "maven4-plugin/src/main/java");
         for (var module : nonSemanticModules) {
             var dir = repoRoot().resolve(module);
             try (var walk = Files.walk(dir)) {
@@ -50,7 +56,10 @@ final class ModuleBoundaryAndDeterminismTest {
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
-                "gradle-plugin/src/main/java");
+                "gradle-plugin/src/main/java",
+                "maven-plugin-common/src/main/java",
+                "maven-plugin/src/main/java",
+                "maven4-plugin/src/main/java");
         for (var module : modules) {
             var dir = repoRoot().resolve(module);
             try (var walk = Files.walk(dir)) {
@@ -78,7 +87,10 @@ final class ModuleBoundaryAndDeterminismTest {
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
-                "gradle-plugin/src/main/java");
+                "gradle-plugin/src/main/java",
+                "maven-plugin-common/src/main/java",
+                "maven-plugin/src/main/java",
+                "maven4-plugin/src/main/java");
         for (var module : modules) {
             var dir = repoRoot().resolve(module);
             var pkgDirs = new TreeSet<Path>();

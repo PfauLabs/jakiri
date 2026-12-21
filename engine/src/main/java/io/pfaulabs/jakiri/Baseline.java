@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
@@ -83,7 +84,7 @@ final class Baseline {
         var root =
                 Json.obj().put("version", VERSION).put("findings", arr.build()).build();
         try {
-            GradleModelCache.writeAtomic(path, Json.stringifyPretty(root).getBytes(StandardCharsets.UTF_8));
+            RuntimeFiles.writeAtomic(path, Json.stringifyPretty(root).getBytes(StandardCharsets.UTF_8));
             return written;
         } catch (IOException e) {
             throw new ToolError("cannot write baseline " + path + ": " + e.getMessage(), e);

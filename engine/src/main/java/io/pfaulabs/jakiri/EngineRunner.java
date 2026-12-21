@@ -6,6 +6,7 @@ import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.CompilationException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Map;
@@ -29,7 +30,7 @@ public final class EngineRunner {
             validateRequest(request, fixing);
 
             var startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
-            var buildRoot = GradleModelLoader.findBuildRoot(startPath);
+            var buildRoot = resolveBuildRoot(startPath, request.modelDir() != null);
             var config = Config.resolve(buildRoot, request.dslConfig());
             var selectedRules = Config.selectRules(
                     config, request.profile(), request.ignoreProfiles(), request.only(), request.ignore());
@@ -96,7 +97,7 @@ public final class EngineRunner {
             return new Outcome(EXIT_ERROR, "", "jakiri: " + te.getMessage() + "\n");
         } catch (OutOfMemoryError oom) {
             var hint = fromPlugin
-                    ? "jakiri: out of memory; configure `jakiri { maxHeapSize.set(\"8g\") }` in settings.gradle(.kts)\n"
+                    ? "jakiri: out of memory; increase heap size (Gradle: `jakiri { maxHeapSize.set(\"8g\") }`, Maven: `MAVEN_OPTS=-Xmx8g`)\n"
                     : "jakiri: out of memory; retry with JAKIRI_OPTS=-Xmx8g\n";
             return new Outcome(EXIT_ERROR, "", hint);
         } catch (Throwable t) {
@@ -149,6 +150,17 @@ public final class EngineRunner {
                 .append(Runtime.version())
                 .append(")\n");
         return err.toString();
+    }
+
+    private static Path resolveBuildRoot(Path startPath, boolean hasPrebuiltModel) {
+        if (hasPrebuiltModel) {
+            var abs = startPath.toAbsolutePath().normalize();
+            if (!Files.isDirectory(abs)) {
+                throw new ToolError("path is not an existing directory: " + startPath);
+            }
+            return abs;
+        }
+        return GradleModelLoader.findBuildRoot(startPath);
     }
 
     private static Path resolvePath(String raw, Path buildRoot, boolean fromPlugin) {

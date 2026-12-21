@@ -9,31 +9,17 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared manifest parsing, CSV option splitting, and binary {@link Outcome} framing for the
- * Gradle plugin and its isolated worker.
+ * Shared CSV option splitting and binary {@link Outcome} framing for the Gradle plugin and its
+ * isolated worker.
  */
 @UtilityClass
 final class RuntimeManifest {
     private static final int OUTCOME_MAGIC = 0x4A4B4F55; // "JKOU"
-
-    static List<String> parseJarNames(String manifest) {
-        var names = new ArrayList<String>();
-        manifest.lines().forEach(raw -> {
-            var line = raw.trim();
-            if (!line.isEmpty()) {
-                var eq = line.indexOf('=');
-                names.add(eq > 0 ? line.substring(0, eq) : line);
-            }
-        });
-        return List.copyOf(names);
-    }
 
     static void addCsvEntries(@Nullable String raw, Collection<String> out) {
         if (raw == null || raw.isBlank()) {

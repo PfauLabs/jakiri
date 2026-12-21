@@ -23,9 +23,9 @@
 
 `javac`, Error Prone, and Checkstyle inspect one file at a time. Regex and tree-sitter linters cannot resolve inheritance hierarchies, Lombok-generated members, annotation processors, or Spring and Jakarta entry points. LLM reviewers are slow, pricey, and say something different on every run.
 
-**jakiri** reads your Gradle build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
+**jakiri** reads your Gradle or Maven (3.x and 4.x) build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
 
-- **Sees the whole Gradle build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
+- **Sees the whole Gradle or Maven build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
 - **Zero LLMs, zero runtime dependencies** — deterministic, offline, byte-identical output on **JDK 21+**, analyzing **Java 8+** builds up to the host JDK.
 - **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 42 built-in framework model packs.
 - **Verified `jakiri fix`** — mechanically removes dead code, write-only fields, redundant `@Nullable` annotations, overwide `public` modifiers, and unused suppressions, verifying every batch in memory with `javac`.
@@ -53,9 +53,38 @@ plugins {
 ./gradlew jakiriFix                        # apply fixes, verified in memory with javac
 ```
 
-### Standalone CLI
+### Maven plugins (Maven 3 &amp; Maven 4)
 
-Runs offline on **JDK 21+** across **macOS**, **Linux**, and **Windows**:
+Run on any Maven reactor without editing `pom.xml` (no prior `mvn install` required; run `generate-test-sources` first if your build uses code generators like Protobuf):
+
+```bash
+# Maven 3.9+
+mvn io.pfaulabs:jakiri-maven-plugin:0.5.8:check
+
+# Maven 4.0+ (native Maven 4 API: <sources> multi-release targetVersion, processor dependency types)
+mvn io.pfaulabs:jakiri-maven4-plugin:0.5.8:check
+```
+
+Or wire into `mvn verify` in your root `pom.xml` (`jakiri-maven-plugin` for Maven 3, `jakiri-maven4-plugin` for Maven 4):
+
+```xml
+<plugin>
+  <groupId>io.pfaulabs</groupId>
+  <artifactId>jakiri-maven-plugin</artifactId> <!-- or jakiri-maven4-plugin for Maven 4 -->
+  <version>0.5.8</version>
+  <executions>
+    <execution>
+      <goals><goal>check</goal></goals>
+    </execution>
+  </executions>
+</plugin>
+```
+
+Available goals: `jakiri:check` (`-Djakiri.profile=slop`, `-Djakiri.format=json|sarif`, `-Djakiri.output=target/jakiri.sarif`, `-Djakiri.exclude=:benchmarks`, `-Djakiri.failOnFindings=false`), `jakiri:fix` (`-Djakiri.preview=true`, `-Djakiri.allowDirty=true`), and `jakiri:baseline` (`-Djakiri.writeBaseline=jakiri-baseline.json`).
+
+### Standalone CLI (Gradle builds)
+
+Runs offline on **JDK 21+** across **macOS**, **Linux**, and **Windows** for Gradle builds. Maven projects are analyzed directly by the Maven plugins above so jakiri reads resolved source roots, artifacts, and compiler settings natively inside the Maven reactor without parsing `pom.xml` externally.
 
 ```bash
 # macOS / Linux (Homebrew)

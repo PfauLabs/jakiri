@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
@@ -51,16 +52,30 @@ final class GradleModelLoader {
         if (Files.isRegularFile(abs.resolve("build.gradle.kts")) || Files.isRegularFile(abs.resolve("build.gradle"))) {
             return abs;
         }
-        if (Files.isRegularFile(abs.resolve("pom.xml"))) {
-            throw new ToolError("Maven (pom.xml) builds are not supported; jakiri requires a Gradle build");
+        if (hasPomAtOrAbove(abs)) {
+            throw new ToolError("Maven (pom.xml) builds are analyzed with the jakiri Maven plugins rather than the"
+                    + " standalone CLI:\n"
+                    + "  Maven 3: mvn io.pfaulabs:jakiri-maven-plugin:" + Version.CURRENT + ":check\n"
+                    + "  Maven 4: mvn io.pfaulabs:jakiri-maven4-plugin:" + Version.CURRENT + ":check");
         }
         throw new ToolError("no Gradle build found at or above " + start
                 + " (expected settings.gradle.kts, settings.gradle, build.gradle.kts, or build.gradle)");
     }
 
+    private static boolean hasPomAtOrAbove(Path abs) {
+        var cur = abs;
+        while (cur != null) {
+            if (Files.isRegularFile(cur.resolve("pom.xml"))) {
+                return true;
+            }
+            cur = cur.getParent();
+        }
+        return false;
+    }
+
     static BuildModel loadFromGradle(Path buildRoot, Set<String> excludedProjects) {
         try {
-            var canonicalRoot = GradleModelCache.canonicalize(buildRoot);
+            var canonicalRoot = RuntimeFiles.canonicalize(buildRoot);
             var rootHash = GradleModelCache.rootHash(canonicalRoot);
             var tmpBase = GradleModelCache.tempBaseDir();
             Files.createDirectories(tmpBase);
@@ -223,7 +238,7 @@ final class GradleModelLoader {
                 // Fall through to rewrite the init script if reading the existing file fails.
             }
         }
-        GradleModelCache.writeAtomic(target, init.bytes);
+        RuntimeFiles.writeAtomic(target, init.bytes);
         return target;
     }
 

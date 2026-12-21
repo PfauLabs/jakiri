@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add native Maven 3 (`io.pfaulabs:jakiri-maven-plugin`) and Maven 4 (`io.pfaulabs:jakiri-maven4-plugin`) plugins published to Maven Central with `jakiri:check`, `jakiri:fix`, and `jakiri:baseline` goals, full reactor dependency resolution without prior `mvn install`, Maven 4 `<sources>` multi-release `<targetVersion>` units, and `processor`/`classpath-processor`/`modular-processor` support.
+- Update standalone CLI error message on `pom.xml` projects to point directly to the Maven 3 and Maven 4 plugins.
+
 ## [0.5.8] - 2026-12-21
 
 ### Added
