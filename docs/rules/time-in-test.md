@@ -21,7 +21,7 @@ Replace sleeps with a deterministic latch, `CompletableFuture`, or polling asser
 
 ## When it stays silent
 
-- Production source sets, generated code, and slow suites (`integration`, `functional`, `e2e`, `acceptance`, `perf`, `benchmark`, `load`, `stress`, `soak`, `smoke`).
+- Production source sets, generated code, and slow suites (`integration`, `functional`, `e2e`, `acceptance`, `perf`, `benchmark`, `load`, `stress`, `soak`, `smoke`, and Maven Failsafe `IT*` / `*IT` / `*ITCase` integration tests).
 - Tests accepting a `java.time.Clock` parameter, or calls passing an explicit `Clock` (`Instant.now(clock)`).
 - Wall-clock reads outside assertions (e.g. creating test fixtures or logging).
 - Zero-duration sleeps (`Thread.sleep(0)`), sleeps inside polling loops (`while`/`do-while`/`for` with early exit), worker/callback lambdas, `@Override` methods, `@Timeout` tests, and tests without assertions.

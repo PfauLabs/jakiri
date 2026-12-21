@@ -16,6 +16,7 @@ import io.pfaulabs.jakiri.semantic.UnitCache.SourceInput;
 import io.pfaulabs.jakiri.semantic.UnitGraph.PartialUnitPlan;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
+import io.pfaulabs.jakiri.semantic.hash.AbiHasher;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.Charset;
@@ -163,7 +164,8 @@ final class JavacBatchRunner {
         }
     }
 
-    private record UpstreamSnapshot(List<UnitIndex> indices, List<Path> classDirs, Map<String, String> abiHashes) {}
+    private record UpstreamSnapshot(
+            List<UnitIndex> indices, List<JpmsScratch.UpstreamClassDir> classDirs, Map<String, String> abiHashes) {}
 
     private record UnitSources(
             List<SourceEntry> all,
@@ -410,7 +412,7 @@ final class JavacBatchRunner {
             return new UpstreamSnapshot(List.of(), List.of(), Map.of());
         }
         var indices = new ArrayList<UnitIndex>(depIds.size());
-        var dirs = new ArrayList<Path>();
+        var dirs = new ArrayList<JpmsScratch.UpstreamClassDir>();
         var abis = new TreeMap<String, String>();
         for (var depId : depIds) {
             var idx = unitIndices.get(depId);
@@ -425,7 +427,7 @@ final class JavacBatchRunner {
             if (jpmsScratch != null) {
                 var dir = ensureExplodedClassDir(jpmsScratch, depId, idx, fromBaseline);
                 if (dir != null) {
-                    dirs.add(dir);
+                    dirs.add(new JpmsScratch.UpstreamClassDir(depId, dir));
                 }
             }
             var abi = unitAbiHashes.get(depId);

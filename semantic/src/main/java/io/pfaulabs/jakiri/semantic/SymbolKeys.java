@@ -6,17 +6,21 @@ import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
 import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -29,6 +33,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
+import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -150,6 +155,14 @@ final class SymbolKeys {
         return result;
     }
 
+    boolean isTypeSubtypeOf(String typeFqName, String targetFqName) {
+        if (typeFqName.equals(targetFqName)) {
+            return true;
+        }
+        var te = elements.getTypeElement(typeFqName);
+        return te != null && isSubtypeOf(te.asType(), targetFqName);
+    }
+
     boolean isSubtypeOf(@Nullable TypeMirror type, String targetFqName) {
         if (type == null) {
             return false;
@@ -196,6 +209,182 @@ final class SymbolKeys {
         }
         var erased = types.erasure(type);
         return erased != null && erased.getKind() == TypeKind.DECLARED && types.isSubtype(erased, targetErased);
+    }
+
+    record InheritedOverride(String fromDeclKey, String targetKey, String targetOwnerFq)
+            implements Comparable<InheritedOverride> {
+        @Override
+        public int compareTo(InheritedOverride other) {
+            int c = fromDeclKey.compareTo(other.fromDeclKey);
+            if (c != 0) return c;
+            return targetKey.compareTo(other.targetKey);
+        }
+    }
+
+    List<InheritedOverride> collectInheritedInterfaceOverrides(TypeElement te) {
+        if (te.getKind() == ElementKind.INTERFACE || te.getKind() == ElementKind.ANNOTATION_TYPE) {
+            return List.of();
+        }
+        var superclasses = new ArrayList<TypeElement>();
+        var seenClasses = new HashSet<TypeElement>();
+        seenClasses.add(te);
+        var cur = superclassElement(te);
+        while (cur != null && !cur.getQualifiedName().contentEquals("java.lang.Object") && seenClasses.add(cur)) {
+            superclasses.add(cur);
+            cur = superclassElement(cur);
+        }
+        if (superclasses.isEmpty()) {
+            return List.of();
+        }
+        var interfaces = new ArrayList<TypeElement>();
+        var seenIfaces = new HashSet<TypeElement>();
+        var ifaceQueue = new ArrayDeque<TypeElement>();
+        enqueueDirectInterfaces(te, ifaceQueue);
+        for (var sc : superclasses) {
+            enqueueDirectInterfaces(sc, ifaceQueue);
+        }
+        while (!ifaceQueue.isEmpty()) {
+            var iface = ifaceQueue.poll();
+            if (!seenIfaces.add(iface)) {
+                continue;
+            }
+            interfaces.add(iface);
+            enqueueDirectInterfaces(iface, ifaceQueue);
+        }
+        if (interfaces.isEmpty()) {
+            return List.of();
+        }
+
+        var directByName = new HashMap<Name, List<ExecutableElement>>();
+        for (var member : te.getEnclosedElements()) {
+            if (member instanceof ExecutableElement ee
+                    && ee.getKind() == ElementKind.METHOD
+                    && !ee.getModifiers().contains(Modifier.STATIC)
+                    && !ee.getModifiers().contains(Modifier.PRIVATE)) {
+                directByName
+                        .computeIfAbsent(ee.getSimpleName(), k -> new ArrayList<>())
+                        .add(ee);
+            }
+        }
+
+        var superByName = new HashMap<Name, List<ExecutableElement>>();
+        for (var sc : superclasses) {
+            for (var member : sc.getEnclosedElements()) {
+                if (member instanceof ExecutableElement ee
+                        && ee.getKind() == ElementKind.METHOD
+                        && !ee.getModifiers().contains(Modifier.STATIC)
+                        && !ee.getModifiers().contains(Modifier.PRIVATE)) {
+                    superByName
+                            .computeIfAbsent(ee.getSimpleName(), k -> new ArrayList<>())
+                            .add(ee);
+                }
+            }
+        }
+        if (superByName.isEmpty()) {
+            return List.of();
+        }
+
+        var result = new TreeSet<InheritedOverride>();
+        for (var iface : interfaces) {
+            for (var member : iface.getEnclosedElements()) {
+                if (!(member instanceof ExecutableElement ifaceMethod)
+                        || ifaceMethod.getKind() != ElementKind.METHOD
+                        || ifaceMethod.getModifiers().contains(Modifier.STATIC)
+                        || ifaceMethod.getModifiers().contains(Modifier.PRIVATE)) {
+                    continue;
+                }
+                var superCandidates = superByName.get(ifaceMethod.getSimpleName());
+                if (superCandidates == null || superCandidates.isEmpty()) {
+                    continue;
+                }
+                var directCandidates = directByName.get(ifaceMethod.getSimpleName());
+                if (directCandidates != null && anyOverrides(directCandidates, ifaceMethod, te)) {
+                    continue;
+                }
+                for (var baseMethod : superCandidates) {
+                    if (elements.overrides(baseMethod, ifaceMethod, te)) {
+                        if (baseMethod.getEnclosingElement() instanceof TypeElement baseOwner
+                                && !elements.overrides(baseMethod, ifaceMethod, baseOwner)) {
+                            result.add(new InheritedOverride(
+                                    executableKey(baseMethod),
+                                    executableKey(ifaceMethod),
+                                    enclosingTypeFq(ifaceMethod)));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return result.isEmpty() ? List.of() : List.copyOf(result);
+    }
+
+    boolean hidesSuperStaticMethod(ExecutableElement method) {
+        if (method.getKind() != ElementKind.METHOD
+                || !method.getModifiers().contains(Modifier.STATIC)
+                || !(method.getEnclosingElement() instanceof TypeElement owner)
+                || owner.getKind() == ElementKind.INTERFACE
+                || owner.getKind() == ElementKind.ANNOTATION_TYPE) {
+            return false;
+        }
+        var seen = new HashSet<TypeElement>();
+        seen.add(owner);
+        var cur = superclassElement(owner);
+        while (cur != null && !cur.getQualifiedName().contentEquals("java.lang.Object") && seen.add(cur)) {
+            for (var member : cur.getEnclosedElements()) {
+                if (member instanceof ExecutableElement superMethod
+                        && superMethod.getKind() == ElementKind.METHOD
+                        && superMethod.getModifiers().contains(Modifier.STATIC)
+                        && (superMethod.getModifiers().contains(Modifier.PUBLIC)
+                                || superMethod.getModifiers().contains(Modifier.PROTECTED))
+                        && superMethod.getSimpleName().equals(method.getSimpleName())
+                        && elements.hides(method, superMethod)) {
+                    return true;
+                }
+            }
+            cur = superclassElement(cur);
+        }
+        return false;
+    }
+
+    boolean isOverriddenBetween(TypeElement startType, ExecutableElement targetEe) {
+        if (!(targetEe.getEnclosingElement() instanceof TypeElement targetOwner)) {
+            return false;
+        }
+        var seen = new HashSet<TypeElement>();
+        var cur = startType;
+        while (cur != null && !cur.equals(targetOwner) && seen.add(cur)) {
+            for (var member : cur.getEnclosedElements()) {
+                if (member instanceof ExecutableElement ee
+                        && ee.getKind() == ElementKind.METHOD
+                        && ee.getSimpleName().equals(targetEe.getSimpleName())
+                        && elements.overrides(ee, targetEe, startType)) {
+                    return true;
+                }
+            }
+            cur = superclassElement(cur);
+        }
+        return false;
+    }
+
+    private boolean anyOverrides(List<ExecutableElement> candidates, ExecutableElement target, TypeElement type) {
+        for (var candidate : candidates) {
+            if (elements.overrides(candidate, target, type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static @Nullable TypeElement superclassElement(TypeElement te) {
+        return te.getSuperclass() instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ste ? ste : null;
+    }
+
+    static void enqueueDirectInterfaces(TypeElement te, Deque<TypeElement> queue) {
+        for (var iface : te.getInterfaces()) {
+            if (iface instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ite) {
+                queue.add(ite);
+            }
+        }
     }
 
     List<String> collectOverriddenKeys(ExecutableElement method) {
@@ -436,6 +625,53 @@ final class SymbolKeys {
             vals.addAll(list);
         }
         return List.copyOf(vals);
+    }
+
+    List<ParamFact> extractParameters(
+            MethodTree node, ExecutableElement ee, TreePath methodPath, SourceLocator locator) {
+        var paramTrees = node.getParameters();
+        var paramEls = ee.getParameters();
+        var count = Math.min(paramTrees.size(), paramEls.size());
+        var params = new ArrayList<ParamFact>(count);
+        for (var i = 0; i < count; i++) {
+            var pt = paramTrees.get(i);
+            var pe = paramEls.get(i);
+            var paramAnnos = extractAnnotations(pt.getModifiers(), pe, new TreePath(methodPath, pt));
+            var annoFqNames = paramAnnos.isEmpty()
+                    ? List.<String>of()
+                    : paramAnnos.stream().map(AnnotationFact::fqName).toList();
+            var metaSet = new TreeSet<String>();
+            for (var pa : paramAnnos) {
+                metaSet.addAll(pa.metaAnnotationFqNames());
+            }
+            params.add(new ParamFact(
+                    pe.getSimpleName().toString(),
+                    i,
+                    toTypeFact(pe.asType(), pt.getModifiers(), locator),
+                    locator.treePos(pt),
+                    annoFqNames,
+                    metaSet.isEmpty() ? List.of() : List.copyOf(metaSet)));
+        }
+        return params;
+    }
+
+    static DeclKind declKindOf(TypeElement te) {
+        return switch (te.getKind()) {
+            case INTERFACE -> DeclKind.INTERFACE;
+            case ENUM -> DeclKind.ENUM;
+            case RECORD -> DeclKind.RECORD;
+            case ANNOTATION_TYPE -> DeclKind.ANNOTATION;
+            default -> DeclKind.CLASS;
+        };
+    }
+
+    static @Nullable RecordComponentElement findRecordComponent(TypeElement owner, Name name) {
+        for (var rc : owner.getRecordComponents()) {
+            if (rc.getSimpleName().equals(name)) {
+                return rc;
+            }
+        }
+        return null;
     }
 
     static Visibility visibilityOf(Set<Modifier> modifiers) {

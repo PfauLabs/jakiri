@@ -332,7 +332,8 @@ final class UnitFactsCodec {
                 d.isNative(),
                 d.isSynthetic(),
                 d.isGenerated(),
-                d.isOverride());
+                d.isOverride(),
+                d.hidesSuperMethod());
         w.list(d.annotations(), UnitFactsCodec::writeAnnotationFact);
         w.list(d.supertypes(), BodyWriter::str);
         w.list(d.overriddenKeys(), BodyWriter::str);
@@ -355,6 +356,7 @@ final class UnitFactsCodec {
                 readReqPos(r),
                 readReqPos(r),
                 r.enm(Facts.Visibility.class),
+                r.bool(),
                 r.bool(),
                 r.bool(),
                 r.bool(),

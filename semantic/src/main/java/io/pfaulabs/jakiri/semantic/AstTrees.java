@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
@@ -23,6 +24,7 @@ import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.util.List;
 import java.util.Set;
+import javax.lang.model.element.TypeElement;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -60,6 +62,32 @@ final class AstTrees {
         return cur;
     }
 
+    static ExpressionTree unwrapParensAndCasts(ExpressionTree expr) {
+        while (true) {
+            if (expr instanceof ParenthesizedTree pt) {
+                expr = pt.getExpression();
+            } else if (expr instanceof TypeCastTree tc) {
+                expr = tc.getExpression();
+            } else {
+                return expr;
+            }
+        }
+    }
+
+    static TreePath unwrapParensAndCastsPath(TreePath path) {
+        var cur = path;
+        while (true) {
+            var leaf = cur.getLeaf();
+            if (leaf instanceof ParenthesizedTree pt) {
+                cur = new TreePath(cur, pt.getExpression());
+            } else if (leaf instanceof TypeCastTree tc) {
+                cur = new TreePath(cur, tc.getExpression());
+            } else {
+                return cur;
+            }
+        }
+    }
+
     static String simpleCallName(MethodInvocationTree mi) {
         return switch (mi.getMethodSelect()) {
             case IdentifierTree id -> id.getName().toString();
@@ -80,6 +108,15 @@ final class AstTrees {
         for (var p = path.getParentPath(); p != null; p = p.getParentPath()) {
             if (p.getLeaf() instanceof MethodTree mt) {
                 return mt;
+            }
+        }
+        return null;
+    }
+
+    static @Nullable TypeElement enclosingTypeElement(TreePath path, Trees trees) {
+        for (var cur = path; cur != null; cur = cur.getParentPath()) {
+            if (cur.getLeaf() instanceof ClassTree && trees.getElement(cur) instanceof TypeElement te) {
+                return te;
             }
         }
         return null;

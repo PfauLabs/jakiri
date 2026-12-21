@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.semantic;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
+import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.io.IOException;
 import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
@@ -18,6 +19,8 @@ import org.jspecify.annotations.Nullable;
  * unit in a batch contains a {@code module-info.java}, cleaning it up on {@link #close()}.
  */
 record JpmsScratch(Path rootDir) implements AutoCloseable {
+    record UpstreamClassDir(String unitId, Path dir) {}
+
     private static final Pattern MODULE_NAME_PAT = Pattern.compile("\\b(?:open\\s+)?module\\s+([a-zA-Z0-9_.]+)");
     private static final Pattern DEFERRED_EXPORT_PAT = Pattern.compile("\\b(?:exports|opens)\\s+([a-zA-Z0-9_.]+)");
     private static final Pattern DEFERRED_PROVIDES_PAT =

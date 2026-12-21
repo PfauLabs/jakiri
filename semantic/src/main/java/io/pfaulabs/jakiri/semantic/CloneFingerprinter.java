@@ -26,6 +26,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.CloneFact;
+import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap; // determinism: lookup only

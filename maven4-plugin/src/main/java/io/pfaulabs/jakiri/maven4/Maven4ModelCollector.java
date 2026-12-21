@@ -168,8 +168,15 @@ final class Maven4ModelCollector {
 
             var hasMain = MavenMetadataExtractor.hasAnySources(mainJava, mainGen, mainOther);
             var hasTest = MavenMetadataExtractor.hasAnySources(testJava, testGen, testOther);
+            var capturedMrDirs = new TreeSet<Path>();
+            for (var dirs : mrMainDirs.values()) {
+                capturedMrDirs.addAll(dirs);
+            }
+            var activeOverlays = MavenMetadataExtractor.resolveActiveOverlays(
+                    entry.baseDir(), MavenMetadataExtractor.extractMainCompileOverlays(plugins, props), capturedMrDirs);
+            var hasOverlays = !activeOverlays.isEmpty();
 
-            if (hasMain || !mrMainDirs.isEmpty()) {
+            if (hasMain || !mrMainDirs.isEmpty() || hasOverlays) {
                 var mainDeps = resolveUnitDeps(
                         session,
                         projectManager,
@@ -180,17 +187,25 @@ final class Maven4ModelCollector {
                         compiler.proc(),
                         apCache,
                         projectDeps);
-                units.add(MavenMetadataExtractor.buildMainUnit(
-                        entry.buildDir(), mainJava, mainGen, mainOther, mainResources, mainDeps, compiler));
+                var emittedMain = hasMain || !mrMainDirs.isEmpty();
+                if (emittedMain) {
+                    units.add(MavenMetadataExtractor.buildMainUnit(
+                            entry.buildDir(), mainJava, mainGen, mainOther, mainResources, mainDeps, compiler));
+                } else if (!mainResources.isEmpty()) {
+                    units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
+                }
 
+                var usedSourceSets = new TreeSet<>(Set.of("main", "test"));
                 for (var mrEntry : mrMainDirs.entrySet()) {
                     if (!MavenMetadataExtractor.containsAnySourceFile(mrEntry.getValue())) {
                         continue;
                     }
+                    var mrSourceSet = "java" + mrEntry.getKey();
+                    usedSourceSets.add(mrSourceSet);
                     var mrDeps = new TreeSet<>(mainDeps.reactorDeps());
                     mrDeps.add(entry.projectPath() + "/main");
                     units.add(UnitData.builder()
-                            .sourceSet("java" + mrEntry.getKey())
+                            .sourceSet(mrSourceSet)
                             .javaDirs(List.copyOf(mrEntry.getValue()))
                             .generatedDirs(List.of())
                             .otherSourceDirs(List.of())
@@ -206,6 +221,16 @@ final class Maven4ModelCollector {
                             .compilerArgs(compiler.mainArgs())
                             .build());
                 }
+
+                units.addAll(MavenMetadataExtractor.buildOverlayUnits(
+                        entry.projectPath(),
+                        emittedMain,
+                        activeOverlays,
+                        usedSourceSets,
+                        mainDeps,
+                        compiler.encoding()));
+            } else if (!mainResources.isEmpty()) {
+                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
             }
 
             if (hasTest) {
@@ -280,10 +305,12 @@ final class Maven4ModelCollector {
                 MavenMetadataExtractor.recordSiblingReactorDep(
                         entry.projectPath(),
                         sibling.projectPath(),
+                        dep.getGroupId() + ":" + dep.getArtifactId() + ":" + dep.getVersion(),
                         isTestJar,
                         outProjectDeps,
                         reactorDeps,
-                        variantKeys);
+                        variantKeys,
+                        externalArtifacts);
                 continue;
             }
 

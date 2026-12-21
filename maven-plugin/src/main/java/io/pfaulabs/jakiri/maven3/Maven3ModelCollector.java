@@ -107,7 +107,6 @@ final class Maven3ModelCollector {
         var units = new ArrayList<UnitData>();
 
         if (!Objects.equals(proj.getPackaging(), "pom")) {
-            var resolvedGraph = resolveProjectDependencies(proj, entriesByGa, repoSession, resolver);
             var skipApGen = !"none".equalsIgnoreCase(compiler.proc());
 
             var mainDirs = splitSourceRoots(
@@ -116,8 +115,12 @@ final class Maven3ModelCollector {
                     entry.buildDir().resolve("generated-sources"),
                     skipApGen);
             var mainOther = MavenMetadataExtractor.collectSiblingNonJavaDirs(entry.baseDir(), "main");
+            var mainResources = collectResourceDirs(proj.getResources(), entry.baseDir());
             var hasMain =
                     MavenMetadataExtractor.hasAnySources(mainDirs.javaDirs(), mainDirs.generatedDirs(), mainOther);
+            var activeOverlays = MavenMetadataExtractor.resolveActiveOverlays(
+                    entry.baseDir(), MavenMetadataExtractor.extractMainCompileOverlays(plugins, props), Set.of());
+            var hasOverlays = !activeOverlays.isEmpty();
 
             var testDirs = splitSourceRoots(
                     proj.getTestCompileSourceRoots(),
@@ -128,50 +131,70 @@ final class Maven3ModelCollector {
             var hasTest =
                     MavenMetadataExtractor.hasAnySources(testDirs.javaDirs(), testDirs.generatedDirs(), testOther);
 
-            if (hasMain) {
-                var mainDeps = resolveUnitDeps(
-                        entry,
-                        entriesByGa,
-                        resolvedGraph,
-                        MAIN_SCOPES,
-                        compiler.mainApPaths(),
-                        compiler.proc(),
-                        repoSession,
-                        repoSystem,
-                        apCache,
-                        projectDeps);
-                units.add(MavenMetadataExtractor.buildMainUnit(
-                        entry.buildDir(),
-                        mainDirs.javaDirs(),
-                        mainDirs.generatedDirs(),
-                        mainOther,
-                        collectResourceDirs(proj.getResources(), entry.baseDir()),
-                        mainDeps,
-                        compiler));
-            }
+            if (hasMain || hasOverlays || hasTest) {
+                var resolvedGraph = resolveProjectDependencies(proj, entriesByGa, repoSession, resolver);
 
-            if (hasTest) {
-                var testDeps = resolveUnitDeps(
-                        entry,
-                        entriesByGa,
-                        resolvedGraph,
-                        TEST_SCOPES,
-                        compiler.testApPaths(),
-                        compiler.proc(),
-                        repoSession,
-                        repoSystem,
-                        apCache,
-                        projectDeps);
-                units.add(MavenMetadataExtractor.buildTestUnit(
-                        entry.projectPath(),
-                        entry.buildDir(),
-                        hasMain,
-                        testDirs.javaDirs(),
-                        testDirs.generatedDirs(),
-                        testOther,
-                        collectResourceDirs(proj.getTestResources(), entry.baseDir()),
-                        testDeps,
-                        compiler));
+                if (hasMain || hasOverlays) {
+                    var mainDeps = resolveUnitDeps(
+                            entry,
+                            entriesByGa,
+                            resolvedGraph,
+                            MAIN_SCOPES,
+                            compiler.mainApPaths(),
+                            compiler.proc(),
+                            repoSession,
+                            repoSystem,
+                            apCache,
+                            projectDeps);
+                    if (hasMain) {
+                        units.add(MavenMetadataExtractor.buildMainUnit(
+                                entry.buildDir(),
+                                mainDirs.javaDirs(),
+                                mainDirs.generatedDirs(),
+                                mainOther,
+                                mainResources,
+                                mainDeps,
+                                compiler));
+                    } else if (!mainResources.isEmpty()) {
+                        units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
+                    }
+                    var usedSourceSets = new TreeSet<>(Set.of("main", "test"));
+                    units.addAll(MavenMetadataExtractor.buildOverlayUnits(
+                            entry.projectPath(),
+                            hasMain,
+                            activeOverlays,
+                            usedSourceSets,
+                            mainDeps,
+                            compiler.encoding()));
+                } else if (!mainResources.isEmpty()) {
+                    units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
+                }
+
+                if (hasTest) {
+                    var testDeps = resolveUnitDeps(
+                            entry,
+                            entriesByGa,
+                            resolvedGraph,
+                            TEST_SCOPES,
+                            compiler.testApPaths(),
+                            compiler.proc(),
+                            repoSession,
+                            repoSystem,
+                            apCache,
+                            projectDeps);
+                    units.add(MavenMetadataExtractor.buildTestUnit(
+                            entry.projectPath(),
+                            entry.buildDir(),
+                            hasMain,
+                            testDirs.javaDirs(),
+                            testDirs.generatedDirs(),
+                            testOther,
+                            collectResourceDirs(proj.getTestResources(), entry.baseDir()),
+                            testDeps,
+                            compiler));
+                }
+            } else if (!mainResources.isEmpty()) {
+                units.add(MavenMetadataExtractor.buildResourceOnlyMainUnit(mainResources, compiler.encoding()));
             }
         }
 
@@ -265,10 +288,12 @@ final class Maven3ModelCollector {
                 MavenMetadataExtractor.recordSiblingReactorDep(
                         entry.projectPath(),
                         sibling.projectPath(),
+                        art.getGroupId() + ":" + art.getArtifactId() + ":" + art.getVersion(),
                         isTestArtifact(art),
                         outProjectDeps,
                         reactorDeps,
-                        variantKeys);
+                        variantKeys,
+                        externalArtifacts);
                 continue;
             }
 

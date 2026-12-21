@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.semantic;
+package io.pfaulabs.jakiri.semantic.hash;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Serial;
@@ -25,7 +25,7 @@ import org.jspecify.annotations.Nullable;
  * its raw bytes so analysis never fails.
  */
 @UtilityClass
-final class AbiHasher {
+public final class AbiHasher {
     private static final int CLASSFILE_MAGIC = 0xCAFEBABE;
     private static final int ACC_PRIVATE = 0x0002;
     private static final int ACC_SYNTHETIC = 0x1000;
@@ -40,7 +40,7 @@ final class AbiHasher {
             "SourceFile",
             "BootstrapMethods");
 
-    static String hash(Map<String, byte[]> bytecode) {
+    public static String hash(Map<String, byte[]> bytecode) {
         var out = new Sha256Writer();
         if (!bytecode.isEmpty()) {
             Map<String, byte[]> sorted = bytecode instanceof TreeMap<String, byte[]> tm ? tm : new TreeMap<>(bytecode);

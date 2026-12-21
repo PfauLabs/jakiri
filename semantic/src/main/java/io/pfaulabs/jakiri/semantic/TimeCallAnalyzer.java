@@ -40,6 +40,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class TimeCallAnalyzer {
     private static final List<String> ASSERT_PREFIXES = List.of("assert", "expect", "should", "verify");
+    private static final Set<String> NULLNESS_ASSERT_EXACT = Set.of("assertnotnull", "assertnull");
     private static final Set<String> ASSERT_MATCHER_EXACT = Set.of(
             "isbefore",
             "isafter",
@@ -50,23 +51,11 @@ final class TimeCallAnalyzer {
             "isbeforeorequalto",
             "isafterorequalto");
     private static final List<String> ASSERT_MATCHER_PREFIXES = List.of("islessthan", "isgreaterthan");
-    private static final Set<String> TIME_OR_MATCHER_EXACT = Set.of(
-            "compareto",
-            "between",
-            "toepochmilli",
-            "getepochsecond",
-            "gettime",
-            "gettimeinmillis",
-            "millis",
-            "instant",
-            "truncatedto",
-            "atzone",
-            "atoffset",
-            "toinstant",
-            "equalto",
-            "within");
-    private static final List<String> TIME_OR_MATCHER_PREFIXES =
-            List.of("plus", "minus", "tolocaldate", "lessthan", "greaterthan");
+    private static final Set<String> ZERO_ARG_TIME_CONVERSIONS =
+            Set.of("toepochmilli", "getepochsecond", "gettime", "gettimeinmillis", "millis", "instant", "toinstant");
+    private static final Set<String> TIME_OR_MATCHER_EXACT =
+            Set.of("compareto", "between", "truncatedto", "atzone", "atoffset", "equalto", "within");
+    private static final List<String> TIME_OR_MATCHER_PREFIXES = List.of("plus", "minus", "lessthan", "greaterthan");
 
     private final CallMatcher sleepMatcher;
     private final Set<String> wallClockZeroArgTypes;
@@ -108,7 +97,9 @@ final class TimeCallAnalyzer {
         if (kind == null) return null;
         if (kind == TimeCallKind.WALL_CLOCK) {
             if (!isInsideAssertion(callPath)) return null;
-            if (ownerFq.equals("java.lang.System") && methodName.equals("nanoTime") && isInsidePollingLoop(callPath)) {
+            if (ownerFq.equals("java.lang.System")
+                    && (methodName.equals("nanoTime") || methodName.equals("currentTimeMillis"))
+                    && isInsidePollingLoop(callPath)) {
                 return null;
             }
         } else if (isInsidePollingLoop(callPath)
@@ -156,13 +147,16 @@ final class TimeCallAnalyzer {
             }
             if (leaf instanceof MethodInvocationTree mi) {
                 var name = AstTrees.simpleCallName(mi).toLowerCase(Locale.ROOT);
+                if (NULLNESS_ASSERT_EXACT.contains(name)) {
+                    return false;
+                }
                 if (isAssertCallName(name)) {
                     return true;
                 }
                 if (isAssertMatcherCallName(name) && receiverStartsWithAssert(mi)) {
                     return true;
                 }
-                if (isTimeOrMatcherCallName(name)) {
+                if (isTimeOrMatcherCall(name, mi)) {
                     continue;
                 }
                 return false;
@@ -182,10 +176,14 @@ final class TimeCallAnalyzer {
         return ASSERT_MATCHER_EXACT.contains(lower) || startsWithAny(lower, ASSERT_MATCHER_PREFIXES);
     }
 
-    private static boolean isTimeOrMatcherCallName(String lower) {
-        return isAssertMatcherCallName(lower)
+    private static boolean isTimeOrMatcherCall(String lower, MethodInvocationTree mi) {
+        if (isAssertMatcherCallName(lower)
                 || TIME_OR_MATCHER_EXACT.contains(lower)
-                || startsWithAny(lower, TIME_OR_MATCHER_PREFIXES);
+                || startsWithAny(lower, TIME_OR_MATCHER_PREFIXES)) {
+            return true;
+        }
+        return mi.getArguments().isEmpty()
+                && (ZERO_ARG_TIME_CONVERSIONS.contains(lower) || lower.startsWith("tolocaldate"));
     }
 
     private static boolean startsWithAny(String value, List<String> prefixes) {

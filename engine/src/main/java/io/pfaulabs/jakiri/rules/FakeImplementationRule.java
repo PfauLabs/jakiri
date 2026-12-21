@@ -3,7 +3,9 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -14,6 +16,8 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 public final class FakeImplementationRule {
+    private static final String BARE_UOE_REASON = "throws UnsupportedOperationException placeholder";
+    private static final String FQ_BARE_UOE_REASON = "throws java.lang.UnsupportedOperationException placeholder";
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
@@ -23,11 +27,11 @@ public final class FakeImplementationRule {
             if (d.kind() != DeclKind.METHOD || d.body() == null || !d.body().isFakeImpl()) {
                 continue;
             }
-            if (!program.isLive(d.key())) {
+            if (!program.isLive(d.key()) || isJdkReservedPackage(d.packageName())) {
                 continue;
             }
             var reason = d.body().fakeReason();
-            if (reason == null) {
+            if (reason == null || isOverrideOnlyUnsupportedHelper(program, d, reason)) {
                 continue;
             }
 
@@ -45,5 +49,31 @@ public final class FakeImplementationRule {
         }
 
         return findings;
+    }
+
+    private static boolean isJdkReservedPackage(String pkg) {
+        return pkg.equals("java") || pkg.startsWith("java.") || pkg.equals("jdk") || pkg.startsWith("jdk.");
+    }
+
+    private static boolean isOverrideOnlyUnsupportedHelper(Program program, DeclFact d, String reason) {
+        if (!reason.equals(BARE_UOE_REASON) && !reason.equals(FQ_BARE_UOE_REASON)) {
+            return false;
+        }
+        if (d.visibility() != Visibility.PRIVATE && d.visibility() != Visibility.PROTECTED) {
+            return false;
+        }
+        var hasLiveCaller = false;
+        for (var ref : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+            var fromKey = ref.fromDeclKey();
+            if (fromKey == null || !program.isLive(fromKey)) {
+                continue;
+            }
+            var caller = program.declsByKey.get(fromKey);
+            if (caller == null || !caller.decl().isOverride()) {
+                return false;
+            }
+            hasLiveCaller = true;
+        }
+        return hasLiveCaller;
     }
 }

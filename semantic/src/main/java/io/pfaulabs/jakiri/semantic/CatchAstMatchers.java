@@ -2,9 +2,7 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
-import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.ConditionalExpressionTree;
-import com.sun.source.tree.ContinueTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
@@ -13,16 +11,13 @@ import com.sun.source.tree.IfTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
-import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewArrayTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
-import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
-import com.sun.source.tree.TryTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
@@ -36,71 +31,11 @@ import java.util.function.BiPredicate;
 import lombok.experimental.UtilityClass;
 
 /**
- * Pure AST matching and inspection helpers shared by {@link CatchAnalyzer}.
+ * Pure AST matching and inspection helpers shared by {@link CatchAnalyzer},
+ * {@link CatchContextClassifier}, and {@link ExceptionMessageMatchAnalyzer}.
  */
 @UtilityClass
 final class CatchAstMatchers {
-    static final Set<String> BENIGN_PROBE_EXCEPTIONS = Set.of(
-            "java.lang.NumberFormatException",
-            "java.time.DateTimeException",
-            "java.time.format.DateTimeParseException",
-            "java.net.URISyntaxException",
-            "java.net.MalformedURLException",
-            "java.text.ParseException",
-            "java.lang.IllegalArgumentException",
-            "java.nio.file.NoSuchFileException",
-            "java.nio.file.InvalidPathException",
-            "java.util.MissingResourceException",
-            "java.nio.file.ClosedWatchServiceException",
-            "java.nio.channels.ClosedSelectorException",
-            "java.io.EOFException",
-            "java.io.UTFDataFormatException",
-            "java.io.FileNotFoundException",
-            "java.lang.ClassNotFoundException",
-            "java.lang.NoSuchMethodException",
-            "java.lang.NoSuchFieldException");
-
-    private static final Set<String> PROBE_METHOD_ONLY_EXCEPTIONS = Set.of(
-            "java.lang.IllegalArgumentException", "java.net.UnknownHostException", "java.lang.ArithmeticException");
-
-    private static final Set<String> STRICT_PARSE_EXCEPTIONS = Set.of(
-            "java.lang.NumberFormatException",
-            "java.time.format.DateTimeParseException",
-            "java.net.URISyntaxException",
-            "java.net.MalformedURLException",
-            "java.text.ParseException",
-            "java.nio.file.InvalidPathException");
-
-    private static final Set<String> GENERIC_EXCEPTIONS = Set.of(
-            "java.lang.Throwable",
-            "java.lang.Exception",
-            "java.lang.RuntimeException",
-            "java.lang.Error",
-            "java.lang.InterruptedException");
-
-    private static final Set<String> CLEANUP_MEMBER_METHODS = Set.of(
-            "close",
-            "shutdown",
-            "shutdownnow",
-            "destroy",
-            "disconnect",
-            "stop",
-            "cancel",
-            "release",
-            "delete",
-            "evict",
-            "invalidate",
-            "flush");
-
-    private static final Set<String> CLEANUP_LIFECYCLE_EXACT =
-            Set.of("stop", "main", "onapplicationevent", "onshutdown");
-
-    private static final List<String> CLEANUP_LIFECYCLE_PREFIXES =
-            List.of("close", "cleanup", "shutdown", "destroy", "delete", "release", "flush", "evict", "invalidate");
-
-    private static final Set<String> BOUNDARY_METHOD_ANNOTATIONS =
-            Set.of("PreDestroy", "Scheduled", "EventListener", "AsyncEventListener", "StartupEvent");
-
     private static final Set<String> NON_REPORTING_MUTATION_METHODS = Set.of(
             "close",
             "closequietly",
@@ -332,7 +267,11 @@ final class CatchAstMatchers {
                 if (mi.getMethodSelect() instanceof MemberSelectTree ms) {
                     var m = ms.getIdentifier().toString();
                     if (m.equals("format") && !mi.getArguments().isEmpty()) {
+                        int before = out.size();
                         collectStringLiterals(mi.getArguments().get(0), out);
+                        if (out.size() == before && mi.getArguments().size() >= 2) {
+                            collectStringLiterals(mi.getArguments().get(1), out);
+                        }
                     } else if (m.equals("formatted")) {
                         collectStringLiterals(ms.getExpression(), out);
                     }
@@ -405,109 +344,6 @@ final class CatchAstMatchers {
         return false;
     }
 
-    static boolean isCleanupOrLifecycleMethodName(String lowerName) {
-        return CLEANUP_LIFECYCLE_EXACT.contains(lowerName) || startsWithAny(lowerName, CLEANUP_LIFECYCLE_PREFIXES);
-    }
-
-    static boolean hasBoundaryMethodAnnotation(MethodTree mt) {
-        if (mt.getModifiers() == null) {
-            return false;
-        }
-        for (var a : mt.getModifiers().getAnnotations()) {
-            if (BOUNDARY_METHOD_ANNOTATIONS.contains(SymbolKeys.simpleTreeName(a.getAnnotationType()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static boolean isSingleCleanupCallBlock(BlockTree block) {
-        var stmts = block.getStatements();
-        return stmts.size() == 1
-                && stmts.get(0) instanceof ExpressionStatementTree est
-                && est.getExpression() instanceof MethodInvocationTree mi
-                && isCleanupCall(mi);
-    }
-
-    static boolean containsCleanupCall(BlockTree block) {
-        return new AstTrees.PredicateScanner() {
-            @Override
-            public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                return isCleanupCall(node) ? markFound() : super.visitMethodInvocation(node, p);
-            }
-        }.matches(block);
-    }
-
-    static boolean isCleanupCall(MethodInvocationTree node) {
-        return switch (node.getMethodSelect()) {
-            case MemberSelectTree ms -> {
-                var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
-                yield CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower);
-            }
-            case IdentifierTree id -> {
-                var lower = id.getName().toString().toLowerCase(Locale.ROOT);
-                yield isDeleteMethodName(lower)
-                        || lower.equals("close")
-                        || lower.equals("cleanup")
-                        || lower.equals("shutdown");
-            }
-            default -> false;
-        };
-    }
-
-    private static boolean isDeleteMethodName(String lower) {
-        return lower.endsWith("deleteifexists") || lower.endsWith("deletequietly") || lower.endsWith("deletedirectory");
-    }
-
-    static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
-        if (!returnsFallback || caughtTypes.isEmpty()) {
-            return false;
-        }
-        var benignType = BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes);
-        var probeMethodBenign = caughtTypes.stream()
-                .allMatch(t -> BENIGN_PROBE_EXCEPTIONS.contains(t) || PROBE_METHOD_ONLY_EXCEPTIONS.contains(t));
-        var specificNonGeneric = caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
-        var enclosing = AstTrees.enclosingMethod(catchPath);
-        if (enclosing != null) {
-            var name = enclosing.getName().toString().toLowerCase(Locale.ROOT);
-            if (name.startsWith("try") && specificNonGeneric) {
-                return true;
-            }
-            if (name.startsWith("is")
-                    || name.startsWith("can")
-                    || name.startsWith("has")
-                    || name.contains("parse")
-                    || name.contains("ornull")
-                    || name.contains("optional")) {
-                return probeMethodBenign;
-            }
-        }
-        return benignType && caughtTypes.stream().noneMatch(PROBE_METHOD_ONLY_EXCEPTIONS::contains);
-    }
-
-    static boolean isInvertedParseProbeCatch(TreePath catchPath, List<String> caughtTypes) {
-        if (caughtTypes.isEmpty() || !STRICT_PARSE_EXCEPTIONS.containsAll(caughtTypes)) {
-            return false;
-        }
-        var parent = catchPath.getParentPath();
-        if (parent == null || !(parent.getLeaf() instanceof TryTree tt)) {
-            return false;
-        }
-        var block = tt.getBlock();
-        if (block == null) {
-            return false;
-        }
-        var stmts = block.getStatements();
-        if (stmts.isEmpty()) {
-            return false;
-        }
-        var last = stmts.getLast();
-        return last instanceof ReturnTree
-                || last instanceof BreakTree
-                || last instanceof ContinueTree
-                || last instanceof ThrowTree;
-    }
-
     static boolean isFallbackReturn(ExpressionTree expr) {
         if (expr.getKind() == Tree.Kind.NULL_LITERAL) {
             return true;
@@ -564,14 +400,6 @@ final class CatchAstMatchers {
 
     private static boolean containsInterrupt(CharSequence text) {
         return text.toString().toLowerCase(Locale.ROOT).contains("interrupt");
-    }
-
-    static boolean isCloneMethodCatch(TreePath catchPath, List<String> caughtTypes) {
-        if (caughtTypes.size() != 1 || !caughtTypes.get(0).equals("java.lang.CloneNotSupportedException")) {
-            return false;
-        }
-        var enclosing = AstTrees.enclosingMethod(catchPath);
-        return enclosing != null && enclosing.getName().contentEquals("clone");
     }
 
     static boolean isConsolePrintCall(ExpressionTree expr) {
@@ -639,7 +467,14 @@ final class CatchAstMatchers {
                 && ms.getIdentifier().contentEquals("interrupt")
                 && ms.getExpression() instanceof MethodInvocationTree curThread
                 && curThread.getArguments().isEmpty()
-                && curThread.getMethodSelect() instanceof MemberSelectTree ctMs
+                && isCurrentThreadCallSelect(curThread.getMethodSelect());
+    }
+
+    private static boolean isCurrentThreadCallSelect(ExpressionTree select) {
+        if (select instanceof IdentifierTree id) {
+            return id.getName().contentEquals("currentThread");
+        }
+        return select instanceof MemberSelectTree ctMs
                 && ctMs.getIdentifier().contentEquals("currentThread")
                 && isThreadTypeExpr(ctMs.getExpression());
     }
@@ -748,7 +583,7 @@ final class CatchAstMatchers {
         return containsAny(name.toLowerCase(Locale.ROOT), ERROR_REPORTING_COLLABORATOR_SUBSTRINGS);
     }
 
-    private static boolean startsWithAny(String value, List<String> prefixes) {
+    static boolean startsWithAny(String value, List<String> prefixes) {
         for (var prefix : prefixes) {
             if (value.startsWith(prefix)) {
                 return true;

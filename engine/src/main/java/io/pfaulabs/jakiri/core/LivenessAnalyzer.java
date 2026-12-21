@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
+import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.Collections;
@@ -67,6 +68,15 @@ final class LivenessAnalyzer {
             for (var supKey : d.overriddenKeys()) {
                 enqueueIfPresent(supKey);
             }
+            for (var supKey : program.inheritedOverriddenKeys(cur)) {
+                enqueueIfPresent(supKey);
+            }
+
+            // Native methods can instantiate their concrete return types via JNI
+            var returnType = d.returnType();
+            if (d.kind() == DeclKind.METHOD && d.isNative() && returnType != null) {
+                enqueueNativeReturnTypeConstructors(returnType);
+            }
 
             // Follow all outgoing references from this declaration
             for (var r : refsBySourceDecl.getOrDefault(cur, List.of())) {
@@ -115,6 +125,32 @@ final class LivenessAnalyzer {
         }
     }
 
+    private void enqueueNativeReturnTypeConstructors(TypeFact returnType) {
+        TypeNames.collectTypeNames(returnType, typeFq -> {
+            var typeEntry = program.declsByKey.get(typeFq);
+            if (typeEntry == null) {
+                return;
+            }
+            var td = typeEntry.decl();
+            if (td.kind() == DeclKind.CLASS && !td.isAbstract()) {
+                for (var member : program.declsByOwner.getOrDefault(td.key(), List.of())) {
+                    if (member.decl().kind() == DeclKind.CONSTRUCTOR) {
+                        enqueueIfPresent(member.decl().key());
+                    }
+                }
+            }
+        });
+    }
+
+    private boolean isInheritedExternalOverride(String methodKey) {
+        for (var supKey : program.inheritedOverriddenKeys(methodKey)) {
+            if (!program.declsByKey.containsKey(supKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void enqueueLiveTypeMembers(String typeKey, DeclEntry entry) {
         var d = entry.decl();
         for (var sup : d.supertypes()) {
@@ -135,16 +171,25 @@ final class LivenessAnalyzer {
                 d, program.models.reflection().serializerTypeAnnotations());
         var localReflective = program.hasReflectiveSerializer(entry.unit());
         var referencedByReflectiveUnit = localReflective || isInOrReferencedByReflectiveUnit(typeKey, entry);
+        var isExternalizableConcrete = d.kind() == DeclKind.CLASS
+                && !d.isAbstract()
+                && program.supertypeClosure(d.fqName()).contains("java.io.Externalizable");
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
         var directGraphqlFields =
                 program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
         for (var member : members) {
             var md = member.decl();
             var reflectivelyActivated = !Program.isTypeDecl(md.kind()) && annotationRefs.hasQueriedMemberAnnotation(md);
-            if (reflectivelyActivated) {
+            var externalizableCtor = isExternalizableConcrete
+                    && md.kind() == DeclKind.CONSTRUCTOR
+                    && md.visibility() == Visibility.PUBLIC
+                    && md.params().isEmpty();
+            if (reflectivelyActivated || externalizableCtor) {
                 rootKeys.add(md.key());
             }
             if ((reflectivelyActivated
+                            || externalizableCtor
+                            || isInheritedExternalOverride(md.key())
                             || shouldKeepTypeMemberLive(
                                     d,
                                     md,
@@ -268,6 +313,7 @@ final class LivenessAnalyzer {
             boolean hasNativeMethod,
             boolean isReflectiveProjection) {
         return member.isOverride()
+                || member.isNative()
                 || member.kind() == DeclKind.RECORD_COMPONENT
                 || member.kind() == DeclKind.ENUM_CONSTANT
                 || (owner.kind() == DeclKind.ANNOTATION && member.kind() == DeclKind.METHOD)

@@ -10,6 +10,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import io.pfaulabs.jakiri.semantic.hash.AbiHasher;
 import java.io.IOException;
 import java.io.Writer;
 import java.net.URI;
@@ -506,6 +507,52 @@ final class JavacExtractorTest {
             var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
             var testUnit = testUnit(testSrc);
             var model = new BuildModel(root, List.of(mainUnit, testUnit), Set.of(), List.of(), List.of());
+            var facts = JavacExtractor.extractWithCache(
+                    model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
+            assertThat(facts.units()).hasSize(2);
+        }
+
+        @Test
+        void compilesMrJarModuleOverlayOverNonModularMainAndDeduplicatesPatchModuleArg(@TempDir Path root)
+                throws IOException {
+            var mainSrc = root.resolve("src/main/java");
+            var overlaySrc = root.resolve("src/main/java11");
+            Files.createDirectories(mainSrc.resolve("demo"));
+            Files.createDirectories(overlaySrc.resolve("demo"));
+            // Base Java 8 unit has NO module-info.java
+            Files.writeString(mainSrc.resolve("demo/BaseHelper.java"), """
+                    package demo;
+
+                    public final class BaseHelper {
+                        public static String baseValue() {
+                            return "v8";
+                        }
+                    }
+                    """);
+            // Overlay Java 11 unit declares module-info.java and also passes a build-file --patch-module arg
+            Files.writeString(overlaySrc.resolve("module-info.java"), """
+                    module demo.mr {
+                        exports demo;
+                    }
+                    """);
+            Files.writeString(overlaySrc.resolve("demo/ModernHelper.java"), """
+                    package demo;
+
+                    public final class ModernHelper {
+                        public static String modernValue() {
+                            return BaseHelper.baseValue() + "+11";
+                        }
+                    }
+                    """);
+
+            var mainUnit = unit(":", mainSrc, List.of(), List.of(), List.of());
+            var overlayUnit = unitBuilder(":", "java11")
+                    .javaDirs(List.of(overlaySrc))
+                    .dependencies(List.of(":/main"))
+                    .release(11)
+                    .compilerArgs(List.of("--patch-module=demo.mr=" + root.resolve("target/classes")))
+                    .build();
+            var model = new BuildModel(root, List.of(mainUnit, overlayUnit), Set.of(), List.of(), List.of());
             var facts = JavacExtractor.extractWithCache(
                     model, Map.of(), Set.of(), UnitCache.at(null), SemanticModels.EMPTY);
             assertThat(facts.units()).hasSize(2);

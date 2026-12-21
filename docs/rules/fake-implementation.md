@@ -22,7 +22,8 @@ Implement the method, or delete it if the feature is not supported.
 ## When it stays silent
 
 - Test code, abstract classes, unreachable methods (covered by `unwired-code`), and generated code.
-- `@Override` methods throwing `UnsupportedOperationException` without a `TODO`/`FIXME`/`not implemented` marker (e.g. read-only `Iterator.remove()`).
+- `@Override` methods throwing `UnsupportedOperationException` without a `TODO`/`FIXME`/`not implemented` marker (e.g. read-only `Iterator.remove()`), and `private`/`protected` bare-`UnsupportedOperationException` helpers called exclusively by `@Override` methods.
+- Declarations in JDK boot-reserved packages (`java.*`, `jdk.*`).
 - `Immutable*`/`Unmodifiable*`/`ReadOnly*`/`Noop*`/`Empty*` owners, or messages stating the operation is intentionally unsupported.
 - Empty `@Override` no-op hooks (listeners/adapters) without a `TODO` marker.
 

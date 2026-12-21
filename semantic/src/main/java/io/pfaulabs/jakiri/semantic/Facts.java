@@ -300,6 +300,7 @@ public final class Facts {
             boolean isSynthetic,
             boolean isGenerated,
             boolean isOverride,
+            boolean hidesSuperMethod,
             List<AnnotationFact> annotations,
             List<String> supertypes,
             List<String> overriddenKeys,
@@ -334,6 +335,7 @@ public final class Facts {
         ANONYMOUS_IMPL,
         CLASS_LITERAL,
         OVERRIDE,
+        INHERITED_OVERRIDE,
         REFLECTIVE_ANNOTATION_QUERY,
         REFLECTIVE_TYPE_ANNOTATION_QUERY
     }

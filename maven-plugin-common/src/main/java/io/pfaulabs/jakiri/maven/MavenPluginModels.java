@@ -57,6 +57,16 @@ public final class MavenPluginModels {
         }
     }
 
+    public record CompileOverlay(
+            String id,
+            List<String> sourceRoots,
+            @Nullable Integer release,
+            @Nullable String source,
+            @Nullable String target,
+            List<String> compilerArgs) {}
+
+    public record ResolvedOverlay(CompileOverlay overlay, List<Path> sourceDirs) {}
+
     public record CompilerConfig(
             @Nullable Integer release,
             @Nullable String source,

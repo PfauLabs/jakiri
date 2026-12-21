@@ -4,16 +4,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.maven.BundledEngineRunner;
 import io.pfaulabs.jakiri.maven.JakiriMavenRunner;
+import io.pfaulabs.jakiri.maven.MavenMetadataExtractor;
 import io.pfaulabs.jakiri.maven.MavenPluginConfig;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ExecutionData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -126,6 +134,138 @@ final class JakiriMaven3PluginTest {
                         .build());
         assertThat(fixRes.failedBuild()).isFalse();
         assertThat(Files.readString(srcDir.resolve("App.java"))).contains("deadMethod");
+    }
+
+    @Test
+    void analyzesMrJarOverlayAndResourceOnlyModuleEndToEnd(@TempDir Path dir) throws IOException {
+        var coreDir = dir.resolve("core");
+        var baseJava = coreDir.resolve("src/main/java/com/example/demo");
+        var overlayJava = coreDir.resolve("src/main/java11/com/example/demo");
+        Files.createDirectories(baseJava);
+        Files.createDirectories(overlayJava);
+        Files.writeString(baseJava.resolve("BaseEntry.java"), """
+                package com.example.demo;
+
+                public class BaseEntry {
+                    public static void main(String[] args) {
+                        System.out.println(baseValue());
+                    }
+
+                    static String baseValue() {
+                        return "base";
+                    }
+                }
+                """);
+        Files.writeString(baseJava.resolve("NativeCallback.java"), """
+                package com.example.demo;
+
+                public class NativeCallback {
+                    public static void onNativeEvent() {}
+                }
+                """);
+        Files.writeString(overlayJava.resolve("Java11Overlay.java"), """
+                package com.example.demo;
+
+                final class Java11Overlay {
+                    private static void unusedOverlayHelper() {
+                        var s = "  ok  ".strip();
+                        System.out.println(s);
+                    }
+                }
+                """);
+
+        // Resource-only native module (0 .java files, only META-INF/native-image jni-config.json)
+        var nativeResDir = dir.resolve("native-res/src/main/resources");
+        var jniDir = nativeResDir.resolve("META-INF/native-image/com/example/demo");
+        Files.createDirectories(jniDir);
+        Files.writeString(jniDir.resolve("jni-config.json"), """
+                [
+                  {
+                    "name": "com.example.demo.NativeCallback",
+                    "methods": [{"name": "onNativeEvent", "parameterTypes": []}]
+                  }
+                ]
+                """);
+
+        var compilerPlugin = new PluginData(
+                new XmlElement("configuration", null, List.of()),
+                List.of(
+                        new ExecutionData(
+                                "compile-java11-overlay",
+                                List.of("compile"),
+                                new XmlElement(
+                                        "configuration",
+                                        null,
+                                        List.of(
+                                                new XmlElement("release", "11", List.of()),
+                                                new XmlElement("multiReleaseOutput", "true", List.of()),
+                                                new XmlElement(
+                                                        "compileSourceRoots",
+                                                        null,
+                                                        List.of(new XmlElement(
+                                                                "compileSourceRoot",
+                                                                "${project.basedir}/src/main/java11",
+                                                                List.of())))))),
+                        new ExecutionData(
+                                "compile-java8-base",
+                                List.of("compile"),
+                                new XmlElement(
+                                        "configuration", null, List.of(new XmlElement("release", "8", List.of()))))));
+        var plugins = Map.of("org.apache.maven.plugins:maven-compiler-plugin", compilerPlugin);
+        var compiler = MavenMetadataExtractor.parseCompilerConfig(plugins, Map.of(), Map.of());
+        assertThat(compiler.release()).isEqualTo(8);
+
+        var mainDeps = new ResolvedUnitDeps(List.of(), List.of(), List.of(), List.of(), List.of());
+        var coreUnits = new ArrayList<UnitData>();
+        coreUnits.add(MavenMetadataExtractor.buildMainUnit(
+                coreDir.resolve("target"),
+                List.of(coreDir.resolve("src/main/java")),
+                List.of(),
+                List.of(),
+                List.of(),
+                mainDeps,
+                compiler));
+        var activeOverlays = MavenMetadataExtractor.resolveActiveOverlays(
+                coreDir, MavenMetadataExtractor.extractMainCompileOverlays(plugins, Map.of()), Set.of());
+        coreUnits.addAll(MavenMetadataExtractor.buildOverlayUnits(
+                ":core", true, activeOverlays, new TreeSet<>(Set.of("main", "test")), mainDeps, compiler.encoding()));
+        assertThat(coreUnits).extracting(UnitData::sourceSet).containsExactly("main", "java11");
+
+        var coreModule = ModuleData.builder()
+                .projectPath(":core")
+                .artifactId("core")
+                .buildDir(coreDir.resolve("target"))
+                .isLibrary(false)
+                .mainClasses(List.of("com.example.demo.BaseEntry"))
+                .projectDependencies(List.of())
+                .artifacts(Map.of())
+                .units(List.copyOf(coreUnits))
+                .build();
+        var nativeResModule = ModuleData.builder()
+                .projectPath(":native-res")
+                .artifactId("native-res")
+                .buildDir(dir.resolve("native-res/target"))
+                .isLibrary(false)
+                .mainClasses(List.of())
+                .projectDependencies(List.of())
+                .artifacts(Map.of())
+                .units(List.of(MavenMetadataExtractor.buildResourceOnlyMainUnit(List.of(nativeResDir), "UTF-8")))
+                .build();
+
+        var reportFile = dir.resolve("target/jakiri-mr-res.json");
+        var res = JakiriMavenRunner.execute(
+                JakiriMavenRunner.Mode.CHECK,
+                dir,
+                List.of(coreModule, nativeResModule),
+                MavenPluginConfig.builder()
+                        .format("json")
+                        .output(reportFile.toString())
+                        .only(List.of("unwired-code"))
+                        .failOnFindings(false)
+                        .build());
+        assertThat(res.exitCode()).isEqualTo(1);
+        var json = Files.readString(reportFile, StandardCharsets.UTF_8);
+        assertThat(json).contains("Java11Overlay").doesNotContain("NativeCallback");
     }
 
     private static String readResource(String path) throws IOException {
