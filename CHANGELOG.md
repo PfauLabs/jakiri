@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
 ### Changed
 
 - Upgrade `io.pfaulabs:deslop-jvm-core` to `0.1.6` (adds built-in GraalVM Native Image `graalvm.toml` model pack, `META-INF/native-image/**` `jni-config.json` / `reflect-config.json` / `reachability-metadata.json` member scanning wired into `unwired-code` and `write-only-state`, and narrowed Netty `async_handler_supertypes`).
