@@ -25,7 +25,6 @@ final class MavenPluginCommonTest {
     @Test
     void extractsCompilerConfigMainClassesLibraryFlagAndExcludes() {
         var compilerPlugin = new PluginData(
-                "org.apache.maven.plugins:maven-compiler-plugin",
                 el(
                         "configuration",
                         el("release", "17"),
@@ -41,11 +40,12 @@ final class MavenPluginCommonTest {
                                 el("path", el("groupId", "org.projectlombok"), el("artifactId", "lombok")))),
                 List.of(new ExecutionData(
                         "default-compile", List.of("compile"), el("configuration", el("release", "21")))));
-        var bootPlugin = new PluginData(
+        var bootPlugin = new PluginData(el("configuration", el("mainClass", "demo.Application")), List.of());
+        var plugins = Map.of(
+                "org.apache.maven.plugins:maven-compiler-plugin",
+                compilerPlugin,
                 "org.springframework.boot:spring-boot-maven-plugin",
-                el("configuration", el("mainClass", "demo.Application")),
-                List.of());
-        var plugins = Map.of(compilerPlugin.ga(), compilerPlugin, bootPlugin.ga(), bootPlugin);
+                bootPlugin);
         var props = Map.of("project.build.sourceEncoding", "UTF-8", "maven.compiler.testRelease", "21");
         var managed = Map.of("org.projectlombok:lombok", "1.18.42");
 

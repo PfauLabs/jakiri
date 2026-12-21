@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
@@ -74,7 +75,7 @@ final class GradleModelLoader {
 
     static BuildModel loadFromGradle(Path buildRoot, Set<String> excludedProjects) {
         try {
-            var canonicalRoot = GradleModelCache.canonicalize(buildRoot);
+            var canonicalRoot = RuntimeFiles.canonicalize(buildRoot);
             var rootHash = GradleModelCache.rootHash(canonicalRoot);
             var tmpBase = GradleModelCache.tempBaseDir();
             Files.createDirectories(tmpBase);
@@ -237,7 +238,7 @@ final class GradleModelLoader {
                 // Fall through to rewrite the init script if reading the existing file fails.
             }
         }
-        GradleModelCache.writeAtomic(target, init.bytes);
+        RuntimeFiles.writeAtomic(target, init.bytes);
         return target;
     }
 

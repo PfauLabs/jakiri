@@ -15,10 +15,7 @@ public class JakiriBaselineMojo extends BaseJakiriMojo {
 
     @Override
     public void execute() {
-        var config = baseConfigBuilder()
-                .writeBaseline(writeBaseline != null ? writeBaseline : "jakiri-baseline.json")
-                .failOnFindings(false)
-                .build();
+        var config = baseConfigBuilder().writeBaseline(writeBaseline).build();
         runJakiri(JakiriMavenRunner.Mode.BASELINE, config);
     }
 }

@@ -4,6 +4,9 @@ import io.pfaulabs.jakiri.maven.MavenPluginModels.CompilerConfig;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.Coord;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,12 +41,11 @@ public final class MavenMetadataExtractor {
             "org.apache.felix:maven-bundle-plugin",
             "biz.aQute.bnd:bnd-maven-plugin");
 
-    public static Path canonicalize(Path path) {
-        try {
-            return path.toRealPath();
-        } catch (IOException ignored) {
-            return path.toAbsolutePath().normalize();
+    public static Path resolveBuildDir(Path baseDir, @Nullable String configuredDir) {
+        if (configuredDir != null && !configuredDir.isBlank()) {
+            return baseDir.resolve(configuredDir).toAbsolutePath().normalize();
         }
+        return baseDir.resolve("target");
     }
 
     public static String toProjectPath(Path canonicalRoot, Path canonicalBaseDir, String artifactId) {
@@ -170,6 +172,14 @@ public final class MavenMetadataExtractor {
         return hasDistributionRepo;
     }
 
+    public static boolean isSkippedApDir(Path dir, boolean skipApGen) {
+        if (!skipApGen) {
+            return false;
+        }
+        var name = dir.getFileName() != null ? dir.getFileName().toString() : "";
+        return name.equals("annotations") || name.equals("test-annotations");
+    }
+
     public static List<Path> collectGeneratedDirs(Path generatedBase, boolean skipApGeneratedDirs) {
         if (!Files.isDirectory(generatedBase)) {
             return List.of();
@@ -177,8 +187,7 @@ public final class MavenMetadataExtractor {
         var result = new ArrayList<Path>();
         try (var stream = Files.list(generatedBase)) {
             for (var dir : stream.filter(Files::isDirectory).sorted().toList()) {
-                var name = dir.getFileName().toString();
-                if (skipApGeneratedDirs && (name.equals("annotations") || name.equals("test-annotations"))) {
+                if (isSkippedApDir(dir, skipApGeneratedDirs)) {
                     continue;
                 }
                 result.add(dir.toAbsolutePath().normalize());
@@ -231,7 +240,99 @@ public final class MavenMetadataExtractor {
         return artifacts;
     }
 
-    public static boolean isAnnotationProcessorJar(Path jar, Map<Path, Boolean> cache) {
+    public static void recordSiblingReactorDep(
+            String currentProjectPath,
+            String siblingProjectPath,
+            boolean isTestJar,
+            Set<String> outProjectDeps,
+            Set<String> reactorDeps,
+            Map<String, ProjectVariant> variantKeys) {
+        if (siblingProjectPath.equals(currentProjectPath)) {
+            return;
+        }
+        outProjectDeps.add(siblingProjectPath);
+        var variant = isTestJar ? "test" : "main";
+        reactorDeps.add(siblingProjectPath + "/" + variant);
+        variantKeys.put(siblingProjectPath + "|" + variant, new ProjectVariant(siblingProjectPath, variant));
+    }
+
+    public static void scanClasspathAnnotationProcessors(
+            Collection<Path> classpath, Map<Path, Boolean> apCache, Set<Path> outAp) {
+        for (var jar : classpath) {
+            if (isAnnotationProcessorJar(jar, apCache)) {
+                outAp.add(jar);
+            }
+        }
+    }
+
+    public static UnitData buildMainUnit(
+            Path buildDir,
+            Collection<Path> javaDirs,
+            Collection<Path> generatedDirs,
+            Collection<Path> otherSourceDirs,
+            Collection<Path> resourceDirs,
+            ResolvedUnitDeps deps,
+            CompilerConfig compiler) {
+        return UnitData.builder()
+                .sourceSet("main")
+                .javaDirs(List.copyOf(javaDirs))
+                .generatedDirs(List.copyOf(generatedDirs))
+                .otherSourceDirs(List.copyOf(otherSourceDirs))
+                .otherClassesDirs(otherClassesDirs(buildDir, otherSourceDirs, "classes"))
+                .resourceDirs(List.copyOf(resourceDirs))
+                .classpath(deps.classpath())
+                .annotationProcessorPath(deps.apPath())
+                .dependencies(deps.reactorDeps())
+                .projectVariants(deps.projectVariants())
+                .externalArtifacts(deps.externalArtifacts())
+                .release(compiler.release())
+                .sourceCompatibility(compiler.source())
+                .targetCompatibility(compiler.target())
+                .encoding(compiler.encoding())
+                .compilerArgs(compiler.mainArgs())
+                .build();
+    }
+
+    public static UnitData buildTestUnit(
+            String projectPath,
+            Path buildDir,
+            boolean hasMain,
+            Collection<Path> javaDirs,
+            Collection<Path> generatedDirs,
+            Collection<Path> otherSourceDirs,
+            Collection<Path> resourceDirs,
+            ResolvedUnitDeps deps,
+            CompilerConfig compiler) {
+        var reactorDeps = new TreeSet<>(deps.reactorDeps());
+        if (hasMain) {
+            reactorDeps.add(projectPath + "/main");
+        }
+        return UnitData.builder()
+                .sourceSet("test")
+                .javaDirs(List.copyOf(javaDirs))
+                .generatedDirs(List.copyOf(generatedDirs))
+                .otherSourceDirs(List.copyOf(otherSourceDirs))
+                .otherClassesDirs(otherClassesDirs(buildDir, otherSourceDirs, "test-classes"))
+                .resourceDirs(List.copyOf(resourceDirs))
+                .classpath(deps.classpath())
+                .annotationProcessorPath(deps.apPath())
+                .dependencies(List.copyOf(reactorDeps))
+                .projectVariants(deps.projectVariants())
+                .externalArtifacts(deps.externalArtifacts())
+                .release(compiler.testRelease())
+                .sourceCompatibility(compiler.testSource())
+                .targetCompatibility(compiler.testTarget())
+                .encoding(compiler.encoding())
+                .compilerArgs(compiler.testArgs())
+                .build();
+    }
+
+    private static List<Path> otherClassesDirs(Path buildDir, Collection<Path> otherSourceDirs, String subdir) {
+        var dir = buildDir.resolve(subdir);
+        return !otherSourceDirs.isEmpty() && Files.isDirectory(dir) ? List.of(dir) : List.of();
+    }
+
+    static boolean isAnnotationProcessorJar(Path jar, Map<Path, Boolean> cache) {
         var cached = cache.get(jar);
         if (cached != null) {
             return cached;
@@ -246,6 +347,13 @@ public final class MavenMetadataExtractor {
         }
         cache.put(jar, result);
         return result;
+    }
+
+    public static boolean hasAnySources(
+            Collection<Path> javaDirs, Collection<Path> generatedDirs, Collection<Path> otherDirs) {
+        return containsAnySourceFile(javaDirs)
+                || containsAnySourceFile(generatedDirs)
+                || containsAnySourceFile(otherDirs);
     }
 
     public static boolean containsAnySourceFile(Collection<Path> dirs) {
@@ -280,22 +388,16 @@ public final class MavenMetadataExtractor {
      */
     static List<String> normalizeExcludes(List<String> rawPatterns, List<ModuleData> modules) {
         var normalized = new TreeSet<String>();
-        for (var raw : rawPatterns) {
-            for (var part : raw.split(",", -1)) {
-                var trimmed = part.trim();
-                if (trimmed.isEmpty()) {
-                    continue;
+        for (var trimmed : splitCsvList(rawPatterns)) {
+            var matchedArtifact = false;
+            for (var mod : modules) {
+                if (mod.artifactId().equals(trimmed)) {
+                    normalized.add(mod.projectPath());
+                    matchedArtifact = true;
                 }
-                var matchedArtifact = false;
-                for (var mod : modules) {
-                    if (mod.artifactId().equals(trimmed)) {
-                        normalized.add(mod.projectPath());
-                        matchedArtifact = true;
-                    }
-                }
-                if (!matchedArtifact) {
-                    normalized.add(trimmed.startsWith(":") ? trimmed : ":" + trimmed);
-                }
+            }
+            if (!matchedArtifact) {
+                normalized.add(trimmed.startsWith(":") ? trimmed : ":" + trimmed);
             }
         }
         return List.copyOf(normalized);

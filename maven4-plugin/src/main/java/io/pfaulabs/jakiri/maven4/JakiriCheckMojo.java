@@ -19,10 +19,8 @@ public class JakiriCheckMojo extends BaseJakiriMojo {
     @Parameter(property = "jakiri.writeBaseline")
     private @Nullable String writeBaseline;
 
-    // Injected reflectively by Maven
-    @SuppressWarnings("FieldCanBeFinal")
     @Parameter(property = "jakiri.failOnFindings", defaultValue = "true")
-    private boolean failOnFindings = true;
+    private @Nullable Boolean failOnFindings;
 
     @Override
     public void execute() {
@@ -30,7 +28,7 @@ public class JakiriCheckMojo extends BaseJakiriMojo {
                 .format(format != null ? format : "text")
                 .output(output)
                 .writeBaseline(writeBaseline)
-                .failOnFindings(failOnFindings)
+                .failOnFindings(failOnFindings == null || failOnFindings)
                 .build();
         runJakiri(JakiriMavenRunner.Mode.CHECK, config);
     }

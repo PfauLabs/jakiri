@@ -1,8 +1,6 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.SourcesJar
-import java.security.MessageDigest
-import java.util.zip.ZipFile
 import org.gradle.api.artifacts.VersionCatalogsExtension
 
 plugins {
@@ -11,15 +9,10 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-val engineRuntime = configurations.create("engineRuntime") {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-
 val libsCatalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
+val bundleEngine = registerBundleEngineTask()
 
 dependencies {
-    engineRuntime(project(":engine"))
     compileOnly(project(":engine-api"))
     compileOnly(project(":jakiri-maven-common"))
 
@@ -29,48 +22,6 @@ dependencies {
     testImplementation(libsCatalog.findLibrary("junit-jupiter").get())
     testImplementation(libsCatalog.findLibrary("assertj-core").get())
     testRuntimeOnly(libsCatalog.findLibrary("junit-launcher").get())
-}
-
-val bundleEngine = tasks.register("bundleEngine") {
-    val runtimeFiles = engineRuntime.elements
-    val outDir = layout.buildDirectory.dir("bundled-engine")
-    inputs.files(engineRuntime)
-    outputs.dir(outDir)
-    doLast {
-        val base = outDir.get().asFile
-        base.deleteRecursively()
-        val engineTarget = base.resolve("io/pfaulabs/jakiri/engine")
-        engineTarget.mkdirs()
-
-        val jars = runtimeFiles.get()
-            .map { it.asFile }
-            .filter { it.isFile && it.name.endsWith(".jar") }
-            .sortedBy { it.name }
-        if (jars.isEmpty()) {
-            error("No engine jars resolved from engineRuntime")
-        }
-
-        val sha = MessageDigest.getInstance("SHA-256")
-        val lines = jars.map { jar ->
-            jar.copyTo(engineTarget.resolve(jar.name), overwrite = true)
-            sha.reset()
-            val hash = sha.digest(jar.readBytes()).joinToString("") { "%02x".format(it) }
-            "${jar.name}=$hash"
-        }
-        engineTarget.resolve("manifest.txt").writeText(lines.joinToString("\n") + "\n")
-
-        val engineJar = jars.firstOrNull { it.name.startsWith("engine-") && !it.name.startsWith("engine-api-") }
-            ?: error("Could not locate engine-*.jar in ${jars.map { it.name }}")
-        ZipFile(engineJar).use { zip ->
-            val entry = zip.getEntry("io/pfaulabs/jakiri/jakiri.properties")
-                ?: error("Missing io/pfaulabs/jakiri/jakiri.properties inside ${engineJar.name}")
-            val dest = base.resolve("io/pfaulabs/jakiri/jakiri.properties")
-            dest.parentFile.mkdirs()
-            zip.getInputStream(entry).use { input ->
-                dest.writeBytes(input.readAllBytes())
-            }
-        }
-    }
 }
 
 sourceSets.named("main") {

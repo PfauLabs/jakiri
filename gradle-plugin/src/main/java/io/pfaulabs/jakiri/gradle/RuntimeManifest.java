@@ -1,7 +1,6 @@
 package io.pfaulabs.jakiri.gradle;
 
 import io.pfaulabs.jakiri.api.Outcome;
-import io.pfaulabs.jakiri.api.RuntimeFiles;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -11,21 +10,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
-import java.util.List;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shared manifest parsing, CSV option splitting, and binary {@link Outcome} framing for the
- * Gradle plugin and its isolated worker.
+ * Shared CSV option splitting and binary {@link Outcome} framing for the Gradle plugin and its
+ * isolated worker.
  */
 @UtilityClass
 final class RuntimeManifest {
     private static final int OUTCOME_MAGIC = 0x4A4B4F55; // "JKOU"
-
-    static List<String> parseJarNames(String manifest) {
-        return RuntimeFiles.parseManifestJarNames(manifest);
-    }
 
     static void addCsvEntries(@Nullable String raw, Collection<String> out) {
         if (raw == null || raw.isBlank()) {

@@ -52,7 +52,7 @@ public abstract class BaseJakiriMojo extends AbstractMojo {
 
     protected final void runJakiri(JakiriMavenRunner.Mode mode, MavenPluginConfig config)
             throws MojoExecutionException, MojoFailureException {
-        if (config.skip()) {
+        if (skip) {
             getLog().info("jakiri: skipped");
             return;
         }
@@ -80,7 +80,6 @@ public abstract class BaseJakiriMojo extends AbstractMojo {
                 .ignore(ignore != null ? ignore : List.of())
                 .exclude(exclude != null ? exclude : List.of())
                 .baseline(baseline)
-                .timings(timings)
-                .skip(skip);
+                .timings(timings);
     }
 }

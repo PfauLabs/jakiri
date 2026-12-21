@@ -46,7 +46,7 @@ public abstract class BaseJakiriMojo implements Mojo {
     protected boolean skip;
 
     protected final void runJakiri(JakiriMavenRunner.Mode mode, MavenPluginConfig config) {
-        if (config.skip()) {
+        if (skip) {
             if (log != null) {
                 log.info("jakiri: skipped");
             }
@@ -71,7 +71,6 @@ public abstract class BaseJakiriMojo implements Mojo {
                 .ignore(ignore != null ? ignore : List.of())
                 .exclude(exclude != null ? exclude : List.of())
                 .baseline(baseline)
-                .timings(timings)
-                .skip(skip);
+                .timings(timings);
     }
 }

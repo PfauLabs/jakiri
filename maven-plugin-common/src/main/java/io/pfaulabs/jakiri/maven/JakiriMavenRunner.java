@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.maven;
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -28,10 +29,7 @@ public final class JakiriMavenRunner {
     public record RunResult(int exitCode, boolean failedBuild, String message) {}
 
     public static RunResult execute(Mode mode, Path rootDir, List<ModuleData> modules, MavenPluginConfig config) {
-        if (config.skip()) {
-            return new RunResult(0, false, "jakiri: skipped");
-        }
-        var canonicalRoot = MavenMetadataExtractor.canonicalize(rootDir);
+        var canonicalRoot = RuntimeFiles.canonicalize(rootDir);
         Path modelDir = null;
         try {
             modelDir = Files.createTempDirectory("jakiri-maven-model-");

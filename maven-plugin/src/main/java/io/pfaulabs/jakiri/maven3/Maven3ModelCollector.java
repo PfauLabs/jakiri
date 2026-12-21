@@ -1,11 +1,14 @@
 package io.pfaulabs.jakiri.maven3;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.maven.MavenMetadataExtractor;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.CollectedReactor;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.Coord;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ExecutionData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
 import java.nio.file.Files;
@@ -48,23 +51,13 @@ final class Maven3ModelCollector {
     private static final Set<String> TEST_SCOPES = Set.of("compile", "provided", "runtime", "test", "system");
     private static final Set<String> JAR_LIKE_EXTENSIONS = Set.of("jar", "bundle", "eclipse-plugin", "maven-plugin");
 
-    record CollectedReactor(Path rootDir, List<ModuleData> modules) {}
-
     private record ReactorEntry(MavenProject project, String projectPath, Path baseDir, Path buildDir) {}
-
-    private record ResolvedUnitDeps(
-            List<Path> classpath,
-            List<Path> apPath,
-            List<String> reactorDeps,
-            List<ProjectVariant> projectVariants,
-            List<String> externalArtifacts) {}
 
     static CollectedReactor collect(
             MavenSession session, ProjectDependenciesResolver resolver, RepositorySystem repoSystem)
             throws MojoExecutionException {
         var topProject = session.getTopLevelProject();
-        var rootDir =
-                MavenMetadataExtractor.canonicalize(topProject.getBasedir().toPath());
+        var rootDir = RuntimeFiles.canonicalize(topProject.getBasedir().toPath());
         var projects = session.getProjects();
         if (projects == null || projects.isEmpty()) {
             projects = List.of(topProject);
@@ -73,9 +66,9 @@ final class Maven3ModelCollector {
         var entriesByGa = new TreeMap<String, ReactorEntry>();
         var orderedEntries = new ArrayList<ReactorEntry>(projects.size());
         for (var project : projects) {
-            var baseDir =
-                    MavenMetadataExtractor.canonicalize(project.getBasedir().toPath());
-            var buildDir = resolveBuildDir(baseDir, project);
+            var baseDir = RuntimeFiles.canonicalize(project.getBasedir().toPath());
+            var buildDir = MavenMetadataExtractor.resolveBuildDir(
+                    baseDir, project.getBuild() != null ? project.getBuild().getDirectory() : null);
             var projectPath = MavenMetadataExtractor.toProjectPath(rootDir, baseDir, project.getArtifactId());
             var entry = new ReactorEntry(project, projectPath, baseDir, buildDir);
             entriesByGa.put(project.getGroupId() + ":" + project.getArtifactId(), entry);
@@ -123,9 +116,8 @@ final class Maven3ModelCollector {
                     entry.buildDir().resolve("generated-sources"),
                     skipApGen);
             var mainOther = MavenMetadataExtractor.collectSiblingNonJavaDirs(entry.baseDir(), "main");
-            var hasMain = MavenMetadataExtractor.containsAnySourceFile(mainDirs.javaDirs())
-                    || MavenMetadataExtractor.containsAnySourceFile(mainDirs.generatedDirs())
-                    || MavenMetadataExtractor.containsAnySourceFile(mainOther);
+            var hasMain =
+                    MavenMetadataExtractor.hasAnySources(mainDirs.javaDirs(), mainDirs.generatedDirs(), mainOther);
 
             var testDirs = splitSourceRoots(
                     proj.getTestCompileSourceRoots(),
@@ -133,9 +125,8 @@ final class Maven3ModelCollector {
                     entry.buildDir().resolve("generated-test-sources"),
                     skipApGen);
             var testOther = MavenMetadataExtractor.collectSiblingNonJavaDirs(entry.baseDir(), "test");
-            var hasTest = MavenMetadataExtractor.containsAnySourceFile(testDirs.javaDirs())
-                    || MavenMetadataExtractor.containsAnySourceFile(testDirs.generatedDirs())
-                    || MavenMetadataExtractor.containsAnySourceFile(testOther);
+            var hasTest =
+                    MavenMetadataExtractor.hasAnySources(testDirs.javaDirs(), testDirs.generatedDirs(), testOther);
 
             if (hasMain) {
                 var mainDeps = resolveUnitDeps(
@@ -149,28 +140,14 @@ final class Maven3ModelCollector {
                         repoSystem,
                         apCache,
                         projectDeps);
-                var otherClasses = !mainOther.isEmpty()
-                                && Files.isDirectory(entry.buildDir().resolve("classes"))
-                        ? List.of(entry.buildDir().resolve("classes"))
-                        : List.<Path>of();
-                units.add(UnitData.builder()
-                        .sourceSet("main")
-                        .javaDirs(mainDirs.javaDirs())
-                        .generatedDirs(mainDirs.generatedDirs())
-                        .otherSourceDirs(mainOther)
-                        .otherClassesDirs(otherClasses)
-                        .resourceDirs(collectResourceDirs(proj.getResources(), entry.baseDir()))
-                        .classpath(mainDeps.classpath())
-                        .annotationProcessorPath(mainDeps.apPath())
-                        .dependencies(mainDeps.reactorDeps())
-                        .projectVariants(mainDeps.projectVariants())
-                        .externalArtifacts(mainDeps.externalArtifacts())
-                        .release(compiler.release())
-                        .sourceCompatibility(compiler.source())
-                        .targetCompatibility(compiler.target())
-                        .encoding(compiler.encoding())
-                        .compilerArgs(compiler.mainArgs())
-                        .build());
+                units.add(MavenMetadataExtractor.buildMainUnit(
+                        entry.buildDir(),
+                        mainDirs.javaDirs(),
+                        mainDirs.generatedDirs(),
+                        mainOther,
+                        collectResourceDirs(proj.getResources(), entry.baseDir()),
+                        mainDeps,
+                        compiler));
             }
 
             if (hasTest) {
@@ -185,32 +162,16 @@ final class Maven3ModelCollector {
                         repoSystem,
                         apCache,
                         projectDeps);
-                var reactorDeps = new TreeSet<>(testDeps.reactorDeps());
-                if (hasMain) {
-                    reactorDeps.add(entry.projectPath() + "/main");
-                }
-                var otherClasses = !testOther.isEmpty()
-                                && Files.isDirectory(entry.buildDir().resolve("test-classes"))
-                        ? List.of(entry.buildDir().resolve("test-classes"))
-                        : List.<Path>of();
-                units.add(UnitData.builder()
-                        .sourceSet("test")
-                        .javaDirs(testDirs.javaDirs())
-                        .generatedDirs(testDirs.generatedDirs())
-                        .otherSourceDirs(testOther)
-                        .otherClassesDirs(otherClasses)
-                        .resourceDirs(collectResourceDirs(proj.getTestResources(), entry.baseDir()))
-                        .classpath(testDeps.classpath())
-                        .annotationProcessorPath(testDeps.apPath())
-                        .dependencies(List.copyOf(reactorDeps))
-                        .projectVariants(testDeps.projectVariants())
-                        .externalArtifacts(testDeps.externalArtifacts())
-                        .release(compiler.testRelease())
-                        .sourceCompatibility(compiler.testSource())
-                        .targetCompatibility(compiler.testTarget())
-                        .encoding(compiler.encoding())
-                        .compilerArgs(compiler.testArgs())
-                        .build());
+                units.add(MavenMetadataExtractor.buildTestUnit(
+                        entry.projectPath(),
+                        entry.buildDir(),
+                        hasMain,
+                        testDirs.javaDirs(),
+                        testDirs.generatedDirs(),
+                        testOther,
+                        collectResourceDirs(proj.getTestResources(), entry.baseDir()),
+                        testDeps,
+                        compiler));
             }
         }
 
@@ -301,15 +262,13 @@ final class Maven3ModelCollector {
             var ga = art.getGroupId() + ":" + art.getArtifactId();
             var sibling = entriesByGa.get(ga);
             if (sibling != null) {
-                if (sibling.projectPath().equals(entry.projectPath())) {
-                    continue;
-                }
-                outProjectDeps.add(sibling.projectPath());
-                var isTestJar = isTestArtifact(art);
-                var variant = isTestJar ? "test" : "main";
-                reactorDeps.add(sibling.projectPath() + "/" + variant);
-                variantKeys.put(
-                        sibling.projectPath() + "|" + variant, new ProjectVariant(sibling.projectPath(), variant));
+                MavenMetadataExtractor.recordSiblingReactorDep(
+                        entry.projectPath(),
+                        sibling.projectPath(),
+                        isTestArtifact(art),
+                        outProjectDeps,
+                        reactorDeps,
+                        variantKeys);
                 continue;
             }
 
@@ -328,11 +287,7 @@ final class Maven3ModelCollector {
                     ap.add(resolved);
                 }
             } else {
-                for (var jar : cp) {
-                    if (MavenMetadataExtractor.isAnnotationProcessorJar(jar, apCache)) {
-                        ap.add(jar);
-                    }
-                }
+                MavenMetadataExtractor.scanClasspathAnnotationProcessors(cp, apCache, ap);
             }
         }
 
@@ -382,13 +337,12 @@ final class Maven3ModelCollector {
         var genDirs = new TreeSet<Path>();
         var normBuild = buildDir.toAbsolutePath().normalize();
         for (var raw : rawRoots) {
-            if (raw == null || raw.isBlank()) {
+            if (raw.isBlank()) {
                 continue;
             }
             var p = Path.of(raw).toAbsolutePath().normalize();
             if (p.startsWith(normBuild)) {
-                var name = p.getFileName() != null ? p.getFileName().toString() : "";
-                if (skipApGen && (name.equals("annotations") || name.equals("test-annotations"))) {
+                if (MavenMetadataExtractor.isSkippedApDir(p, skipApGen)) {
                     continue;
                 }
                 genDirs.add(p);
@@ -422,12 +376,12 @@ final class Maven3ModelCollector {
             if (a == null) {
                 continue;
             }
-            map.put(g + ":" + a, toPluginData(g + ":" + a, plugin));
+            map.put(g + ":" + a, toPluginData(plugin));
         }
         return map;
     }
 
-    private static PluginData toPluginData(String ga, Plugin plugin) {
+    private static PluginData toPluginData(Plugin plugin) {
         var topCfg = toXmlElement(plugin.getConfiguration());
         var execs = new ArrayList<ExecutionData>();
         for (var exec : plugin.getExecutions()) {
@@ -436,7 +390,7 @@ final class Maven3ModelCollector {
                     exec.getGoals() != null ? List.copyOf(exec.getGoals()) : List.of(),
                     toXmlElement(exec.getConfiguration())));
         }
-        return new PluginData(ga, topCfg, List.copyOf(execs));
+        return new PluginData(topCfg, List.copyOf(execs));
     }
 
     private static @Nullable XmlElement toXmlElement(@Nullable Object raw) {
@@ -486,16 +440,6 @@ final class Maven3ModelCollector {
                 out.put(d.getGroupId() + ":" + d.getArtifactId(), d.getVersion());
             }
         }
-    }
-
-    private static Path resolveBuildDir(Path baseDir, MavenProject project) {
-        var build = project.getBuild();
-        if (build != null
-                && build.getDirectory() != null
-                && !build.getDirectory().isBlank()) {
-            return baseDir.resolve(build.getDirectory()).toAbsolutePath().normalize();
-        }
-        return baseDir.resolve("target");
     }
 
     private static boolean isTestArtifact(Artifact art) {

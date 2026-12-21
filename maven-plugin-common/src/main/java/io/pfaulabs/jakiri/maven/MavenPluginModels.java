@@ -44,7 +44,7 @@ public final class MavenPluginModels {
             List<String> goals,
             @Nullable XmlElement configuration) {}
 
-    public record PluginData(String ga, @Nullable XmlElement configuration, List<ExecutionData> executions) {}
+    public record PluginData(@Nullable XmlElement configuration, List<ExecutionData> executions) {}
 
     public record Coord(
             String groupId,
@@ -72,6 +72,15 @@ public final class MavenPluginModels {
             List<Coord> testApPaths) {}
 
     public record ProjectVariant(String projectPath, String variant) {}
+
+    public record ResolvedUnitDeps(
+            List<Path> classpath,
+            List<Path> apPath,
+            List<String> reactorDeps,
+            List<ProjectVariant> projectVariants,
+            List<String> externalArtifacts) {}
+
+    public record CollectedReactor(Path rootDir, List<ModuleData> modules) {}
 
     @Builder
     public record UnitData(

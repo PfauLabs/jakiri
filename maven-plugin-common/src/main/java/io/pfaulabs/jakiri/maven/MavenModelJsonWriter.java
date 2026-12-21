@@ -32,17 +32,18 @@ final class MavenModelJsonWriter {
     static String renderModuleJson(String jakiriVersion, ModuleData module) {
         var sb = new StringBuilder(1024);
         sb.append('{');
-        fieldInt(sb, "formatVersion", FORMAT_VERSION, true);
-        fieldStr(sb, "jakiriVersion", jakiriVersion, false);
-        fieldStr(sb, "projectPath", module.projectPath(), false);
-        fieldStr(sb, "buildDir", module.buildDir().toAbsolutePath().normalize().toString(), false);
-        fieldBool(sb, "isLibrary", module.isLibrary(), false);
-        fieldBool(sb, "hasSourceGenTaskDeps", false, false);
-        fieldStringList(sb, "mainClasses", module.mainClasses(), false);
-        fieldStringList(sb, "manifestClasses", List.of(), false);
-        fieldStringList(sb, "projectDependencies", module.projectDependencies(), false);
+        fieldInt(sb, "formatVersion", FORMAT_VERSION);
+        fieldStr(sb, "jakiriVersion", jakiriVersion);
+        fieldStr(sb, "projectPath", module.projectPath());
+        fieldStr(sb, "buildDir", module.buildDir().toAbsolutePath().normalize().toString());
+        fieldBool(sb, "isLibrary", module.isLibrary());
+        fieldBool(sb, "hasSourceGenTaskDeps", false);
+        fieldStringList(sb, "mainClasses", module.mainClasses());
+        fieldStringList(sb, "manifestClasses", List.of());
+        fieldStringList(sb, "projectDependencies", module.projectDependencies());
         fieldArtifacts(sb, module.artifacts());
-        sb.append(",\"units\":[");
+        appendKey(sb, "units");
+        sb.append('[');
         for (var i = 0; i < module.units().size(); i++) {
             if (i > 0) {
                 sb.append(',');
@@ -55,28 +56,29 @@ final class MavenModelJsonWriter {
 
     private static void appendUnit(StringBuilder sb, UnitData u) {
         sb.append('{');
-        fieldStr(sb, "sourceSet", u.sourceSet(), true);
-        fieldPathList(sb, "javaDirs", u.javaDirs(), false);
-        fieldPathList(sb, "generatedDirs", u.generatedDirs(), false);
-        fieldPathList(sb, "otherSourceDirs", u.otherSourceDirs(), false);
-        fieldPathList(sb, "otherClassesDirs", u.otherClassesDirs(), false);
-        fieldPathList(sb, "resourceDirs", u.resourceDirs(), false);
-        fieldPathList(sb, "classpath", u.classpath(), false);
-        fieldStringList(sb, "directClasspath", List.of(), false);
-        fieldPathList(sb, "annotationProcessorPath", u.annotationProcessorPath(), false);
-        fieldStringList(sb, "dependencies", u.dependencies(), false);
+        fieldStr(sb, "sourceSet", u.sourceSet());
+        fieldPathList(sb, "javaDirs", u.javaDirs());
+        fieldPathList(sb, "generatedDirs", u.generatedDirs());
+        fieldPathList(sb, "otherSourceDirs", u.otherSourceDirs());
+        fieldPathList(sb, "otherClassesDirs", u.otherClassesDirs());
+        fieldPathList(sb, "resourceDirs", u.resourceDirs());
+        fieldPathList(sb, "classpath", u.classpath());
+        fieldStringList(sb, "directClasspath", List.of());
+        fieldPathList(sb, "annotationProcessorPath", u.annotationProcessorPath());
+        fieldStringList(sb, "dependencies", u.dependencies());
         fieldProjectVariants(sb, u.projectVariants());
-        fieldStringList(sb, "externalArtifacts", u.externalArtifacts(), false);
+        fieldStringList(sb, "externalArtifacts", u.externalArtifacts());
         fieldNullableInt(sb, "release", u.release());
         fieldNullableStr(sb, "sourceCompatibility", u.sourceCompatibility());
         fieldNullableStr(sb, "targetCompatibility", u.targetCompatibility());
-        fieldStr(sb, "encoding", u.encoding(), false);
-        fieldStringList(sb, "compilerArgs", u.compilerArgs(), false);
+        fieldStr(sb, "encoding", u.encoding());
+        fieldStringList(sb, "compilerArgs", u.compilerArgs());
         sb.append('}');
     }
 
     private static void fieldArtifacts(StringBuilder sb, Map<String, List<Path>> artifacts) {
-        sb.append(",\"artifacts\":{");
+        appendKey(sb, "artifacts");
+        sb.append('{');
         var first = true;
         for (var entry : new TreeMap<>(artifacts).entrySet()) {
             if (!first) {
@@ -91,7 +93,8 @@ final class MavenModelJsonWriter {
     }
 
     private static void fieldProjectVariants(StringBuilder sb, List<ProjectVariant> variants) {
-        sb.append(",\"projectVariants\":[");
+        appendKey(sb, "projectVariants");
+        sb.append('[');
         for (var i = 0; i < variants.size(); i++) {
             if (i > 0) {
                 sb.append(',');
@@ -106,13 +109,13 @@ final class MavenModelJsonWriter {
         sb.append(']');
     }
 
-    private static void fieldInt(StringBuilder sb, String name, int value, boolean first) {
-        appendKey(sb, name, first);
+    private static void fieldInt(StringBuilder sb, String name, int value) {
+        appendKey(sb, name);
         sb.append(value);
     }
 
     private static void fieldNullableInt(StringBuilder sb, String name, @Nullable Integer value) {
-        appendKey(sb, name, false);
+        appendKey(sb, name);
         if (value == null) {
             sb.append("null");
         } else {
@@ -120,18 +123,18 @@ final class MavenModelJsonWriter {
         }
     }
 
-    private static void fieldBool(StringBuilder sb, String name, boolean value, boolean first) {
-        appendKey(sb, name, first);
+    private static void fieldBool(StringBuilder sb, String name, boolean value) {
+        appendKey(sb, name);
         sb.append(value);
     }
 
-    private static void fieldStr(StringBuilder sb, String name, String value, boolean first) {
-        appendKey(sb, name, first);
+    private static void fieldStr(StringBuilder sb, String name, String value) {
+        appendKey(sb, name);
         appendJsonString(sb, value);
     }
 
     private static void fieldNullableStr(StringBuilder sb, String name, @Nullable String value) {
-        appendKey(sb, name, false);
+        appendKey(sb, name);
         if (value == null) {
             sb.append("null");
         } else {
@@ -139,8 +142,8 @@ final class MavenModelJsonWriter {
         }
     }
 
-    private static void fieldStringList(StringBuilder sb, String name, List<String> items, boolean first) {
-        appendKey(sb, name, first);
+    private static void fieldStringList(StringBuilder sb, String name, List<String> items) {
+        appendKey(sb, name);
         sb.append('[');
         for (var i = 0; i < items.size(); i++) {
             if (i > 0) {
@@ -151,8 +154,8 @@ final class MavenModelJsonWriter {
         sb.append(']');
     }
 
-    private static void fieldPathList(StringBuilder sb, String name, List<Path> items, boolean first) {
-        appendKey(sb, name, first);
+    private static void fieldPathList(StringBuilder sb, String name, List<Path> items) {
+        appendKey(sb, name);
         appendPathArray(sb, items);
     }
 
@@ -167,8 +170,8 @@ final class MavenModelJsonWriter {
         sb.append(']');
     }
 
-    private static void appendKey(StringBuilder sb, String name, boolean first) {
-        if (!first) {
+    private static void appendKey(StringBuilder sb, String name) {
+        if (sb.charAt(sb.length() - 1) != '{') {
             sb.append(',');
         }
         appendJsonString(sb, name);

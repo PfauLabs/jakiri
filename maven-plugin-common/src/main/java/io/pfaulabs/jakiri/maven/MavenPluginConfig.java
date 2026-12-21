@@ -21,8 +21,7 @@ public record MavenPluginConfig(
         boolean preview,
         boolean allowDirty,
         boolean timings,
-        boolean failOnFindings,
-        boolean skip) {
+        boolean failOnFindings) {
     // Lombok @Builder passes null for unset record components
     @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
     public MavenPluginConfig {

@@ -28,6 +28,7 @@ final class JakiriMaven4PluginTest {
                 .startsWith("<?xml")
                 .contains(
                         "http://maven.apache.org/PLUGIN/2.0.0",
+                        "xsi:schemaLocation=",
                         "<artifactId>jakiri-maven4-plugin</artifactId>",
                         "<version>" + version + "</version>",
                         "<goal>check</goal>",

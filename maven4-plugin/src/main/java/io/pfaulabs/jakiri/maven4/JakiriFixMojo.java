@@ -17,11 +17,7 @@ public class JakiriFixMojo extends BaseJakiriMojo {
 
     @Override
     public void execute() {
-        var config = baseConfigBuilder()
-                .preview(preview)
-                .allowDirty(allowDirty)
-                .failOnFindings(false)
-                .build();
+        var config = baseConfigBuilder().preview(preview).allowDirty(allowDirty).build();
         runJakiri(JakiriMavenRunner.Mode.FIX, config);
     }
 }
