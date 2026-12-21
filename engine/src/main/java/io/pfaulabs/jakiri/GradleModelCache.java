@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiPredicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
@@ -44,6 +45,7 @@ final class GradleModelCache {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class BuildDefinitionCollector extends SimpleFileVisitor<Path> {
         private final Path root;
+        private final BiPredicate<String, String> matcher;
         final Map<String, String> entries = new TreeMap<>();
         boolean failed;
 
@@ -62,7 +64,7 @@ final class GradleModelCache {
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
             var rel = root.relativize(file).toString().replace('\\', '/');
             var fileName = file.getFileName();
-            if (fileName != null && isBuildDefinitionFile(rel, fileName.toString())) {
+            if (fileName != null && matcher.test(rel, fileName.toString())) {
                 entries.put(rel, attrs.size() + ":" + attrs.lastModifiedTime().toMillis());
             }
             return FileVisitResult.CONTINUE;
@@ -73,7 +75,7 @@ final class GradleModelCache {
             var fileName = file.getFileName();
             if (fileName != null) {
                 var rel = root.relativize(file).toString().replace('\\', '/');
-                if (isBuildDefinitionFile(rel, fileName.toString())) {
+                if (matcher.test(rel, fileName.toString())) {
                     failed = true;
                 }
             }
@@ -117,19 +119,24 @@ final class GradleModelCache {
         return tempBaseDir().resolve("jakiri-model-cache").resolve(hash);
     }
 
-    static @Nullable String computeBuildFingerprint(
-            Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
-        var root = canonicalize(buildRoot);
+    static @Nullable Map<String, String> collectBuildFiles(Path root, BiPredicate<String, String> matcher) {
         if (!Files.isDirectory(root)) {
             return null;
         }
-        var collector = new BuildDefinitionCollector(root);
+        var collector = new BuildDefinitionCollector(root, matcher);
         try {
             Files.walkFileTree(root, collector);
         } catch (IOException ignored) {
             return null;
         }
-        if (collector.failed) {
+        return collector.failed ? null : collector.entries;
+    }
+
+    static @Nullable String computeBuildFingerprint(
+            Path buildRoot, Set<String> excludedProjects, String initScriptHash) {
+        var root = canonicalize(buildRoot);
+        var entries = collectBuildFiles(root, GradleModelCache::isBuildDefinitionFile);
+        if (entries == null) {
             return null;
         }
 
@@ -144,7 +151,7 @@ final class GradleModelCache {
         for (var ex : new TreeSet<>(excludedProjects)) {
             updateDigest(md, "exclude=" + ex);
         }
-        for (var e : collector.entries.entrySet()) {
+        for (var e : entries.entrySet()) {
             updateDigest(md, e.getKey() + "=" + e.getValue());
         }
         return HexFormat.of().formatHex(md.digest(), 0, 16);
@@ -284,7 +291,7 @@ final class GradleModelCache {
         }
     }
 
-    private static void updateDigest(MessageDigest md, String line) {
+    static void updateDigest(MessageDigest md, String line) {
         md.update(line.getBytes(StandardCharsets.UTF_8));
         md.update((byte) '\n');
     }

@@ -28,7 +28,7 @@ import org.xml.sax.SAXException;
  */
 @UtilityClass
 final class MavenEffectivePomParser {
-    private static final Set<String> NON_JAVA_LANGUAGES = Set.of("kotlin", "groovy", "scala");
+    static final Set<String> NON_JAVA_LANGUAGES = Set.of("kotlin", "groovy", "scala");
 
     private static final Set<String> PUBLISHING_PLUGINS = Set.of(
             "org.sonatype.central:central-publishing-maven-plugin",
@@ -57,11 +57,9 @@ final class MavenEffectivePomParser {
 
     record RawModule(
             String ga,
-            String gav,
             String artifactId,
             String projectPath,
             String packaging,
-            Path baseDir,
             Path buildDir,
             @Nullable String finalName,
             boolean isLibrary,
@@ -109,7 +107,10 @@ final class MavenEffectivePomParser {
         }
     }
 
-    static @Nullable Element firstChild(Element parent, String tag) {
+    static @Nullable Element firstChild(@Nullable Element parent, String tag) {
+        if (parent == null) {
+            return null;
+        }
         for (var n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element e && e.getTagName().equals(tag)) {
                 return e;
@@ -118,41 +119,32 @@ final class MavenEffectivePomParser {
         return null;
     }
 
-    static @Nullable String childText(Element parent, String tag) {
+    static @Nullable String childText(@Nullable Element parent, String tag) {
         var child = firstChild(parent, tag);
         if (child == null) {
             return null;
         }
         var text = child.getTextContent();
-        if (text == null) {
+        if (text == null || text.isBlank()) {
             return null;
         }
-        var trimmed = text.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        return text.trim();
     }
 
     private static RawModule parseProjectElement(Path canonicalRoot, Element proj) {
-        var parentEl = firstChild(proj, "parent");
         var groupId = childText(proj, "groupId");
-        if (groupId == null && parentEl != null) {
-            groupId = childText(parentEl, "groupId");
+        if (groupId == null) {
+            groupId = childText(firstChild(proj, "parent"), "groupId");
         }
         var artifactId = childText(proj, "artifactId");
-        var version = childText(proj, "version");
-        if (version == null && parentEl != null) {
-            version = childText(parentEl, "version");
-        }
         if (groupId == null || artifactId == null) {
             throw new ToolError("Maven effective POM <project> missing groupId or artifactId");
-        }
-        if (version == null) {
-            version = "0";
         }
         var packaging = childTextOr(proj, "packaging", "jar");
         var buildEl = firstChild(proj, "build");
         var baseDir = inferBaseDir(canonicalRoot, buildEl);
         var buildDir = resolveBuildDir(baseDir, buildEl);
-        var finalName = buildEl != null ? childText(buildEl, "finalName") : null;
+        var finalName = childText(buildEl, "finalName");
         var projectPath = toProjectPath(canonicalRoot, baseDir, artifactId);
 
         var props = parseProperties(firstChild(proj, "properties"));
@@ -170,11 +162,9 @@ final class MavenEffectivePomParser {
 
         return new RawModule(
                 groupId + ":" + artifactId,
-                groupId + ":" + artifactId + ":" + version,
                 artifactId,
                 projectPath,
                 packaging,
-                baseDir,
                 buildDir,
                 finalName,
                 isLibrary,
@@ -187,35 +177,28 @@ final class MavenEffectivePomParser {
     }
 
     private static Path inferBaseDir(Path canonicalRoot, @Nullable Element buildEl) {
-        if (buildEl != null) {
-            var dirText = childText(buildEl, "directory");
-            if (dirText != null && !dirText.isBlank()) {
-                var parent = Path.of(dirText).toAbsolutePath().normalize().getParent();
-                if (parent != null) {
-                    return GradleModelCache.canonicalize(parent);
-                }
+        var dirText = childText(buildEl, "directory");
+        if (dirText != null) {
+            var parent = Path.of(dirText).toAbsolutePath().normalize().getParent();
+            if (parent != null) {
+                return GradleModelCache.canonicalize(parent);
             }
-            var srcText = childText(buildEl, "sourceDirectory");
-            if (srcText != null && !srcText.isBlank()) {
-                var normalized =
-                        Path.of(srcText).toAbsolutePath().normalize().toString().replace('\\', '/');
-                var idx = normalized.lastIndexOf("/src/");
-                if (idx > 0) {
-                    return GradleModelCache.canonicalize(Path.of(normalized.substring(0, idx)));
-                }
+        }
+        var srcText = childText(buildEl, "sourceDirectory");
+        if (srcText != null) {
+            var normalized =
+                    Path.of(srcText).toAbsolutePath().normalize().toString().replace('\\', '/');
+            var idx = normalized.lastIndexOf("/src/");
+            if (idx > 0) {
+                return GradleModelCache.canonicalize(Path.of(normalized.substring(0, idx)));
             }
         }
         return canonicalRoot;
     }
 
     private static Path resolveBuildDir(Path baseDir, @Nullable Element buildEl) {
-        if (buildEl != null) {
-            var dirText = childText(buildEl, "directory");
-            if (dirText != null && !dirText.isBlank()) {
-                return resolveAgainst(baseDir, dirText);
-            }
-        }
-        return baseDir.resolve("target");
+        var dirText = childText(buildEl, "directory");
+        return dirText != null ? resolveAgainst(baseDir, dirText) : baseDir.resolve("target");
     }
 
     private static String toProjectPath(Path canonicalRoot, Path baseDir, String artifactId) {
@@ -244,23 +227,17 @@ final class MavenEffectivePomParser {
 
     private static Map<String, String> parseManagedVersions(Element proj) {
         var versions = new TreeMap<String, String>();
-        var dm = firstChild(proj, "dependencyManagement");
-        if (dm != null) {
-            collectDependencyVersions(firstChild(dm, "dependencies"), versions);
-        }
+        collectDependencyVersions(firstChild(firstChild(proj, "dependencyManagement"), "dependencies"), versions);
         collectDependencyVersions(firstChild(proj, "dependencies"), versions);
         return versions;
     }
 
     private static void collectDependencyVersions(@Nullable Element depsEl, Map<String, String> out) {
-        if (depsEl == null) {
-            return;
-        }
         for (var dep : childElements(depsEl, "dependency")) {
             var g = childText(dep, "groupId");
             var a = childText(dep, "artifactId");
             var v = childText(dep, "version");
-            if (g != null && a != null && v != null && !v.isBlank()) {
+            if (g != null && a != null && v != null) {
                 out.put(g + ":" + a, v);
             }
         }
@@ -268,11 +245,7 @@ final class MavenEffectivePomParser {
 
     private static Map<String, Path> parseSystemPaths(Element proj, Path baseDir) {
         var result = new TreeMap<String, Path>();
-        var depsEl = firstChild(proj, "dependencies");
-        if (depsEl == null) {
-            return result;
-        }
-        for (var dep : childElements(depsEl, "dependency")) {
+        for (var dep : childElements(firstChild(proj, "dependencies"), "dependency")) {
             var scope = childText(dep, "scope");
             var sysPath = childText(dep, "systemPath");
             var g = childText(dep, "groupId");
@@ -286,11 +259,7 @@ final class MavenEffectivePomParser {
 
     private static Map<String, Element> collectPlugins(@Nullable Element buildEl) {
         var plugins = new TreeMap<String, Element>();
-        var pluginsEl = buildEl != null ? firstChild(buildEl, "plugins") : null;
-        if (pluginsEl == null) {
-            return plugins;
-        }
-        for (var p : childElements(pluginsEl, "plugin")) {
+        for (var p : childElements(firstChild(buildEl, "plugins"), "plugin")) {
             var g = childTextOr(p, "groupId", "org.apache.maven.plugins");
             var a = childText(p, "artifactId");
             if (a != null) {
@@ -303,42 +272,41 @@ final class MavenEffectivePomParser {
     private static CompilerConfig parseCompilerConfig(
             Map<String, Element> plugins, Map<String, String> props, Map<String, String> managedVersions) {
         var plugin = plugins.get("org.apache.maven.plugins:maven-compiler-plugin");
-        var topCfg = plugin != null ? firstChild(plugin, "configuration") : null;
+        var topCfg = firstChild(plugin, "configuration");
         var compileCfg = findExecutionConfig(plugin, "default-compile", "compile");
         var testCompileCfg = findExecutionConfig(plugin, "default-testCompile", "testCompile");
 
         var release = firstInt(
-                cfgText(compileCfg, "release"), cfgText(topCfg, "release"), props.get("maven.compiler.release"));
+                childText(compileCfg, "release"), childText(topCfg, "release"), props.get("maven.compiler.release"));
         var source = firstNonBlank(
-                cfgText(compileCfg, "source"), cfgText(topCfg, "source"), props.get("maven.compiler.source"));
+                childText(compileCfg, "source"), childText(topCfg, "source"), props.get("maven.compiler.source"));
         var target = firstNonBlank(
-                cfgText(compileCfg, "target"), cfgText(topCfg, "target"), props.get("maven.compiler.target"));
+                childText(compileCfg, "target"), childText(topCfg, "target"), props.get("maven.compiler.target"));
 
         var testRelease = firstInt(
-                cfgText(testCompileCfg, "release"),
-                cfgText(topCfg, "testRelease"),
+                childText(testCompileCfg, "release"),
+                childText(topCfg, "testRelease"),
                 props.get("maven.compiler.testRelease"));
         if (testRelease == null) {
             testRelease = release;
         }
         var testSource = firstNonBlank(
-                cfgText(testCompileCfg, "source"),
-                cfgText(topCfg, "testSource"),
+                childText(testCompileCfg, "source"),
+                childText(topCfg, "testSource"),
                 props.get("maven.compiler.testSource"),
                 source);
         var testTarget = firstNonBlank(
-                cfgText(testCompileCfg, "target"),
-                cfgText(topCfg, "testTarget"),
+                childText(testCompileCfg, "target"),
+                childText(topCfg, "testTarget"),
                 props.get("maven.compiler.testTarget"),
                 target);
 
         var encoding = firstNonBlank(
-                cfgText(compileCfg, "encoding"),
-                cfgText(topCfg, "encoding"),
-                props.get("project.build.sourceEncoding"),
-                "UTF-8");
-        var proc =
-                firstNonBlank(cfgText(compileCfg, "proc"), cfgText(topCfg, "proc"), props.get("maven.compiler.proc"));
+                childText(compileCfg, "encoding"),
+                childText(topCfg, "encoding"),
+                props.get("project.build.sourceEncoding"));
+        var proc = firstNonBlank(
+                childText(compileCfg, "proc"), childText(topCfg, "proc"), props.get("maven.compiler.proc"));
 
         var mainArgs = extractCompilerArgs(topCfg, compileCfg, props, false);
         var testArgs = extractCompilerArgs(topCfg, testCompileCfg, props, true);
@@ -368,13 +336,15 @@ final class MavenEffectivePomParser {
             @Nullable Element topCfg, @Nullable Element execCfg, Map<String, String> props, boolean isTest) {
         var raw = new ArrayList<String>();
         var paramsFlag = firstNonBlank(
-                cfgText(execCfg, "parameters"), cfgText(topCfg, "parameters"), props.get("maven.compiler.parameters"));
+                childText(execCfg, "parameters"),
+                childText(topCfg, "parameters"),
+                props.get("maven.compiler.parameters"));
         if ("true".equalsIgnoreCase(paramsFlag)) {
             raw.add("-parameters");
         }
         var previewFlag = firstNonBlank(
-                cfgText(execCfg, "enablePreview"),
-                cfgText(topCfg, "enablePreview"),
+                childText(execCfg, "enablePreview"),
+                childText(topCfg, "enablePreview"),
                 props.get("maven.compiler.enablePreview"));
         if ("true".equalsIgnoreCase(previewFlag)) {
             raw.add("--enable-preview");
@@ -388,7 +358,7 @@ final class MavenEffectivePomParser {
     }
 
     private static void collectArgsFromElement(@Nullable Element cfg, String tag, List<String> out) {
-        var container = cfg != null ? firstChild(cfg, tag) : null;
+        var container = firstChild(cfg, tag);
         if (container == null) {
             return;
         }
@@ -436,7 +406,7 @@ final class MavenEffectivePomParser {
 
     private static List<Coord> extractAnnotationProcessorPaths(
             @Nullable Element cfg, Map<String, String> managedVersions) {
-        var container = cfg != null ? firstChild(cfg, "annotationProcessorPaths") : null;
+        var container = firstChild(cfg, "annotationProcessorPaths");
         if (container == null) {
             return List.of();
         }
@@ -451,10 +421,10 @@ final class MavenEffectivePomParser {
                 continue;
             }
             var v = childText(e, "version");
-            if (v == null || v.isBlank()) {
+            if (v == null) {
                 v = managedVersions.get(g + ":" + a);
             }
-            if (v == null || v.isBlank()) {
+            if (v == null) {
                 continue;
             }
             coords.add(new Coord(g, a, childTextOr(e, "type", "jar"), childText(e, "classifier"), v));
@@ -469,33 +439,30 @@ final class MavenEffectivePomParser {
             Map<String, Element> plugins,
             CompilerConfig compiler) {
         var roots = new ArrayList<SourceRoot>();
-        var mainSrcText = buildEl != null ? childText(buildEl, "sourceDirectory") : null;
-        var testSrcText = buildEl != null ? childText(buildEl, "testSourceDirectory") : null;
+        var mainSrcText = childText(buildEl, "sourceDirectory");
+        var testSrcText = childText(buildEl, "testSourceDirectory");
         var defaultMainJava =
                 mainSrcText != null ? resolveAgainst(baseDir, mainSrcText) : baseDir.resolve("src/main/java");
         var defaultTestJava =
                 testSrcText != null ? resolveAgainst(baseDir, testSrcText) : baseDir.resolve("src/test/java");
 
         // Maven 4 <build><sources><source> elements (modelVersion 4.1.0).
-        var sourcesEl = buildEl != null ? firstChild(buildEl, "sources") : null;
         var hasMainJavaFromSources = false;
         var hasTestJavaFromSources = false;
-        if (sourcesEl != null) {
-            for (var src : childElements(sourcesEl, "source")) {
-                var scope = childTextOr(src, "scope", "main").toLowerCase(Locale.ROOT);
-                var lang = childTextOr(src, "lang", "java").toLowerCase(Locale.ROOT);
-                var dirText = childText(src, "directory");
-                var targetVer = parseInteger(childText(src, "targetVersion"));
-                var dir = resolveMaven4SourceDir(baseDir, scope, lang, dirText, defaultMainJava, defaultTestJava);
-                if (lang.equals("java") && targetVer == null) {
-                    if (scope.equals("main")) {
-                        hasMainJavaFromSources = true;
-                    } else if (scope.equals("test")) {
-                        hasTestJavaFromSources = true;
-                    }
+        for (var src : childElements(firstChild(buildEl, "sources"), "source")) {
+            var scope = childTextOr(src, "scope", "main").toLowerCase(Locale.ROOT);
+            var lang = childTextOr(src, "lang", "java").toLowerCase(Locale.ROOT);
+            var dirText = childText(src, "directory");
+            var targetVer = parseInteger(childText(src, "targetVersion"));
+            var dir = resolveMaven4SourceDir(baseDir, scope, lang, dirText, defaultMainJava, defaultTestJava);
+            if (lang.equals("java") && targetVer == null) {
+                if (scope.equals("main")) {
+                    hasMainJavaFromSources = true;
+                } else if (scope.equals("test")) {
+                    hasTestJavaFromSources = true;
                 }
-                roots.add(new SourceRoot(scope, lang, dir, targetVer));
             }
+            roots.add(new SourceRoot(scope, lang, dir, targetVer));
         }
         if (!hasMainJavaFromSources) {
             roots.add(new SourceRoot("main", "java", defaultMainJava, null));
@@ -534,11 +501,8 @@ final class MavenEffectivePomParser {
             @Nullable String dirText,
             Path defaultMainJava,
             Path defaultTestJava) {
-        if (dirText != null && !dirText.isBlank()) {
+        if (dirText != null) {
             return resolveAgainst(baseDir, dirText);
-        }
-        if (lang.equals("resources")) {
-            return baseDir.resolve("src").resolve(scope).resolve("resources");
         }
         if (lang.equals("java") && scope.equals("main")) {
             return defaultMainJava;
@@ -551,20 +515,11 @@ final class MavenEffectivePomParser {
 
     private static void collectBuildHelperDirs(
             Element plugin, String goal, String scope, Path baseDir, List<SourceRoot> out) {
-        var executions = firstChild(plugin, "executions");
-        if (executions == null) {
-            return;
-        }
-        for (var exec : childElements(executions, "execution")) {
+        for (var exec : childElements(firstChild(plugin, "executions"), "execution")) {
             if (!executionHasGoal(exec, goal)) {
                 continue;
             }
-            var cfg = firstChild(exec, "configuration");
-            var sources = cfg != null ? firstChild(cfg, "sources") : null;
-            if (sources == null) {
-                continue;
-            }
-            for (var s : childElements(sources, "source")) {
+            for (var s : childElements(firstChild(firstChild(exec, "configuration"), "sources"), "source")) {
                 var txt = s.getTextContent();
                 if (txt != null && !txt.isBlank()) {
                     out.add(new SourceRoot(scope, "java", resolveAgainst(baseDir, txt.trim()), null));
@@ -599,15 +554,12 @@ final class MavenEffectivePomParser {
             List<SourceRoot> sourceRoots,
             String scope) {
         var dirs = new TreeSet<Path>();
-        var container = buildEl != null ? firstChild(buildEl, containerTag) : null;
-        if (container != null) {
-            for (var r : childElements(container, itemTag)) {
-                var d = childText(r, "directory");
-                if (d != null && !d.isBlank()) {
-                    var resolved = resolveAgainst(baseDir, d);
-                    if (Files.isDirectory(resolved)) {
-                        dirs.add(resolved);
-                    }
+        for (var r : childElements(firstChild(buildEl, containerTag), itemTag)) {
+            var d = childText(r, "directory");
+            if (d != null) {
+                var resolved = resolveAgainst(baseDir, d);
+                if (Files.isDirectory(resolved)) {
+                    dirs.add(resolved);
                 }
             }
         }
@@ -643,31 +595,23 @@ final class MavenEffectivePomParser {
     }
 
     private static void addPluginConfigMainClass(Element plugin, Set<String> out) {
-        addIfNonBlank(out, cfgText(firstChild(plugin, "configuration"), "mainClass"));
-        var execs = firstChild(plugin, "executions");
-        if (execs == null) {
-            return;
-        }
-        for (var e : childElements(execs, "execution")) {
+        addIfNonBlank(out, childText(firstChild(plugin, "configuration"), "mainClass"));
+        for (var e : childElements(firstChild(plugin, "executions"), "execution")) {
             var cfg = firstChild(e, "configuration");
-            addIfNonBlank(out, cfgText(cfg, "mainClass"));
-            var transformers = cfg != null ? firstChild(cfg, "transformers") : null;
-            if (transformers != null) {
-                for (var t : childElements(transformers, "transformer")) {
-                    addIfNonBlank(out, cfgText(t, "mainClass"));
-                }
+            addIfNonBlank(out, childText(cfg, "mainClass"));
+            for (var t : childElements(firstChild(cfg, "transformers"), "transformer")) {
+                addIfNonBlank(out, childText(t, "mainClass"));
             }
         }
     }
 
     private static void addArchiveMainClass(Element plugin, Set<String> out) {
-        var cfg = firstChild(plugin, "configuration");
-        var archive = cfg != null ? firstChild(cfg, "archive") : null;
+        var archive = firstChild(firstChild(plugin, "configuration"), "archive");
         if (archive == null) {
             return;
         }
-        addIfNonBlank(out, cfgText(firstChild(archive, "manifest"), "mainClass"));
-        addIfNonBlank(out, cfgText(firstChild(archive, "manifestEntries"), "Main-Class"));
+        addIfNonBlank(out, childText(firstChild(archive, "manifest"), "mainClass"));
+        addIfNonBlank(out, childText(firstChild(archive, "manifestEntries"), "Main-Class"));
     }
 
     private static boolean detectIsLibrary(
@@ -683,8 +627,7 @@ final class MavenEffectivePomParser {
             return false;
         }
         var deployPlugin = plugins.get("org.apache.maven.plugins:maven-deploy-plugin");
-        if (deployPlugin != null
-                && "true".equalsIgnoreCase(cfgText(firstChild(deployPlugin, "configuration"), "skip"))) {
+        if ("true".equalsIgnoreCase(childText(firstChild(deployPlugin, "configuration"), "skip"))) {
             return false;
         }
         if (packaging.equals("maven-plugin") || packaging.equals("bundle")) {
@@ -696,8 +639,7 @@ final class MavenEffectivePomParser {
             }
         }
         var dist = firstChild(proj, "distributionManagement");
-        return dist != null
-                && (firstChild(dist, "repository") != null || firstChild(dist, "snapshotRepository") != null);
+        return firstChild(dist, "repository") != null || firstChild(dist, "snapshotRepository") != null;
     }
 
     private static boolean isExecutableSpringBoot(Map<String, Element> plugins) {
@@ -705,7 +647,7 @@ final class MavenEffectivePomParser {
         if (boot == null) {
             return false;
         }
-        if ("true".equalsIgnoreCase(cfgText(firstChild(boot, "configuration"), "skip"))) {
+        if ("true".equalsIgnoreCase(childText(firstChild(boot, "configuration"), "skip"))) {
             return false;
         }
         var execs = firstChild(boot, "executions");
@@ -716,7 +658,7 @@ final class MavenEffectivePomParser {
         for (var e : childElements(execs, "execution")) {
             if (executionHasGoal(e, "repackage")) {
                 sawRepackage = true;
-                if (!"true".equalsIgnoreCase(cfgText(firstChild(e, "configuration"), "skip"))) {
+                if (!"true".equalsIgnoreCase(childText(firstChild(e, "configuration"), "skip"))) {
                     return true;
                 }
             }
@@ -725,11 +667,7 @@ final class MavenEffectivePomParser {
     }
 
     private static @Nullable Element findExecutionConfig(@Nullable Element plugin, String execId, String goal) {
-        var execs = plugin != null ? firstChild(plugin, "executions") : null;
-        if (execs == null) {
-            return null;
-        }
-        for (var e : childElements(execs, "execution")) {
+        for (var e : childElements(firstChild(plugin, "executions"), "execution")) {
             if (execId.equals(childText(e, "id")) || executionHasGoal(e, goal)) {
                 var cfg = firstChild(e, "configuration");
                 if (cfg != null) {
@@ -741,11 +679,7 @@ final class MavenEffectivePomParser {
     }
 
     private static boolean executionHasGoal(Element exec, String goal) {
-        var goals = firstChild(exec, "goals");
-        if (goals == null) {
-            return false;
-        }
-        for (var g : childElements(goals, "goal")) {
+        for (var g : childElements(firstChild(exec, "goals"), "goal")) {
             if (goal.equals(g.getTextContent().trim())) {
                 return true;
             }
@@ -753,14 +687,17 @@ final class MavenEffectivePomParser {
         return false;
     }
 
-    private static List<Element> childElements(Element parent, String tag) {
+    static List<Element> childElements(@Nullable Element parent, String tag) {
+        if (parent == null) {
+            return List.of();
+        }
         var list = new ArrayList<Element>();
         for (var n = parent.getFirstChild(); n != null; n = n.getNextSibling()) {
             if (n instanceof Element e && e.getTagName().equals(tag)) {
                 list.add(e);
             }
         }
-        return list;
+        return List.copyOf(list);
     }
 
     private static String childTextOr(Element parent, String tag, String fallback) {
@@ -768,13 +705,8 @@ final class MavenEffectivePomParser {
         return val != null ? val : fallback;
     }
 
-    private static @Nullable String cfgText(@Nullable Element cfg, String tag) {
-        return cfg != null ? childText(cfg, tag) : null;
-    }
-
     private static Path resolveAgainst(Path baseDir, String raw) {
-        var p = Path.of(raw);
-        return (p.isAbsolute() ? p : baseDir.resolve(p)).toAbsolutePath().normalize();
+        return baseDir.resolve(raw).toAbsolutePath().normalize();
     }
 
     private static @Nullable String firstNonBlank(@Nullable String... values) {

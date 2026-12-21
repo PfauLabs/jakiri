@@ -38,11 +38,9 @@ final class MavenModelParser {
             "module-jar",
             "test-jar",
             "ejb",
-            "ejb-client",
-            "classpath-processor");
+            "ejb-client");
 
     private static final Set<String> PROCESSOR_TYPES = Set.of("processor", "classpath-processor", "modular-processor");
-    private static final Set<String> NON_JAVA_LANGUAGES = Set.of("kotlin", "groovy", "scala");
     private static final Set<String> MAIN_SCOPES = Set.of("compile", "provided", "system");
     private static final Set<String> TEST_SCOPES = Set.of("compile", "provided", "runtime", "test", "system");
 
@@ -299,7 +297,7 @@ final class MavenModelParser {
                 } else if (sr.scope().equals("test")) {
                     testGen.add(sr.dir());
                 }
-            } else if (NON_JAVA_LANGUAGES.contains(sr.lang())) {
+            } else if (MavenEffectivePomParser.NON_JAVA_LANGUAGES.contains(sr.lang())) {
                 if (isMain) {
                     mainOther.add(sr.dir());
                 } else if (sr.scope().equals("test")) {
@@ -308,8 +306,10 @@ final class MavenModelParser {
             }
         }
 
-        var hasMainSources = hasAnyJavaOrSibling(mainJava, mainGen, mainOther);
-        var hasTestSources = hasAnyJavaOrSibling(testJava, testGen, testOther);
+        var hasMainSources =
+                containsAnySourceFile(mainJava) || containsAnySourceFile(mainGen) || containsAnySourceFile(mainOther);
+        var hasTestSources =
+                containsAnySourceFile(testJava) || containsAnySourceFile(testGen) || containsAnySourceFile(testOther);
 
         if (hasMainSources || !mrMainDirs.isEmpty()) {
             var mainDeps = resolveUnitDeps(
@@ -351,7 +351,7 @@ final class MavenModelParser {
                     .build());
 
             for (var mrEntry : mrMainDirs.entrySet()) {
-                if (!hasAnyJavaOrSibling(mrEntry.getValue(), Set.of(), Set.of())) {
+                if (!containsAnySourceFile(mrEntry.getValue())) {
                     continue;
                 }
                 var mrDeps = new TreeSet<>(mainDeps.reactorDeps());
@@ -542,18 +542,8 @@ final class MavenModelParser {
         return result;
     }
 
-    private static boolean hasAnyJavaOrSibling(Set<Path> javaDirs, Set<Path> genDirs, Set<Path> otherDirs) {
-        for (var d : javaDirs) {
-            if (containsSourceFiles(d)) {
-                return true;
-            }
-        }
-        for (var d : genDirs) {
-            if (containsSourceFiles(d)) {
-                return true;
-            }
-        }
-        for (var d : otherDirs) {
+    private static boolean containsAnySourceFile(Set<Path> dirs) {
+        for (var d : dirs) {
             if (containsSourceFiles(d)) {
                 return true;
             }

@@ -72,6 +72,15 @@ final class MavenModelLoaderTest {
         assertThat(BuildModelLoader.findBuildRoot(autoChild).rootDir())
                 .isEqualTo(autoRoot.toAbsolutePath().normalize());
 
+        // Explicit empty <relativePath/> opts out of parent directory aggregation
+        var detachedChild = autoRoot.resolve("detached");
+        Files.createDirectories(detachedChild);
+        Files.writeString(
+                detachedChild.resolve("pom.xml"),
+                "<project><parent><relativePath/></parent><artifactId>detached</artifactId></project>");
+        assertThat(BuildModelLoader.findBuildRoot(detachedChild).rootDir())
+                .isEqualTo(detachedChild.toAbsolutePath().normalize());
+
         // Dual Gradle + Maven at the same root prefers Gradle for backward compatibility
         var dual = dir.resolve("dual");
         Files.createDirectories(dual);

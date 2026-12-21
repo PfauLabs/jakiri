@@ -2,8 +2,12 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
@@ -19,6 +23,8 @@ final class BuildModelLoader {
     }
 
     record BuildRoot(BuildSystem system, Path rootDir) {}
+
+    record ProcessResult(int exitCode, String output) {}
 
     static BuildRoot findBuildRoot(Path start) {
         var abs = start.toAbsolutePath().normalize();
@@ -51,6 +57,24 @@ final class BuildModelLoader {
             case GRADLE -> GradleModelLoader.loadFromGradle(buildRoot.rootDir(), excludedProjects);
             case MAVEN -> MavenModelLoader.loadFromMaven(buildRoot.rootDir(), excludedProjects);
         };
+    }
+
+    static ProcessResult runBuildProcess(Path workingDir, List<String> cmd) throws IOException, InterruptedException {
+        var pb = new ProcessBuilder(cmd);
+        pb.directory(workingDir.toFile());
+        pb.redirectErrorStream(true);
+        // Never leak jakiri's own env vars into child build processes (case-insensitive for Windows).
+        pb.environment().keySet().removeIf(k -> k.toUpperCase(Locale.ROOT).startsWith("JAKIRI_"));
+
+        var proc = pb.start();
+        try {
+            var output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            var code = proc.waitFor();
+            return new ProcessResult(code, output);
+        } catch (InterruptedException e) {
+            proc.destroyForcibly();
+            throw e;
+        }
     }
 
     private static @Nullable Path findGradleRoot(Path abs) {

@@ -4,23 +4,15 @@ import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 import org.w3c.dom.Element;
@@ -39,50 +31,6 @@ final class MavenModelLoader {
     private static final String DEPENDENCY_GO_OFFLINE_GOAL =
             "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline";
     private static final String DEPENDENCY_GET_GOAL = "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:get";
-    private static final Set<String> SKIPPED_FINGERPRINT_DIRS =
-            Set.of(".git", ".gradle", "build", "target", "node_modules");
-
-    private record MavenRunResult(int exitCode, String output) {}
-
-    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    private static final class MavenBuildFileCollector extends SimpleFileVisitor<Path> {
-        private final Path root;
-        final Map<String, String> entries = new TreeMap<>();
-        boolean failed;
-
-        @Override
-        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-            if (!dir.equals(root)) {
-                var name = dir.getFileName();
-                if (name != null && SKIPPED_FINGERPRINT_DIRS.contains(name.toString())) {
-                    return FileVisitResult.SKIP_SUBTREE;
-                }
-            }
-            return FileVisitResult.CONTINUE;
-        }
-
-        @Override
-        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-            var rel = root.relativize(file).toString().replace('\\', '/');
-            var fileName = file.getFileName();
-            if (fileName != null && isMavenBuildDefinitionFile(rel, fileName.toString())) {
-                entries.put(rel, attrs.size() + ":" + attrs.lastModifiedTime().toMillis());
-            }
-            return FileVisitResult.CONTINUE;
-        }
-
-        @Override
-        public FileVisitResult visitFileFailed(Path file, IOException exc) {
-            var fileName = file.getFileName();
-            if (fileName != null) {
-                var rel = root.relativize(file).toString().replace('\\', '/');
-                if (isMavenBuildDefinitionFile(rel, fileName.toString())) {
-                    failed = true;
-                }
-            }
-            return FileVisitResult.CONTINUE;
-        }
-    }
 
     /**
      * Finds the enclosing Maven reactor root at or above {@code abs}, supporting Maven 3
@@ -174,32 +122,25 @@ final class MavenModelLoader {
         Files.deleteIfExists(effPomFile);
         Files.deleteIfExists(treeFile);
 
-        var run = runMaven(
-                canonicalRoot,
-                mavenCmd,
-                List.of(
-                        "generate-test-sources",
-                        "-Dmaven.main.skip=true",
-                        HELP_EFFECTIVE_POM_GOAL,
-                        DEPENDENCY_TREE_GOAL,
-                        "-Doutput=" + effPomFile,
-                        "-DoutputType=tgf",
-                        "-DoutputFile=" + treeFile,
-                        "-DappendOutput=true"));
+        var sharedArgs = List.of(
+                HELP_EFFECTIVE_POM_GOAL,
+                DEPENDENCY_TREE_GOAL,
+                "-Doutput=" + effPomFile,
+                "-DoutputType=tgf",
+                "-DoutputFile=" + treeFile,
+                "-DappendOutput=true");
+        var primaryArgs = new ArrayList<String>(sharedArgs.size() + 2);
+        primaryArgs.add("generate-test-sources");
+        primaryArgs.add("-Dmaven.main.skip=true");
+        primaryArgs.addAll(sharedArgs);
+        var run = runMaven(canonicalRoot, mavenCmd, primaryArgs);
         if (run.exitCode() != 0) {
             Files.deleteIfExists(effPomFile);
             Files.deleteIfExists(treeFile);
-            run = runMaven(
-                    canonicalRoot,
-                    mavenCmd,
-                    List.of(
-                            "generate-sources",
-                            HELP_EFFECTIVE_POM_GOAL,
-                            DEPENDENCY_TREE_GOAL,
-                            "-Doutput=" + effPomFile,
-                            "-DoutputType=tgf",
-                            "-DoutputFile=" + treeFile,
-                            "-DappendOutput=true"));
+            var fallbackArgs = new ArrayList<String>(sharedArgs.size() + 1);
+            fallbackArgs.add("generate-sources");
+            fallbackArgs.addAll(sharedArgs);
+            run = runMaven(canonicalRoot, mavenCmd, fallbackArgs);
         }
         if (run.exitCode() != 0) {
             throw new ToolError("Maven model extraction failed (exit " + run.exitCode() + "):\n"
@@ -213,6 +154,7 @@ final class MavenModelLoader {
         var treeTgf = Files.readString(treeFile, StandardCharsets.UTF_8);
         var parsed = MavenModelParser.parse(buildRoot, effPomXml, treeTgf, localRepo, excludedProjects);
 
+        var hydrated = false;
         if (!parsed.missingExternalDeps().isEmpty()) {
             var offlineRun =
                     runMaven(canonicalRoot, mavenCmd, List.of(DEPENDENCY_GO_OFFLINE_GOAL, "-DexcludeReactor=true"));
@@ -221,11 +163,16 @@ final class MavenModelLoader {
                 // plugin isn't resolvable by go-offline).
                 fetchMissingArtifacts(canonicalRoot, mavenCmd, parsed.missingExternalDeps());
             }
-            parsed = MavenModelParser.parse(buildRoot, effPomXml, treeTgf, localRepo, excludedProjects);
+            hydrated = true;
         }
-
-        if (!parsed.missingApDeps().isEmpty()) {
-            fetchMissingArtifacts(canonicalRoot, mavenCmd, parsed.missingApDeps());
+        var remainingApDeps = parsed.missingApDeps().stream()
+                .filter(c -> !Files.isRegularFile(c.resolveIn(localRepo)))
+                .toList();
+        if (!remainingApDeps.isEmpty()) {
+            fetchMissingArtifacts(canonicalRoot, mavenCmd, remainingApDeps);
+            hydrated = true;
+        }
+        if (hydrated) {
             parsed = MavenModelParser.parse(buildRoot, effPomXml, treeTgf, localRepo, excludedProjects);
         }
 
@@ -301,29 +248,14 @@ final class MavenModelLoader {
         }
     }
 
-    private static MavenRunResult runMaven(Path buildRoot, String mavenCmd, List<String> args)
+    private static BuildModelLoader.ProcessResult runMaven(Path buildRoot, String mavenCmd, List<String> args)
             throws IOException, InterruptedException {
         var cmd = new ArrayList<String>();
         cmd.add(mavenCmd);
         cmd.add("-B");
         cmd.add("-q");
         cmd.addAll(args);
-
-        var pb = new ProcessBuilder(cmd);
-        pb.directory(buildRoot.toFile());
-        pb.redirectErrorStream(true);
-        // Never leak jakiri's own env vars into child Maven processes (case-insensitive for Windows).
-        pb.environment().keySet().removeIf(k -> k.toUpperCase(Locale.ROOT).startsWith("JAKIRI_"));
-
-        var proc = pb.start();
-        try {
-            var output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            var code = proc.waitFor();
-            return new MavenRunResult(code, output);
-        } catch (InterruptedException e) {
-            proc.destroyForcibly();
-            throw e;
-        }
+        return BuildModelLoader.runBuildProcess(buildRoot, cmd);
     }
 
     static String resolveMavenCommand(Path buildRoot) {
@@ -388,16 +320,11 @@ final class MavenModelLoader {
                 if (tok.startsWith("-Dmaven.repo.local=")) {
                     var val = tok.substring("-Dmaven.repo.local=".length()).trim();
                     if (!val.isEmpty()) {
-                        var p = Path.of(val);
-                        return (p.isAbsolute() ? p : buildRoot.resolve(p))
-                                .toAbsolutePath()
-                                .normalize();
+                        return buildRoot.resolve(val).toAbsolutePath().normalize();
                     }
                 } else if ((tok.equals("-s") || tok.equals("--settings")) && i + 1 < tokens.length) {
-                    var p = Path.of(tokens[++i]);
-                    var settingsPath = (p.isAbsolute() ? p : buildRoot.resolve(p))
-                            .toAbsolutePath()
-                            .normalize();
+                    var settingsPath =
+                            buildRoot.resolve(tokens[++i]).toAbsolutePath().normalize();
                     var repo = readLocalRepoFromSettings(settingsPath);
                     if (repo != null) {
                         return repo;
@@ -417,14 +344,10 @@ final class MavenModelLoader {
         try {
             var xml = Files.readString(settingsFile, StandardCharsets.UTF_8);
             var root = MavenEffectivePomParser.parseXml(xml, settingsFile.toString());
-            for (var n = root.getFirstChild(); n != null; n = n.getNextSibling()) {
-                if (n instanceof Element e && e.getTagName().equals("localRepository")) {
-                    var text = e.getTextContent();
-                    if (text != null && !text.isBlank()) {
-                        var resolved = text.trim().replace("${user.home}", System.getProperty("user.home", "."));
-                        return Path.of(resolved).toAbsolutePath().normalize();
-                    }
-                }
+            var text = MavenEffectivePomParser.childText(root, "localRepository");
+            if (text != null) {
+                var resolved = text.replace("${user.home}", System.getProperty("user.home", "."));
+                return Path.of(resolved).toAbsolutePath().normalize();
             }
         } catch (IOException | ToolError ignored) {
             // Fall back to default ~/.m2/repository if settings.xml cannot be parsed.
@@ -434,30 +357,25 @@ final class MavenModelLoader {
 
     private static @Nullable String computeMavenFingerprint(
             Path canonicalRoot, Set<String> excludedProjects, String mavenCmd, Path localRepo) {
-        var collector = new MavenBuildFileCollector(canonicalRoot);
-        try {
-            Files.walkFileTree(canonicalRoot, collector);
-        } catch (IOException ignored) {
-            return null;
-        }
-        if (collector.failed) {
+        var entries = GradleModelCache.collectBuildFiles(canonicalRoot, MavenModelLoader::isMavenBuildDefinitionFile);
+        if (entries == null) {
             return null;
         }
         var md = GradleModelCache.sha256();
-        updateDigest(md, "format=" + MODEL_FORMAT_MARKER);
-        updateDigest(md, "version=" + Version.CURRENT);
-        updateDigest(md, "java=" + Runtime.version().feature());
-        updateDigest(md, "mvn=" + mavenCmd);
-        updateDigest(md, "localRepo=" + localRepo);
+        GradleModelCache.updateDigest(md, "format=" + MODEL_FORMAT_MARKER);
+        GradleModelCache.updateDigest(md, "version=" + Version.CURRENT);
+        GradleModelCache.updateDigest(md, "java=" + Runtime.version().feature());
+        GradleModelCache.updateDigest(md, "mvn=" + mavenCmd);
+        GradleModelCache.updateDigest(md, "localRepo=" + localRepo);
         var javaHome = System.getenv("JAVA_HOME");
         if (javaHome != null && !javaHome.isBlank()) {
-            updateDigest(md, "javaHome=" + javaHome);
+            GradleModelCache.updateDigest(md, "javaHome=" + javaHome);
         }
         var userSettings = Path.of(System.getProperty("user.home", "."), ".m2", "settings.xml");
         if (Files.isRegularFile(userSettings)) {
             try {
                 var attrs = Files.readAttributes(userSettings, BasicFileAttributes.class);
-                updateDigest(
+                GradleModelCache.updateDigest(
                         md,
                         "settings=" + attrs.size() + ":"
                                 + attrs.lastModifiedTime().toMillis());
@@ -466,10 +384,10 @@ final class MavenModelLoader {
             }
         }
         for (var ex : new TreeSet<>(excludedProjects)) {
-            updateDigest(md, "exclude=" + ex);
+            GradleModelCache.updateDigest(md, "exclude=" + ex);
         }
-        for (var e : collector.entries.entrySet()) {
-            updateDigest(md, e.getKey() + "=" + e.getValue());
+        for (var e : entries.entrySet()) {
+            GradleModelCache.updateDigest(md, e.getKey() + "=" + e.getValue());
         }
         return HexFormat.of().formatHex(md.digest(), 0, 16);
     }
@@ -509,12 +427,17 @@ final class MavenModelLoader {
         if (parentRef == null) {
             return false;
         }
-        var relPath = MavenEffectivePomParser.childText(parentRef, "relativePath");
-        if (relPath == null || relPath.equals("..") || relPath.equals("../pom.xml")) {
+        var relPathEl = MavenEffectivePomParser.firstChild(parentRef, "relativePath");
+        if (relPathEl == null) {
             return true;
         }
+        var relPathText = relPathEl.getTextContent();
+        var relPath = relPathText != null ? relPathText.trim() : "";
         if (relPath.isEmpty()) {
             return false;
+        }
+        if (relPath.equals("..") || relPath.equals("../pom.xml")) {
+            return true;
         }
         var resolved = childDir.resolve(relPath).normalize();
         return resolved.equals(parentDir) || resolved.equals(parentDir.resolve("pom.xml"));
@@ -526,16 +449,12 @@ final class MavenModelLoader {
                         MavenEffectivePomParser.firstChild(projectEl, "subprojects"), "subproject", childSegment)) {
             return true;
         }
-        var profiles = MavenEffectivePomParser.firstChild(projectEl, "profiles");
-        if (profiles != null) {
-            for (var n = profiles.getFirstChild(); n != null; n = n.getNextSibling()) {
-                if (n instanceof Element p && p.getTagName().equals("profile")) {
-                    if (containsChildEntry(MavenEffectivePomParser.firstChild(p, "modules"), "module", childSegment)
-                            || containsChildEntry(
-                                    MavenEffectivePomParser.firstChild(p, "subprojects"), "subproject", childSegment)) {
-                        return true;
-                    }
-                }
+        for (var p : MavenEffectivePomParser.childElements(
+                MavenEffectivePomParser.firstChild(projectEl, "profiles"), "profile")) {
+            if (containsChildEntry(MavenEffectivePomParser.firstChild(p, "modules"), "module", childSegment)
+                    || containsChildEntry(
+                            MavenEffectivePomParser.firstChild(p, "subprojects"), "subproject", childSegment)) {
+                return true;
             }
         }
         return false;
@@ -547,21 +466,16 @@ final class MavenModelLoader {
     }
 
     private static boolean containsChildEntry(@Nullable Element container, String tag, String childSegment) {
-        if (container == null) {
-            return false;
-        }
-        for (var n = container.getFirstChild(); n != null; n = n.getNextSibling()) {
-            if (n instanceof Element e && e.getTagName().equals(tag)) {
-                var val = e.getTextContent().trim().replace('\\', '/');
-                while (val.startsWith("./")) {
-                    val = val.substring(2);
-                }
-                while (val.endsWith("/")) {
-                    val = val.substring(0, val.length() - 1);
-                }
-                if (val.equals(childSegment)) {
-                    return true;
-                }
+        for (var e : MavenEffectivePomParser.childElements(container, tag)) {
+            var val = e.getTextContent().trim().replace('\\', '/');
+            while (val.startsWith("./")) {
+                val = val.substring(2);
+            }
+            while (val.endsWith("/")) {
+                val = val.substring(0, val.length() - 1);
+            }
+            if (val.equals(childSegment)) {
+                return true;
             }
         }
         return false;
@@ -582,10 +496,5 @@ final class MavenModelLoader {
                 || rel.equals(".mvn/jvm.config")
                 || rel.equals(".mvn/extensions.xml")
                 || rel.equals(".mvn/wrapper/maven-wrapper.properties");
-    }
-
-    private static void updateDigest(MessageDigest md, String line) {
-        md.update(line.getBytes(StandardCharsets.UTF_8));
-        md.update((byte) '\n');
     }
 }

@@ -3,7 +3,6 @@ package io.pfaulabs.jakiri;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,8 +31,6 @@ final class GradleModelLoader {
         final byte[] bytes;
         final String shortHash;
     }
-
-    private record GradleRunResult(int exitCode, String output) {}
 
     static BuildModel loadFromGradle(Path buildRoot, Set<String> excludedProjects) {
         try {
@@ -106,7 +103,7 @@ final class GradleModelLoader {
         return loaded.model();
     }
 
-    private static GradleRunResult runGradleModel(
+    private static BuildModelLoader.ProcessResult runGradleModel(
             Path buildRoot, Path initScript, Path modelDir, Set<String> excludedProjects, boolean disableConfigCache)
             throws IOException, InterruptedException {
         var cmd = new ArrayList<String>();
@@ -141,21 +138,7 @@ final class GradleModelLoader {
         cmd.add("--quiet");
         cmd.add("jakiriModel");
 
-        var pb = new ProcessBuilder(cmd);
-        pb.directory(buildRoot.toFile());
-        pb.redirectErrorStream(true);
-        // Never leak jakiri's own env vars into child Gradle processes (case-insensitive for Windows).
-        pb.environment().keySet().removeIf(k -> k.toUpperCase(Locale.ROOT).startsWith("JAKIRI_"));
-
-        var proc = pb.start();
-        try {
-            var output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            var code = proc.waitFor();
-            return new GradleRunResult(code, output);
-        } catch (InterruptedException e) {
-            proc.destroyForcibly();
-            throw e;
-        }
+        return BuildModelLoader.runBuildProcess(buildRoot, cmd);
     }
 
     private static boolean isConfigCacheFailure(String output) {
