@@ -219,7 +219,7 @@ public final class Main {
                   --ignore-profile <profile,...>      Skip all rules in the listed profile(s)
                   --only <rule,...>                   Run only the listed rules
                   --ignore <rule,...>                 Skip the listed rules
-                  --exclude <module,...>              Exclude Gradle modules (e.g. :legacy)
+                  --exclude <module,...>              Exclude build modules (e.g. :legacy)
                   --baseline <file>                   Hide findings recorded in baseline
                   --write-baseline <file>             Record current findings to baseline and exit 0
                   --dry-run                           Preview `jakiri fix` without modifying files
@@ -230,7 +230,7 @@ public final class Main {
 
                 Rules:
                 %s
-                Config: jakiri.toml at Gradle build root (or `jakiri { }` in settings.gradle(.kts))
+                Config: jakiri.toml at build root (or `jakiri { }` in settings.gradle(.kts))
                 Suppress: // jakiri-ignore[<rule>]: <reason>  |  // jakiri-ignore-file[<rule>]: <reason>
                 Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error
                 """.formatted(Version.CURRENT, profileList, rulesBlock);

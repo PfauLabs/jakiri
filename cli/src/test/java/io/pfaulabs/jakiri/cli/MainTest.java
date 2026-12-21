@@ -57,20 +57,20 @@ final class MainTest {
     }
 
     @Test
-    void rejectsMavenOnlyProjectAndMissingBuild(@TempDir Path dir) throws IOException {
+    void detectsMavenBuildAndRejectsMissingBuild(@TempDir Path dir) throws IOException {
         var mavenDir = dir.resolve("maven-proj");
         Files.createDirectories(mavenDir);
         Files.writeString(mavenDir.resolve("pom.xml"), "<project/>");
 
         var mavenOutcome = Main.execute(new String[] {"check", mavenDir.toString()}, null);
         assertThat(mavenOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
-        assertThat(mavenOutcome.stderr()).contains("Maven (pom.xml) builds are not supported");
+        assertThat(mavenOutcome.stderr()).doesNotContain("not supported").contains("Maven");
 
         var emptyDir = dir.resolve("empty");
         Files.createDirectories(emptyDir);
         var emptyOutcome = Main.execute(new String[] {"check", emptyDir.toString()}, null);
         assertThat(emptyOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
-        assertThat(emptyOutcome.stderr()).contains("no Gradle build found");
+        assertThat(emptyOutcome.stderr()).contains("no Gradle or Maven build found");
     }
 
     @Test

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add full Maven 3.x and Maven 4.x RC (`modelVersion 4.1.0`, `root="true"`, `<subprojects>`, automatic `<parent/>` subproject discovery, `<sources>` including multi-release `<targetVersion>`, and `processor`/`classpath-processor`/`modular-processor` dependency types) build model support to the standalone CLI without modifying `pom.xml` or requiring prior `mvn install`.
+
 ## [0.5.8] - 2026-12-21
 
 ### Added

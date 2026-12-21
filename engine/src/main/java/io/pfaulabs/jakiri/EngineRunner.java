@@ -29,7 +29,8 @@ public final class EngineRunner {
             validateRequest(request, fixing);
 
             var startPath = Path.of(request.projectRoot() == null ? "." : request.projectRoot());
-            var buildRoot = GradleModelLoader.findBuildRoot(startPath);
+            var resolvedRoot = BuildModelLoader.findBuildRoot(startPath);
+            var buildRoot = resolvedRoot.rootDir();
             var config = Config.resolve(buildRoot, request.dslConfig());
             var selectedRules = Config.selectRules(
                     config, request.profile(), request.ignoreProfiles(), request.only(), request.ignore());
@@ -41,7 +42,7 @@ public final class EngineRunner {
             var modelStart = System.nanoTime();
             var model = request.modelDir() != null
                     ? GradleModelLoader.readModelDir(buildRoot, Path.of(request.modelDir()), excludedProjects)
-                    : GradleModelLoader.loadFromGradle(buildRoot, excludedProjects);
+                    : BuildModelLoader.load(resolvedRoot, excludedProjects);
             var modelMs = elapsedMs(modelStart);
 
             if (fixing.enabled()) {

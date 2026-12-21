@@ -23,9 +23,9 @@
 
 `javac`, Error Prone, and Checkstyle inspect one file at a time. Regex and tree-sitter linters cannot resolve inheritance hierarchies, Lombok-generated members, annotation processors, or Spring and Jakarta entry points. LLM reviewers are slow, pricey, and say something different on every run.
 
-**jakiri** reads your Gradle build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
+**jakiri** reads your Gradle or Maven (3.x and 4.x RC) build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
 
-- **Sees the whole Gradle build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
+- **Sees the whole build (Gradle &amp; Maven)** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
 - **Zero LLMs, zero runtime dependencies** — deterministic, offline, byte-identical output on **JDK 21+**, analyzing **Java 8+** builds up to the host JDK.
 - **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 42 built-in framework model packs.
 - **Verified `jakiri fix`** — mechanically removes dead code, write-only fields, redundant `@Nullable` annotations, overwide `public` modifiers, and unused suppressions, verifying every batch in memory with `javac`.
@@ -70,7 +70,7 @@ curl -LsSf https://github.com/PfauLabs/jakiri/releases/latest/download/install.s
 irm https://github.com/PfauLabs/jakiri/releases/latest/download/install.ps1 | iex
 ```
 
-Run from any Gradle build root:
+Run from any Gradle or Maven (3.x / 4.x) build root:
 
 ```bash
 jakiri check --profile slop   # high-precision structural bugs & AI slop

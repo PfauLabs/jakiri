@@ -35,29 +35,6 @@ final class GradleModelLoader {
 
     private record GradleRunResult(int exitCode, String output) {}
 
-    static Path findBuildRoot(Path start) {
-        var abs = start.toAbsolutePath().normalize();
-        if (!Files.isDirectory(abs)) {
-            throw new ToolError("path is not an existing directory: " + start);
-        }
-        var cur = abs;
-        while (cur != null) {
-            if (Files.isRegularFile(cur.resolve("settings.gradle.kts"))
-                    || Files.isRegularFile(cur.resolve("settings.gradle"))) {
-                return cur;
-            }
-            cur = cur.getParent();
-        }
-        if (Files.isRegularFile(abs.resolve("build.gradle.kts")) || Files.isRegularFile(abs.resolve("build.gradle"))) {
-            return abs;
-        }
-        if (Files.isRegularFile(abs.resolve("pom.xml"))) {
-            throw new ToolError("Maven (pom.xml) builds are not supported; jakiri requires a Gradle build");
-        }
-        throw new ToolError("no Gradle build found at or above " + start
-                + " (expected settings.gradle.kts, settings.gradle, build.gradle.kts, or build.gradle)");
-    }
-
     static BuildModel loadFromGradle(Path buildRoot, Set<String> excludedProjects) {
         try {
             var canonicalRoot = GradleModelCache.canonicalize(buildRoot);
