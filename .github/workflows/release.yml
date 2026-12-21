@@ -336,3 +336,31 @@ jobs:
             exit 0
           fi
           ./gradlew :jakiri-gradle-plugin:publishPlugins
+
+  maven-plugins:
+    name: Publish Maven 3 & 4 plugins
+    needs: [prepare, publish-release]
+    if: needs.prepare.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Publish Maven 3 & 4 plugins to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.GPG_SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
+        run: |
+          if [ -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ] || [ -z "${ORG_GRADLE_PROJECT_mavenCentralPassword}" ]; then
+            echo "::notice::MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD not configured; skipping Maven Central publish."
+            exit 0
+          fi
+          ./gradlew :jakiri-maven-plugin:publishToMavenCentral :jakiri-maven4-plugin:publishToMavenCentral

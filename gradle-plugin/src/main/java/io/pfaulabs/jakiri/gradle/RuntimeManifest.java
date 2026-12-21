@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.gradle;
 
 import io.pfaulabs.jakiri.api.Outcome;
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -9,7 +10,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import lombok.experimental.UtilityClass;
@@ -24,15 +24,7 @@ final class RuntimeManifest {
     private static final int OUTCOME_MAGIC = 0x4A4B4F55; // "JKOU"
 
     static List<String> parseJarNames(String manifest) {
-        var names = new ArrayList<String>();
-        manifest.lines().forEach(raw -> {
-            var line = raw.trim();
-            if (!line.isEmpty()) {
-                var eq = line.indexOf('=');
-                names.add(eq > 0 ? line.substring(0, eq) : line);
-            }
-        });
-        return List.copyOf(names);
+        return RuntimeFiles.parseManifestJarNames(manifest);
     }
 
     static void addCsvEntries(@Nullable String raw, Collection<String> out) {

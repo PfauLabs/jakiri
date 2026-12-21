@@ -4,12 +4,16 @@ junit = "6.1.3"
 assertj = "3.27.7"
 lombok-plugin = "9.8.3"
 plugin-publish = "2.2.1"
+maven-publish-plugin = "0.37.0"
 errorprone-plugin = "5.2.0"
 nullaway-plugin = "3.3.0"
 errorprone = "2.54.0"
 nullaway = "0.14.4"
 jspecify = "1.0.1"
 spotless-plugin = "8.12.0"
+maven3 = "3.9.9"
+maven3-plugin-annotations = "3.15.1"
+maven4 = "4.0.0-rc-7"
 
 [libraries]
 deslop-jvm-core = { module = "io.pfaulabs:deslop-jvm-core", version.ref = "deslop-jvm-core" }
@@ -21,9 +25,19 @@ lombok-gradle-plugin = { module = "io.freefair.gradle:lombok-plugin", version.re
 errorprone-gradle-plugin = { module = "net.ltgt.errorprone:net.ltgt.errorprone.gradle.plugin", version.ref = "errorprone-plugin" }
 nullaway-gradle-plugin = { module = "net.ltgt.nullaway:net.ltgt.nullaway.gradle.plugin", version.ref = "nullaway-plugin" }
 spotless-gradle-plugin = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless-plugin" }
+maven-publish-gradle-plugin = { module = "com.vanniktech.maven.publish:com.vanniktech.maven.publish.gradle.plugin", version.ref = "maven-publish-plugin" }
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
 jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+maven3-plugin-api = { module = "org.apache.maven:maven-plugin-api", version.ref = "maven3" }
+maven3-core = { module = "org.apache.maven:maven-core", version.ref = "maven3" }
+maven3-plugin-annotations = { module = "org.apache.maven.plugin-tools:maven-plugin-annotations", version.ref = "maven3-plugin-annotations" }
+maven4-api-core = { module = "org.apache.maven:maven-api-core", version.ref = "maven4" }
+maven4-api-plugin = { module = "org.apache.maven:maven-api-plugin", version.ref = "maven4" }
+maven4-api-di = { module = "org.apache.maven:maven-api-di", version.ref = "maven4" }
+maven4-api-model = { module = "org.apache.maven:maven-api-model", version.ref = "maven4" }
+maven4-api-xml = { module = "org.apache.maven:maven-api-xml", version.ref = "maven4" }
+maven4-api-annotations = { module = "org.apache.maven:maven-api-annotations", version.ref = "maven4" }
 
 [plugins]
 plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "plugin-publish" }

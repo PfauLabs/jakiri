@@ -1,11 +1,10 @@
 package io.pfaulabs.jakiri.gradle;
 
+import io.pfaulabs.jakiri.api.RuntimeFiles;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -62,7 +61,7 @@ public abstract class BundledRuntimeSource implements ValueSource<String, Bundle
                 }
             }
             writeBytesIfChanged(manifestBytes, new File(dir, "manifest.txt"));
-            writeAtomic(readyFile, expectedStamp.getBytes(StandardCharsets.UTF_8));
+            RuntimeFiles.writeAtomic(readyFile.toPath(), expectedStamp.getBytes(StandardCharsets.UTF_8));
             return dir.getAbsolutePath();
         } catch (IOException e) {
             throw new GradleException("cannot unpack bundled jakiri runtime to " + dir, e);
@@ -114,22 +113,6 @@ public abstract class BundledRuntimeSource implements ValueSource<String, Bundle
         if (target.isFile() && Arrays.equals(Files.readAllBytes(target.toPath()), bytes)) {
             return;
         }
-        writeAtomic(target, bytes);
-    }
-
-    private static void writeAtomic(File target, byte[] bytes) throws IOException {
-        var parent = target.getParentFile().toPath();
-        Files.createDirectories(parent);
-        var temp = Files.createTempFile(parent, target.getName() + "-", ".tmp");
-        try {
-            Files.write(temp, bytes);
-            try {
-                Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException ignored) {
-                Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(temp);
-        }
+        RuntimeFiles.writeAtomic(target.toPath(), bytes);
     }
 }

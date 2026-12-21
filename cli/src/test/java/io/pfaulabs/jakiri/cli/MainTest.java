@@ -59,12 +59,14 @@ final class MainTest {
     @Test
     void rejectsMavenOnlyProjectAndMissingBuild(@TempDir Path dir) throws IOException {
         var mavenDir = dir.resolve("maven-proj");
-        Files.createDirectories(mavenDir);
+        var mavenSub = mavenDir.resolve("sub");
+        Files.createDirectories(mavenSub);
         Files.writeString(mavenDir.resolve("pom.xml"), "<project/>");
 
-        var mavenOutcome = Main.execute(new String[] {"check", mavenDir.toString()}, null);
+        var mavenOutcome = Main.execute(new String[] {"check", mavenSub.toString()}, null);
         assertThat(mavenOutcome.exitCode()).isEqualTo(Main.EXIT_ERROR);
-        assertThat(mavenOutcome.stderr()).contains("Maven (pom.xml) builds are not supported");
+        assertThat(mavenOutcome.stderr())
+                .contains("Maven (pom.xml) builds", "jakiri-maven-plugin", "jakiri-maven4-plugin");
 
         var emptyDir = dir.resolve("empty");
         Files.createDirectories(emptyDir);
