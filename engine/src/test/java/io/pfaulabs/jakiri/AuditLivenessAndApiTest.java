@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri;
 
 import static io.pfaulabs.jakiri.TestModels.analyzeFixture;
 import static io.pfaulabs.jakiri.TestModels.copyFixture;
+import static io.pfaulabs.jakiri.TestModels.copyGradleWrapper;
 import static io.pfaulabs.jakiri.TestModels.unit;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -11,7 +12,6 @@ import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -200,22 +200,5 @@ final class AuditLivenessAndApiTest {
                 %s
                 """.formatted(javaPlugin, extraKts));
         copyFixture("audit-liveness-api/boot-stub/demo/App.java", sub.resolve("src/main/java"));
-    }
-
-    private static void copyGradleWrapper(Path targetDir) throws IOException {
-        var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
-        for (var rel : List.of(
-                "gradlew",
-                "gradlew.bat",
-                "gradle/wrapper/gradle-wrapper.jar",
-                "gradle/wrapper/gradle-wrapper.properties")) {
-            var src = repoRoot.resolve(rel);
-            var dst = targetDir.resolve(rel);
-            Files.createDirectories(dst.getParent());
-            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
-            if (rel.equals("gradlew")) {
-                dst.toFile().setExecutable(true);
-            }
-        }
     }
 }

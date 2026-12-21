@@ -122,37 +122,11 @@ public final class SingleImplAbstractionRule {
         var count = 0;
         for (var member : program.declsByOwner.getOrDefault(typeKey, List.of())) {
             var md = member.decl();
-            if (md.kind() == DeclKind.FIELD
-                    && !md.isStatic()
-                    && md.fieldType() != null
-                    && md.fieldType().isPrimitive()
-                    && isPaddingFieldName(md.name())
-                    && ++count >= 4) {
+            if (!md.isStatic() && Program.isPrimitivePaddingField(md) && ++count >= 4) {
                 return true;
             }
         }
         return false;
-    }
-
-    private static boolean isPaddingFieldName(String name) {
-        var len = name.length();
-        int digitsStart;
-        if (name.startsWith("padding")) {
-            digitsStart = 7;
-        } else if (name.startsWith("pad")) {
-            digitsStart = 3;
-        } else if (len >= 2 && (name.charAt(0) == 'p' || name.charAt(0) == 'b' || name.charAt(0) == 'l')) {
-            digitsStart = 1;
-        } else {
-            return false;
-        }
-        for (var i = digitsStart; i < len; i++) {
-            var c = name.charAt(i);
-            if (c < '0' || c > '9') {
-                return false;
-            }
-        }
-        return true;
     }
 
     private static boolean isFunctionalOrLambdaUsed(Program program, DeclFact d) {

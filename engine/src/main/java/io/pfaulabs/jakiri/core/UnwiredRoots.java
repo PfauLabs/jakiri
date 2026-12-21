@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -28,8 +27,6 @@ import lombok.experimental.UtilityClass;
  */
 @UtilityClass
 final class UnwiredRoots {
-    private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
-
     private static final Set<String> UNUSED_SUPPRESS_VALUES =
             Set.of("unused", "all", "UnusedVariable", "UnusedMethod", "UnusedNestedClass", "UnusedDeclaration");
 
@@ -67,7 +64,7 @@ final class UnwiredRoots {
         var paddingCounts = new HashMap<String, Integer>();
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
-            if (d.ownerKey() != null && isPaddingFieldNameAndType(d)) {
+            if (d.ownerKey() != null && Program.isPrimitivePaddingField(d)) {
                 paddingCounts.merge(d.ownerKey(), 1, Integer::sum);
             }
         }
@@ -147,21 +144,23 @@ final class UnwiredRoots {
     }
 
     static boolean isPublishedApi(Program program, DeclEntry entry) {
-        var u = entry.unit();
+        return isDirectlyPublished(program, entry) || isMemberReExportedViaSubtype(program, entry.decl());
+    }
+
+    private static boolean isDirectlyPublished(Program program, DeclEntry entry) {
         var d = entry.decl();
-        if (isUnitPackagePublished(program, u, d.packageName())) {
-            if (d.visibility() == Visibility.PUBLIC && isOwnerAccessible(program, d)) {
-                return true;
-            }
-            var ownerKey = d.ownerKey();
-            if (d.visibility() == Visibility.PROTECTED && ownerKey != null) {
-                var owner = program.declsByKey.get(ownerKey);
-                if (owner != null && !owner.decl().isFinal() && isPublishedType(program, owner)) {
-                    return true;
-                }
-            }
+        if (!isUnitPackagePublished(program, entry.unit(), d.packageName())) {
+            return false;
         }
-        return isMemberReExportedViaSubtype(program, d);
+        if (d.visibility() == Visibility.PUBLIC) {
+            return isOwnerAccessible(program, d);
+        }
+        var ownerKey = d.ownerKey();
+        if (d.visibility() == Visibility.PROTECTED && ownerKey != null) {
+            var owner = program.declsByKey.get(ownerKey);
+            return owner != null && !owner.decl().isFinal() && isPublishedType(program, owner);
+        }
+        return false;
     }
 
     private static boolean isUnitPackagePublished(Program program, UnitFacts u, String packageName) {
@@ -174,19 +173,7 @@ final class UnwiredRoots {
     }
 
     private static boolean isPublishedType(Program program, DeclEntry typeEntry) {
-        var d = typeEntry.decl();
-        if (!Program.isTypeDecl(d.kind()) || !isUnitPackagePublished(program, typeEntry.unit(), d.packageName())) {
-            return false;
-        }
-        if (d.visibility() == Visibility.PUBLIC) {
-            return isOwnerAccessible(program, d);
-        }
-        var ownerKey = d.ownerKey();
-        if (d.visibility() == Visibility.PROTECTED && ownerKey != null) {
-            var owner = program.declsByKey.get(ownerKey);
-            return owner != null && !owner.decl().isFinal() && isPublishedType(program, owner);
-        }
-        return false;
+        return Program.isTypeDecl(typeEntry.decl().kind()) && isDirectlyPublished(program, typeEntry);
     }
 
     private static boolean isMemberReExportedViaSubtype(Program program, DeclFact d) {
@@ -323,7 +310,7 @@ final class UnwiredRoots {
     }
 
     private static boolean isCacheLinePaddingField(DeclFact d, Set<String> paddingOwnerKeys) {
-        if (!isPaddingFieldNameAndType(d)) {
+        if (!Program.isPrimitivePaddingField(d)) {
             return false;
         }
         if (d.ownerKey() != null && paddingOwnerKeys.contains(d.ownerKey())) {
@@ -333,15 +320,6 @@ final class UnwiredRoots {
         if (owner == null) return false;
         var simpleOwner = Program.simpleName(owner);
         return simpleOwner.endsWith("Pad") || simpleOwner.endsWith("Padding");
-    }
-
-    private static boolean isPaddingFieldNameAndType(DeclFact d) {
-        if (d.kind() != DeclKind.FIELD
-                || d.fieldType() == null
-                || !d.fieldType().isPrimitive()) {
-            return false;
-        }
-        return PADDING_FIELD_NAME.matcher(d.name()).matches();
     }
 
     private static Map<String, List<Pos>> buildUnusedSuppressSpans(Program program) {

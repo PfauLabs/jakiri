@@ -294,7 +294,7 @@ public final class OverwideVisibilityRule {
             return true;
         }
         if (owner != null
-                && isPublicBeanAccessor(d)
+                && Program.isPublicBeanAccessor(d)
                 && (serializedDtoTypes.contains(owner.fqName())
                         || program.configClassFqNames.contains(owner.fqName()))) {
             return true;
@@ -323,7 +323,10 @@ public final class OverwideVisibilityRule {
                 || (owner != null
                         && (owner.kind() == DeclKind.INTERFACE
                                 || owner.kind() == DeclKind.ANNOTATION
-                                || (d.kind() == DeclKind.METHOD && hasProxyTypeAnnotation(program, owner))));
+                                || (d.kind() == DeclKind.METHOD
+                                        && program.hasTypeOrSupertypeAnnotation(
+                                                owner,
+                                                program.models.reflection().proxyTypeAnnotations()))));
     }
 
     private static boolean hasNonInertAnnotation(Program program, DeclFact d) {
@@ -348,25 +351,6 @@ public final class OverwideVisibilityRule {
             var fq = a.fqName();
             if (fq.isEmpty() || !INERT_ANNOTATIONS.matches(fq)) {
                 return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean hasProxyTypeAnnotation(Program program, DeclFact owner) {
-        var proxyAnnos = program.models.reflection().proxyTypeAnnotations();
-        if (proxyAnnos.isEmpty()) {
-            return false;
-        }
-        if (program.hasMatchingAnnotation(owner, proxyAnnos)) {
-            return true;
-        }
-        for (var sup : program.supertypeClosure(owner.fqName())) {
-            if (!sup.equals(owner.fqName())) {
-                var supEntry = program.declsByKey.get(sup);
-                if (supEntry != null && program.hasMatchingAnnotation(supEntry.decl(), proxyAnnos)) {
-                    return true;
-                }
             }
         }
         return false;
@@ -410,7 +394,8 @@ public final class OverwideVisibilityRule {
         for (var entry : program.declsByKey.values()) {
             var d = entry.decl();
             if (Program.isTypeDecl(d.kind())) {
-                if (hasSerializerTypeAnnotation(program, d)) {
+                if (program.hasTypeOrSupertypeAnnotation(
+                        d, program.models.reflection().serializerTypeAnnotations())) {
                     enqueueKnownType(program, d.fqName(), serialized, queue);
                 }
                 continue;
@@ -448,32 +433,13 @@ public final class OverwideVisibilityRule {
                     collectKnownTypes(program, fieldType, serialized, queue);
                 } else {
                     var getterRet = md.returnType();
-                    if (getterRet != null && isPublicBeanGetter(md)) {
+                    if (getterRet != null && Program.isPublicBeanGetter(md)) {
                         collectKnownTypes(program, getterRet, serialized, queue);
                     }
                 }
             }
         }
         return serialized;
-    }
-
-    private static boolean hasSerializerTypeAnnotation(Program program, DeclFact typeDecl) {
-        var serializerAnnos = program.models.reflection().serializerTypeAnnotations();
-        if (serializerAnnos.isEmpty()) {
-            return false;
-        }
-        if (program.hasMatchingAnnotation(typeDecl, serializerAnnos)) {
-            return true;
-        }
-        for (var sup : program.supertypeClosure(typeDecl.fqName())) {
-            if (!sup.equals(typeDecl.fqName())) {
-                var supEntry = program.declsByKey.get(sup);
-                if (supEntry != null && program.hasMatchingAnnotation(supEntry.decl(), serializerAnnos)) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     private static boolean isEndpointHandler(Program program, DeclFact d) {
@@ -502,34 +468,6 @@ public final class OverwideVisibilityRule {
         if (entry != null && Program.isTypeDecl(entry.decl().kind()) && serialized.add(fq)) {
             queue.add(fq);
         }
-    }
-
-    private static boolean isPublicBeanAccessor(DeclFact d) {
-        return isPublicBeanGetter(d) || isPublicBeanSetter(d);
-    }
-
-    private static boolean isPublicBeanGetter(DeclFact d) {
-        return d.kind() == DeclKind.METHOD
-                && d.visibility() == Visibility.PUBLIC
-                && !d.isStatic()
-                && d.params().isEmpty()
-                && d.returnType() != null
-                && !d.returnType().fqName().equals("void")
-                && (hasBeanPrefix(d.name(), "get") || hasBeanPrefix(d.name(), "is"));
-    }
-
-    private static boolean isPublicBeanSetter(DeclFact d) {
-        return d.kind() == DeclKind.METHOD
-                && d.visibility() == Visibility.PUBLIC
-                && !d.isStatic()
-                && d.params().size() == 1
-                && hasBeanPrefix(d.name(), "set");
-    }
-
-    private static boolean hasBeanPrefix(String name, String prefix) {
-        return name.length() > prefix.length()
-                && name.startsWith(prefix)
-                && Character.isUpperCase(name.charAt(prefix.length()));
     }
 
     private static boolean hasExternalClassLiteralRef(Program program, DeclFact typeDecl) {

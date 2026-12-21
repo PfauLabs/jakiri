@@ -65,6 +65,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -201,18 +202,11 @@ final class AstExtractor {
                 || p.startsWith("src/integrationTest/");
     }
 
-    private static boolean isRecordComponent(TypeElement owner, Name name) {
+    private static @Nullable RecordComponentElement findRecordComponent(TypeElement owner, Name name) {
         for (var rc : owner.getRecordComponents()) {
-            if (rc.getSimpleName().equals(name)) return true;
+            if (rc.getSimpleName().equals(name)) return rc;
         }
-        return false;
-    }
-
-    private List<String> recordComponentOverriddenKeys(TypeElement owner, Name compName) {
-        for (var rc : owner.getRecordComponents()) {
-            if (rc.getSimpleName().equals(compName)) return symbols.collectOverriddenKeys(rc.getAccessor());
-        }
-        return List.of();
+        return null;
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -331,7 +325,7 @@ final class AstExtractor {
             for (var rc : te.getRecordComponents()) {
                 var rcKey = symbols.memberKey(rc);
                 if (!emittedRecordComponents.add(rcKey)) continue;
-                var overridden = recordComponentOverriddenKeys(te, rc.getSimpleName());
+                var overridden = symbols.collectOverriddenKeys(rc.getAccessor());
                 out.declarations.add(DeclFact.builder()
                         .key(rcKey)
                         .kind(DeclKind.RECORD_COMPONENT)
@@ -402,7 +396,7 @@ final class AstExtractor {
             var isRecordAccessor = owner.getKind() == ElementKind.RECORD
                     && !isCtor
                     && params.isEmpty()
-                    && isRecordComponent(owner, ee.getSimpleName());
+                    && findRecordComponent(owner, ee.getSimpleName()) != null;
             var methodCtx = new MethodContext(key, ee, owner, annos, isOverride, isRecordAccessor, isTestUnit, retType);
             var bodyFact = bodyAnalyzer.analyzeBody(node, getCurrentPath(), methodCtx, locator);
 
@@ -502,17 +496,21 @@ final class AstExtractor {
                 var key = symbols.memberKey(ve);
                 var annos = symbols.extractAnnotations(node.getModifiers(), ve, getCurrentPath());
 
-                var isRecordComp = ve.getKind() == ElementKind.RECORD_COMPONENT
+                RecordComponentElement recordComp = null;
+                if (ve.getKind() == ElementKind.RECORD_COMPONENT
                         || (owner.getKind() == ElementKind.RECORD
                                 && ve.getKind() == ElementKind.FIELD
-                                && !ve.getModifiers().contains(Modifier.STATIC)
-                                && isRecordComponent(owner, ve.getSimpleName()));
+                                && !ve.getModifiers().contains(Modifier.STATIC))) {
+                    recordComp = findRecordComponent(owner, ve.getSimpleName());
+                }
+                var isRecordComp = ve.getKind() == ElementKind.RECORD_COMPONENT || recordComp != null;
                 var declKind = isRecordComp
                         ? DeclKind.RECORD_COMPONENT
                         : (ve.getKind() == ElementKind.ENUM_CONSTANT ? DeclKind.ENUM_CONSTANT : DeclKind.FIELD);
                 if (isRecordComp) emittedRecordComponents.add(key);
-                var overridden =
-                        isRecordComp ? recordComponentOverriddenKeys(owner, ve.getSimpleName()) : List.<String>of();
+                var overridden = recordComp != null
+                        ? symbols.collectOverriddenKeys(recordComp.getAccessor())
+                        : List.<String>of();
 
                 var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
                 var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);

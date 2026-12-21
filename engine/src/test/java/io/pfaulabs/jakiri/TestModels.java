@@ -40,6 +40,23 @@ final class TestModels {
         return Files.readString(resolveFixture(fixturePath), StandardCharsets.UTF_8);
     }
 
+    static void copyGradleWrapper(Path targetDir) throws IOException {
+        var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
+        for (var rel : List.of(
+                "gradlew",
+                "gradlew.bat",
+                "gradle/wrapper/gradle-wrapper.jar",
+                "gradle/wrapper/gradle-wrapper.properties")) {
+            var src = repoRoot.resolve(rel);
+            var dst = targetDir.resolve(rel);
+            Files.createDirectories(dst.getParent());
+            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
+            if (rel.equals("gradlew")) {
+                dst.toFile().setExecutable(true);
+            }
+        }
+    }
+
     static BuildModel singleProjectFixtureModel(
             Path dir,
             String fixturePath,

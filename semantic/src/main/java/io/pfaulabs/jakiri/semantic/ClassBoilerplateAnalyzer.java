@@ -142,7 +142,6 @@ final class ClassBoilerplateAnalyzer {
                 .classKey(classKey)
                 .extendsObject(isExtendsObject(te))
                 .isInnerNonStatic(isInnerNonStatic)
-                .isSealed(te.getModifiers().contains(Modifier.SEALED))
                 .hasSynchronizedMembers(fields.hasSynchronized || members.hasSynchronized)
                 .hasCustomSerialization(implementsExternalizable(te) || members.hasCustomSerialization)
                 .hasInstanceInitializerBlock(fields.hasInstanceInitBlock)

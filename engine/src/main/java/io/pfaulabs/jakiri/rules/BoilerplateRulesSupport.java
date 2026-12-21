@@ -75,7 +75,7 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (entry.unit().effectiveLanguageLevel() < 16
                 || cs.isInnerNonStatic()
-                || cs.isSealed()
+                || d.isSealed()
                 || !cs.extendsObject()
                 || (program.isExternalApi(entry) && !d.isFinal())
                 || hasSubclasses(program, d)
@@ -156,7 +156,7 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (!entry.unit().hasLombok()
                 || cs.isInnerNonStatic()
-                || cs.isSealed()
+                || d.isSealed()
                 || cs.hasAnyLombok(DATA_OR_VALUE)
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()

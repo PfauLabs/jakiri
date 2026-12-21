@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import static io.pfaulabs.jakiri.TestModels.copyGradleWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -8,7 +9,6 @@ import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Set;
@@ -474,22 +474,5 @@ final class GradleModelLoaderTest {
                 .only(only)
                 .exclude(exclude)
                 .build();
-    }
-
-    private static void copyGradleWrapper(Path targetDir) throws IOException {
-        var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
-        for (var rel : List.of(
-                "gradlew",
-                "gradlew.bat",
-                "gradle/wrapper/gradle-wrapper.jar",
-                "gradle/wrapper/gradle-wrapper.properties")) {
-            var src = repoRoot.resolve(rel);
-            var dst = targetDir.resolve(rel);
-            Files.createDirectories(dst.getParent());
-            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
-            if (rel.equals("gradlew")) {
-                dst.toFile().setExecutable(true);
-            }
-        }
     }
 }

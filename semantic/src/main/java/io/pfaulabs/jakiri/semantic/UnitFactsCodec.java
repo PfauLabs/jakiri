@@ -576,7 +576,6 @@ final class UnitFactsCodec {
         w.bools(
                 cs.extendsObject(),
                 cs.isInnerNonStatic(),
-                cs.isSealed(),
                 cs.hasSynchronizedMembers(),
                 cs.hasCustomSerialization(),
                 cs.hasInstanceInitializerBlock(),
@@ -597,7 +596,6 @@ final class UnitFactsCodec {
     private static Facts.ClassStructureFact readClassStructureFact(BodyReader r) throws IOException {
         return new Facts.ClassStructureFact(
                 r.reqStr(),
-                r.bool(),
                 r.bool(),
                 r.bool(),
                 r.bool(),

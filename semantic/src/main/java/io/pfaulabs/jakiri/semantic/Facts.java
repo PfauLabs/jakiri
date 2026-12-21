@@ -578,7 +578,6 @@ public final class Facts {
             String classKey,
             boolean extendsObject,
             boolean isInnerNonStatic,
-            boolean isSealed,
             boolean hasSynchronizedMembers,
             boolean hasCustomSerialization,
             boolean hasInstanceInitializerBlock,

@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
@@ -44,6 +45,8 @@ public final class Program {
         VALUE,
         DATA
     }
+
+    private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
     public final ProgramFacts facts;
     public final LibraryModels models;
@@ -372,6 +375,59 @@ public final class Program {
 
     public static boolean isStandardObjectOrSerializationMethod(DeclFact d) {
         return isStandardObjectMethod(d) || isSerializationMethod(d);
+    }
+
+    public static boolean isPrimitivePaddingField(DeclFact d) {
+        return d.kind() == DeclKind.FIELD
+                && d.fieldType() != null
+                && d.fieldType().isPrimitive()
+                && PADDING_FIELD_NAME.matcher(d.name()).matches();
+    }
+
+    public boolean hasTypeOrSupertypeAnnotation(DeclFact typeDecl, FqMatcher matcher) {
+        if (matcher.isEmpty()) {
+            return false;
+        }
+        if (hasMatchingAnnotation(typeDecl, matcher)) {
+            return true;
+        }
+        for (var sup : supertypeClosure(typeDecl.fqName())) {
+            if (!sup.equals(typeDecl.fqName())) {
+                var supEntry = declsByKey.get(sup);
+                if (supEntry != null && hasMatchingAnnotation(supEntry.decl(), matcher)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static boolean isPublicBeanAccessor(DeclFact d) {
+        return isPublicBeanGetter(d) || isPublicBeanSetter(d);
+    }
+
+    public static boolean isPublicBeanGetter(DeclFact d) {
+        return d.kind() == DeclKind.METHOD
+                && d.visibility() == Visibility.PUBLIC
+                && !d.isStatic()
+                && d.params().isEmpty()
+                && d.returnType() != null
+                && !d.returnType().fqName().equals("void")
+                && (hasBeanPrefix(d.name(), "get") || hasBeanPrefix(d.name(), "is"));
+    }
+
+    private static boolean isPublicBeanSetter(DeclFact d) {
+        return d.kind() == DeclKind.METHOD
+                && d.visibility() == Visibility.PUBLIC
+                && !d.isStatic()
+                && d.params().size() == 1
+                && hasBeanPrefix(d.name(), "set");
+    }
+
+    private static boolean hasBeanPrefix(String name, String prefix) {
+        return name.length() > prefix.length()
+                && name.startsWith(prefix)
+                && Character.isUpperCase(name.charAt(prefix.length()));
     }
 
     private static boolean hasParamType(ParamFact param, String expectedFqName) {

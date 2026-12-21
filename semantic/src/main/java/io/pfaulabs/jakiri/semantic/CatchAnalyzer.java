@@ -605,31 +605,8 @@ final class CatchAnalyzer {
             if ((blockSlice.contains("//") || blockSlice.contains("/*")) && !JavaLex.containsTodoMarker(blockSlice)) {
                 return true;
             }
-            var tailStart = blockPos.endOffset();
-            var tailEnd = (int) Math.min((long) tailStart + 4096L, Integer.MAX_VALUE);
-            var afterBlock = locator.slice(new Pos(
-                    blockPos.file(),
-                    tailStart,
-                    tailEnd,
-                    blockPos.endLine(),
-                    blockPos.endColumn(),
-                    blockPos.endLine(),
-                    blockPos.endColumn()));
-            var newline = afterBlock.indexOf('\n');
-            var sameLine = newline >= 0 ? afterBlock.substring(0, newline) : afterBlock;
-            var i = 0;
-            var len = sameLine.length();
-            while (i < len && (sameLine.charAt(i) == ' ' || sameLine.charAt(i) == '\t')) {
-                i++;
-            }
-            if (i + 1 >= len || sameLine.charAt(i) != '/') {
-                return false;
-            }
-            var next = sameLine.charAt(i + 1);
-            if (next != '/' && next != '*') {
-                return false;
-            }
-            return !JavaLex.containsTodoMarker(sameLine.substring(i));
+            var tail = locator.restOfLineAfter(blockPos.endOffset()).stripLeading();
+            return (tail.startsWith("//") || tail.startsWith("/*")) && !JavaLex.containsTodoMarker(tail);
         }
     }
 
