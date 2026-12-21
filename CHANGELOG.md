@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add standalone PowerShell Windows installer (`install.ps1`) with Java 21+ check, SHA-256 verification against `SHA256SUMS.txt`, and automatic user `PATH` setup.
 
+### Fixed
+
+- `unwired-code` & `overwide-visibility`: preserve `public`/`protected` members of package-private supertypes re-exported by published subclasses/sub-interfaces, track `VarHandle`/`ConstantBootstraps`/`Atomic*FieldUpdater`/`Class.get[Declared]Field` reflective field accesses and implicit `record` component interface overrides, keep `@JsonIgnoreProperties`/`@JsonTypeInfo`/cross-module reflective DTO accessors and `@ConfigurationProperties`/bound-field (`@Mixin`) types safe from destructive narrowing/deletion, withhold `DeleteDecl` on impure field initializers and sole/throwing utility constructors, and treat executable Spring Boot (`bootJar`/`bootWar`) apps applying `maven-publish` without `java-library` as closed-world.
+- `silent-exception`: catch broad-exception fallback catches that log without passing the throwable, recognize `logging`/`api.logging()` logger receivers, exempt pure-cleanup empty catches and console-reporting cleanup/CLI `main` returns, recognize error-reporting call arguments (`HttpServletResponse`, `RoutingContext`, `*.error(...)`), support trailing same-line intent comments, inverted parse probes, and standard JDK probe exceptions (`InvalidPathException`, `MissingResourceException`, `ClosedWatchServiceException`, `ClosedSelectorException`, and probe-scoped `UnknownHostException`/`ArithmeticException`).
+- `single-impl-abstraction`: fix dead `isSealed()` guard on interfaces/abstract classes (bumping unit cache format to v16) and skip JVM cache-line false-sharing padding hierarchies.
+- `class-could-be-record` & `lombok-constructor`: skip non-`final` published library classes, array-component classes, and constructors declaring `throws` clauses.
+- `write-only-state`, `blocking-in-async`, `injected-methods`, `time-in-test` & Gradle source sets: unwrap `Objects.requireNonNull`/Guava/Commons null-checks for `ALIAS_WRITE`, handle anonymous inner classes in `CompletableFuture.allOf(...).thenApply(...)` and `time-in-test` worker tasks, skip `private` self-callback method references in `injected-methods`, classify `jmh`/`jcstress`/`benchmark`/`gatling`/`fuzz` source sets as non-production harnesses, and exempt `for`-loop compound polling conditions, polling `System.nanoTime()` deadlines, method-ref-only sleep helpers, and `main()`-only test harnesses in `time-in-test`.
+
 ## [0.5.7] - 2026-12-19
 
 ### Added

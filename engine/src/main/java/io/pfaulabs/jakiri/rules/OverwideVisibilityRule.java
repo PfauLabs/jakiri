@@ -11,6 +11,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
@@ -109,18 +111,64 @@ public final class OverwideVisibilityRule {
             "lombok.extern.log4j.*",
             "lombok.extern.slf4j.*"));
 
+    private static final Set<String> REST_ENDPOINT_OWNER_ANNOTATIONS = Set.of(
+            "org.springframework.web.bind.annotation.RestController",
+            "org.springframework.web.bind.annotation.RestControllerAdvice",
+            "org.springframework.web.bind.annotation.ResponseBody");
+
+    private static final Set<String> ENDPOINT_HANDLER_ANNOTATIONS = Set.of(
+            "org.springframework.web.bind.annotation.ResponseBody",
+            "org.springframework.web.bind.annotation.RequestMapping",
+            "org.springframework.web.bind.annotation.GetMapping",
+            "org.springframework.web.bind.annotation.PostMapping",
+            "org.springframework.web.bind.annotation.PutMapping",
+            "org.springframework.web.bind.annotation.DeleteMapping",
+            "org.springframework.web.bind.annotation.PatchMapping",
+            "org.springframework.web.bind.annotation.ExceptionHandler",
+            "org.springframework.web.service.annotation.HttpExchange",
+            "org.springframework.web.service.annotation.GetExchange",
+            "org.springframework.web.service.annotation.PostExchange",
+            "org.springframework.web.service.annotation.PutExchange",
+            "org.springframework.web.service.annotation.DeleteExchange",
+            "org.springframework.web.service.annotation.PatchExchange",
+            "org.springframework.graphql.data.method.annotation.QueryMapping",
+            "org.springframework.graphql.data.method.annotation.MutationMapping",
+            "org.springframework.graphql.data.method.annotation.SubscriptionMapping",
+            "org.springframework.graphql.data.method.annotation.SchemaMapping",
+            "org.springframework.graphql.data.method.annotation.BatchMapping",
+            "org.springframework.ai.tool.annotation.Tool",
+            "org.springframework.ai.mcp.annotation.McpTool",
+            "org.springaicommunity.mcp.annotation.McpTool",
+            "jakarta.ws.rs.GET",
+            "jakarta.ws.rs.POST",
+            "jakarta.ws.rs.PUT",
+            "jakarta.ws.rs.DELETE",
+            "jakarta.ws.rs.PATCH",
+            "javax.ws.rs.GET",
+            "javax.ws.rs.POST",
+            "javax.ws.rs.PUT",
+            "javax.ws.rs.DELETE",
+            "javax.ws.rs.PATCH",
+            "io.micronaut.http.annotation.Get",
+            "io.micronaut.http.annotation.Post",
+            "io.micronaut.http.annotation.Put",
+            "io.micronaut.http.annotation.Delete",
+            "io.micronaut.http.annotation.Patch");
+
     private record RefScope(Pos firstRef, int refCount, boolean allWithinTopLevel) {}
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
-        var crossPackageTypes = new CrossPackageExposure(program).compute();
+        var serializedDtoTypes = collectSerializedDtoTypes(program);
+        var boundFieldTypes = collectFrameworkBoundFieldTypes(program);
+        var crossPackageTypes = new CrossPackageExposure(program, serializedDtoTypes).compute();
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
             if (d.visibility() != Visibility.PUBLIC
                     || !program.isLive(d.key())
                     || program.rootKeys.contains(d.key())
-                    || isSkippedDeclaration(program, entry, d)) {
+                    || isSkippedDeclaration(program, entry, d, serializedDtoTypes, boundFieldTypes)) {
                 continue;
             }
             var isType = Program.isTypeDecl(d.kind());
@@ -225,13 +273,19 @@ public final class OverwideVisibilityRule {
                 .build();
     }
 
-    private static boolean isSkippedDeclaration(Program program, DeclEntry entry, DeclFact d) {
+    private static boolean isSkippedDeclaration(
+            Program program, DeclEntry entry, DeclFact d, Set<String> serializedDtoTypes, Set<String> boundFieldTypes) {
         if (d.kind() == DeclKind.RECORD_COMPONENT
                 || d.kind() == DeclKind.ENUM_CONSTANT
                 || d.kind() == DeclKind.ANNOTATION) {
             return true;
         }
-        var ownerEntry = d.ownerKey() != null ? program.declsByKey.get(d.ownerKey()) : null;
+        var isType = Program.isTypeDecl(d.kind());
+        if (isType && program.configClassFqNames.contains(d.fqName())) {
+            return true;
+        }
+        var ownerKey = d.ownerKey();
+        var ownerEntry = ownerKey != null ? program.declsByKey.get(ownerKey) : null;
         var owner = ownerEntry != null ? ownerEntry.decl() : null;
         if (isStructurallyExposedMember(program, owner, d)) {
             return true;
@@ -239,10 +293,16 @@ public final class OverwideVisibilityRule {
         if (d.kind() == DeclKind.METHOD && Program.isStandardObjectOrSerializationMethod(d)) {
             return true;
         }
+        if (owner != null
+                && isPublicBeanAccessor(d)
+                && (serializedDtoTypes.contains(owner.fqName())
+                        || program.configClassFqNames.contains(owner.fqName()))) {
+            return true;
+        }
         if (d.kind() == DeclKind.FIELD && program.hasReflectiveSerializer(entry.unit())) {
             return true;
         }
-        if (Program.isTypeDecl(d.kind()) && isReflectivelyInstantiatedClass(program, d)) {
+        if (isType && isReflectivelyInstantiatedClass(program, d, boundFieldTypes)) {
             return true;
         }
         return owner != null
@@ -250,8 +310,9 @@ public final class OverwideVisibilityRule {
                 && (owner.kind() == DeclKind.RECORD
                         || owner.kind() == DeclKind.ENUM
                         || program.hasReflectiveSerializer(entry.unit())
+                        || program.configClassFqNames.contains(owner.fqName())
                         || hasNonInertAnnotation(program, owner)
-                        || isReflectivelyInstantiatedClass(program, owner));
+                        || isReflectivelyInstantiatedClass(program, owner, boundFieldTypes));
     }
 
     private static boolean isStructurallyExposedMember(Program program, @Nullable DeclFact owner, DeclFact d) {
@@ -311,8 +372,9 @@ public final class OverwideVisibilityRule {
         return false;
     }
 
-    private static boolean isReflectivelyInstantiatedClass(Program program, DeclFact typeDecl) {
-        if (typeDecl.kind() != DeclKind.CLASS || typeDecl.isAbstract()) {
+    private static boolean isReflectivelyInstantiatedClass(
+            Program program, DeclFact typeDecl, Set<String> boundFieldTypes) {
+        if ((typeDecl.kind() != DeclKind.CLASS && typeDecl.kind() != DeclKind.RECORD) || typeDecl.isAbstract()) {
             return false;
         }
         var frameworkSupers = program.models.reflection().instantiatedSupertypes();
@@ -321,7 +383,153 @@ public final class OverwideVisibilityRule {
                 return true;
             }
         }
-        return !program.isInstantiated(typeDecl.fqName()) && hasExternalClassLiteralRef(program, typeDecl);
+        return !program.isInstantiated(typeDecl.fqName())
+                && (hasExternalClassLiteralRef(program, typeDecl) || boundFieldTypes.contains(typeDecl.fqName()));
+    }
+
+    private static Set<String> collectFrameworkBoundFieldTypes(Program program) {
+        var types = new TreeSet<String>();
+        for (var entry : program.declsByKey.values()) {
+            var d = entry.decl();
+            var fieldType = d.fieldType();
+            if (d.kind() == DeclKind.FIELD
+                    && fieldType != null
+                    && !fieldType.fqName().isEmpty()
+                    && program.isLive(d.key())
+                    && program.hasFrameworkBindingAnnotation(d)) {
+                types.add(TypeNames.stripArraySuffix(fieldType.fqName()));
+            }
+        }
+        return types;
+    }
+
+    private static Set<String> collectSerializedDtoTypes(Program program) {
+        var serialized = new TreeSet<String>();
+        var queue = new ArrayDeque<String>();
+        var payloadAnnos = program.models.reflection().payloadParamAnnotations();
+        for (var entry : program.declsByKey.values()) {
+            var d = entry.decl();
+            if (Program.isTypeDecl(d.kind())) {
+                if (hasSerializerTypeAnnotation(program, d)) {
+                    enqueueKnownType(program, d.fqName(), serialized, queue);
+                }
+                continue;
+            }
+            if (!program.hasReflectiveSerializer(entry.unit())) {
+                continue;
+            }
+            var retType = d.returnType();
+            if (retType != null && isEndpointHandler(program, d)) {
+                collectKnownTypes(program, retType, serialized, queue);
+            }
+            if (!payloadAnnos.isEmpty()) {
+                for (var param : d.params()) {
+                    if (program.hasMatchingParamAnnotation(param, payloadAnnos)) {
+                        collectKnownTypes(program, param.type(), serialized, queue);
+                    }
+                }
+            }
+        }
+        while (!queue.isEmpty()) {
+            var fq = queue.remove();
+            var typeEntry = program.declsByKey.get(fq);
+            if (typeEntry == null) {
+                continue;
+            }
+            for (var sup : typeEntry.decl().supertypes()) {
+                enqueueKnownType(program, TypeNames.stripArraySuffix(sup), serialized, queue);
+            }
+            for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
+                var md = member.decl();
+                var fieldType = md.fieldType();
+                if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
+                        && !md.isStatic()
+                        && fieldType != null) {
+                    collectKnownTypes(program, fieldType, serialized, queue);
+                } else {
+                    var getterRet = md.returnType();
+                    if (getterRet != null && isPublicBeanGetter(md)) {
+                        collectKnownTypes(program, getterRet, serialized, queue);
+                    }
+                }
+            }
+        }
+        return serialized;
+    }
+
+    private static boolean hasSerializerTypeAnnotation(Program program, DeclFact typeDecl) {
+        var serializerAnnos = program.models.reflection().serializerTypeAnnotations();
+        if (serializerAnnos.isEmpty()) {
+            return false;
+        }
+        if (program.hasMatchingAnnotation(typeDecl, serializerAnnos)) {
+            return true;
+        }
+        for (var sup : program.supertypeClosure(typeDecl.fqName())) {
+            if (!sup.equals(typeDecl.fqName())) {
+                var supEntry = program.declsByKey.get(sup);
+                if (supEntry != null && program.hasMatchingAnnotation(supEntry.decl(), serializerAnnos)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isEndpointHandler(Program program, DeclFact d) {
+        if (d.kind() != DeclKind.METHOD || d.isStatic()) {
+            return false;
+        }
+        if (program.hasMatchingAnnotation(d, ENDPOINT_HANDLER_ANNOTATIONS)) {
+            return true;
+        }
+        var ownerKey = d.ownerKey();
+        if (d.visibility() == Visibility.PUBLIC && ownerKey != null) {
+            var ownerEntry = program.declsByKey.get(ownerKey);
+            return ownerEntry != null
+                    && program.hasMatchingAnnotation(ownerEntry.decl(), REST_ENDPOINT_OWNER_ANNOTATIONS);
+        }
+        return false;
+    }
+
+    private static void collectKnownTypes(
+            Program program, TypeFact type, Set<String> serialized, ArrayDeque<String> queue) {
+        TypeNames.collectTypeNames(type, fq -> enqueueKnownType(program, fq, serialized, queue));
+    }
+
+    private static void enqueueKnownType(Program program, String fq, Set<String> serialized, ArrayDeque<String> queue) {
+        var entry = program.declsByKey.get(fq);
+        if (entry != null && Program.isTypeDecl(entry.decl().kind()) && serialized.add(fq)) {
+            queue.add(fq);
+        }
+    }
+
+    private static boolean isPublicBeanAccessor(DeclFact d) {
+        return isPublicBeanGetter(d) || isPublicBeanSetter(d);
+    }
+
+    private static boolean isPublicBeanGetter(DeclFact d) {
+        return d.kind() == DeclKind.METHOD
+                && d.visibility() == Visibility.PUBLIC
+                && !d.isStatic()
+                && d.params().isEmpty()
+                && d.returnType() != null
+                && !d.returnType().fqName().equals("void")
+                && (hasBeanPrefix(d.name(), "get") || hasBeanPrefix(d.name(), "is"));
+    }
+
+    private static boolean isPublicBeanSetter(DeclFact d) {
+        return d.kind() == DeclKind.METHOD
+                && d.visibility() == Visibility.PUBLIC
+                && !d.isStatic()
+                && d.params().size() == 1
+                && hasBeanPrefix(d.name(), "set");
+    }
+
+    private static boolean hasBeanPrefix(String name, String prefix) {
+        return name.length() > prefix.length()
+                && name.startsWith(prefix)
+                && Character.isUpperCase(name.charAt(prefix.length()));
     }
 
     private static boolean hasExternalClassLiteralRef(Program program, DeclFact typeDecl) {
@@ -378,12 +586,16 @@ public final class OverwideVisibilityRule {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class CrossPackageExposure {
         private final Program program;
+        private final Set<String> serializedDtoTypes;
         private final Set<String> exposed = new LinkedHashSet<>();
         private final ArrayDeque<String> queue = new ArrayDeque<>();
 
         Set<String> compute() {
             seedDirectOwnerRefs();
             seedCrossPackageDecls();
+            for (var fq : serializedDtoTypes) {
+                markExposed(fq);
+            }
             propagate();
             return exposed;
         }

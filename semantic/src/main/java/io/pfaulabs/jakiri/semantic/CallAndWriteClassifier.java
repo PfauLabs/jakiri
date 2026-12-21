@@ -14,8 +14,10 @@ import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.PackageTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
@@ -24,9 +26,12 @@ import io.pfaulabs.jakiri.semantic.Facts.BoundMethodArg;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -132,6 +137,133 @@ final class CallAndWriteClassifier {
                 ? RefKind.REFLECTIVE_TYPE_ANNOTATION_QUERY
                 : RefKind.REFLECTIVE_ANNOTATION_QUERY;
         return new RefFact(fromDeclKey, annFq, annFq, kind, pos, null, false);
+    }
+
+    static @Nullable RefFact detectReflectiveFieldAccess(
+            MethodInvocationTree node,
+            TreePath callPath,
+            String ownerFq,
+            String methodName,
+            @Nullable String fromDeclKey,
+            Pos pos,
+            Trees trees,
+            SymbolKeys symbols) {
+        var args = node.getArguments();
+        TreePath classExprPath;
+        ExpressionTree fieldNameExpr;
+        var kind = RefKind.READ;
+        if (ownerFq.equals("java.lang.invoke.MethodHandles.Lookup") && args.size() == 3) {
+            if (methodName.equals("findSetter") || methodName.equals("findStaticSetter")) {
+                kind = RefKind.WRITE;
+            } else if (!methodName.equals("findVarHandle")
+                    && !methodName.equals("findStaticVarHandle")
+                    && !methodName.equals("findGetter")
+                    && !methodName.equals("findStaticGetter")) {
+                return null;
+            }
+            classExprPath = new TreePath(callPath, args.get(0));
+            fieldNameExpr = args.get(1);
+        } else if (ownerFq.equals("java.lang.invoke.ConstantBootstraps")
+                && args.size() == 5
+                && (methodName.equals("fieldVarHandle") || methodName.equals("staticFieldVarHandle"))) {
+            classExprPath = new TreePath(callPath, args.get(3));
+            fieldNameExpr = args.get(1);
+        } else if ((ownerFq.equals("java.util.concurrent.atomic.AtomicIntegerFieldUpdater")
+                        || ownerFq.equals("java.util.concurrent.atomic.AtomicLongFieldUpdater"))
+                && methodName.equals("newUpdater")
+                && args.size() == 2) {
+            classExprPath = new TreePath(callPath, args.get(0));
+            fieldNameExpr = args.get(1);
+        } else if (ownerFq.equals("java.util.concurrent.atomic.AtomicReferenceFieldUpdater")
+                && methodName.equals("newUpdater")
+                && args.size() == 3) {
+            classExprPath = new TreePath(callPath, args.get(0));
+            fieldNameExpr = args.get(2);
+        } else if (ownerFq.equals("java.lang.Class")
+                && args.size() == 1
+                && (methodName.equals("getField") || methodName.equals("getDeclaredField"))
+                && node.getMethodSelect() instanceof MemberSelectTree ms) {
+            classExprPath = new TreePath(new TreePath(callPath, ms), ms.getExpression());
+            fieldNameExpr = args.get(0);
+        } else {
+            return null;
+        }
+        var fieldName = extractStringLiteral(fieldNameExpr);
+        if (fieldName == null || fieldName.isEmpty()) {
+            return null;
+        }
+        var targetType = resolveClassLiteralTypeElement(AstTrees.unwrapParensPath(classExprPath), trees);
+        if (targetType == null) {
+            return null;
+        }
+        var ve = findDeclaredOrInheritedField(targetType, fieldName);
+        if (ve == null) {
+            return null;
+        }
+        return new RefFact(fromDeclKey, symbols.memberKey(ve), SymbolKeys.enclosingTypeFq(ve), kind, pos, null, false);
+    }
+
+    private static @Nullable String extractStringLiteral(ExpressionTree expr) {
+        return AstTrees.unwrapParens(expr) instanceof LiteralTree lt && lt.getValue() instanceof String s ? s : null;
+    }
+
+    private static @Nullable TypeElement resolveClassLiteralTypeElement(TreePath exprPath, Trees trees) {
+        if (!(exprPath.getLeaf() instanceof MemberSelectTree ms)
+                || !ms.getIdentifier().contentEquals("class")) {
+            return null;
+        }
+        var tm = trees.getTypeMirror(new TreePath(exprPath, ms.getExpression()));
+        return tm instanceof DeclaredType dt && dt.asElement() instanceof TypeElement te ? te : null;
+    }
+
+    private static @Nullable VariableElement findDeclaredOrInheritedField(TypeElement start, String fieldName) {
+        var visited = new TreeSet<String>();
+        var interfaces = new ArrayDeque<TypeElement>();
+        TypeElement cur = start;
+        while (cur != null) {
+            if (!visited.add(cur.getQualifiedName().toString())) {
+                break;
+            }
+            var found = findDirectField(cur, fieldName);
+            if (found != null) {
+                return found;
+            }
+            enqueueSuperInterfaces(cur, interfaces);
+            cur = cur.getSuperclass() instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ste
+                    ? ste
+                    : null;
+        }
+        while (!interfaces.isEmpty()) {
+            var iface = interfaces.poll();
+            if (!visited.add(iface.getQualifiedName().toString())) {
+                continue;
+            }
+            var found = findDirectField(iface, fieldName);
+            if (found != null) {
+                return found;
+            }
+            enqueueSuperInterfaces(iface, interfaces);
+        }
+        return null;
+    }
+
+    private static @Nullable VariableElement findDirectField(TypeElement owner, String fieldName) {
+        for (var member : owner.getEnclosedElements()) {
+            if (member instanceof VariableElement ve
+                    && ve.getKind() == ElementKind.FIELD
+                    && ve.getSimpleName().contentEquals(fieldName)) {
+                return ve;
+            }
+        }
+        return null;
+    }
+
+    private static void enqueueSuperInterfaces(TypeElement type, Deque<TypeElement> queue) {
+        for (var iface : type.getInterfaces()) {
+            if (iface instanceof DeclaredType dt && dt.asElement() instanceof TypeElement ite) {
+                queue.add(ite);
+            }
+        }
     }
 
     private static @Nullable VariableElement resolveUnusedContainerMutationField(
@@ -295,12 +427,44 @@ final class CallAndWriteClassifier {
     private static boolean isAliasParameterAssign(TreePath lhsPath, Trees trees, SymbolKeys symbols) {
         var parent = lhsPath.getParentPath();
         if (parent == null || !(parent.getLeaf() instanceof AssignmentTree at)) return false;
-        var rhsPath = AstTrees.unwrapParensPath(new TreePath(parent, at.getExpression()));
+        var rhsPath = unwrapAliasRhs(new TreePath(parent, at.getExpression()), trees);
         if (!(trees.getElement(rhsPath) instanceof VariableElement ve) || ve.getKind() != ElementKind.PARAMETER) {
             return false;
         }
         var tm = ve.asType();
         return !tm.getKind().isPrimitive() && !symbols.erasedTypeName(tm).equals("java.lang.String");
+    }
+
+    private static TreePath unwrapAliasRhs(TreePath path, Trees trees) {
+        var cur = path;
+        while (true) {
+            var leaf = cur.getLeaf();
+            if (leaf instanceof ParenthesizedTree pt) {
+                cur = new TreePath(cur, pt.getExpression());
+            } else if (leaf instanceof TypeCastTree tc) {
+                cur = new TreePath(cur, tc.getExpression());
+            } else if (leaf instanceof MethodInvocationTree mi
+                    && !mi.getArguments().isEmpty()
+                    && trees.getElement(cur) instanceof ExecutableElement ee
+                    && isIdentityNullCheckCall(
+                            SymbolKeys.enclosingTypeFq(ee), ee.getSimpleName().toString())) {
+                cur = new TreePath(cur, mi.getArguments().get(0));
+            } else {
+                return cur;
+            }
+        }
+    }
+
+    private static boolean isIdentityNullCheckCall(String ownerFq, String methodName) {
+        return switch (ownerFq) {
+            case "java.util.Objects" ->
+                methodName.equals("requireNonNull")
+                        || methodName.equals("requireNonNullElse")
+                        || methodName.equals("requireNonNullElseGet");
+            case "com.google.common.base.Preconditions" -> methodName.equals("checkNotNull");
+            case "org.apache.commons.lang3.Validate" -> methodName.equals("notNull");
+            default -> false;
+        };
     }
 
     private static boolean isStatementResultUnused(TreePath path) {
@@ -374,7 +538,8 @@ final class CallAndWriteClassifier {
             return null;
         }
         if (!(trees.getElement(mrPath) instanceof ExecutableElement methodEl)
-                || methodEl.getModifiers().contains(Modifier.STATIC)) {
+                || methodEl.getModifiers().contains(Modifier.STATIC)
+                || methodEl.getModifiers().contains(Modifier.PRIVATE)) {
             return null;
         }
         var qualPath = AstTrees.unwrapParensPath(new TreePath(mrPath, mr.getQualifierExpression()));
@@ -396,7 +561,8 @@ final class CallAndWriteClassifier {
             return null;
         }
         if (!(trees.getElement(bodyPath) instanceof ExecutableElement methodEl)
-                || methodEl.getModifiers().contains(Modifier.STATIC)) {
+                || methodEl.getModifiers().contains(Modifier.STATIC)
+                || methodEl.getModifiers().contains(Modifier.PRIVATE)) {
             return null;
         }
         var lambdaParams = lambda.getParameters();

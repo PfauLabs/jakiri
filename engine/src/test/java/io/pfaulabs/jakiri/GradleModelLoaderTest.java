@@ -59,6 +59,89 @@ final class GradleModelLoaderTest {
     }
 
     @Test
+    void marksBenchmarkAndHarnessSourceSetsAsTest(@TempDir Path dir) throws IOException {
+        var modelDir = dir.resolve("model");
+        Files.createDirectories(modelDir);
+        var buildDir = dir.resolve("build").toString().replace("\\", "\\\\");
+        var srcDir = dir.resolve("src").toString().replace("\\", "\\\\");
+        var sourceSets = List.of(
+                "main",
+                "benchmarkSupport",
+                "test",
+                "integrationTest",
+                "jmh",
+                "customJmh",
+                "jcstress",
+                "benchmark",
+                "benchmarks",
+                "gatling",
+                "fuzz");
+        var unitsJson = new StringBuilder("[");
+        for (var i = 0; i < sourceSets.size(); i++) {
+            if (i > 0) {
+                unitsJson.append(",");
+            }
+            unitsJson.append("""
+                    {
+                      "sourceSet": "%s",
+                      "javaDirs": ["%s"],
+                      "generatedDirs": [],
+                      "otherSourceDirs": [],
+                      "resourceDirs": [],
+                      "classpath": [],
+                      "directClasspath": [],
+                      "annotationProcessorPath": [],
+                      "dependencies": [],
+                      "projectVariants": [],
+                      "release": 21,
+                      "sourceCompatibility": "21",
+                      "targetCompatibility": "21",
+                      "encoding": "UTF-8",
+                      "compilerArgs": []
+                    }
+                    """.formatted(sourceSets.get(i), srcDir));
+        }
+        unitsJson.append("]");
+        Files.writeString(modelDir.resolve("root.json"), """
+                {
+                  "formatVersion": 2,
+                  "jakiriVersion": "%s",
+                  "projectPath": ":",
+                  "buildDir": "%s",
+                  "isLibrary": false,
+                  "hasSourceGenTaskDeps": false,
+                  "mainClasses": [],
+                  "manifestClasses": [],
+                  "artifacts": {},
+                  "units": %s
+                }
+                """.formatted(Version.CURRENT, buildDir, unitsJson));
+
+        var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of());
+        var testSets = model.units().stream()
+                .filter(u -> u.isTest())
+                .map(u -> u.sourceSet())
+                .toList();
+        var prodSets = model.units().stream()
+                .filter(u -> !u.isTest())
+                .map(u -> u.sourceSet())
+                .toList();
+
+        assertThat(testSets)
+                .containsExactlyInAnyOrder(
+                        "test",
+                        "integrationTest",
+                        "jmh",
+                        "customJmh",
+                        "jcstress",
+                        "benchmark",
+                        "benchmarks",
+                        "gatling",
+                        "fuzz");
+        assertThat(prodSets).containsExactlyInAnyOrder("main", "benchmarkSupport");
+    }
+
+    @Test
     void modelCacheHitsUntilBuildFileMtimeOrClasspathChanges(@TempDir Path dir) throws IOException {
         var projDir = dir.resolve("proj");
         Files.createDirectories(projDir);

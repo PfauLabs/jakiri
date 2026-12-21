@@ -295,6 +295,7 @@ public final class Facts {
             boolean isStatic,
             boolean isAbstract,
             boolean isFinal,
+            boolean isSealed,
             boolean isNative,
             boolean isSynthetic,
             boolean isGenerated,
@@ -389,7 +390,8 @@ public final class Facts {
             boolean inParseProbeHelper,
             boolean hasErrorHandlerCall,
             boolean erasedUsesMessage,
-            boolean inCleanupOrBoundary) {
+            boolean inCleanupOrBoundary,
+            boolean inPureCleanup) {
         // Lombok @Builder passes null for unset record components
         @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public CatchFact {

@@ -360,7 +360,29 @@ final class CatchAnalyzer {
             }
             if (methodSelect instanceof MemberSelectTree ms) {
                 var recvName = AstTrees.simpleReceiverName(ms.getExpression());
-                return recvName != null && CatchAstMatchers.isErrorReportingCollaborator(recvName);
+                if (recvName != null && CatchAstMatchers.isErrorReportingCollaborator(recvName)) {
+                    return true;
+                }
+            }
+            return hasErrorReportingArg(mi.getArguments(), miPath);
+        }
+
+        private boolean hasErrorReportingArg(List<? extends ExpressionTree> args, TreePath miPath) {
+            for (var arg : args) {
+                var argPath = AstTrees.unwrapParensPath(new TreePath(miPath, arg));
+                var cur = (ExpressionTree) argPath.getLeaf();
+                var argName = AstTrees.simpleReceiverName(cur);
+                if (argName != null && CatchAstMatchers.isErrorReportingCollaborator(argName)) {
+                    return true;
+                }
+                var typeFq = symbols.erasedTypeName(trees.getTypeMirror(argPath));
+                if (!typeFq.isEmpty() && CatchAstMatchers.isErrorReportingCollaborator(SymbolKeys.simpleName(typeFq))) {
+                    return true;
+                }
+                if (cur instanceof MethodInvocationTree argMi
+                        && CatchAstMatchers.isErrorReportingMethodName(AstTrees.simpleCallName(argMi))) {
+                    return true;
+                }
             }
             return false;
         }
@@ -539,12 +561,16 @@ final class CatchAnalyzer {
             var caughtTypes = caught.names();
             var inParseProbe = CatchAstMatchers.isParseProbeContext(catchPath, caughtTypes, effectiveFallback)
                     || CatchAstMatchers.isCloneMethodCatch(catchPath, caughtTypes)
+                    || (isEmpty
+                            && !caught.isInterrupted()
+                            && CatchAstMatchers.isInvertedParseProbeCatch(catchPath, caughtTypes))
                     || (onlyLogs
                             && !printsToConsole
                             && !caughtTypes.isEmpty()
                             && CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes));
-            var inCleanupOrBoundary =
-                    onlyLogs && (printsToConsole || !logsExceptionObject) && isCleanupOrBoundaryContext(catchPath);
+            var inCleanupOrBoundary = ((onlyLogs && (printsToConsole || !logsExceptionObject)) || effectiveFallback)
+                    && isCleanupOrBoundaryContext(catchPath);
+            var inPureCleanup = isEmpty && isPureCleanupContext(catchPath);
 
             return CatchFact.builder()
                     .fromDeclKey(fromDeclKey)
@@ -569,13 +595,75 @@ final class CatchAnalyzer {
                     .hasErrorHandlerCall(hasErrorHandlerCall)
                     .erasedUsesMessage(erasedUsesMessage)
                     .inCleanupOrBoundary(inCleanupOrBoundary)
+                    .inPureCleanup(inPureCleanup)
                     .build();
         }
 
         private static boolean hasNonTodoComment(BlockTree block, SourceLocator locator) {
-            var blockSlice = locator.slice(locator.treePos(block));
-            return (blockSlice.contains("//") || blockSlice.contains("/*")) && !JavaLex.containsTodoMarker(blockSlice);
+            var blockPos = locator.treePos(block);
+            var blockSlice = locator.slice(blockPos);
+            if ((blockSlice.contains("//") || blockSlice.contains("/*")) && !JavaLex.containsTodoMarker(blockSlice)) {
+                return true;
+            }
+            var tailStart = blockPos.endOffset();
+            var tailEnd = (int) Math.min((long) tailStart + 4096L, Integer.MAX_VALUE);
+            var afterBlock = locator.slice(new Pos(
+                    blockPos.file(),
+                    tailStart,
+                    tailEnd,
+                    blockPos.endLine(),
+                    blockPos.endColumn(),
+                    blockPos.endLine(),
+                    blockPos.endColumn()));
+            var newline = afterBlock.indexOf('\n');
+            var sameLine = newline >= 0 ? afterBlock.substring(0, newline) : afterBlock;
+            var i = 0;
+            var len = sameLine.length();
+            while (i < len && (sameLine.charAt(i) == ' ' || sameLine.charAt(i) == '\t')) {
+                i++;
+            }
+            if (i + 1 >= len || sameLine.charAt(i) != '/') {
+                return false;
+            }
+            var next = sameLine.charAt(i + 1);
+            if (next != '/' && next != '*') {
+                return false;
+            }
+            return !JavaLex.containsTodoMarker(sameLine.substring(i));
         }
+    }
+
+    private static boolean isPureCleanupContext(TreePath catchPath) {
+        var parent = catchPath.getParentPath();
+        BlockTree tryBlock = null;
+        if (parent != null && parent.getLeaf() instanceof TryTree tt) {
+            tryBlock = tt.getBlock();
+            if (tryBlock != null
+                    && tt.getResources().isEmpty()
+                    && CatchAstMatchers.isSingleCleanupCallBlock(tryBlock)) {
+                return true;
+            }
+        }
+        var hasCleanupCall = tryBlock != null && CatchAstMatchers.containsCleanupCall(tryBlock);
+        var prev = catchPath.getLeaf();
+        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
+            var leaf = p.getLeaf();
+            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
+                return true;
+            }
+            if (leaf instanceof LambdaExpressionTree || leaf instanceof ClassTree) {
+                return false;
+            }
+            if (leaf instanceof MethodTree mt) {
+                if (!hasCleanupCall) {
+                    return false;
+                }
+                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
+                return n.startsWith("close") || n.startsWith("cleanup") || n.startsWith("shutdown");
+            }
+            prev = leaf;
+        }
+        return false;
     }
 
     private boolean isCleanupOrBoundaryContext(TreePath catchPath) {

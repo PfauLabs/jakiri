@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.semantic;
 import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.AssertTree;
 import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.ClassTree;
@@ -17,6 +18,7 @@ import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.tree.WhileLoopTree;
 import com.sun.source.util.TreePath;
 import io.pfaulabs.deslop.jvm.model.SemanticModels;
@@ -106,6 +108,9 @@ final class TimeCallAnalyzer {
         if (kind == null) return null;
         if (kind == TimeCallKind.WALL_CLOCK) {
             if (!isInsideAssertion(callPath)) return null;
+            if (ownerFq.equals("java.lang.System") && methodName.equals("nanoTime") && isInsidePollingLoop(callPath)) {
+                return null;
+            }
         } else if (isInsidePollingLoop(callPath)
                 || isInsideWorkerTask(callPath)
                 || isInTimeoutOrNoAssertTest(callPath)) {
@@ -262,7 +267,7 @@ final class TimeCallAnalyzer {
             if (leaf instanceof WhileLoopTree || leaf instanceof DoWhileLoopTree) {
                 return true;
             }
-            if (leaf instanceof ForLoopTree fl && containsEarlyExit(fl.getStatement())) {
+            if (leaf instanceof ForLoopTree fl && (containsEarlyExit(fl.getStatement()) || hasCompoundCondition(fl))) {
                 return true;
             }
             if (leaf instanceof MethodTree) {
@@ -270,6 +275,15 @@ final class TimeCallAnalyzer {
             }
         }
         return false;
+    }
+
+    private static boolean hasCompoundCondition(ForLoopTree fl) {
+        var cond = fl.getCondition();
+        if (cond == null) {
+            return false;
+        }
+        return AstTrees.unwrapParens(cond) instanceof BinaryTree bt
+                && (bt.getKind() == Tree.Kind.CONDITIONAL_AND || bt.getKind() == Tree.Kind.CONDITIONAL_OR);
     }
 
     private static boolean isInsideWorkerTask(TreePath callPath) {
@@ -290,6 +304,12 @@ final class TimeCallAnalyzer {
             } else if (leaf instanceof ClassTree ct && ct.getSimpleName().isEmpty()) {
                 return true;
             } else if (leaf instanceof MethodTree) {
+                var parentPath = p.getParentPath();
+                if (parentPath != null
+                        && parentPath.getLeaf() instanceof ClassTree ct
+                        && ct.getSimpleName().isEmpty()) {
+                    return true;
+                }
                 break;
             }
         }

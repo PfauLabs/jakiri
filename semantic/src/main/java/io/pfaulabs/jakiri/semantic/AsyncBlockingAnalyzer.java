@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberSelectTree;
@@ -298,12 +299,19 @@ final class AsyncBlockingAnalyzer {
                 return false;
             }
             // Classic Java idiom: CompletableFuture.allOf(...).thenApply(v ->
-            // list.stream().map(CompletableFuture::join)...)
-            var mt = AstTrees.enclosingMethod(callPath);
-            if (mt == null || mt.getBody() == null) {
-                return false;
+            // list.stream().map(CompletableFuture::join)...) — also handles anonymous class callbacks.
+            for (var p = callPath.getParentPath(); p != null; p = p.getParentPath()) {
+                var leaf = p.getLeaf();
+                if (leaf instanceof MethodTree mt) {
+                    var body = mt.getBody();
+                    if (body != null && methodHasAllOf.computeIfAbsent(mt, m -> containsCompletableFutureAllOf(body))) {
+                        return true;
+                    }
+                } else if (leaf instanceof ClassTree ct && !ct.getSimpleName().isEmpty()) {
+                    break;
+                }
             }
-            return methodHasAllOf.computeIfAbsent(mt, m -> containsCompletableFutureAllOf(m.getBody()));
+            return false;
         }
     }
 

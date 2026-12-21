@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -16,6 +17,8 @@ import org.jspecify.annotations.Nullable;
  */
 @UtilityClass
 public final class SilentExceptionRule {
+    private static final Set<String> BROAD_EXCEPTIONS =
+            Set.of("java.lang.Exception", "java.lang.RuntimeException", "java.lang.Throwable", "java.lang.Error");
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var catches = new ArrayList<CatchFact>();
@@ -58,15 +61,34 @@ public final class SilentExceptionRule {
             return null;
         }
         if (c.isEmpty()) {
-            return c.emptyHasIntentComment() ? null : emptyCatchFinding(rule, c, owner, caughtLabel, occurrences);
+            return (c.emptyHasIntentComment() || c.inPureCleanup())
+                    ? null
+                    : emptyCatchFinding(rule, c, owner, caughtLabel, occurrences);
         }
         if (c.onlyLogs() && !c.inCleanupOrBoundary() && (c.printsToConsole() || !c.logsExceptionObject())) {
             return logSwallowFinding(rule, c, owner, caughtLabel, occurrences);
         }
-        if (c.returnsFallback() && !c.hasErrorHandlerCall() && !c.hasLoggingCall()) {
-            return fallbackSwallowFinding(rule, c, owner, caughtLabel, occurrences);
+        if (c.returnsFallback() && !c.hasErrorHandlerCall()) {
+            if (!c.hasLoggingCall()) {
+                if (c.printsToConsole() && c.inCleanupOrBoundary()) {
+                    return null;
+                }
+                return fallbackSwallowFinding(rule, c, owner, caughtLabel, occurrences);
+            }
+            if (!c.logsExceptionObject() && !c.inCleanupOrBoundary() && catchesBroadException(c)) {
+                return logFallbackSwallowFinding(rule, c, owner, caughtLabel, occurrences);
+            }
         }
         return null;
+    }
+
+    private static boolean catchesBroadException(CatchFact c) {
+        for (var type : c.caughtTypes()) {
+            if (BROAD_EXCEPTIONS.contains(type)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isCloneMethodCatch(Program program, CatchFact c) {
@@ -134,6 +156,23 @@ public final class SilentExceptionRule {
                 .evidence(List.of(evidence))
                 .fix(fix)
                 .legitIf("this is a top-level boundary where a message-only log is intentional — suppress with `"
+                        + rule.suppression() + "`")
+                .build();
+    }
+
+    private static Finding.Item logFallbackSwallowFinding(
+            Rules.Rule rule, CatchFact c, String owner, String caughtLabel, OccurrenceCounter occurrences) {
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(owner + "#log-swallow:" + caughtLabel))
+                .message("`catch (" + caughtLabel + " " + c.varName() + ")` logs without passing `" + c.varName()
+                        + "` (stack trace lost) and returns `" + c.fallbackText() + "`")
+                .pos(c.pos())
+                .evidence(List.of("catch block turns `" + caughtLabel + "` into fallback value `" + c.fallbackText()
+                        + "` while logging without passing `" + c.varName() + "` as a throwable argument"))
+                .fix("rethrow the failure, or pass `" + c.varName()
+                        + "` to the logger so the stack trace is preserved before returning `" + c.fallbackText() + "`")
+                .legitIf("returning `" + c.fallbackText() + "` with a message-only log is intentional — suppress with `"
                         + rule.suppression() + "`")
                 .build();
     }

@@ -2,7 +2,9 @@ package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
+import com.sun.source.tree.BreakTree;
 import com.sun.source.tree.ConditionalExpressionTree;
+import com.sun.source.tree.ContinueTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
 import com.sun.source.tree.ExpressionTree;
@@ -18,7 +20,9 @@ import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.TryTree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.tree.WhileLoopTree;
@@ -45,12 +49,27 @@ final class CatchAstMatchers {
             "java.text.ParseException",
             "java.lang.IllegalArgumentException",
             "java.nio.file.NoSuchFileException",
+            "java.nio.file.InvalidPathException",
+            "java.util.MissingResourceException",
+            "java.nio.file.ClosedWatchServiceException",
+            "java.nio.channels.ClosedSelectorException",
             "java.io.EOFException",
             "java.io.UTFDataFormatException",
             "java.io.FileNotFoundException",
             "java.lang.ClassNotFoundException",
             "java.lang.NoSuchMethodException",
             "java.lang.NoSuchFieldException");
+
+    private static final Set<String> PROBE_METHOD_ONLY_EXCEPTIONS = Set.of(
+            "java.lang.IllegalArgumentException", "java.net.UnknownHostException", "java.lang.ArithmeticException");
+
+    private static final Set<String> STRICT_PARSE_EXCEPTIONS = Set.of(
+            "java.lang.NumberFormatException",
+            "java.time.format.DateTimeParseException",
+            "java.net.URISyntaxException",
+            "java.net.MalformedURLException",
+            "java.text.ParseException",
+            "java.nio.file.InvalidPathException");
 
     private static final Set<String> GENERIC_EXCEPTIONS = Set.of(
             "java.lang.Throwable",
@@ -213,7 +232,8 @@ final class CatchAstMatchers {
             "feedback",
             "http",
             "servlet",
-            "exchange");
+            "exchange",
+            "routingcontext");
 
     private static final Set<String> FLUENT_LOG_METHODS = Set.of("atinfo", "atwarn", "aterror", "atdebug", "attrace");
 
@@ -401,27 +421,38 @@ final class CatchAstMatchers {
         return false;
     }
 
+    static boolean isSingleCleanupCallBlock(BlockTree block) {
+        var stmts = block.getStatements();
+        return stmts.size() == 1
+                && stmts.get(0) instanceof ExpressionStatementTree est
+                && est.getExpression() instanceof MethodInvocationTree mi
+                && isCleanupCall(mi);
+    }
+
     static boolean containsCleanupCall(BlockTree block) {
         return new AstTrees.PredicateScanner() {
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void p) {
-                switch (node.getMethodSelect()) {
-                    case MemberSelectTree ms -> {
-                        var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
-                        if (CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower)) {
-                            return markFound();
-                        }
-                    }
-                    case IdentifierTree id -> {
-                        if (isDeleteMethodName(id.getName().toString().toLowerCase(Locale.ROOT))) {
-                            return markFound();
-                        }
-                    }
-                    default -> {}
-                }
-                return super.visitMethodInvocation(node, p);
+                return isCleanupCall(node) ? markFound() : super.visitMethodInvocation(node, p);
             }
         }.matches(block);
+    }
+
+    static boolean isCleanupCall(MethodInvocationTree node) {
+        return switch (node.getMethodSelect()) {
+            case MemberSelectTree ms -> {
+                var lower = ms.getIdentifier().toString().toLowerCase(Locale.ROOT);
+                yield CLEANUP_MEMBER_METHODS.contains(lower) || isDeleteMethodName(lower);
+            }
+            case IdentifierTree id -> {
+                var lower = id.getName().toString().toLowerCase(Locale.ROOT);
+                yield isDeleteMethodName(lower)
+                        || lower.equals("close")
+                        || lower.equals("cleanup")
+                        || lower.equals("shutdown");
+            }
+            default -> false;
+        };
     }
 
     private static boolean isDeleteMethodName(String lower) {
@@ -429,9 +460,13 @@ final class CatchAstMatchers {
     }
 
     static boolean isParseProbeContext(TreePath catchPath, List<String> caughtTypes, boolean returnsFallback) {
-        if (!returnsFallback) return false;
-        var benignType = !caughtTypes.isEmpty() && BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes);
-        var specificNonGeneric = !caughtTypes.isEmpty() && caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
+        if (!returnsFallback || caughtTypes.isEmpty()) {
+            return false;
+        }
+        var benignType = BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes);
+        var probeMethodBenign = caughtTypes.stream()
+                .allMatch(t -> BENIGN_PROBE_EXCEPTIONS.contains(t) || PROBE_METHOD_ONLY_EXCEPTIONS.contains(t));
+        var specificNonGeneric = caughtTypes.stream().noneMatch(GENERIC_EXCEPTIONS::contains);
         var enclosing = AstTrees.enclosingMethod(catchPath);
         if (enclosing != null) {
             var name = enclosing.getName().toString().toLowerCase(Locale.ROOT);
@@ -440,13 +475,37 @@ final class CatchAstMatchers {
             }
             if (name.startsWith("is")
                     || name.startsWith("can")
+                    || name.startsWith("has")
                     || name.contains("parse")
                     || name.contains("ornull")
                     || name.contains("optional")) {
-                return benignType;
+                return probeMethodBenign;
             }
         }
-        return benignType && caughtTypes.stream().noneMatch(t -> t.equals("java.lang.IllegalArgumentException"));
+        return benignType && caughtTypes.stream().noneMatch(PROBE_METHOD_ONLY_EXCEPTIONS::contains);
+    }
+
+    static boolean isInvertedParseProbeCatch(TreePath catchPath, List<String> caughtTypes) {
+        if (caughtTypes.isEmpty() || !STRICT_PARSE_EXCEPTIONS.containsAll(caughtTypes)) {
+            return false;
+        }
+        var parent = catchPath.getParentPath();
+        if (parent == null || !(parent.getLeaf() instanceof TryTree tt)) {
+            return false;
+        }
+        var block = tt.getBlock();
+        if (block == null) {
+            return false;
+        }
+        var stmts = block.getStatements();
+        if (stmts.isEmpty()) {
+            return false;
+        }
+        var last = stmts.getLast();
+        return last instanceof ReturnTree
+                || last instanceof BreakTree
+                || last instanceof ContinueTree
+                || last instanceof ThrowTree;
     }
 
     static boolean isFallbackReturn(ExpressionTree expr) {
@@ -556,7 +615,11 @@ final class CatchAstMatchers {
                 }
                 case MethodInvocationTree innerCall -> {
                     var m = AstTrees.simpleCallName(innerCall).toLowerCase(Locale.ROOT);
-                    if (FLUENT_LOG_METHODS.contains(m) || m.equals("getlogger") || m.equals("getlog")) {
+                    if (FLUENT_LOG_METHODS.contains(m)
+                            || m.equals("getlogger")
+                            || m.equals("getlog")
+                            || m.equals("logging")
+                            || m.equals("getlogging")) {
                         return true;
                     }
                     cur = innerCall.getMethodSelect();
@@ -705,7 +768,7 @@ final class CatchAstMatchers {
 
     private static boolean isLoggerName(String name) {
         var lower = name.toLowerCase(Locale.ROOT);
-        return lower.endsWith("log") || lower.endsWith("logger");
+        return lower.endsWith("log") || lower.endsWith("logger") || lower.endsWith("logging");
     }
 
     static boolean isExceptionRef(TreePath exprPath, BiPredicate<TreePath, IdentifierTree> identMatcher) {

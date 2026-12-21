@@ -131,7 +131,9 @@ final class LivenessAnalyzer {
             }
         }
         var isConfigHolder = program.isConfigClass(d) || program.isNestedInConfigClass(d);
-        var hasReflectiveSerializer = program.hasReflectiveSerializer(entry.unit());
+        var hasSerializerTypeAnnotation = hasSerializerTypeAnnotation(d);
+        var localReflective = program.hasReflectiveSerializer(entry.unit());
+        var referencedByReflectiveUnit = localReflective || isInOrReferencedByReflectiveUnit(typeKey, entry);
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
         var directGraphqlFields =
                 program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
@@ -147,7 +149,9 @@ final class LivenessAnalyzer {
                                     md,
                                     isConfigHolder,
                                     hasFrameworkAnnotatedField,
-                                    hasReflectiveSerializer,
+                                    hasSerializerTypeAnnotation,
+                                    localReflective,
+                                    referencedByReflectiveUnit,
                                     hasNativeMethod,
                                     isReflectiveProjection)
                             || program.hasFrameworkBindingAnnotation(md)
@@ -157,6 +161,25 @@ final class LivenessAnalyzer {
                 queue.add(md.key());
             }
         }
+    }
+
+    private boolean hasSerializerTypeAnnotation(DeclFact owner) {
+        var serializerAnnos = program.models.reflection().serializerTypeAnnotations();
+        if (serializerAnnos.isEmpty()) {
+            return false;
+        }
+        if (program.hasMatchingAnnotation(owner, serializerAnnos)) {
+            return true;
+        }
+        for (var sup : program.supertypeClosure(owner.fqName())) {
+            if (!sup.equals(owner.fqName())) {
+                var supEntry = program.declsByKey.get(sup);
+                if (supEntry != null && program.hasMatchingAnnotation(supEntry.decl(), serializerAnnos)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static Set<String> collectAllGraphqlFields(Program program) {
@@ -257,7 +280,9 @@ final class LivenessAnalyzer {
             DeclFact member,
             boolean isConfigHolder,
             boolean hasFrameworkAnnotatedField,
-            boolean hasReflectiveSerializer,
+            boolean hasSerializerTypeAnnotation,
+            boolean localReflective,
+            boolean referencedByReflectiveUnit,
             boolean hasNativeMethod,
             boolean isReflectiveProjection) {
         return member.isOverride()
@@ -276,11 +301,42 @@ final class LivenessAnalyzer {
                         && member.kind() == DeclKind.CONSTRUCTOR
                         && member.params().isEmpty())
                 || Program.isStandardObjectOrSerializationMethod(member)
-                || (hasReflectiveSerializer
+                || (hasSerializerTypeAnnotation && isSerializerTypeMember(member))
+                || (localReflective
                         && ((member.kind() == DeclKind.FIELD && !member.isStatic())
                                 || member.kind() == DeclKind.CONSTRUCTOR))
+                || (referencedByReflectiveUnit
+                        && member.kind() == DeclKind.CONSTRUCTOR
+                        && member.params().isEmpty())
                 || (isReflectiveProjection && isProjectionAccessorMethod(member))
                 || (hasNativeMethod && member.kind() == DeclKind.FIELD);
+    }
+
+    private static boolean isSerializerTypeMember(DeclFact member) {
+        if (member.kind() == DeclKind.CONSTRUCTOR) {
+            return true;
+        }
+        if (member.isStatic()) {
+            return false;
+        }
+        if (member.kind() == DeclKind.FIELD) {
+            return true;
+        }
+        if (member.kind() != DeclKind.METHOD || member.visibility() != Visibility.PUBLIC) {
+            return false;
+        }
+        if (member.params().isEmpty()
+                && member.returnType() != null
+                && !member.returnType().fqName().equals("void")) {
+            return hasBeanPrefix(member.name(), "get") || hasBeanPrefix(member.name(), "is");
+        }
+        return member.params().size() == 1 && hasBeanPrefix(member.name(), "set");
+    }
+
+    private static boolean hasBeanPrefix(String name, String prefix) {
+        return name.length() > prefix.length()
+                && name.startsWith(prefix)
+                && Character.isUpperCase(name.charAt(prefix.length()));
     }
 
     private static boolean isProjectionAccessorMethod(DeclFact member) {

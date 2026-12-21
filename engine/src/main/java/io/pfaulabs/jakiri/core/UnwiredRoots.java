@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
@@ -16,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
@@ -145,24 +147,98 @@ final class UnwiredRoots {
     }
 
     static boolean isPublishedApi(Program program, DeclEntry entry) {
-        UnitFacts u = entry.unit();
-        DeclFact d = entry.decl();
-        boolean moduleExposed = u.isLibrary() || program.facts.usedByExcluded().contains(u.projectPath());
+        var u = entry.unit();
+        var d = entry.decl();
+        if (isUnitPackagePublished(program, u, d.packageName())) {
+            if (d.visibility() == Visibility.PUBLIC && isOwnerAccessible(program, d)) {
+                return true;
+            }
+            var ownerKey = d.ownerKey();
+            if (d.visibility() == Visibility.PROTECTED && ownerKey != null) {
+                var owner = program.declsByKey.get(ownerKey);
+                if (owner != null && !owner.decl().isFinal() && isPublishedType(program, owner)) {
+                    return true;
+                }
+            }
+        }
+        return isMemberReExportedViaSubtype(program, d);
+    }
+
+    private static boolean isUnitPackagePublished(Program program, UnitFacts u, String packageName) {
+        var moduleExposed = u.isLibrary() || program.facts.usedByExcluded().contains(u.projectPath());
         if (!moduleExposed) {
             return false;
         }
         // Respect JPMS module-info.java exports: unexported public types are internal!
-        if (u.hasModuleInfo() && !u.jpmsExportedPackages().contains(d.packageName())) {
+        return !u.hasModuleInfo() || u.jpmsExportedPackages().contains(packageName);
+    }
+
+    private static boolean isPublishedType(Program program, DeclEntry typeEntry) {
+        var d = typeEntry.decl();
+        if (!Program.isTypeDecl(d.kind()) || !isUnitPackagePublished(program, typeEntry.unit(), d.packageName())) {
             return false;
         }
         if (d.visibility() == Visibility.PUBLIC) {
             return isOwnerAccessible(program, d);
         }
-        if (d.visibility() == Visibility.PROTECTED && d.ownerKey() != null) {
-            DeclEntry owner = program.declsByKey.get(d.ownerKey());
-            return owner != null && !owner.decl().isFinal() && program.isExternalApi(owner);
+        var ownerKey = d.ownerKey();
+        if (d.visibility() == Visibility.PROTECTED && ownerKey != null) {
+            var owner = program.declsByKey.get(ownerKey);
+            return owner != null && !owner.decl().isFinal() && isPublishedType(program, owner);
         }
         return false;
+    }
+
+    private static boolean isMemberReExportedViaSubtype(Program program, DeclFact d) {
+        var ownerKey = d.ownerKey();
+        if ((d.visibility() != Visibility.PUBLIC && d.visibility() != Visibility.PROTECTED)
+                || ownerKey == null
+                || Program.isTypeDecl(d.kind())
+                || d.kind() == DeclKind.CONSTRUCTOR) {
+            return false;
+        }
+        var ownerEntry = program.declsByKey.get(ownerKey);
+        if (ownerEntry == null) {
+            return false;
+        }
+        var ownerDecl = ownerEntry.decl();
+        // JLS §8.4.8.2: interface static methods are not inherited by subtypes.
+        if (ownerDecl.kind() == DeclKind.INTERFACE && d.kind() == DeclKind.METHOD && d.isStatic()) {
+            return false;
+        }
+        var directSubs = program.implementorsBySuperFq.get(ownerDecl.fqName());
+        if (directSubs == null || directSubs.isEmpty()) {
+            return false;
+        }
+        var needNonFinalClass = d.visibility() == Visibility.PROTECTED;
+        var visited = new TreeSet<String>();
+        var queue = new ArrayDeque<String>();
+        visited.add(ownerDecl.fqName());
+        enqueueSubtypes(directSubs, visited, queue);
+        while (!queue.isEmpty()) {
+            var subFq = queue.remove();
+            var subEntry = program.declsByKey.get(subFq);
+            if (subEntry != null) {
+                var subDecl = subEntry.decl();
+                if (isPublishedType(program, subEntry)
+                        && (!needNonFinalClass || (subDecl.kind() == DeclKind.CLASS && !subDecl.isFinal()))) {
+                    return true;
+                }
+            }
+            var nextSubs = program.implementorsBySuperFq.get(subFq);
+            if (nextSubs != null) {
+                enqueueSubtypes(nextSubs, visited, queue);
+            }
+        }
+        return false;
+    }
+
+    private static void enqueueSubtypes(Set<String> subs, Set<String> visited, ArrayDeque<String> queue) {
+        for (var subFq : subs) {
+            if (!subFq.startsWith("<anonymous>@") && visited.add(subFq)) {
+                queue.add(subFq);
+            }
+        }
     }
 
     private static boolean isOwnerAccessible(Program program, DeclFact d) {

@@ -328,6 +328,7 @@ final class UnitFactsCodec {
                 d.isStatic(),
                 d.isAbstract(),
                 d.isFinal(),
+                d.isSealed(),
                 d.isNative(),
                 d.isSynthetic(),
                 d.isGenerated(),
@@ -354,6 +355,7 @@ final class UnitFactsCodec {
                 readReqPos(r),
                 readReqPos(r),
                 r.enm(Facts.Visibility.class),
+                r.bool(),
                 r.bool(),
                 r.bool(),
                 r.bool(),
@@ -472,7 +474,8 @@ final class UnitFactsCodec {
                 c.inParseProbeHelper(),
                 c.hasErrorHandlerCall(),
                 c.erasedUsesMessage(),
-                c.inCleanupOrBoundary());
+                c.inCleanupOrBoundary(),
+                c.inPureCleanup());
     }
 
     private static Facts.CatchFact readCatchFact(BodyReader r) throws IOException {
@@ -494,6 +497,7 @@ final class UnitFactsCodec {
                 r.bool(),
                 readPos(r),
                 r.str(),
+                r.bool(),
                 r.bool(),
                 r.bool(),
                 r.bool(),
