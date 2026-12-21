@@ -42,7 +42,7 @@ Add the settings plugin to `settings.gradle.kts` (wires into `./gradlew check` a
 
 ```kotlin
 plugins {
-    id("io.pfaulabs.jakiri") version "0.5.7"
+    id("io.pfaulabs.jakiri") version "0.5.8"
 }
 ```
 
