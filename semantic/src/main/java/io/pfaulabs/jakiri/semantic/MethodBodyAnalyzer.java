@@ -195,6 +195,7 @@ final class MethodBodyAnalyzer {
         if (tk == null
                 || tk.equals(ctx.selfKey())
                 || !isSimplePassThroughReceiver(call.getMethodSelect(), callPath)
+                || (isSuperMethodSelect(call.getMethodSelect()) && symbols.isOverriddenBetween(ctx.owner(), targetEe))
                 || !sameErasedParamTypes(ee, targetEe)) {
             return null;
         }
@@ -251,11 +252,18 @@ final class MethodBodyAnalyzer {
                         || ownerSimple.contains("readonly")
                         || ownerSimple.contains("noop")
                         || ownerSimple.startsWith("empty");
-                var intentionalUnsupported = isImmutableOwner || mentionsIntentionalUnsupported(nc.getArguments());
-                if (!intentionalUnsupported
-                        && (!ctx.isOverride()
-                                || mentionsNotImplemented(nc.getArguments())
-                                || JavaLex.containsTodoMarker(locator.slice(locator.treePos(body))))) {
+                if (isImmutableOwner) {
+                    return null;
+                }
+                var argLiterals = collectArgStringLiterals(nc.getArguments());
+                if (mentionsIntentionalUnsupported(argLiterals)) {
+                    return null;
+                }
+                if (mentionsNotImplemented(argLiterals)
+                        || JavaLex.containsTodoMarker(locator.slice(locator.treePos(body)))) {
+                    return "throws " + thrownDisplay + " (not implemented)";
+                }
+                if (!ctx.isOverride() && !SymbolKeys.hasAnnotation(ctx.annotations(), "java.lang.Deprecated")) {
                     return "throws " + thrownDisplay + " placeholder";
                 }
             }
@@ -408,6 +416,12 @@ final class MethodBodyAnalyzer {
         return null;
     }
 
+    private static boolean isSuperMethodSelect(ExpressionTree select) {
+        return select instanceof MemberSelectTree ms
+                && ms.getExpression() instanceof IdentifierTree id
+                && id.getName().contentEquals("super");
+    }
+
     private boolean isSimplePassThroughReceiver(ExpressionTree select, TreePath callPath) {
         if (select instanceof IdentifierTree) return true;
         if (select instanceof MemberSelectTree ms) {
@@ -457,31 +471,37 @@ final class MethodBodyAnalyzer {
         return expr instanceof LiteralTree || AstTrees.isEmptyCollectionOrOptionalFactory(expr);
     }
 
-    private static boolean mentionsIntentionalUnsupported(List<? extends ExpressionTree> args) {
+    private static List<String> collectArgStringLiterals(List<? extends ExpressionTree> args) {
+        var literals = new ArrayList<String>();
         for (var arg : args) {
-            if (arg instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                var lower = s.toLowerCase(Locale.ROOT);
-                if (lower.contains("immutable")
-                        || lower.contains("unmodifiable")
-                        || lower.contains("read-only")
-                        || lower.contains("readonly")
-                        || lower.contains("don't support")
-                        || lower.contains("does not support")
-                        || lower.contains("not supported")) {
-                    return true;
-                }
+            CatchAstMatchers.collectStringLiterals(arg, literals);
+        }
+        return literals;
+    }
+
+    private static boolean mentionsIntentionalUnsupported(List<String> literals) {
+        for (var s : literals) {
+            var lower = s.toLowerCase(Locale.ROOT);
+            if (lower.contains("immutable")
+                    || lower.contains("unmodifiable")
+                    || lower.contains("read-only")
+                    || lower.contains("readonly")
+                    || lower.contains("don't support")
+                    || lower.contains("doesn't support")
+                    || lower.contains("does not support")
+                    || lower.contains("not supported")
+                    || lower.contains("unsupported")) {
+                return true;
             }
         }
         return false;
     }
 
-    private static boolean mentionsNotImplemented(List<? extends ExpressionTree> args) {
-        for (var arg : args) {
-            if (arg instanceof LiteralTree lt && lt.getValue() instanceof String s) {
-                var lower = s.toLowerCase(Locale.ROOT);
-                if (JavaLex.hasTodoKeyword(s) || lower.contains("unimplemented") || lower.contains("stub")) {
-                    return true;
-                }
+    private static boolean mentionsNotImplemented(List<String> literals) {
+        for (var s : literals) {
+            var lower = s.toLowerCase(Locale.ROOT);
+            if (JavaLex.hasTodoKeyword(s) || lower.contains("unimplemented") || lower.contains("stub")) {
+                return true;
             }
         }
         return false;

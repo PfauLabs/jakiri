@@ -1,10 +1,12 @@
 package io.pfaulabs.jakiri.maven;
 
+import io.pfaulabs.jakiri.maven.MavenPluginModels.CompileOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.CompilerConfig;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.Coord;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
@@ -120,6 +122,107 @@ public final class MavenMetadataExtractor {
                 testArgs,
                 effectiveMainAps,
                 effectiveTestAps);
+    }
+
+    public static List<CompileOverlay> extractMainCompileOverlays(
+            Map<String, PluginData> plugins, Map<String, String> props) {
+        var plugin = plugins.get("org.apache.maven.plugins:maven-compiler-plugin");
+        if (plugin == null) {
+            return List.of();
+        }
+        var topCfg = plugin.configuration();
+        var overlays = new ArrayList<CompileOverlay>();
+        for (var exec : plugin.executions()) {
+            if (!exec.goals().contains("compile")) {
+                continue;
+            }
+            var cfg = exec.configuration();
+            if (cfg == null) {
+                continue;
+            }
+            var roots = extractCompileSourceRoots(cfg);
+            if (roots.isEmpty()) {
+                continue;
+            }
+            var execRelease = parseInteger(childText(cfg, "release"));
+            var execSource = firstNonBlank(childText(cfg, "source"));
+            var execTarget = firstNonBlank(childText(cfg, "target"));
+            Integer release;
+            String source;
+            String target;
+            if (execRelease != null) {
+                release = execRelease;
+                source = execSource;
+                target = execTarget;
+            } else if (execSource != null || execTarget != null) {
+                release = null;
+                source = firstNonBlank(execSource, childText(topCfg, "source"), props.get("maven.compiler.source"));
+                target = firstNonBlank(execTarget, childText(topCfg, "target"), props.get("maven.compiler.target"));
+            } else {
+                release = firstInt(childText(topCfg, "release"), props.get("maven.compiler.release"));
+                source = firstNonBlank(childText(topCfg, "source"), props.get("maven.compiler.source"));
+                target = firstNonBlank(childText(topCfg, "target"), props.get("maven.compiler.target"));
+            }
+            var id = exec.id() != null && !exec.id().isBlank() ? exec.id().trim() : "overlay";
+            var args = extractCompilerArgs(topCfg, cfg, props, false);
+            overlays.add(new CompileOverlay(id, roots, release, source, target, args));
+        }
+        return List.copyOf(overlays);
+    }
+
+    public static List<ResolvedOverlay> resolveActiveOverlays(
+            Path baseDir, List<CompileOverlay> overlays, Set<Path> excludedDirs) {
+        if (overlays.isEmpty()) {
+            return List.of();
+        }
+        var active = new ArrayList<ResolvedOverlay>();
+        for (var overlay : overlays) {
+            var dirs = resolveOverlaySourceDirs(baseDir, overlay.sourceRoots(), excludedDirs);
+            if (!dirs.isEmpty() && containsAnySourceFile(dirs)) {
+                active.add(new ResolvedOverlay(overlay, dirs));
+            }
+        }
+        return List.copyOf(active);
+    }
+
+    public static List<UnitData> buildOverlayUnits(
+            String projectPath,
+            boolean hasMainUnit,
+            List<ResolvedOverlay> activeOverlays,
+            Set<String> usedSourceSets,
+            ResolvedUnitDeps mainDeps,
+            String encoding) {
+        if (activeOverlays.isEmpty()) {
+            return List.of();
+        }
+        var out = new ArrayList<UnitData>(activeOverlays.size());
+        for (var active : activeOverlays) {
+            var overlay = active.overlay();
+            var sourceSet = allocateOverlaySourceSet(overlay, usedSourceSets);
+            var overlayDeps = new TreeSet<>(mainDeps.reactorDeps());
+            if (hasMainUnit) {
+                overlayDeps.add(projectPath + "/main");
+            }
+            out.add(UnitData.builder()
+                    .sourceSet(sourceSet)
+                    .javaDirs(active.sourceDirs())
+                    .generatedDirs(List.of())
+                    .otherSourceDirs(List.of())
+                    .otherClassesDirs(List.of())
+                    .resourceDirs(List.of())
+                    .classpath(mainDeps.classpath())
+                    .annotationProcessorPath(mainDeps.apPath())
+                    .dependencies(List.copyOf(overlayDeps))
+                    .projectVariants(mainDeps.projectVariants())
+                    .externalArtifacts(mainDeps.externalArtifacts())
+                    .release(overlay.release())
+                    .sourceCompatibility(overlay.source())
+                    .targetCompatibility(overlay.target())
+                    .encoding(encoding)
+                    .compilerArgs(overlay.compilerArgs())
+                    .build());
+        }
+        return List.copyOf(out);
     }
 
     public static List<String> extractMainClasses(Map<String, PluginData> plugins, Map<String, String> props) {
@@ -243,10 +346,12 @@ public final class MavenMetadataExtractor {
     public static void recordSiblingReactorDep(
             String currentProjectPath,
             String siblingProjectPath,
+            String siblingGav,
             boolean isTestJar,
             Set<String> outProjectDeps,
             Set<String> reactorDeps,
-            Map<String, ProjectVariant> variantKeys) {
+            Map<String, ProjectVariant> variantKeys,
+            Set<String> externalArtifacts) {
         if (siblingProjectPath.equals(currentProjectPath)) {
             return;
         }
@@ -254,6 +359,7 @@ public final class MavenMetadataExtractor {
         var variant = isTestJar ? "test" : "main";
         reactorDeps.add(siblingProjectPath + "/" + variant);
         variantKeys.put(siblingProjectPath + "|" + variant, new ProjectVariant(siblingProjectPath, variant));
+        externalArtifacts.add(siblingGav);
     }
 
     public static void scanClasspathAnnotationProcessors(
@@ -290,6 +396,24 @@ public final class MavenMetadataExtractor {
                 .targetCompatibility(compiler.target())
                 .encoding(compiler.encoding())
                 .compilerArgs(compiler.mainArgs())
+                .build();
+    }
+
+    public static UnitData buildResourceOnlyMainUnit(Collection<Path> resourceDirs, String encoding) {
+        return UnitData.builder()
+                .sourceSet("main")
+                .javaDirs(List.of())
+                .generatedDirs(List.of())
+                .otherSourceDirs(List.of())
+                .otherClassesDirs(List.of())
+                .resourceDirs(List.copyOf(resourceDirs))
+                .classpath(List.of())
+                .annotationProcessorPath(List.of())
+                .dependencies(List.of())
+                .projectVariants(List.of())
+                .externalArtifacts(List.of())
+                .encoding(encoding)
+                .compilerArgs(List.of())
                 .build();
     }
 
@@ -448,15 +572,15 @@ public final class MavenMetadataExtractor {
         if ("true".equalsIgnoreCase(previewFlag)) {
             raw.add("--enable-preview");
         }
-        collectArgsFromElement(topCfg, isTest ? "testCompilerArgs" : "compilerArgs", raw);
+        collectChildValues(topCfg, isTest ? "testCompilerArgs" : "compilerArgs", raw);
         if (isTest) {
-            collectArgsFromElement(topCfg, "compilerArgs", raw);
+            collectChildValues(topCfg, "compilerArgs", raw);
         }
-        collectArgsFromElement(execCfg, "compilerArgs", raw);
+        collectChildValues(execCfg, "compilerArgs", raw);
         return filterSafeCompilerArgs(raw);
     }
 
-    private static void collectArgsFromElement(@Nullable XmlElement cfg, String tag, List<String> out) {
+    private static void collectChildValues(@Nullable XmlElement cfg, String tag, List<String> out) {
         var container = cfg != null ? cfg.child(tag) : null;
         if (container == null) {
             return;
@@ -579,14 +703,80 @@ public final class MavenMetadataExtractor {
         if (plugin == null) {
             return null;
         }
+        XmlElement goalFallback = null;
         for (var exec : plugin.executions()) {
-            if (execId.equals(exec.id()) || exec.goals().contains(goal)) {
-                if (exec.configuration() != null) {
-                    return exec.configuration();
-                }
+            var cfg = exec.configuration();
+            if (cfg == null || isOverlayExecution(cfg)) {
+                continue;
+            }
+            if (execId.equals(exec.id())) {
+                return cfg;
+            }
+            if (goalFallback == null && exec.goals().contains(goal)) {
+                goalFallback = cfg;
             }
         }
-        return null;
+        return goalFallback;
+    }
+
+    private static boolean isOverlayExecution(XmlElement cfg) {
+        return cfg.child("compileSourceRoots") != null || "true".equalsIgnoreCase(childText(cfg, "multiReleaseOutput"));
+    }
+
+    private static List<String> extractCompileSourceRoots(XmlElement cfg) {
+        var roots = new ArrayList<String>();
+        collectChildValues(cfg, "compileSourceRoots", roots);
+        return List.copyOf(roots);
+    }
+
+    private static List<Path> resolveOverlaySourceDirs(Path baseDir, List<String> rawRoots, Set<Path> excludedDirs) {
+        var resolved = new TreeSet<Path>();
+        for (var raw : rawRoots) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            var expanded = raw.trim();
+            if (expanded.startsWith("${project.basedir}/") || expanded.startsWith("${project.basedir}\\")) {
+                expanded = expanded.substring("${project.basedir}/".length());
+            } else if (expanded.startsWith("${basedir}/") || expanded.startsWith("${basedir}\\")) {
+                expanded = expanded.substring("${basedir}/".length());
+            } else if (expanded.contains("${")) {
+                continue;
+            }
+            var dir = baseDir.resolve(expanded).toAbsolutePath().normalize();
+            if (Files.isDirectory(dir) && !excludedDirs.contains(dir)) {
+                resolved.add(dir);
+            }
+        }
+        return List.copyOf(resolved);
+    }
+
+    private static String allocateOverlaySourceSet(CompileOverlay overlay, Set<String> usedSourceSets) {
+        var release = overlay.release();
+        var preferred = release != null ? "java" + release : sanitizeOverlayId(overlay.id());
+        if (usedSourceSets.add(preferred)) {
+            return preferred;
+        }
+        var sanitizedId = sanitizeOverlayId(overlay.id());
+        if (usedSourceSets.add(sanitizedId)) {
+            return sanitizedId;
+        }
+        var suffix = 2;
+        while (true) {
+            var candidate = preferred + "-" + suffix;
+            if (usedSourceSets.add(candidate)) {
+                return candidate;
+            }
+            suffix++;
+        }
+    }
+
+    private static String sanitizeOverlayId(String id) {
+        var cleaned = id.trim().replaceAll("[^a-zA-Z0-9_-]", "_").replaceAll("^_+|_+$", "");
+        if (cleaned.isEmpty() || cleaned.equals("main") || cleaned.equals("test")) {
+            return "overlay";
+        }
+        return cleaned;
     }
 
     private static @Nullable String childText(@Nullable XmlElement el, String tag) {

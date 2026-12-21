@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.maven.BundledEngineRunner;
 import io.pfaulabs.jakiri.maven.JakiriMavenRunner;
+import io.pfaulabs.jakiri.maven.MavenMetadataExtractor;
 import io.pfaulabs.jakiri.maven.MavenPluginConfig;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
@@ -130,6 +131,36 @@ final class JakiriMaven4PluginTest {
         assertThat(res.exitCode()).isEqualTo(1);
         assertThat(res.failedBuild()).isFalse();
         assertThat(Files.readString(reportFile, StandardCharsets.UTF_8)).contains("ModernHelper");
+    }
+
+    @Test
+    void analyzesResourceOnlyModuleCleanlyInMaven4Engine(@TempDir Path dir) throws IOException {
+        var resDir = dir.resolve("src/main/resources");
+        var metaDir = resDir.resolve("META-INF/native-image/demo");
+        Files.createDirectories(metaDir);
+        Files.writeString(metaDir.resolve("jni-config.json"), "[]\n");
+
+        var module = ModuleData.builder()
+                .projectPath(":")
+                .artifactId("native-only")
+                .buildDir(dir.resolve("target"))
+                .isLibrary(true)
+                .mainClasses(List.of())
+                .projectDependencies(List.of())
+                .artifacts(Map.of())
+                .units(List.of(MavenMetadataExtractor.buildResourceOnlyMainUnit(List.of(resDir), "UTF-8")))
+                .build();
+
+        var res = JakiriMavenRunner.execute(
+                JakiriMavenRunner.Mode.CHECK,
+                dir,
+                List.of(module),
+                MavenPluginConfig.builder()
+                        .only(List.of("unwired-code"))
+                        .failOnFindings(true)
+                        .build());
+        assertThat(res.exitCode()).isZero();
+        assertThat(res.failedBuild()).isFalse();
     }
 
     private static String readResource(String path) throws IOException {

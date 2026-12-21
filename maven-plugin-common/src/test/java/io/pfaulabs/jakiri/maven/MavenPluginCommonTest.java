@@ -2,10 +2,12 @@ package io.pfaulabs.jakiri.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.pfaulabs.jakiri.maven.MavenPluginModels.CompileOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ExecutionData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ModuleData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.PluginData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
+import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
 import java.io.IOException;
@@ -14,7 +16,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
@@ -153,6 +157,216 @@ final class MavenPluginCommonTest {
                         "\"sourceSet\":\"java21\"",
                         "\"release\":21",
                         "\"project\":\":core\",\"variant\":\"main\"");
+    }
+
+    @Test
+    void skipsOverlayExecutionsInBaseCompilerConfigAndExtractsOverlays() {
+        var compilerPlugin = new PluginData(
+                el("configuration", el("encoding", "UTF-8"), el("compilerArgs", el("arg", "-Abase=1"))),
+                List.of(
+                        new ExecutionData("default-compile", List.of("compile"), null),
+                        new ExecutionData(
+                                "compile-java11-overlay",
+                                List.of("compile"),
+                                el(
+                                        "configuration",
+                                        el("release", "11"),
+                                        el("multiReleaseOutput", "true"),
+                                        el(
+                                                "compileSourceRoots",
+                                                el("compileSourceRoot", "${project.basedir}/src/main/java11")),
+                                        el("compilerArgs", el("arg", "-Aoverlay=1")))),
+                        new ExecutionData(
+                                "compile-mr-only-flag",
+                                List.of("compile"),
+                                el("configuration", el("release", "17"), el("multiReleaseOutput", "true"))),
+                        new ExecutionData(
+                                "compile-java8-base", List.of("compile"), el("configuration", el("release", "8"))),
+                        new ExecutionData(
+                                "compile-java11-tests",
+                                List.of("testCompile"),
+                                el("configuration", el("release", "11")))));
+        var plugins = Map.of("org.apache.maven.plugins:maven-compiler-plugin", compilerPlugin);
+
+        var cfg = MavenMetadataExtractor.parseCompilerConfig(plugins, Map.of(), Map.of());
+        assertThat(cfg.release()).isEqualTo(8);
+        assertThat(cfg.testRelease()).isEqualTo(11);
+        assertThat(cfg.mainArgs()).containsExactly("-Abase=1");
+
+        var overlays = MavenMetadataExtractor.extractMainCompileOverlays(plugins, Map.of());
+        assertThat(overlays)
+                .containsExactly(new CompileOverlay(
+                        "compile-java11-overlay",
+                        List.of("${project.basedir}/src/main/java11"),
+                        11,
+                        null,
+                        null,
+                        List.of("-Abase=1", "-Aoverlay=1")));
+
+        // Negative: overlay without a base compile execution must NOT override top-level release=8,
+        // and an overlay with <source>/<target> must not inherit top-level <release>.
+        var overlayOnlyPlugin = new PluginData(
+                el("configuration", el("release", "8")),
+                List.of(new ExecutionData(
+                        "compile-java17-source-target",
+                        List.of("compile"),
+                        el(
+                                "configuration",
+                                el("source", "17"),
+                                el("target", "17"),
+                                el("compileSourceRoots", el("compileSourceRoot", "src/main/java17"))))));
+        var overlayOnlyPlugins = Map.of("org.apache.maven.plugins:maven-compiler-plugin", overlayOnlyPlugin);
+        assertThat(MavenMetadataExtractor.parseCompilerConfig(overlayOnlyPlugins, Map.of(), Map.of())
+                        .release())
+                .isEqualTo(8);
+        assertThat(MavenMetadataExtractor.extractMainCompileOverlays(overlayOnlyPlugins, Map.of()))
+                .containsExactly(new CompileOverlay(
+                        "compile-java17-source-target", List.of("src/main/java17"), null, "17", "17", List.of()));
+    }
+
+    @Test
+    void resolvesActiveOverlaysDeduplicatesAndBuildsOverlayUnits(@TempDir Path dir) throws IOException {
+        var java11Dir = dir.resolve("src/main/java11");
+        var java17EmptyDir = dir.resolve("src/main/java17");
+        var java21Dir = dir.resolve("src/main/java21");
+        var customDir = dir.resolve("src/main/custom");
+        Files.createDirectories(java11Dir.resolve("demo"));
+        Files.createDirectories(java17EmptyDir);
+        Files.createDirectories(java21Dir.resolve("demo"));
+        Files.createDirectories(customDir.resolve("demo"));
+        Files.writeString(java11Dir.resolve("demo/V11.java"), "package demo; class V11 {}\n");
+        Files.writeString(java21Dir.resolve("demo/V21.java"), "package demo; class V21 {}\n");
+        Files.writeString(customDir.resolve("demo/Custom.java"), "package demo; class Custom {}\n");
+
+        var overlays = List.of(
+                new CompileOverlay(
+                        "compile-java11-overlay", List.of("src/main/java11"), 11, null, null, List.of("-parameters")),
+                new CompileOverlay("compile-java17-empty", List.of("src/main/java17"), 17, null, null, List.of()),
+                new CompileOverlay("compile-missing", List.of("src/main/java99"), 99, null, null, List.of()),
+                new CompileOverlay(
+                        "compile-java21-dup",
+                        List.of(java21Dir.toAbsolutePath().toString()),
+                        21,
+                        null,
+                        null,
+                        List.of()),
+                new CompileOverlay(
+                        "compile.custom/overlay",
+                        List.of("${project.basedir}/src/main/custom"),
+                        null,
+                        "11",
+                        "11",
+                        List.of()));
+
+        var excludedDirs = Set.of(java21Dir.toAbsolutePath().normalize());
+        var active = MavenMetadataExtractor.resolveActiveOverlays(dir, overlays, excludedDirs);
+        assertThat(active).hasSize(2);
+        assertThat(active.get(0).overlay().id()).isEqualTo("compile-java11-overlay");
+        assertThat(active.get(0).sourceDirs())
+                .containsExactly(java11Dir.toAbsolutePath().normalize());
+        assertThat(active.get(1).overlay().id()).isEqualTo("compile.custom/overlay");
+        assertThat(active.get(1).sourceDirs())
+                .containsExactly(customDir.toAbsolutePath().normalize());
+
+        var mainDeps = new ResolvedUnitDeps(
+                List.of(dir.resolve("dep.jar")),
+                List.of(),
+                List.of(":core/main"),
+                List.of(new ProjectVariant(":core", "main")),
+                List.of("org.example:core:1.0.0"));
+
+        var unitsWithMain = MavenMetadataExtractor.buildOverlayUnits(
+                ":app", true, active, new TreeSet<>(Set.of("main", "test")), mainDeps, "UTF-8");
+        assertThat(unitsWithMain).hasSize(2);
+        assertThat(unitsWithMain.get(0).sourceSet()).isEqualTo("java11");
+        assertThat(unitsWithMain.get(0).release()).isEqualTo(11);
+        assertThat(unitsWithMain.get(0).dependencies()).containsExactly(":app/main", ":core/main");
+        assertThat(unitsWithMain.get(0).externalArtifacts()).containsExactly("org.example:core:1.0.0");
+        assertThat(unitsWithMain.get(0).compilerArgs()).containsExactly("-parameters");
+        assertThat(unitsWithMain.get(1).sourceSet()).isEqualTo("compile_custom_overlay");
+        assertThat(unitsWithMain.get(1).release()).isNull();
+        assertThat(unitsWithMain.get(1).sourceCompatibility()).isEqualTo("11");
+        assertThat(unitsWithMain.get(1).targetCompatibility()).isEqualTo("11");
+
+        // When hasMain is false, overlay units still build cleanly without a self main dependency.
+        var unitsWithoutMain = MavenMetadataExtractor.buildOverlayUnits(
+                ":app", false, active, new TreeSet<>(Set.of("main", "test")), mainDeps, "UTF-8");
+        assertThat(unitsWithoutMain.get(0).dependencies()).containsExactly(":core/main");
+    }
+
+    @Test
+    void recordsSiblingReactorDepGavOnConsumerAndSkipsSelf() {
+        var projectDeps = new TreeSet<String>();
+        var reactorDeps = new TreeSet<String>();
+        var variants = new TreeMap<String, ProjectVariant>();
+        var externalArtifacts = new TreeSet<String>();
+
+        MavenMetadataExtractor.recordSiblingReactorDep(
+                ":consumer",
+                ":jackson-databind",
+                "com.fasterxml.jackson.core:jackson-databind:2.18.0",
+                false,
+                projectDeps,
+                reactorDeps,
+                variants,
+                externalArtifacts);
+        MavenMetadataExtractor.recordSiblingReactorDep(
+                ":consumer",
+                ":test-support",
+                "org.example:test-support:1.0.0",
+                true,
+                projectDeps,
+                reactorDeps,
+                variants,
+                externalArtifacts);
+
+        assertThat(projectDeps).containsExactly(":jackson-databind", ":test-support");
+        assertThat(reactorDeps).containsExactly(":jackson-databind/main", ":test-support/test");
+        assertThat(variants.values())
+                .containsExactly(
+                        new ProjectVariant(":jackson-databind", "main"), new ProjectVariant(":test-support", "test"));
+        assertThat(externalArtifacts)
+                .containsExactly(
+                        "com.fasterxml.jackson.core:jackson-databind:2.18.0", "org.example:test-support:1.0.0");
+
+        // Self-dependency must be skipped completely (never record own GAV into externalArtifacts).
+        var selfProjectDeps = new TreeSet<String>();
+        var selfReactorDeps = new TreeSet<String>();
+        var selfVariants = new TreeMap<String, ProjectVariant>();
+        var selfExternalArtifacts = new TreeSet<String>();
+        MavenMetadataExtractor.recordSiblingReactorDep(
+                ":jackson-databind",
+                ":jackson-databind",
+                "com.fasterxml.jackson.core:jackson-databind:2.18.0",
+                false,
+                selfProjectDeps,
+                selfReactorDeps,
+                selfVariants,
+                selfExternalArtifacts);
+        assertThat(selfProjectDeps).isEmpty();
+        assertThat(selfReactorDeps).isEmpty();
+        assertThat(selfVariants).isEmpty();
+        assertThat(selfExternalArtifacts).isEmpty();
+    }
+
+    @Test
+    void buildsResourceOnlyMainUnit(@TempDir Path dir) {
+        var resDir = dir.resolve("src/main/resources");
+        var unit = MavenMetadataExtractor.buildResourceOnlyMainUnit(List.of(resDir), "UTF-8");
+        assertThat(unit.sourceSet()).isEqualTo("main");
+        assertThat(unit.resourceDirs()).containsExactly(resDir);
+        assertThat(unit.encoding()).isEqualTo("UTF-8");
+        assertThat(unit.javaDirs()).isEmpty();
+        assertThat(unit.generatedDirs()).isEmpty();
+        assertThat(unit.otherSourceDirs()).isEmpty();
+        assertThat(unit.otherClassesDirs()).isEmpty();
+        assertThat(unit.classpath()).isEmpty();
+        assertThat(unit.annotationProcessorPath()).isEmpty();
+        assertThat(unit.dependencies()).isEmpty();
+        assertThat(unit.projectVariants()).isEmpty();
+        assertThat(unit.externalArtifacts()).isEmpty();
+        assertThat(unit.compilerArgs()).isEmpty();
+        assertThat(unit.release()).isNull();
     }
 
     private static XmlElement el(String name, String value) {

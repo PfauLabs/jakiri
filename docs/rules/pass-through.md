@@ -24,8 +24,8 @@ Call the target method directly at call sites and delete the wrapper.
 
 - Published library APIs and cross-module facades.
 - `@Override` methods, constructors, record accessors, `synchronized` methods, and methods with behavioral/DI/lifecycle annotations (`@Bean`, `@Produces`, `@Provides`, `@PostConstruct`, `@PreDestroy`, `@Transactional`, `@Cacheable`, `@Async`, `@PreAuthorize`, `@Retryable`, `@CircuitBreaker`).
-- Visibility-widening wrappers around a narrower (`private`/package-private) helper.
-- Domain-named wrappers around `java.*`/`javax.*` operations (e.g. `isDelete()` calling `isEmpty()`).
+- Visibility-widening wrappers around a narrower (`private`/package-private) helper, cross-package `protected` visibility bridges, and encapsulated field delegations (including cross-package bridges over package-private fields and domain-named 0-arg delegates on multi-field classes).
+- Domain-named wrappers around external/JDK operations (e.g. `isDelete()` calling `isEmpty()`) and wrappers forwarding to restricted JDK internal APIs (`sun.*`, `jdk.internal.*`, `com.sun.*`).
 - Methods referenced as method references (`Foo::bar`).
 
 ## Suppression

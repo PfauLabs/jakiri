@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports non-API, non-override methods that simply forward their arguments unchanged to another
@@ -65,45 +66,82 @@ public final class PassThroughRule {
         }
         var targetKey = body.passThroughTargetKey();
         var target = targetKey != null ? program.declsByKey.get(targetKey) : null;
-        // Skip visibility-widening facades (including narrower enclosing target types) and cross-module facades
+        // Skip visibility-widening facades (including narrower enclosing target types), cross-package
+        // protected bridges, and cross-module facades
         if (target != null
                 && (program.hasNarrowerVisibility(target.decl(), d.visibility())
+                        || (d.visibility() != Visibility.PRIVATE
+                                && target.decl().visibility() == Visibility.PROTECTED
+                                && !target.decl().packageName().equals(d.packageName()))
                         || !target.unit().projectPath().equals(entry.unit().projectPath()))) {
             return false;
         }
-        // Skip domain-named wrappers around external/JDK operations and encapsulated private field delegates
+        // Skip domain-named wrappers around external/JDK operations and encapsulated field delegates
         if ((target == null && targetKey != null && isExternalEncapsulationWrapper(d, targetKey))
-                || isEncapsulatedPrivateFieldDelegation(program, d, body, instanceFieldCounts)) {
+                || isEncapsulatedFieldDelegation(program, d, body, instanceFieldCounts)) {
             return false;
         }
         // Skip convenience adapters referenced via method reference
         return !program.hasMethodRef(d.key());
     }
 
-    private static boolean isEncapsulatedPrivateFieldDelegation(
+    private static boolean isEncapsulatedFieldDelegation(
             Program program, DeclFact d, BodyFact body, Map<String, Integer> instanceFieldCounts) {
         var fieldKey = body.passThroughReceiverFieldKey();
         if (fieldKey == null || d.ownerKey() == null) return false;
         var fieldEntry = program.declsByKey.get(fieldKey);
-        if (fieldEntry == null || fieldEntry.decl().visibility() != Visibility.PRIVATE) return false;
+        if (fieldEntry == null) return false;
+        var fieldVis = fieldEntry.decl().visibility();
+        if (fieldVis == Visibility.PUBLIC) return false;
         var owner = program.declsByKey.get(d.ownerKey());
         if (owner == null) return false;
-        // If any caller lives outside the enclosing class, it cannot reach the private field directly.
-        for (var ref : program.refsByTarget.getOrDefault(d.key(), List.of())) {
-            if (ref.fromDeclKey() != null) {
-                var caller = program.declsByKey.get(ref.fromDeclKey());
-                var callerOwner = caller != null ? caller.decl().ownerKey() : null;
-                if (callerOwner != null && !callerOwner.equals(d.ownerKey())) {
+
+        if (fieldVis == Visibility.PRIVATE) {
+            // If any caller lives outside the enclosing class, it cannot reach the private field directly.
+            for (var ref : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+                if (ref.fromDeclKey() != null) {
+                    var caller = program.declsByKey.get(ref.fromDeclKey());
+                    var callerOwner = caller != null ? caller.decl().ownerKey() : null;
+                    if (callerOwner != null && !callerOwner.equals(d.ownerKey())) {
+                        return true;
+                    }
+                }
+            }
+            if (!owner.decl().supertypes().isEmpty() || owner.decl().kind() == DeclKind.RECORD) {
+                return true;
+            }
+            return countInstanceFields(program, d.ownerKey(), instanceFieldCounts) > 1;
+        }
+
+        if (fieldVis == Visibility.PACKAGE) {
+            var fieldPkg = fieldEntry.decl().packageName();
+            for (var ref : program.refsByTarget.getOrDefault(d.key(), List.of())) {
+                var caller = ref.fromDeclKey() != null ? program.declsByKey.get(ref.fromDeclKey()) : null;
+                String callerPkg;
+                if (caller != null) {
+                    callerPkg = caller.decl().packageName();
+                } else {
+                    var fe = program.filesByPath.get(ref.pos().file());
+                    callerPkg = fe != null ? fe.file().packageName() : null;
+                }
+                if (callerPkg != null && !callerPkg.equals(fieldPkg)) {
                     return true;
                 }
             }
         }
-        if (!owner.decl().supertypes().isEmpty() || owner.decl().kind() == DeclKind.RECORD) {
-            return true;
+
+        // For PACKAGE/PROTECTED fields on multi-field classes, exempt domain-named 0-arg accessors/actions.
+        if (d.params().isEmpty() && countInstanceFields(program, d.ownerKey(), instanceFieldCounts) > 1) {
+            var targetMethod = methodNameFromKey(body.passThroughTargetKey());
+            return !targetMethod.isEmpty() && !d.name().equals(targetMethod);
         }
-        var instanceFields = instanceFieldCounts.computeIfAbsent(d.ownerKey(), ownerKey -> {
+        return false;
+    }
+
+    private static int countInstanceFields(Program program, String ownerKey, Map<String, Integer> instanceFieldCounts) {
+        return instanceFieldCounts.computeIfAbsent(ownerKey, key -> {
             var count = 0;
-            for (var m : program.declsByOwner.getOrDefault(ownerKey, List.of())) {
+            for (var m : program.declsByOwner.getOrDefault(key, List.of())) {
                 var md = m.decl();
                 if (!md.isStatic() && !md.isSynthetic() && !md.isGenerated() && md.kind() == DeclKind.FIELD) {
                     count++;
@@ -111,13 +149,22 @@ public final class PassThroughRule {
             }
             return count;
         });
-        return instanceFields > 1;
     }
 
     private static boolean isExternalEncapsulationWrapper(DeclFact d, String targetKey) {
+        if (targetKey.startsWith("sun.") || targetKey.startsWith("jdk.internal.") || targetKey.startsWith("com.sun.")) {
+            return true;
+        }
+        var targetMethod = methodNameFromKey(targetKey);
+        return !targetMethod.isEmpty() && !d.name().equals(targetMethod);
+    }
+
+    private static String methodNameFromKey(@Nullable String targetKey) {
+        if (targetKey == null) {
+            return "";
+        }
         var hash = targetKey.indexOf('#');
         var paren = targetKey.indexOf('(', Math.max(0, hash));
-        var targetMethod = (hash >= 0 && paren > hash) ? targetKey.substring(hash + 1, paren) : "";
-        return !targetMethod.isEmpty() && !d.name().equals(targetMethod);
+        return (hash >= 0 && paren > hash) ? targetKey.substring(hash + 1, paren) : "";
     }
 }

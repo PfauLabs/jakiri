@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.semantic;
+package io.pfaulabs.jakiri.semantic.hash;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -7,18 +7,18 @@ import java.util.HexFormat;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Allocation-light length-prefixed SHA-256 stream writer shared by {@link UnitCache}
+ * Allocation-light length-prefixed SHA-256 stream writer shared by unit cache hashing
  * and {@link AbiHasher}.
  */
-final class Sha256Writer {
+public final class Sha256Writer {
     private final MessageDigest md;
     private final byte[] tmp = new byte[8];
 
-    Sha256Writer() {
+    public Sha256Writer() {
         this.md = newSha256();
     }
 
-    static MessageDigest newSha256() {
+    public static MessageDigest newSha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
@@ -26,15 +26,15 @@ final class Sha256Writer {
         }
     }
 
-    void writeByte(byte b) {
+    public void writeByte(byte b) {
         md.update(b);
     }
 
-    void writeBoolean(boolean v) {
+    public void writeBoolean(boolean v) {
         md.update((byte) (v ? 1 : 0));
     }
 
-    void writeInt(int v) {
+    public void writeInt(int v) {
         tmp[0] = (byte) (v >>> 24);
         tmp[1] = (byte) (v >>> 16);
         tmp[2] = (byte) (v >>> 8);
@@ -42,7 +42,7 @@ final class Sha256Writer {
         md.update(tmp, 0, 4);
     }
 
-    void writeNullableInt(@Nullable Integer v) {
+    public void writeNullableInt(@Nullable Integer v) {
         if (v == null) {
             writeByte((byte) 0);
         } else {
@@ -51,7 +51,7 @@ final class Sha256Writer {
         }
     }
 
-    void writeLong(long v) {
+    public void writeLong(long v) {
         tmp[0] = (byte) (v >>> 56);
         tmp[1] = (byte) (v >>> 48);
         tmp[2] = (byte) (v >>> 40);
@@ -63,13 +63,13 @@ final class Sha256Writer {
         md.update(tmp, 0, 8);
     }
 
-    void writeString(String s) {
+    public void writeString(String s) {
         var bytes = s.getBytes(StandardCharsets.UTF_8);
         writeInt(bytes.length);
         md.update(bytes);
     }
 
-    void writeNullableString(@Nullable String s) {
+    public void writeNullableString(@Nullable String s) {
         if (s == null) {
             writeInt(-1);
             return;
@@ -85,7 +85,7 @@ final class Sha256Writer {
         md.update(bytes, offset, length);
     }
 
-    String hexDigest() {
+    public String hexDigest() {
         return HexFormat.of().formatHex(md.digest());
     }
 }

@@ -3,7 +3,9 @@ package io.pfaulabs.jakiri.semantic;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.Overlay;
 import io.pfaulabs.jakiri.semantic.UnitSourceLoader.SourceEntry;
+import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.io.IOException;
+import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
@@ -17,6 +19,9 @@ import org.jspecify.annotations.Nullable;
  * unit in a batch contains a {@code module-info.java}, cleaning it up on {@link #close()}.
  */
 record JpmsScratch(Path rootDir) implements AutoCloseable {
+    record UpstreamClassDir(String unitId, Path dir) {}
+
+    private static final Pattern MODULE_NAME_PAT = Pattern.compile("\\b(?:open\\s+)?module\\s+([a-zA-Z0-9_.]+)");
     private static final Pattern DEFERRED_EXPORT_PAT = Pattern.compile("\\b(?:exports|opens)\\s+([a-zA-Z0-9_.]+)");
     private static final Pattern DEFERRED_PROVIDES_PAT =
             Pattern.compile("\\bprovides\\s+([a-zA-Z0-9_.]+)\\s+with\\s+([^;]+);");
@@ -64,6 +69,29 @@ record JpmsScratch(Path rootDir) implements AutoCloseable {
             });
         } catch (IOException ignored) {
             // best-effort temp cleanup
+        }
+    }
+
+    static @Nullable String extractModuleName(List<SourceEntry> moduleInfos) {
+        for (var e : moduleInfos) {
+            var stripped = e.content().replaceAll("/\\*[\\s\\S]*?\\*/", "").replaceAll("//[^\n]*", "");
+            var m = MODULE_NAME_PAT.matcher(stripped);
+            if (m.find()) {
+                return m.group(1);
+            }
+        }
+        return null;
+    }
+
+    static @Nullable String readCompiledModuleName(Path classDir) {
+        var mi = classDir.resolve("module-info.class");
+        if (!Files.isRegularFile(mi)) {
+            return null;
+        }
+        try (var in = Files.newInputStream(mi)) {
+            return ModuleDescriptor.read(in).name();
+        } catch (IOException | IllegalArgumentException ignored) {
+            return null;
         }
     }
 

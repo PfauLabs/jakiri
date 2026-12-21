@@ -208,12 +208,31 @@ public final class TimeInTestRule {
                 }
             } else {
                 var stem = seg.endsWith(".java") ? seg.substring(0, seg.length() - 5) : seg;
-                if (hasSlowSuiteTokenPair(splitTokens(stem), false)) {
+                if (isFailsafeItClassName(stem) || hasSlowSuiteTokenPair(splitTokens(stem), false)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static boolean isFailsafeItClassName(String stem) {
+        var len = stem.length();
+        if (len >= 3 && stem.startsWith("IT") && isAsciiUpper(stem.charAt(2))) {
+            return true;
+        }
+        if (len >= 3 && stem.endsWith("IT") && isAsciiLowerOrDigit(stem.charAt(len - 3))) {
+            return true;
+        }
+        return len >= 7 && stem.endsWith("ITCase") && isAsciiLowerOrDigit(stem.charAt(len - 7));
+    }
+
+    private static boolean isAsciiUpper(char c) {
+        return c >= 'A' && c <= 'Z';
+    }
+
+    private static boolean isAsciiLowerOrDigit(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
     }
 
     private static boolean hasSlowSuiteTokenPair(List<String> tokens, boolean allowTrailingMarker) {

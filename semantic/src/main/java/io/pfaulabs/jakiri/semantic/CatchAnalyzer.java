@@ -10,14 +10,10 @@ import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
-import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
-import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
 import com.sun.source.tree.ThrowTree;
-import com.sun.source.tree.TryTree;
-import com.sun.source.tree.TypeCastTree;
 import com.sun.source.tree.UnionTypeTree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
@@ -28,14 +24,22 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
+import javax.lang.model.type.UnionType;
+import javax.lang.model.type.WildcardType;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -210,11 +214,15 @@ final class CatchAnalyzer {
                 return;
             }
             var el = trees.getElement(vtPath);
-            if (referencesCaughtVar(new TreePath(vtPath, init))) {
+            var initPath = new TreePath(vtPath, init);
+            if (referencesCaughtVar(initPath)) {
                 causeVars.add(el, localName);
             }
             if (CatchAstMatchers.isPureLocalInitializer(init)) {
                 pureLocalVars.add(el, localName);
+            }
+            if (!hasErrorHandlerCall && isObservableCallExpr(initPath)) {
+                hasErrorHandlerCall = true;
             }
         }
 
@@ -256,11 +264,23 @@ final class CatchAnalyzer {
 
         private void inspectReturn(ReturnTree rt, TreePath rtPath) {
             var expr = rt.getExpression();
-            var exprPath = expr == null ? null : new TreePath(rtPath, expr);
+            if (expr == null) {
+                returnsFallback = true;
+                fallbackText = "void";
+                return;
+            }
+            var exprPath = new TreePath(rtPath, expr);
             if (isFallbackReturn(exprPath)) {
                 returnsFallback = true;
-                fallbackText = expr == null ? "void" : expr.toString();
+                fallbackText = expr.toString();
+            } else if (!hasErrorHandlerCall && isObservableCallExpr(exprPath)) {
+                hasErrorHandlerCall = true;
             }
+        }
+
+        private boolean isObservableCallExpr(TreePath exprPath) {
+            var unwrapped = AstTrees.unwrapParensAndCastsPath(exprPath);
+            return unwrapped.getLeaf() instanceof MethodInvocationTree mi && isObservableMethodCall(mi, unwrapped);
         }
 
         private boolean isFallbackReturn(@Nullable TreePath exprPath) {
@@ -306,10 +326,26 @@ final class CatchAnalyzer {
                 }
             } else {
                 nonLogStatementCount++;
+                if (expr instanceof MethodInvocationTree mi && isSneakyThrowCall(mi, exprPath)) {
+                    rethrows = true;
+                }
                 if (isObservableErrorHandlingExpr(expr, exprPath)) {
                     hasErrorHandlerCall = true;
                 }
             }
+        }
+
+        private boolean isSneakyThrowCall(MethodInvocationTree mi, TreePath miPath) {
+            if (causeVars.isEmpty() || mi.getArguments().isEmpty()) {
+                return false;
+            }
+            if (!(trees.getElement(miPath) instanceof ExecutableElement ee)) {
+                return false;
+            }
+            if (!isSneakyThrowSignature(ee)) {
+                return false;
+            }
+            return argsPassExceptionOrCause(mi.getArguments(), miPath, causeVars);
         }
 
         private boolean isObservableErrorHandlingExpr(ExpressionTree expr, TreePath exprPath) {
@@ -521,6 +557,11 @@ final class CatchAnalyzer {
                                     }
                                     return null;
                                 }
+                                if (!rethrows
+                                        && expr instanceof MethodInvocationTree mi
+                                        && isSneakyThrowCall(mi, exprPath)) {
+                                    rethrows = true;
+                                }
                                 if (!hasErrorHandlerCall && isObservableErrorHandlingExpr(expr, exprPath)) {
                                     hasErrorHandlerCall = true;
                                 }
@@ -559,18 +600,18 @@ final class CatchAnalyzer {
             var onlyLogs = statementCount > 0 && nonLogStatementCount == 0 && !rethrows;
             var effectiveFallback = !rethrows && returnsFallback;
             var caughtTypes = caught.names();
-            var inParseProbe = CatchAstMatchers.isParseProbeContext(catchPath, caughtTypes, effectiveFallback)
-                    || CatchAstMatchers.isCloneMethodCatch(catchPath, caughtTypes)
+            var inParseProbe = CatchContextClassifier.isParseProbeContext(catchPath, caughtTypes, effectiveFallback)
+                    || CatchContextClassifier.isCloneMethodCatch(catchPath, caughtTypes)
                     || (isEmpty
                             && !caught.isInterrupted()
-                            && CatchAstMatchers.isInvertedParseProbeCatch(catchPath, caughtTypes))
+                            && CatchContextClassifier.isInvertedParseProbeCatch(catchPath, caughtTypes))
                     || (onlyLogs
                             && !printsToConsole
                             && !caughtTypes.isEmpty()
-                            && CatchAstMatchers.BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes));
+                            && CatchContextClassifier.BENIGN_PROBE_EXCEPTIONS.containsAll(caughtTypes));
             var inCleanupOrBoundary = ((onlyLogs && (printsToConsole || !logsExceptionObject)) || effectiveFallback)
-                    && isCleanupOrBoundaryContext(catchPath);
-            var inPureCleanup = isEmpty && isPureCleanupContext(catchPath);
+                    && CatchContextClassifier.isCleanupOrBoundaryContext(catchPath, trees, symbols);
+            var inPureCleanup = isEmpty && CatchContextClassifier.isPureCleanupContext(catchPath);
 
             return CatchFact.builder()
                     .fromDeclKey(fromDeclKey)
@@ -610,129 +651,99 @@ final class CatchAnalyzer {
         }
     }
 
-    private static boolean isPureCleanupContext(TreePath catchPath) {
-        var parent = catchPath.getParentPath();
-        BlockTree tryBlock = null;
-        if (parent != null && parent.getLeaf() instanceof TryTree tt) {
-            tryBlock = tt.getBlock();
-            if (tryBlock != null
-                    && tt.getResources().isEmpty()
-                    && CatchAstMatchers.isSingleCleanupCallBlock(tryBlock)) {
-                return true;
-            }
+    private boolean isSneakyThrowSignature(ExecutableElement ee) {
+        var typeParams = ee.getTypeParameters();
+        var thrownTypes = ee.getThrownTypes();
+        if (typeParams.isEmpty() || thrownTypes.isEmpty()) {
+            return false;
         }
-        var hasCleanupCall = tryBlock != null && CatchAstMatchers.containsCleanupCall(tryBlock);
-        var prev = catchPath.getLeaf();
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            var leaf = p.getLeaf();
-            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
-                return true;
-            }
-            if (leaf instanceof LambdaExpressionTree || leaf instanceof ClassTree) {
-                return false;
-            }
-            if (leaf instanceof MethodTree mt) {
-                if (!hasCleanupCall) {
-                    return false;
-                }
-                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
-                return n.startsWith("close") || n.startsWith("cleanup") || n.startsWith("shutdown");
-            }
-            prev = leaf;
-        }
-        return false;
-    }
-
-    private boolean isCleanupOrBoundaryContext(TreePath catchPath) {
-        var parent = catchPath.getParentPath();
-        if (parent != null && parent.getLeaf() instanceof TryTree tt && tt.getBlock() != null) {
-            if (CatchAstMatchers.containsCleanupCall(tt.getBlock())) {
-                return true;
-            }
-        }
-        var prev = catchPath.getLeaf();
-        for (var p = catchPath.getParentPath(); p != null; p = p.getParentPath()) {
-            var leaf = p.getLeaf();
-            if (leaf instanceof TryTree tt && tt.getFinallyBlock() == prev) {
-                return true;
-            }
-            if (leaf instanceof LambdaExpressionTree) {
-                return isBoundaryLambda(p);
-            }
-            if (leaf instanceof MethodTree mt) {
-                var n = mt.getName().toString().toLowerCase(Locale.ROOT);
-                if (CatchAstMatchers.isCleanupOrLifecycleMethodName(n)
-                        || isBoundaryOverride(p, mt, n)
-                        || CatchAstMatchers.hasBoundaryMethodAnnotation(mt)) {
-                    return true;
-                }
+        var hasThrowableParam = false;
+        for (var param : ee.getParameters()) {
+            if (symbols.isSubtypeOf(param.asType(), "java.lang.Throwable")) {
+                hasThrowableParam = true;
                 break;
             }
-            prev = leaf;
+        }
+        if (!hasThrowableParam) {
+            return false;
+        }
+        for (var tpe : typeParams) {
+            if (!hasThrowableUpperBound(tpe) || !isThrownTypeParam(tpe, thrownTypes)) {
+                continue;
+            }
+            var appearsInParams = false;
+            for (var param : ee.getParameters()) {
+                if (containsTypeParameter(param.asType(), tpe, new HashSet<>())) {
+                    appearsInParams = true;
+                    break;
+                }
+            }
+            if (!appearsInParams) {
+                return true;
+            }
         }
         return false;
     }
 
-    private boolean isBoundaryOverride(TreePath methodPath, MethodTree mt, String lowerName) {
-        if (!mt.getParameters().isEmpty() || (!lowerName.equals("run") && !lowerName.equals("call"))) {
-            return false;
-        }
-        if (!(trees.getElement(methodPath) instanceof ExecutableElement ee)) {
-            return false;
-        }
-        var overridden = symbols.collectOverriddenKeys(ee);
-        return overridden.contains("java.lang.Runnable#run()")
-                || overridden.contains("java.lang.Thread#run()")
-                || overridden.contains("java.util.concurrent.Callable#call()");
-    }
-
-    private boolean isBoundaryLambda(TreePath lambdaPath) {
-        var lambdaType = trees.getTypeMirror(lambdaPath);
-        if (!symbols.isSubtypeOf(lambdaType, "java.lang.Runnable")
-                && !symbols.isSubtypeOf(lambdaType, "java.util.concurrent.Callable")) {
-            return false;
-        }
-        var parentPath = lambdaPath.getParentPath();
-        while (parentPath != null
-                && (parentPath.getLeaf() instanceof ParenthesizedTree
-                        || parentPath.getLeaf() instanceof TypeCastTree)) {
-            parentPath = parentPath.getParentPath();
-        }
-        if (parentPath == null) {
-            return false;
-        }
-        var parent = parentPath.getLeaf();
-        if (parent instanceof NewClassTree) {
-            return symbols.isSubtypeOf(trees.getTypeMirror(parentPath), "java.lang.Thread");
-        }
-        if (parent instanceof MethodInvocationTree
-                && trees.getElement(parentPath) instanceof ExecutableElement ee
-                && ee.getEnclosingElement() instanceof TypeElement owner) {
-            if (symbols.isSubtypeOf(owner.asType(), "java.util.concurrent.Executor")) {
+    private boolean hasThrowableUpperBound(TypeParameterElement tpe) {
+        for (var bound : tpe.getBounds()) {
+            if (symbols.isSubtypeOf(bound, "java.lang.Throwable")) {
                 return true;
             }
-            var ownerFq = owner.getQualifiedName().toString();
-            var method = ee.getSimpleName().toString();
-            if (ownerFq.equals("java.lang.Thread")
-                    || ownerFq.equals("java.lang.Thread.Builder")
-                    || ownerFq.startsWith("java.lang.Thread.Builder.")
-                    || (ownerFq.equals("java.util.concurrent.CompletableFuture") && method.equals("runAsync"))) {
-                return true;
-            }
-            var ownerLower = owner.getSimpleName().toString().toLowerCase(Locale.ROOT);
-            var methodLower = method.toLowerCase(Locale.ROOT);
-            return (ownerLower.contains("executor")
-                            || ownerLower.contains("scheduler")
-                            || ownerLower.contains("threadpool")
-                            || ownerLower.contains("threadfactory"))
-                    && (methodLower.startsWith("execute")
-                            || methodLower.startsWith("submit")
-                            || methodLower.startsWith("schedule")
-                            || methodLower.startsWith("runtask")
-                            || methodLower.startsWith("runasync")
-                            || methodLower.startsWith("start"));
         }
         return false;
+    }
+
+    private static boolean isThrownTypeParam(TypeParameterElement tpe, List<? extends TypeMirror> thrownTypes) {
+        for (var thrown : thrownTypes) {
+            if (thrown instanceof TypeVariable tv && tv.asElement().equals(tpe)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsTypeParameter(
+            @Nullable TypeMirror tm, TypeParameterElement target, Set<TypeMirror> visited) {
+        if (tm == null || !visited.add(tm)) {
+            return false;
+        }
+        return switch (tm) {
+            case TypeVariable tv ->
+                tv.asElement().equals(target)
+                        || containsTypeParameter(tv.getUpperBound(), target, visited)
+                        || containsTypeParameter(tv.getLowerBound(), target, visited);
+            case DeclaredType dt -> {
+                for (var arg : dt.getTypeArguments()) {
+                    if (containsTypeParameter(arg, target, visited)) {
+                        yield true;
+                    }
+                }
+                var enc = dt.getEnclosingType();
+                yield enc.getKind() != TypeKind.NONE && containsTypeParameter(enc, target, visited);
+            }
+            case WildcardType wt ->
+                containsTypeParameter(wt.getExtendsBound(), target, visited)
+                        || containsTypeParameter(wt.getSuperBound(), target, visited);
+            case ArrayType at -> containsTypeParameter(at.getComponentType(), target, visited);
+            case IntersectionType it -> {
+                for (var bound : it.getBounds()) {
+                    if (containsTypeParameter(bound, target, visited)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case UnionType ut -> {
+                for (var alt : ut.getAlternatives()) {
+                    if (containsTypeParameter(alt, target, visited)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            default -> false;
+        };
     }
 
     private boolean argsPassExceptionOrCause(

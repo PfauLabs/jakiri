@@ -152,7 +152,10 @@ public final class StringlyMatchedExceptionRule {
         }
 
         private void enqueueWithOverrides(String key, int depth, Set<String> visited, ArrayDeque<Hop> queue) {
-            if (program.declsByKey.containsKey(key) && visited.add(key)) {
+            if (!program.declsByKey.containsKey(key)) {
+                return;
+            }
+            if (visited.add(key)) {
                 queue.add(new Hop(key, depth));
             }
             for (var ov : program.overridesBySuperKey.getOrDefault(key, Set.of())) {

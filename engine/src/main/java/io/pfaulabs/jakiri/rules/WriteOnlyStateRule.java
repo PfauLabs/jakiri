@@ -25,6 +25,9 @@ import org.jspecify.annotations.Nullable;
  */
 @UtilityClass
 public final class WriteOnlyStateRule {
+    private static final Set<String> FIELD_UNUSED_SUPPRESS_VALUES =
+            Set.of("unused", "FieldCanBeLocal", "UnusedVariable", "UnusedDeclaration");
+
     private record WriteSummary(int writes, boolean allWritesPure, List<Pos> writeStmts) {}
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -114,13 +117,89 @@ public final class WriteOnlyStateRule {
                         && !program.isLive(d.ownerKey()))
                 || program.isExternalApi(entry)
                 || d.isSerialVersionUid()
+                || hasDirectUnusedSuppress(d)
+                || isJfrEventField(program, d)
+                || isSerializationProxyField(program, d)
                 || (d.ownerFqName() != null && program.configClassFqNames.contains(d.ownerFqName()))
                 || program.hasConfigFieldAnnotation(d)
                 || (d.ownerFqName() != null && reflectivePayloadTypes.contains(d.ownerFqName()))
                 || (program.hasReflectiveSerializer(entry.unit()) && hasAnySerializationHint(program, d))
                 || program.hasFrameworkBindingAnnotation(d)
                 || (d.ownerKey() != null && program.hasNativeMethod(d.ownerKey()))
+                || isNativeImageReferencedField(program, d)
                 || program.facts.externalRefs().bytecodeFields().contains(d.key());
+    }
+
+    private static boolean isNativeImageReferencedField(Program program, DeclFact field) {
+        if (field.ownerFqName() == null) {
+            return false;
+        }
+        var ext = program.facts.externalRefs();
+        return ext.nativeImageAllFieldsTypes().contains(field.ownerFqName())
+                || ext.nativeImageMembers()
+                        .getOrDefault(field.ownerFqName(), Set.of())
+                        .contains(field.name());
+    }
+
+    private static boolean isJfrEventField(Program program, DeclFact field) {
+        return !field.isStatic()
+                && field.ownerFqName() != null
+                && program.supertypeClosure(field.ownerFqName()).contains("jdk.jfr.Event");
+    }
+
+    private static boolean hasDirectUnusedSuppress(DeclFact field) {
+        for (var a : field.annotations()) {
+            if (!a.fqName().equals("java.lang.SuppressWarnings")
+                    && !a.simpleName().equals("SuppressWarnings")) {
+                continue;
+            }
+            for (var val : a.stringArgs()) {
+                if (FIELD_UNUSED_SUPPRESS_VALUES.contains(val)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isSerializationProxyField(Program program, DeclFact field) {
+        if (field.isStatic() || field.ownerKey() == null || field.ownerFqName() == null) {
+            return false;
+        }
+        if (!program.supertypeClosure(field.ownerFqName()).contains("java.io.Serializable")) {
+            return false;
+        }
+        if (isTransientField(program, field.ownerKey(), field.key())) {
+            return false;
+        }
+        var hasReadResolve = false;
+        for (var member : program.declsByOwner.getOrDefault(field.ownerKey(), List.of())) {
+            var md = member.decl();
+            if (md.kind() != DeclKind.METHOD || md.isStatic()) {
+                continue;
+            }
+            if (md.name().equals("readResolve") && md.params().isEmpty()) {
+                hasReadResolve = true;
+            } else if (md.name().equals("writeObject")
+                    && md.params().size() == 1
+                    && md.params().getFirst().type().fqName().equals("java.io.ObjectOutputStream")) {
+                return false;
+            }
+        }
+        return hasReadResolve;
+    }
+
+    private static boolean isTransientField(Program program, String ownerKey, String fieldKey) {
+        var cs = program.classStructuresByKey.get(ownerKey);
+        if (cs == null) {
+            return false;
+        }
+        for (var f : cs.instanceFields()) {
+            if (f.key().equals(fieldKey)) {
+                return f.isTransient();
+            }
+        }
+        return false;
     }
 
     private static @Nullable WriteSummary analyzeFieldWrites(Program program, DeclFact d, List<RefFact> refs) {

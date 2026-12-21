@@ -67,6 +67,7 @@ public final class Program {
     private final Set<String> instantiatedTypeFqNames;
     private final Set<String> mockedTypeFqNames;
     private final Set<String> nativeMethodOwnerKeys;
+    private final Map<String, Set<String>> inheritedOverridesByMethod;
     private final Set<String> directConfigClassFqNames;
     private final Set<String> liveKeys;
     private final Map<String, Boolean> externalApiCache = new HashMap<>();
@@ -93,6 +94,7 @@ public final class Program {
         this.callsByTarget = acc.callsByTarget;
         this.implementorsBySuperFq = acc.implementorsBySuperFq;
         this.overridesBySuperKey = acc.overridesBySuperKey;
+        this.inheritedOverridesByMethod = acc.inheritedOverridesByMethod;
         this.classStructuresByKey = acc.classStructuresByKey;
         this.allProdPackages = Collections.unmodifiableSet(acc.prodPackages);
         this.annotations = new AnnotationMatcher(models, declsByKey);
@@ -184,6 +186,14 @@ public final class Program {
 
     public boolean hasNativeMethod(String typeKey) {
         return nativeMethodOwnerKeys.contains(typeKey);
+    }
+
+    public boolean isInheritedOverride(String methodKey) {
+        return inheritedOverridesByMethod.containsKey(methodKey);
+    }
+
+    Set<String> inheritedOverriddenKeys(String methodKey) {
+        return inheritedOverridesByMethod.getOrDefault(methodKey, Set.of());
     }
 
     public boolean hasMethodRef(String declKey) {
@@ -468,6 +478,7 @@ public final class Program {
         final Map<String, List<CallFact>> callsByTarget = new HashMap<>();
         final Map<String, Set<String>> implementorsBySuperFq = new HashMap<>();
         final Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
+        final Map<String, Set<String>> inheritedOverridesByMethod = new HashMap<>();
         final Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
         final Set<String> instantiatedTypeFqNames = new HashSet<>();
         final Set<String> mockedTypeFqNames = new HashSet<>();
@@ -532,6 +543,17 @@ public final class Program {
         }
 
         private void indexRef(RefFact r) {
+            if (r.kind() == RefKind.INHERITED_OVERRIDE) {
+                if (r.fromDeclKey() != null) {
+                    overridesBySuperKey
+                            .computeIfAbsent(r.targetKey(), k -> new TreeSet<>())
+                            .add(r.fromDeclKey());
+                    inheritedOverridesByMethod
+                            .computeIfAbsent(r.fromDeclKey(), k -> new TreeSet<>())
+                            .add(r.targetKey());
+                }
+                return;
+            }
             refsByTarget.computeIfAbsent(r.targetKey(), k -> new ArrayList<>()).add(r);
             if (r.kind() == RefKind.ANONYMOUS_IMPL) {
                 var anonKey = "<anonymous>@" + r.pos().location();

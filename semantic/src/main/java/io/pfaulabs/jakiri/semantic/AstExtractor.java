@@ -29,7 +29,6 @@ import com.sun.source.util.Trees;
 import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.deslop.jvm.scan.ExternalResourceScanner;
 import io.pfaulabs.jakiri.semantic.AsyncBlockingAnalyzer.AsyncWalkState;
-import io.pfaulabs.jakiri.semantic.AsyncBlockingAnalyzer.InvocationFrame;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.ArgNullability;
 import io.pfaulabs.jakiri.semantic.Facts.BlockingCallFact;
@@ -41,7 +40,6 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.FileFact;
 import io.pfaulabs.jakiri.semantic.Facts.MessageMatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.PackageDepFact;
-import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
@@ -63,7 +61,6 @@ import java.util.function.Function;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
-import javax.lang.model.element.Name;
 import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
@@ -202,13 +199,6 @@ final class AstExtractor {
                 || p.startsWith("src/integrationTest/");
     }
 
-    private static @Nullable RecordComponentElement findRecordComponent(TypeElement owner, Name name) {
-        for (var rc : owner.getRecordComponents()) {
-            if (rc.getSimpleName().equals(name)) return rc;
-        }
-        return null;
-    }
-
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class FileWalker extends TreePathScanner<Void, Void> {
         private final String relPath;
@@ -245,7 +235,7 @@ final class AstExtractor {
                 return super.visitClass(node, p);
             }
 
-            var kind = declKindOf(te);
+            var kind = SymbolKeys.declKindOf(te);
             var annos = symbols.extractAnnotations(node.getModifiers(), te, getCurrentPath());
             var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
             var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
@@ -259,6 +249,16 @@ final class AstExtractor {
             for (var s : supers) {
                 out.references.add(new RefFact(fqName, s, s, RefKind.SUPER, nPos, null, false));
                 recordPackageDep(s, nPos.line());
+            }
+            for (var inherited : symbols.collectInheritedInterfaceOverrides(te)) {
+                out.references.add(new RefFact(
+                        inherited.fromDeclKey(),
+                        inherited.targetKey(),
+                        inherited.targetOwnerFq(),
+                        RefKind.INHERITED_OVERRIDE,
+                        declPos,
+                        null,
+                        false));
             }
 
             var ownerType = typeStack.peek();
@@ -308,16 +308,6 @@ final class AstExtractor {
                 recordMissingRecordComponents(te, fqName, nPos, declPos, generated);
             }
             return null;
-        }
-
-        private static DeclKind declKindOf(TypeElement te) {
-            return switch (te.getKind()) {
-                case INTERFACE -> DeclKind.INTERFACE;
-                case ENUM -> DeclKind.ENUM;
-                case RECORD -> DeclKind.RECORD;
-                case ANNOTATION_TYPE -> DeclKind.ANNOTATION;
-                default -> DeclKind.CLASS;
-            };
         }
 
         private void recordMissingRecordComponents(
@@ -388,15 +378,16 @@ final class AstExtractor {
             }
             var overridden = symbols.collectOverriddenKeys(ee);
             var isOverride = !overridden.isEmpty() || SymbolKeys.hasAnnotation(annos, "java.lang.Override");
+            var hidesSuperMethod = !isCtor && symbols.hidesSuperStaticMethod(ee);
 
             var declPos = locator.posOfOffsets(start, end);
             var nPos = locator.namePosFromIndex(start, end, displayName, headerIdx);
             var retType = isCtor ? null : symbols.toTypeFact(ee.getReturnType(), node.getModifiers(), locator);
-            var params = extractParameters(node, ee);
+            var params = symbols.extractParameters(node, ee, getCurrentPath(), locator);
             var isRecordAccessor = owner.getKind() == ElementKind.RECORD
                     && !isCtor
                     && params.isEmpty()
-                    && findRecordComponent(owner, ee.getSimpleName()) != null;
+                    && SymbolKeys.findRecordComponent(owner, ee.getSimpleName()) != null;
             var methodCtx = new MethodContext(key, ee, owner, annos, isOverride, isRecordAccessor, isTestUnit, retType);
             var bodyFact = bodyAnalyzer.analyzeBody(node, getCurrentPath(), methodCtx, locator);
 
@@ -418,6 +409,7 @@ final class AstExtractor {
                     .isSynthetic(synthetic || isRecordAccessor)
                     .isGenerated(generated)
                     .isOverride(isOverride)
+                    .hidesSuperMethod(hidesSuperMethod)
                     .annotations(annos)
                     .overriddenKeys(overridden)
                     .returnType(retType)
@@ -456,33 +448,6 @@ final class AstExtractor {
                     && !locator.hasMethodOrCtorHeader(start, end, displayName);
         }
 
-        private List<ParamFact> extractParameters(MethodTree node, ExecutableElement ee) {
-            var paramTrees = node.getParameters();
-            var paramEls = ee.getParameters();
-            var count = Math.min(paramTrees.size(), paramEls.size());
-            var params = new ArrayList<ParamFact>(count);
-            for (var i = 0; i < count; i++) {
-                var pt = paramTrees.get(i);
-                var pe = paramEls.get(i);
-                var paramAnnos = symbols.extractAnnotations(pt.getModifiers(), pe, new TreePath(getCurrentPath(), pt));
-                var annoFqNames = paramAnnos.isEmpty()
-                        ? List.<String>of()
-                        : paramAnnos.stream().map(AnnotationFact::fqName).toList();
-                var metaSet = new TreeSet<String>();
-                for (var pa : paramAnnos) {
-                    metaSet.addAll(pa.metaAnnotationFqNames());
-                }
-                params.add(new ParamFact(
-                        pe.getSimpleName().toString(),
-                        i,
-                        symbols.toTypeFact(pe.asType(), pt.getModifiers(), locator),
-                        locator.treePos(pt),
-                        annoFqNames,
-                        metaSet.isEmpty() ? List.of() : List.copyOf(metaSet)));
-            }
-            return params;
-        }
-
         @Override
         public Void visitVariable(VariableTree node, Void p) {
             var el = trees.getElement(getCurrentPath());
@@ -501,7 +466,7 @@ final class AstExtractor {
                         || (owner.getKind() == ElementKind.RECORD
                                 && ve.getKind() == ElementKind.FIELD
                                 && !ve.getModifiers().contains(Modifier.STATIC))) {
-                    recordComp = findRecordComponent(owner, ve.getSimpleName());
+                    recordComp = SymbolKeys.findRecordComponent(owner, ve.getSimpleName());
                 }
                 var isRecordComp = ve.getKind() == ElementKind.RECORD_COMPONENT || recordComp != null;
                 var declKind = isRecordComp
@@ -567,25 +532,17 @@ final class AstExtractor {
                 recordInvocationTarget(node, ee, ownerFq, methodName, pos);
             }
 
-            var frame = isTestUnit
-                    ? InvocationFrame.NONE
-                    : asyncState.enterInvocation(ownerFq, methodName, node, getCurrentPath());
-            try {
-                if (frame.downstreamBlockingArgs()) {
-                    scan(node.getTypeArguments(), p);
-                    scan(node.getMethodSelect(), p);
-                    asyncState.enterBlockingScheduler();
-                    try {
-                        scan(node.getArguments(), p);
-                    } finally {
-                        asyncState.exitBlockingScheduler();
-                    }
-                    return null;
-                }
+            if (isTestUnit) {
                 return super.visitMethodInvocation(node, p);
-            } finally {
-                asyncState.exitInvocation(frame);
             }
+            asyncState.walkInvocation(
+                    ownerFq,
+                    methodName,
+                    node,
+                    getCurrentPath(),
+                    child -> scan(child, p),
+                    () -> super.visitMethodInvocation(node, p));
+            return null;
         }
 
         private void recordInvocationTarget(
@@ -596,17 +553,19 @@ final class AstExtractor {
             var mutationRef = CallAndWriteClassifier.detectContainerMutation(
                     node, getCurrentPath(), methodName, currentDeclKey(), pos, locator, trees, symbols);
             if (mutationRef != null) out.references.add(mutationRef);
-            var reflectiveAnnRef = CallAndWriteClassifier.detectReflectiveAnnotationQuery(
+            var reflectiveAnnRef = ReflectiveAccessClassifier.detectReflectiveAnnotationQuery(
                     node, getCurrentPath(), ee, ownerFq, methodName, currentDeclKey(), pos, trees, symbols);
             if (reflectiveAnnRef != null) out.references.add(reflectiveAnnRef);
-            var reflectiveFieldRef = CallAndWriteClassifier.detectReflectiveFieldAccess(
+            var reflectiveFieldRef = ReflectiveAccessClassifier.detectReflectiveFieldAccess(
                     node, getCurrentPath(), ownerFq, methodName, currentDeclKey(), pos, trees, symbols);
             if (reflectiveFieldRef != null) out.references.add(reflectiveFieldRef);
+            out.references.addAll(ReflectiveAccessClassifier.detectReflectiveMethodAccess(
+                    node, getCurrentPath(), ownerFq, methodName, currentDeclKey(), pos, trees, symbols));
 
             var args = node.getArguments();
             var mockedType = CallAndWriteClassifier.detectMockedType(
                     ownerFq, methodName, args, getCurrentPath(), trees, symbols);
-            var reflectiveClass = CallAndWriteClassifier.detectReflectiveClassLiteral(ownerFq, methodName, args);
+            var reflectiveClass = ReflectiveAccessClassifier.detectReflectiveClassLiteral(ownerFq, methodName, args);
             if (reflectiveClass != null) fileLiterals.add(reflectiveClass);
             var skipArgs = (args.isEmpty() && !ee.isVarArgs()) || ownerFq.startsWith("java.");
             if (!skipArgs) {

@@ -69,7 +69,8 @@ public final class SemanticCloneRule {
 
         var findings = new ArrayList<Finding.Item>();
         for (var group : duplicateGroups) {
-            group.sort(Comparator.comparing((CloneCandidate c) -> !program.isExternalApi(c.entry()))
+            group.sort(Comparator.comparing((CloneCandidate c) -> isDeprecated(program, c.decl()))
+                    .thenComparing(c -> !program.isExternalApi(c.entry()))
                     .thenComparingInt(c -> -Program.visibilityRank(c.decl().visibility()))
                     .thenComparingInt(
                             c -> -transDependentCounts.getOrDefault(c.unit().unitId(), 0))
@@ -189,7 +190,37 @@ public final class SemanticCloneRule {
             return "extract shared logic from `" + dup.fqName() + "` and `" + canonical.fqName()
                     + "` into a shared helper";
         }
+        if (program.isExternalApi(dupEntry)) {
+            return "delegate `" + dup.fqName() + "` to `" + canonical.fqName() + "` to preserve the public API";
+        }
         return "call `" + canonical.fqName() + "` instead and remove `" + dup.name() + "`";
+    }
+
+    private static boolean isDeprecated(Program program, DeclFact d) {
+        if (hasDeprecatedAnnotation(d)) {
+            return true;
+        }
+        var ownerKey = d.ownerKey();
+        while (ownerKey != null) {
+            var ownerEntry = program.declsByKey.get(ownerKey);
+            if (ownerEntry == null) {
+                break;
+            }
+            if (hasDeprecatedAnnotation(ownerEntry.decl())) {
+                return true;
+            }
+            ownerKey = ownerEntry.decl().ownerKey();
+        }
+        return false;
+    }
+
+    private static boolean hasDeprecatedAnnotation(DeclFact d) {
+        for (var a : d.annotations()) {
+            if (a.fqName().equals("java.lang.Deprecated") || a.simpleName().equals("Deprecated")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isUnitReachable(UnitFacts fromUnit, UnitFacts toUnit, Map<String, Set<String>> transDeps) {

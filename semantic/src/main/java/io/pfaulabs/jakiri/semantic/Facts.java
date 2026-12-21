@@ -300,6 +300,7 @@ public final class Facts {
             boolean isSynthetic,
             boolean isGenerated,
             boolean isOverride,
+            boolean hidesSuperMethod,
             List<AnnotationFact> annotations,
             List<String> supertypes,
             List<String> overriddenKeys,
@@ -334,6 +335,7 @@ public final class Facts {
         ANONYMOUS_IMPL,
         CLASS_LITERAL,
         OVERRIDE,
+        INHERITED_OVERRIDE,
         REFLECTIVE_ANNOTATION_QUERY,
         REFLECTIVE_TYPE_ANNOTATION_QUERY
     }
@@ -637,7 +639,9 @@ public final class Facts {
             Set<String> bytecodeFields,
             Map<String, Set<String>> bytecodeImplementorsBySuperFq,
             boolean scannedOtherBytecode,
-            Map<String, Set<String>> graphqlTypeFields) {
+            Map<String, Set<String>> graphqlTypeFields,
+            Map<String, Set<String>> nativeImageMembers,
+            Set<String> nativeImageAllFieldsTypes) {
         public ExternalRefs {
             resourceFqNames = sortedSet(resourceFqNames);
             stringLiteralFqNames = sortedSet(stringLiteralFqNames);
@@ -649,6 +653,8 @@ public final class Facts {
             bytecodeFields = sortedSet(bytecodeFields);
             bytecodeImplementorsBySuperFq = sortedSetMap(bytecodeImplementorsBySuperFq);
             graphqlTypeFields = sortedSetMap(graphqlTypeFields);
+            nativeImageMembers = sortedSetMap(nativeImageMembers);
+            nativeImageAllFieldsTypes = sortedSet(nativeImageAllFieldsTypes);
         }
     }
 }

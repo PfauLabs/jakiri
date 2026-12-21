@@ -25,6 +25,7 @@ Delete the field and its dead writes, or read the stored value where it was mean
 
 - Fields on unreachable classes (reported once on the class by `unwired-code`).
 - Published API fields, `serialVersionUID`, framework-bound fields (`[models.roots] binding_annotations` / `entry_annotations` from built-in or user Library Models), reflective payload DTOs (`[models.reflection] payload_param_annotations`), config classes (covered by `inert-config-field`), and classes with `native` (JNI) methods.
+- Non-static fields of `jdk.jfr.Event` subclasses, non-static non-transient fields of JDK `Serializable` serialization proxies (declaring `readResolve()` without a custom `writeObject(ObjectOutputStream)`), and fields directly annotated with `@SuppressWarnings("unused")` / `"FieldCanBeLocal"` / `"UnusedVariable"` / `"UnusedDeclaration"`.
 - Mutable collections/objects passed in from a caller via a constructor or method parameter and mutated there.
 - Compound updates (`x += 1`, `x++`), which both read and write.
 

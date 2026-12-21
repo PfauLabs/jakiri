@@ -6,6 +6,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
@@ -42,7 +43,29 @@ final class UnwiredRoots {
         for (var entry : program.declsByKey.values()) {
             classifyRoot(program, entry, namedRootClasses, paddingOwnerKeys, unusedSuppressSpans, roots);
         }
+        seedPackageAndModuleInfoRoots(program, roots);
         return roots;
+    }
+
+    private static void seedPackageAndModuleInfoRoots(Program program, Set<String> roots) {
+        for (var u : program.facts.units()) {
+            for (var r : u.references()) {
+                if (r.fromDeclKey() == null
+                        && (r.kind() == RefKind.ANNOTATION || r.kind() == RefKind.TYPE)
+                        && isPackageOrModuleInfoFile(r.pos().file())
+                        && program.declsByKey.containsKey(r.targetKey())) {
+                    roots.add(r.targetKey());
+                }
+            }
+        }
+    }
+
+    private static boolean isPackageOrModuleInfoFile(String file) {
+        var norm = file.replace('\\', '/');
+        return norm.equals("package-info.java")
+                || norm.equals("module-info.java")
+                || norm.endsWith("/package-info.java")
+                || norm.endsWith("/module-info.java");
     }
 
     private static Set<String> collectNamedRootClasses(ProgramFacts facts) {

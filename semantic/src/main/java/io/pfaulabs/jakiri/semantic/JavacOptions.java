@@ -110,10 +110,14 @@ final class JavacOptions {
         }
     }
 
+    private record ClasspathResult(
+            boolean hasClasspath, @Nullable String patchedModuleName) {}
+
     static CompilerOptions buildCompilerOptions(
             UnitModel unit,
             boolean unitHasModuleInfo,
-            List<Path> upstreamClassDirs,
+            @Nullable String unitModuleName,
+            List<JpmsScratch.UpstreamClassDir> upstreamClassDirs,
             RunCaches runCaches,
             boolean forceFullAp,
             List<String> notes) {
@@ -123,10 +127,12 @@ final class JavacOptions {
         opts.add("-Xlint:none");
 
         var releaseFlag = appendReleaseOption(unit, opts, notes);
-        var hasClasspath = appendClasspathOption(unit, unitHasModuleInfo, upstreamClassDirs, runCaches, opts);
+        var cpResult =
+                appendClasspathOption(unit, unitHasModuleInfo, unitModuleName, upstreamClassDirs, runCaches, opts);
         var ap = appendAnnotationProcessorOptions(unit, runCaches, forceFullAp, opts);
-        var canPool = appendFilteredCompilerArgs(unit, !unitHasModuleInfo, opts);
-        return new CompilerOptions(opts, releaseFlag, hasClasspath, ap.hasProcessorPath(), ap.apFiltered(), canPool);
+        var canPool = appendFilteredCompilerArgs(unit, !unitHasModuleInfo, cpResult.patchedModuleName(), opts);
+        return new CompilerOptions(
+                opts, releaseFlag, cpResult.hasClasspath(), ap.hasProcessorPath(), ap.apFiltered(), canPool);
     }
 
     static int resolveWorkerCount(int unitCount) {
@@ -315,16 +321,27 @@ final class JavacOptions {
         return null;
     }
 
-    private static boolean appendClasspathOption(
+    private static ClasspathResult appendClasspathOption(
             UnitModel unit,
             boolean unitHasModuleInfo,
-            List<Path> upstreamClassDirs,
+            @Nullable String unitModuleName,
+            List<JpmsScratch.UpstreamClassDir> upstreamClassDirs,
             RunCaches runCaches,
             List<String> opts) {
         var cp = new ArrayList<String>();
+        var patchDirs = new ArrayList<String>();
+        var sameProjectPrefix = unit.projectPath() + "/";
         if (unitHasModuleInfo) {
-            for (var dir : upstreamClassDirs) {
-                if (Files.isDirectory(dir)) {
+            for (var up : upstreamClassDirs) {
+                var dir = up.dir();
+                if (!Files.isDirectory(dir)) {
+                    continue;
+                }
+                var upModule = JpmsScratch.readCompiledModuleName(dir);
+                var sameProjectNonModular = upModule == null && up.unitId().startsWith(sameProjectPrefix);
+                if (unitModuleName != null && (unitModuleName.equals(upModule) || sameProjectNonModular)) {
+                    patchDirs.add(dir.toString());
+                } else {
                     cp.add(dir.toString());
                 }
             }
@@ -334,12 +351,18 @@ final class JavacOptions {
                 cp.add(p.toString());
             }
         }
+        String patchedModule = null;
+        if (unitModuleName != null && !patchDirs.isEmpty()) {
+            opts.add("--patch-module");
+            opts.add(unitModuleName + "=" + String.join(File.pathSeparator, patchDirs));
+            patchedModule = unitModuleName;
+        }
         if (cp.isEmpty()) {
-            return false;
+            return new ClasspathResult(!patchDirs.isEmpty(), patchedModule);
         }
         opts.add(unitHasModuleInfo ? "--module-path" : "-classpath");
         opts.add(String.join(File.pathSeparator, cp));
-        return true;
+        return new ClasspathResult(true, patchedModule);
     }
 
     private static ApSelection appendAnnotationProcessorOptions(
@@ -423,13 +446,29 @@ final class JavacOptions {
         return allProcessors;
     }
 
-    private static boolean appendFilteredCompilerArgs(UnitModel unit, boolean canPool, List<String> opts) {
-        for (var arg : unit.compilerArgs()) {
-            if (!arg.equals("-Werror") && !arg.startsWith("-Xlint")) {
-                opts.add(arg);
-                if (canPool && isFileManagerMutatingArg(arg)) {
-                    canPool = false;
+    private static boolean appendFilteredCompilerArgs(
+            UnitModel unit, boolean canPool, @Nullable String patchedModuleName, List<String> opts) {
+        var args = unit.compilerArgs();
+        var duplicatePatchPrefix = patchedModuleName != null ? patchedModuleName + "=" : null;
+        for (int i = 0; i < args.size(); i++) {
+            var arg = args.get(i);
+            if (arg.equals("-Werror") || arg.startsWith("-Xlint")) {
+                continue;
+            }
+            if (duplicatePatchPrefix != null) {
+                if (arg.startsWith("--patch-module=" + duplicatePatchPrefix)) {
+                    continue;
                 }
+                if (arg.equals("--patch-module")
+                        && i + 1 < args.size()
+                        && args.get(i + 1).startsWith(duplicatePatchPrefix)) {
+                    i++;
+                    continue;
+                }
+            }
+            opts.add(arg);
+            if (canPool && isFileManagerMutatingArg(arg)) {
+                canPool = false;
             }
         }
         return canPool;

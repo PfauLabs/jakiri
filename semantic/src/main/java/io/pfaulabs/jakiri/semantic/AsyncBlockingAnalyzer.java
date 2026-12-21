@@ -4,9 +4,13 @@ import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
+import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.tree.VariableTree;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.Trees;
@@ -25,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -181,9 +186,18 @@ final class AsyncBlockingAnalyzer {
         }
     }
 
-    record InvocationFrame(
-            boolean pushedAsync, boolean entersBlocking, boolean entersVirtual, boolean downstreamBlockingArgs) {
-        static final InvocationFrame NONE = new InvocationFrame(false, false, false, false);
+    private record InvocationFrame(
+            boolean pushedAsync,
+            @Nullable AsyncContext callbackArgsAsync,
+            boolean entersBlocking,
+            boolean entersVirtual,
+            boolean downstreamBlockingArgs) {}
+
+    private static boolean isDeferredCallbackArg(ExpressionTree expr) {
+        var unwrapped = AstTrees.unwrapParensAndCasts(expr);
+        return unwrapped instanceof LambdaExpressionTree
+                || unwrapped instanceof MemberReferenceTree
+                || (unwrapped instanceof NewClassTree nc && nc.getClassBody() != null);
     }
 
     /**
@@ -220,34 +234,72 @@ final class AsyncBlockingAnalyzer {
             }
         }
 
-        InvocationFrame enterInvocation(
+        void walkInvocation(
+                String ownerFq,
+                String methodName,
+                MethodInvocationTree node,
+                TreePath callPath,
+                Consumer<Tree> scanChild,
+                Runnable defaultWalk) {
+            var frame = enterInvocation(ownerFq, methodName, node, callPath);
+            try {
+                if (frame.downstreamBlockingArgs() || frame.callbackArgsAsync() != null) {
+                    for (var ta : node.getTypeArguments()) {
+                        scanChild.accept(ta);
+                    }
+                    scanChild.accept(node.getMethodSelect());
+                    if (frame.downstreamBlockingArgs()) {
+                        blockingSchedulerDepth++;
+                    }
+                    try {
+                        var callbackAsync = frame.callbackArgsAsync();
+                        for (var arg : node.getArguments()) {
+                            if (callbackAsync != null && isDeferredCallbackArg(arg)) {
+                                asyncStack.push(callbackAsync);
+                                try {
+                                    scanChild.accept(arg);
+                                } finally {
+                                    asyncStack.pop();
+                                }
+                            } else {
+                                scanChild.accept(arg);
+                            }
+                        }
+                    } finally {
+                        if (frame.downstreamBlockingArgs()) {
+                            blockingSchedulerDepth--;
+                        }
+                    }
+                } else {
+                    defaultWalk.run();
+                }
+            } finally {
+                exitInvocation(frame);
+            }
+        }
+
+        private InvocationFrame enterInvocation(
                 String ownerFq, String methodName, MethodInvocationTree node, TreePath callPath) {
-            var lambdaAsync = detectInvocationAsyncContext(ownerFq, methodName, node);
+            var directAsync = detectDirectInvocationAsyncContext(ownerFq, methodName, node);
+            var callbackArgsAsync = directAsync == null ? detectCallbackInvocationAsyncContext(ownerFq) : null;
             var entersBlocking = isUpstreamBlockingSchedulerSwitch(methodName, node);
             var downstreamBlockingArgs = !entersBlocking
-                    && (!asyncStack.isEmpty() || lambdaAsync != null)
+                    && (!asyncStack.isEmpty() || directAsync != null || callbackArgsAsync != null)
                     && hasDownstreamBlockingSchedulerInReceiver(node);
             var entersVirtual = isVirtualThreadStartCall(ownerFq, methodName, node)
                     || isVirtualThreadExecutorCall(methodName, node, callPath);
 
-            if (lambdaAsync != null) asyncStack.push(lambdaAsync);
+            if (directAsync != null) asyncStack.push(directAsync);
             if (entersBlocking) blockingSchedulerDepth++;
             if (entersVirtual) virtualThreadDepth++;
-            return new InvocationFrame(lambdaAsync != null, entersBlocking, entersVirtual, downstreamBlockingArgs);
+            return new InvocationFrame(
+                    directAsync != null, callbackArgsAsync, entersBlocking, entersVirtual, downstreamBlockingArgs);
         }
 
-        void exitInvocation(InvocationFrame frame) {
+        private void exitInvocation(InvocationFrame frame) {
             if (frame.entersVirtual()) virtualThreadDepth--;
             if (frame.entersBlocking()) blockingSchedulerDepth--;
             if (frame.pushedAsync()) asyncStack.pop();
-        }
-
-        void enterBlockingScheduler() {
-            blockingSchedulerDepth++;
-        }
-
-        void exitBlockingScheduler() {
-            blockingSchedulerDepth--;
         }
 
         @Nullable BlockingCallFact detectBlockingCall(
@@ -337,14 +389,23 @@ final class AsyncBlockingAnalyzer {
 
     private @Nullable AsyncContext detectMethodAsyncContext(ExecutableElement ee, List<String> overridden) {
         for (var ov : overridden) {
-            if (asyncHandlerMatcher.matches(ov)) {
-                return classifyAsyncContext(ov);
+            var hash = ov.indexOf('#');
+            var ownerFq = hash > 0 ? ov.substring(0, hash) : ov;
+            if (asyncHandlerMatcher.matches(ownerFq) && isValidAsyncHandlerOwner(ownerFq)) {
+                return classifyAsyncContext(ownerFq);
             }
         }
         return detectReactiveType(symbols.erasedTypeName(ee.getReturnType()));
     }
 
-    private @Nullable AsyncContext detectInvocationAsyncContext(
+    private boolean isValidAsyncHandlerOwner(String ownerFq) {
+        if (ownerFq.startsWith("io.netty.channel.")) {
+            return symbols.isTypeSubtypeOf(ownerFq, "io.netty.channel.ChannelHandler");
+        }
+        return true;
+    }
+
+    private @Nullable AsyncContext detectDirectInvocationAsyncContext(
             String ownerFq, String methodName, MethodInvocationTree node) {
         var reactive = detectReactiveType(ownerFq);
         if (reactive != null) return reactive;
@@ -359,10 +420,11 @@ final class AsyncBlockingAnalyzer {
                 return AsyncContext.COMPLETABLE_FUTURE;
             }
         }
-        if (asyncCallbackMatcher.matches(ownerFq)) {
-            return classifyAsyncContext(ownerFq);
-        }
         return null;
+    }
+
+    private @Nullable AsyncContext detectCallbackInvocationAsyncContext(String ownerFq) {
+        return asyncCallbackMatcher.matches(ownerFq) ? classifyAsyncContext(ownerFq) : null;
     }
 
     private boolean isUpstreamBlockingSchedulerSwitch(String methodName, MethodInvocationTree node) {
