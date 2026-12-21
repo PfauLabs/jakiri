@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Resolve `<annotationProcessorPaths>` transitively in both `jakiri-maven-plugin` (Maven 3) and `jakiri-maven4-plugin` (Maven 4), fixing annotation processors whose runtime dependencies live in separate artifacts (e.g., `vertx-codegen`).
+- Pass `--patch-module` for upstream same-module class directories when compiling in-module JPMS test units that declare a test `module-info.java` with the same module name as `main` (e.g., `jackson-databind`).
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

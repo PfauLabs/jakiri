@@ -113,6 +113,7 @@ final class JavacOptions {
     static CompilerOptions buildCompilerOptions(
             UnitModel unit,
             boolean unitHasModuleInfo,
+            @Nullable String unitModuleName,
             List<Path> upstreamClassDirs,
             RunCaches runCaches,
             boolean forceFullAp,
@@ -123,7 +124,8 @@ final class JavacOptions {
         opts.add("-Xlint:none");
 
         var releaseFlag = appendReleaseOption(unit, opts, notes);
-        var hasClasspath = appendClasspathOption(unit, unitHasModuleInfo, upstreamClassDirs, runCaches, opts);
+        var hasClasspath =
+                appendClasspathOption(unit, unitHasModuleInfo, unitModuleName, upstreamClassDirs, runCaches, opts);
         var ap = appendAnnotationProcessorOptions(unit, runCaches, forceFullAp, opts);
         var canPool = appendFilteredCompilerArgs(unit, !unitHasModuleInfo, opts);
         return new CompilerOptions(opts, releaseFlag, hasClasspath, ap.hasProcessorPath(), ap.apFiltered(), canPool);
@@ -318,13 +320,20 @@ final class JavacOptions {
     private static boolean appendClasspathOption(
             UnitModel unit,
             boolean unitHasModuleInfo,
+            @Nullable String unitModuleName,
             List<Path> upstreamClassDirs,
             RunCaches runCaches,
             List<String> opts) {
         var cp = new ArrayList<String>();
+        var patchDirs = new ArrayList<String>();
         if (unitHasModuleInfo) {
             for (var dir : upstreamClassDirs) {
-                if (Files.isDirectory(dir)) {
+                if (!Files.isDirectory(dir)) {
+                    continue;
+                }
+                if (unitModuleName != null && unitModuleName.equals(JpmsScratch.readCompiledModuleName(dir))) {
+                    patchDirs.add(dir.toString());
+                } else {
                     cp.add(dir.toString());
                 }
             }
@@ -334,8 +343,12 @@ final class JavacOptions {
                 cp.add(p.toString());
             }
         }
+        if (!patchDirs.isEmpty() && unitModuleName != null) {
+            opts.add("--patch-module");
+            opts.add(unitModuleName + "=" + String.join(File.pathSeparator, patchDirs));
+        }
         if (cp.isEmpty()) {
-            return false;
+            return !patchDirs.isEmpty();
         }
         opts.add(unitHasModuleInfo ? "--module-path" : "-classpath");
         opts.add(String.join(File.pathSeparator, cp));

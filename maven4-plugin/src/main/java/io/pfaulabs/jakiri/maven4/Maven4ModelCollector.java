@@ -328,19 +328,33 @@ final class Maven4ModelCollector {
 
         if (!"none".equalsIgnoreCase(procMode)) {
             if (!explicitApCoords.isEmpty()) {
-                var apReqCoords = new ArrayList<ArtifactCoordinates>(explicitApCoords.size());
+                var apReqCoords = new ArrayList<ArtifactCoordinates>();
+                var seenAp = new TreeSet<String>();
                 for (var apCoord : explicitApCoords) {
                     externalArtifacts.add(apCoord.gav());
-                    apReqCoords.add(session.createArtifactCoordinates(
+                    var artCoords = session.createArtifactCoordinates(
                             apCoord.groupId(),
                             apCoord.artifactId(),
                             apCoord.version(),
                             apCoord.classifier(),
                             apCoord.type(),
-                            null));
+                            null);
+                    var depCoords = session.createDependencyCoordinates(artCoords);
+                    var apRoot = session.collectDependencies(depCoords, PathScope.MAIN_RUNTIME);
+                    for (var node : session.flattenDependencies(apRoot, PathScope.MAIN_RUNTIME)) {
+                        var dep = node.getDependency();
+                        if (dep != null && seenAp.add(dep.key())) {
+                            apReqCoords.add(dep.toCoordinates());
+                        }
+                    }
                 }
-                for (var art : session.resolveArtifacts(apReqCoords, remoteRepos)) {
-                    ap.add(art.getPath().toAbsolutePath().normalize());
+                if (!apReqCoords.isEmpty()) {
+                    for (var art : session.resolveArtifacts(apReqCoords, remoteRepos)) {
+                        var path = art.getPath().toAbsolutePath().normalize();
+                        if (Files.isRegularFile(path)) {
+                            ap.add(path);
+                        }
+                    }
                 }
             } else if (ap.isEmpty()) {
                 MavenMetadataExtractor.scanClasspathAnnotationProcessors(cp, apCache, ap);

@@ -36,9 +36,9 @@ import org.eclipse.aether.RepositorySystem;
 import org.eclipse.aether.RepositorySystemSession;
 import org.eclipse.aether.artifact.Artifact;
 import org.eclipse.aether.artifact.DefaultArtifact;
+import org.eclipse.aether.collection.CollectRequest;
 import org.eclipse.aether.graph.DependencyNode;
-import org.eclipse.aether.resolution.ArtifactRequest;
-import org.eclipse.aether.resolution.ArtifactResolutionException;
+import org.eclipse.aether.resolution.DependencyRequest;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -283,9 +283,8 @@ final class Maven3ModelCollector {
             if (!explicitApCoords.isEmpty()) {
                 for (var apCoord : explicitApCoords) {
                     externalArtifacts.add(apCoord.gav());
-                    var resolved = resolveExplicitArtifact(entry.project(), apCoord, repoSession, repoSystem);
-                    ap.add(resolved);
                 }
+                ap.addAll(resolveAnnotationProcessorPaths(entry.project(), explicitApCoords, repoSession, repoSystem));
             } else {
                 MavenMetadataExtractor.scanClasspathAnnotationProcessors(cp, apCache, ap);
             }
@@ -309,23 +308,36 @@ final class Maven3ModelCollector {
         }
     }
 
-    private static Path resolveExplicitArtifact(
-            MavenProject project, Coord coord, RepositorySystemSession repoSession, RepositorySystem repoSystem)
+    private static List<Path> resolveAnnotationProcessorPaths(
+            MavenProject project, List<Coord> coords, RepositorySystemSession repoSession, RepositorySystem repoSystem)
             throws MojoExecutionException {
-        var ext = coord.type().equals("pom") || coord.type().equals("zip") ? coord.type() : "jar";
-        var aetherArtifact =
-                new DefaultArtifact(coord.groupId(), coord.artifactId(), coord.classifier(), ext, coord.version());
-        var req = new ArtifactRequest(aetherArtifact, project.getRemoteProjectRepositories(), null);
+        var deps = new ArrayList<org.eclipse.aether.graph.Dependency>(coords.size());
+        for (var coord : coords) {
+            var ext = coord.type().equals("pom") || coord.type().equals("zip") ? coord.type() : "jar";
+            var aetherArtifact =
+                    new DefaultArtifact(coord.groupId(), coord.artifactId(), coord.classifier(), ext, coord.version());
+            deps.add(new org.eclipse.aether.graph.Dependency(aetherArtifact, "runtime"));
+        }
+        var collectReq = new CollectRequest(deps, null, project.getRemoteProjectRepositories());
+        var depReq = new DependencyRequest(collectReq, (node, parents) -> {
+            var d = node.getDependency();
+            return d == null
+                    || (!d.isOptional()
+                            && !Objects.equals(d.getScope(), "test")
+                            && !Objects.equals(d.getScope(), "provided"));
+        });
         try {
-            var res = repoSystem.resolveArtifact(repoSession, req);
-            var file = res.getArtifact().getFile();
-            if (file == null || !file.isFile()) {
-                throw new MojoExecutionException("annotation processor artifact resolved without file: " + coord.gav());
+            var res = repoSystem.resolveDependencies(repoSession, depReq);
+            var paths = new TreeSet<Path>();
+            for (var artRes : res.getArtifactResults()) {
+                var file = artRes.getArtifact().getFile();
+                if (file != null && file.isFile() && isJarLike(artRes.getArtifact())) {
+                    paths.add(file.toPath().toAbsolutePath().normalize());
+                }
             }
-            return file.toPath().toAbsolutePath().normalize();
-        } catch (ArtifactResolutionException e) {
-            throw new MojoExecutionException(
-                    "failed to resolve annotation processor " + coord.gav() + ": " + e.getMessage(), e);
+            return List.copyOf(paths);
+        } catch (org.eclipse.aether.resolution.DependencyResolutionException e) {
+            throw new MojoExecutionException("failed to resolve annotationProcessorPaths: " + e.getMessage(), e);
         }
     }
 

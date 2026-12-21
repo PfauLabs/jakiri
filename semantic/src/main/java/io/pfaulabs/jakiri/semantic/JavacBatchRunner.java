@@ -658,9 +658,12 @@ final class JavacBatchRunner {
             boolean needBytecode,
             boolean extractFacts) {
         var unitNotes = new ArrayList<String>();
+        var unitModuleName =
+                unitSources.compileModuleInfo() ? JpmsScratch.extractModuleName(unitSources.moduleInfos()) : null;
         var opts = JavacOptions.buildCompilerOptions(
                 unit,
                 unitSources.compileModuleInfo(),
+                unitModuleName,
                 upstream.classDirs(),
                 req.env().runCaches(),
                 req.env().fullApMode(),
@@ -673,6 +676,7 @@ final class JavacBatchRunner {
                 var fullOpts = JavacOptions.buildCompilerOptions(
                         unit,
                         unitSources.compileModuleInfo(),
+                        unitModuleName,
                         upstream.classDirs(),
                         req.env().runCaches(),
                         true,
