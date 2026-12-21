@@ -56,8 +56,7 @@ public final class SingleImplAbstractionRule {
         if (d.kind() != DeclKind.INTERFACE && !(d.kind() == DeclKind.CLASS && d.isAbstract())) {
             return false;
         }
-        var cs = program.classStructuresByKey.get(d.key());
-        if (cs != null && cs.isSealed()) {
+        if (d.isSealed()) {
             return false;
         }
         return program.isLive(d.key())
@@ -98,7 +97,36 @@ public final class SingleImplAbstractionRule {
                         .contains(soleImplFq)) {
             return null;
         }
+        if (isCacheLinePaddingHierarchy(program, d, soleImplFq)) {
+            return null;
+        }
         return soleImplFq;
+    }
+
+    private static boolean isCacheLinePaddingHierarchy(Program program, DeclFact d, String soleImplFq) {
+        if (d.kind() != DeclKind.CLASS) {
+            return false;
+        }
+        if (hasCacheLinePaddingFields(program, d.key()) || hasCacheLinePaddingFields(program, soleImplFq)) {
+            return true;
+        }
+        for (var sup : d.supertypes()) {
+            if (hasCacheLinePaddingFields(program, sup)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasCacheLinePaddingFields(Program program, String typeKey) {
+        var count = 0;
+        for (var member : program.declsByOwner.getOrDefault(typeKey, List.of())) {
+            var md = member.decl();
+            if (!md.isStatic() && Program.isPrimitivePaddingField(md) && ++count >= 4) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isFunctionalOrLambdaUsed(Program program, DeclFact d) {

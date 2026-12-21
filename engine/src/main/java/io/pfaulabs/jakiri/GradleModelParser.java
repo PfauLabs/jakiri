@@ -379,7 +379,14 @@ final class GradleModelParser {
     }
 
     private static boolean isTestSourceSet(String name) {
-        return name.toLowerCase(Locale.ROOT).contains("test");
+        var lower = name.toLowerCase(Locale.ROOT);
+        return lower.contains("test")
+                || lower.contains("jmh")
+                || lower.contains("jcstress")
+                || lower.equals("benchmark")
+                || lower.equals("benchmarks")
+                || lower.contains("gatling")
+                || lower.contains("fuzz");
     }
 
     private static boolean isUnderAny(Path p, Set<Path> roots) {

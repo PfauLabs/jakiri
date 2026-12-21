@@ -131,7 +131,10 @@ final class LivenessAnalyzer {
             }
         }
         var isConfigHolder = program.isConfigClass(d) || program.isNestedInConfigClass(d);
-        var hasReflectiveSerializer = program.hasReflectiveSerializer(entry.unit());
+        var hasSerializerTypeAnnotation = program.hasTypeOrSupertypeAnnotation(
+                d, program.models.reflection().serializerTypeAnnotations());
+        var localReflective = program.hasReflectiveSerializer(entry.unit());
+        var referencedByReflectiveUnit = localReflective || isInOrReferencedByReflectiveUnit(typeKey, entry);
         var isReflectiveProjection = isReflectiveInterfaceProjection(typeKey, entry);
         var directGraphqlFields =
                 program.facts.externalRefs().graphqlTypeFields().getOrDefault(d.name(), Set.of());
@@ -147,7 +150,9 @@ final class LivenessAnalyzer {
                                     md,
                                     isConfigHolder,
                                     hasFrameworkAnnotatedField,
-                                    hasReflectiveSerializer,
+                                    hasSerializerTypeAnnotation,
+                                    localReflective,
+                                    referencedByReflectiveUnit,
                                     hasNativeMethod,
                                     isReflectiveProjection)
                             || program.hasFrameworkBindingAnnotation(md)
@@ -257,7 +262,9 @@ final class LivenessAnalyzer {
             DeclFact member,
             boolean isConfigHolder,
             boolean hasFrameworkAnnotatedField,
-            boolean hasReflectiveSerializer,
+            boolean hasSerializerTypeAnnotation,
+            boolean localReflective,
+            boolean referencedByReflectiveUnit,
             boolean hasNativeMethod,
             boolean isReflectiveProjection) {
         return member.isOverride()
@@ -276,9 +283,16 @@ final class LivenessAnalyzer {
                         && member.kind() == DeclKind.CONSTRUCTOR
                         && member.params().isEmpty())
                 || Program.isStandardObjectOrSerializationMethod(member)
-                || (hasReflectiveSerializer
+                || (hasSerializerTypeAnnotation
+                        && (member.kind() == DeclKind.CONSTRUCTOR
+                                || (!member.isStatic() && member.kind() == DeclKind.FIELD)
+                                || Program.isPublicBeanAccessor(member)))
+                || (localReflective
                         && ((member.kind() == DeclKind.FIELD && !member.isStatic())
                                 || member.kind() == DeclKind.CONSTRUCTOR))
+                || (referencedByReflectiveUnit
+                        && member.kind() == DeclKind.CONSTRUCTOR
+                        && member.params().isEmpty())
                 || (isReflectiveProjection && isProjectionAccessorMethod(member))
                 || (hasNativeMethod && member.kind() == DeclKind.FIELD);
     }

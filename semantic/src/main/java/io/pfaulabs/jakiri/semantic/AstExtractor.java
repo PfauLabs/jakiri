@@ -65,6 +65,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.NestingKind;
+import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -201,13 +202,11 @@ final class AstExtractor {
                 || p.startsWith("src/integrationTest/");
     }
 
-    private static boolean isRecordComponent(TypeElement owner, Name name) {
+    private static @Nullable RecordComponentElement findRecordComponent(TypeElement owner, Name name) {
         for (var rc : owner.getRecordComponents()) {
-            if (rc.getSimpleName().equals(name)) {
-                return true;
-            }
+            if (rc.getSimpleName().equals(name)) return rc;
         }
-        return false;
+        return null;
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -281,6 +280,7 @@ final class AstExtractor {
                     .isFinal(te.getModifiers().contains(Modifier.FINAL)
                             || kind == DeclKind.RECORD
                             || kind == DeclKind.ENUM)
+                    .isSealed(te.getModifiers().contains(Modifier.SEALED))
                     .isSynthetic(synthetic)
                     .isGenerated(generated)
                     .annotations(annos)
@@ -324,9 +324,8 @@ final class AstExtractor {
                 TypeElement te, String fqName, Pos nPos, Pos declPos, boolean generated) {
             for (var rc : te.getRecordComponents()) {
                 var rcKey = symbols.memberKey(rc);
-                if (!emittedRecordComponents.add(rcKey)) {
-                    continue;
-                }
+                if (!emittedRecordComponents.add(rcKey)) continue;
+                var overridden = symbols.collectOverriddenKeys(rc.getAccessor());
                 out.declarations.add(DeclFact.builder()
                         .key(rcKey)
                         .kind(DeclKind.RECORD_COMPONENT)
@@ -340,6 +339,8 @@ final class AstExtractor {
                         .visibility(Visibility.PRIVATE)
                         .isFinal(true)
                         .isGenerated(generated)
+                        .isOverride(!overridden.isEmpty())
+                        .overriddenKeys(overridden)
                         .fieldType(symbols.toTypeFact(rc.asType(), null, locator))
                         .initializerPure(true)
                         .build());
@@ -395,7 +396,7 @@ final class AstExtractor {
             var isRecordAccessor = owner.getKind() == ElementKind.RECORD
                     && !isCtor
                     && params.isEmpty()
-                    && isRecordComponent(owner, ee.getSimpleName());
+                    && findRecordComponent(owner, ee.getSimpleName()) != null;
             var methodCtx = new MethodContext(key, ee, owner, annos, isOverride, isRecordAccessor, isTestUnit, retType);
             var bodyFact = bodyAnalyzer.analyzeBody(node, getCurrentPath(), methodCtx, locator);
 
@@ -495,23 +496,25 @@ final class AstExtractor {
                 var key = symbols.memberKey(ve);
                 var annos = symbols.extractAnnotations(node.getModifiers(), ve, getCurrentPath());
 
-                var isRecordComp = ve.getKind() == ElementKind.RECORD_COMPONENT
+                RecordComponentElement recordComp = null;
+                if (ve.getKind() == ElementKind.RECORD_COMPONENT
                         || (owner.getKind() == ElementKind.RECORD
                                 && ve.getKind() == ElementKind.FIELD
-                                && !ve.getModifiers().contains(Modifier.STATIC)
-                                && isRecordComponent(owner, ve.getSimpleName()));
+                                && !ve.getModifiers().contains(Modifier.STATIC))) {
+                    recordComp = findRecordComponent(owner, ve.getSimpleName());
+                }
+                var isRecordComp = ve.getKind() == ElementKind.RECORD_COMPONENT || recordComp != null;
                 var declKind = isRecordComp
                         ? DeclKind.RECORD_COMPONENT
                         : (ve.getKind() == ElementKind.ENUM_CONSTANT ? DeclKind.ENUM_CONSTANT : DeclKind.FIELD);
-                if (isRecordComp) {
-                    emittedRecordComponents.add(key);
-                }
+                if (isRecordComp) emittedRecordComponents.add(key);
+                var overridden = recordComp != null
+                        ? symbols.collectOverriddenKeys(recordComp.getAccessor())
+                        : List.<String>of();
 
                 var synthetic = locator.startOffset(node) < 0 || SymbolKeys.hasAnnotation(annos, "lombok.Generated");
                 var generated = fileIsGenerated || SymbolKeys.hasGeneratedAnnotation(annos);
-                if (!synthetic && !generated) {
-                    extractSuppressWarnings(node.getModifiers(), node);
-                }
+                if (!synthetic && !generated) extractSuppressWarnings(node.getModifiers(), node);
                 var initPure = node.getInitializer() == null || AstTrees.isPureExpr(node.getInitializer());
 
                 out.declarations.add(DeclFact.builder()
@@ -529,7 +532,9 @@ final class AstExtractor {
                         .isFinal(ve.getModifiers().contains(Modifier.FINAL))
                         .isSynthetic(synthetic)
                         .isGenerated(generated)
+                        .isOverride(!overridden.isEmpty())
                         .annotations(annos)
+                        .overriddenKeys(overridden)
                         .fieldType(symbols.toTypeFact(ve.asType(), node.getModifiers(), locator))
                         .initializerPure(initPure)
                         .build());
@@ -594,6 +599,9 @@ final class AstExtractor {
             var reflectiveAnnRef = CallAndWriteClassifier.detectReflectiveAnnotationQuery(
                     node, getCurrentPath(), ee, ownerFq, methodName, currentDeclKey(), pos, trees, symbols);
             if (reflectiveAnnRef != null) out.references.add(reflectiveAnnRef);
+            var reflectiveFieldRef = CallAndWriteClassifier.detectReflectiveFieldAccess(
+                    node, getCurrentPath(), ownerFq, methodName, currentDeclKey(), pos, trees, symbols);
+            if (reflectiveFieldRef != null) out.references.add(reflectiveFieldRef);
 
             var args = node.getArguments();
             var mockedType = CallAndWriteClassifier.detectMockedType(
@@ -664,9 +672,7 @@ final class AstExtractor {
         }
 
         private void recordFunctionalTargetType(@Nullable TypeMirror tm, Pos pos) {
-            if (tm == null) {
-                return;
-            }
+            if (tm == null) return;
             if (tm.getKind() == TypeKind.DECLARED
                     && tm instanceof DeclaredType dt
                     && dt.asElement() instanceof TypeElement te) {
@@ -675,9 +681,7 @@ final class AstExtractor {
                     out.references.add(new RefFact(currentDeclKey(), fq, fq, RefKind.ANONYMOUS_IMPL, pos, null, false));
                 }
             } else if (tm instanceof IntersectionType it) {
-                for (var bound : it.getBounds()) {
-                    recordFunctionalTargetType(bound, pos);
-                }
+                for (var bound : it.getBounds()) recordFunctionalTargetType(bound, pos);
             }
         }
 
@@ -697,13 +701,9 @@ final class AstExtractor {
         }
 
         private void recordBlockingCallIfAsync(String ownerFq, String methodName, ExecutableElement ee, Pos pos) {
-            if (isTestUnit) {
-                return;
-            }
+            if (isTestUnit) return;
             var bc = asyncState.detectBlockingCall(currentDeclKey(), ownerFq, methodName, ee, getCurrentPath(), pos);
-            if (bc != null) {
-                out.blockingCalls.add(bc);
-            }
+            if (bc != null) out.blockingCalls.add(bc);
         }
 
         @Override
@@ -797,9 +797,7 @@ final class AstExtractor {
 
         private void recordFieldAccess(TreePath path, Tree node, VariableElement ve) {
             var key = symbols.symbolKey(ve);
-            if (key == null) {
-                return;
-            }
+            if (key == null) return;
             var pos = locator.treePos(node);
             var ownerFq = SymbolKeys.enclosingTypeFq(ve);
             var stmtPos = syntheticMethodDepth > 0 ? null : locator.enclosingStatementPos(path);

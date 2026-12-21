@@ -187,4 +187,64 @@ final class SilentExceptionIssuesTest {
                 .anySatisfy(k -> assertThat(k).contains("badPrintThenCompletedStageNull"))
                 .anySatisfy(k -> assertThat(k).contains("badStaticImportCompletedFutureZero"));
     }
+
+    @Test
+    void auditC1AndC2LogWithoutThrowableOnFallbackAndLoggingReceivers(@TempDir Path dir) throws IOException {
+        var report = analyzeFixture(dir, "silent-exception-issues/c1-c2-log-fallback", "silent-exception");
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok").doesNotContain("Ok"))
+                .hasSize(6)
+                .anySatisfy(k -> assertThat(k).contains("badBroadExceptionMessageOnlyLogThenNull"))
+                .anySatisfy(k -> assertThat(k).contains("badRuntimeExceptionMessageOnlyLogThenFalse"))
+                .anySatisfy(k -> assertThat(k).contains("badThrowableMessageOnlyLogThenEmptyList"))
+                .anySatisfy(k -> assertThat(k).contains("badLoggingFieldMessageOnlyLog"))
+                .anySatisfy(k -> assertThat(k).contains("badLoggingAccessorMessageOnlyLog"))
+                .anySatisfy(k -> assertThat(k).contains("badGetLoggingAccessorMessageOnlyLogThenNull"));
+        assertThat(report.findings())
+                .filteredOn(f -> f.key().contains("badBroadExceptionMessageOnlyLogThenNull"))
+                .singleElement()
+                .satisfies(f -> assertThat(f.message()).contains("logs without passing", "stack trace lost", "`null`"));
+    }
+
+    @Test
+    void auditC6PureCleanupMainConsoleAndCollaboratorArgs(@TempDir Path dir) throws IOException {
+        var report = analyzeFixture(dir, "silent-exception-issues/c6-cleanup-and-args", "silent-exception");
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok").doesNotContain("Ok"))
+                .noneMatch(k -> k.contains("closeResources")
+                        || k.contains("cleanupState")
+                        || k.contains("shutdownPool")
+                        || k.contains("demo.App#main("))
+                .hasSize(9)
+                .anySatisfy(k -> assertThat(k).contains("badEmptyCatchMultiStmtWithCleanupInNormalMethod"))
+                .anySatisfy(k -> assertThat(k).contains("closeWithoutCleanupCall"))
+                .anySatisfy(k -> assertThat(k).contains("BadRunnableEmpty#run()"))
+                .anySatisfy(k -> assertThat(k).contains("badScheduledEmpty"))
+                .anySatisfy(k -> assertThat(k).contains("badNonReportingMutationWithResponseArg"))
+                .anySatisfy(k -> assertThat(k).contains("badPlainHelperArg"))
+                .anySatisfy(k -> assertThat(k).contains("badConsolePrintThenReturnInRegularMethod"))
+                .anySatisfy(k -> assertThat(k).contains("BadMainEmpty#main("))
+                .anySatisfy(k -> assertThat(k).contains("BadMainBareReturn#main("));
+    }
+
+    @Test
+    void auditC7BenignProbesInvertedProbesAndTrailingComments(@TempDir Path dir) throws IOException {
+        var report = analyzeFixture(dir, "silent-exception-issues/c7-probes-and-comments", "silent-exception");
+
+        assertThat(report.findings())
+                .extracting(Finding.Item::key)
+                .allSatisfy(k -> assertThat(k).doesNotContain("ok").doesNotContain("Ok"))
+                .hasSize(7)
+                .anySatisfy(k -> assertThat(k).contains("badUnknownHostOutsideProbe"))
+                .anySatisfy(k -> assertThat(k).contains("badArithmeticOutsideProbe"))
+                .anySatisfy(k -> assertThat(k).contains("hasRemoteDataBad"))
+                .anySatisfy(k -> assertThat(k).contains("badInvertedParseWithoutAbruptExit"))
+                .anySatisfy(k -> assertThat(k).contains("badInvertedBroadExceptionWithReturn"))
+                .anySatisfy(k -> assertThat(k).contains("badTrailingTodoComment"))
+                .anySatisfy(k -> assertThat(k).contains("badNextLineComment"));
+    }
 }

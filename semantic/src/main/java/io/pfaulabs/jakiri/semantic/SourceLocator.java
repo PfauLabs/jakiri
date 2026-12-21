@@ -86,6 +86,12 @@ final class SourceLocator {
         return sourceText.substring(s, e);
     }
 
+    String restOfLineAfter(int offset) {
+        var s = clampOffset(offset);
+        var nl = sourceText.indexOf('\n', s);
+        return sourceText.substring(s, nl >= 0 ? nl : sourceText.length());
+    }
+
     @Nullable Pos enclosingStatementPos(TreePath path) {
         for (var p = path; p != null; p = p.getParentPath()) {
             if (p.getLeaf() instanceof ExpressionStatementTree est) {

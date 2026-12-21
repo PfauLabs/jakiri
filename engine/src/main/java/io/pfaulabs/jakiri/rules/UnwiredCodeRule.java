@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.ClassStructureFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reports declarations and dead clusters unreachable from any entry point, test, framework root,
@@ -26,15 +28,21 @@ public final class UnwiredCodeRule {
             if (program.isLive(d.key())) {
                 continue;
             }
+            var ownerKey = d.ownerKey();
             // Don't report members whose enclosing type is already dead (reported once on the type).
-            if (d.ownerKey() != null && program.declsByKey.containsKey(d.ownerKey()) && !program.isLive(d.ownerKey())) {
+            if (ownerKey != null && program.declsByKey.containsKey(ownerKey) && !program.isLive(ownerKey)) {
                 continue;
             }
-            // Skip constructors when a utility class intentionally hides its private no-arg constructor
-            if (d.kind() == DeclKind.CONSTRUCTOR
-                    && d.visibility() == Visibility.PRIVATE
-                    && d.params().isEmpty()) {
-                continue;
+            var ownerStructure = (d.kind() == DeclKind.CONSTRUCTOR && ownerKey != null)
+                    ? program.classStructuresByKey.get(ownerKey)
+                    : null;
+            // Skip constructors when a utility class intentionally hides its no-arg constructor
+            // (private no-arg, or non-public no-arg that unconditionally throws).
+            if (d.kind() == DeclKind.CONSTRUCTOR && d.params().isEmpty()) {
+                if (d.visibility() == Visibility.PRIVATE
+                        || (d.visibility() != Visibility.PUBLIC && isUnsupportedThrowOnly(ownerStructure, d.key()))) {
+                    continue;
+                }
             }
             // Skip serialVersionUID fields on Serializable classes
             if (d.isSerialVersionUid()) {
@@ -52,6 +60,12 @@ public final class UnwiredCodeRule {
                         + " dead reference(s))");
             }
 
+            var allowAutofix = (d.kind() != DeclKind.FIELD || d.initializerPure())
+                    && (d.kind() != DeclKind.CONSTRUCTOR
+                            || ownerStructure == null
+                            || ownerStructure.constructors().size() != 1);
+            Finding.Autofix autofix = allowAutofix ? new Finding.DeleteDecl(d.key()) : null;
+
             var kindLabel = d.kind().name().toLowerCase(Locale.ROOT).replace('_', ' ');
             findings.add(Finding.Item.builder()
                     .rule(rule)
@@ -61,11 +75,23 @@ public final class UnwiredCodeRule {
                     .evidence(evidence)
                     .fix("delete `" + d.name() + "` or wire it from a live caller")
                     .legitIf(legitIf(program, d, rule))
-                    .autofix(new Finding.DeleteDecl(d.key()))
+                    .autofix(autofix)
                     .build());
         }
 
         return findings;
+    }
+
+    private static boolean isUnsupportedThrowOnly(@Nullable ClassStructureFact cs, String ctorKey) {
+        if (cs == null) {
+            return false;
+        }
+        for (var ctor : cs.constructors()) {
+            if (ctor.key().equals(ctorKey)) {
+                return ctor.isUnsupportedThrowOnly();
+            }
+        }
+        return false;
     }
 
     private static String legitIf(Program program, DeclFact d, Rules.Rule rule) {

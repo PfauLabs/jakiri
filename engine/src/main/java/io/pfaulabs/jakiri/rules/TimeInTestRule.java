@@ -3,13 +3,18 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallFact;
 import io.pfaulabs.jakiri.semantic.Facts.TimeCallKind;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
@@ -20,7 +25,21 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 public final class TimeInTestRule {
     private static final Set<String> SLOW_SUITE_MARKERS = Set.of(
-            "integration", "functional", "e2e", "acceptance", "perf", "benchmark", "load", "stress", "soak", "smoke");
+            "integration",
+            "functional",
+            "e2e",
+            "acceptance",
+            "perf",
+            "benchmark",
+            "benchmarks",
+            "load",
+            "stress",
+            "soak",
+            "smoke",
+            "jmh",
+            "jcstress",
+            "gatling",
+            "fuzz");
     private static final Set<String> TEST_SUFFIX_TOKENS = Set.of("test", "tests", "it", "suite");
     private static final Set<String> STANDALONE_FILE_MARKERS = Set.of("e2e", "benchmark");
     private static final Set<String> COMPOUND_SLOW_TOKENS = buildCompoundSlowTokens();
@@ -38,6 +57,7 @@ public final class TimeInTestRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var eligible = new ArrayList<TimeCallFact>();
 
+        var mainOnlyHarnessCache = new TreeMap<String, Boolean>();
         for (var u : program.facts.units()) {
             if (isSlowSuiteName(u.sourceSet()) || isSlowSuiteName(u.projectPath())) {
                 continue;
@@ -59,15 +79,18 @@ public final class TimeInTestRule {
                 if (!inTest) {
                     continue;
                 }
-                if (enclosing != null
-                        && enclosing.decl().body() != null
-                        && enclosing.decl().body().hasClockParam()) {
-                    continue;
-                }
-                if (tc.kind() == TimeCallKind.SLEEP
-                        && enclosing != null
-                        && enclosing.decl().isOverride()) {
-                    continue;
+                if (enclosing != null) {
+                    var body = enclosing.decl().body();
+                    if (body != null && (body.hasClockParam() || body.isMainMethod())) {
+                        continue;
+                    }
+                    if (isInMainOnlyTestHarness(program, enclosing, mainOnlyHarnessCache)) {
+                        continue;
+                    }
+                    if (tc.kind() == TimeCallKind.SLEEP
+                            && (enclosing.decl().isOverride() || isMethodRefOnlyHelper(program, enclosing))) {
+                        continue;
+                    }
                 }
                 eligible.add(tc);
             }
@@ -96,6 +119,61 @@ public final class TimeInTestRule {
         }
 
         return findings;
+    }
+
+    private static boolean isMethodRefOnlyHelper(Program program, Program.DeclEntry enclosing) {
+        var body = enclosing.decl().body();
+        if (body != null && body.isTestMethod()) {
+            return false;
+        }
+        var refs = program.refsByTarget.get(enclosing.decl().key());
+        if (refs == null || refs.isEmpty()) {
+            return false;
+        }
+        for (var ref : refs) {
+            if (ref.kind() != RefKind.METHOD_REF) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isInMainOnlyTestHarness(
+            Program program, Program.DeclEntry enclosing, Map<String, Boolean> cache) {
+        var topOwnerKey = program.topLevelOwner(enclosing.decl().key());
+        return cache.computeIfAbsent(topOwnerKey, key -> hasMainAndNoTestMethods(program, key));
+    }
+
+    private static boolean hasMainAndNoTestMethods(Program program, String topOwnerKey) {
+        var directMembers = program.declsByOwner.get(topOwnerKey);
+        if (directMembers == null || directMembers.isEmpty()) {
+            return false;
+        }
+        var hasMain = false;
+        var queue = new ArrayDeque<String>();
+        queue.add(topOwnerKey);
+        while (!queue.isEmpty()) {
+            var ownerKey = queue.poll();
+            var members = program.declsByOwner.get(ownerKey);
+            if (members == null) {
+                continue;
+            }
+            for (var member : members) {
+                var d = member.decl();
+                var body = d.body();
+                if (d.kind() == DeclKind.METHOD && body != null) {
+                    if (body.isTestMethod()) {
+                        return false;
+                    }
+                    if (ownerKey.equals(topOwnerKey) && body.isMainMethod()) {
+                        hasMain = true;
+                    }
+                } else if (Program.isTypeDecl(d.kind())) {
+                    queue.add(d.key());
+                }
+            }
+        }
+        return hasMain;
     }
 
     private static boolean isSlowSuiteName(String text) {

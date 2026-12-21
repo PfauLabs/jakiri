@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -187,6 +188,59 @@ final class OverwideVisibilityIssuesTest {
                     .noneMatch(k -> k.startsWith("demo.store.ProtectedService"))
                     .noneMatch(k -> k.startsWith("demo.store.ProtectedEntity"))
                     .noneMatch(k -> k.startsWith("demo.store.JacksonizedDto"));
+        }
+    }
+
+    @Nested
+    class AuditVisibilityFixes {
+        @Test
+        void protectsClassLiteralReferencedRecordsWhileFlaggingInstantiatedSamePackageRecords(@TempDir Path dir)
+                throws IOException {
+            var report = analyzeFixture(dir, "overwide-visibility-issues/record-class-literal", RULE);
+
+            assertThat(report.findings()).extracting(Finding.Item::key).containsExactly("demo.api.PlainRecord");
+        }
+
+        @Test
+        void protectsSerializedDtoTypesAndBeanAccessorsWhileFlaggingArbitraryMethodsAndInternalModels(@TempDir Path dir)
+                throws IOException {
+            var src = copyFixture("overwide-visibility-issues/serialized-dtos", dir.resolve("src/main/java"));
+            var unit = TestModels.unitBuilder(":", "main")
+                    .javaDirs(List.of(src))
+                    .externalArtifacts(List.of("com.fasterxml.jackson.core:jackson-databind:2.17.1"))
+                    .build();
+            var model = new BuildModel(dir, List.of(unit), Set.of(), List.of(), List.of());
+
+            var report = Analyzer.analyze(model, Configuration.EMPTY, Set.of(RULE), null, Map.of(), Set.of())
+                    .report();
+            var keys = report.findings().stream()
+                    .map(Finding.Item::key)
+                    .filter(k -> k.startsWith("demo."))
+                    .toList();
+
+            assertThat(keys)
+                    .containsExactlyInAnyOrder(
+                            "demo.web.EndpointAvailability#debugHelper()",
+                            "demo.web.TaggedChild#extraHelper()",
+                            "demo.web.PlainInternalModel",
+                            "demo.web.PlainInternalModel#getLabel()",
+                            "demo.web.PlainInternalModel#setLabel(java.lang.String)");
+        }
+
+        @Test
+        void protectsNestedConfigPropertiesAndFrameworkBoundFieldTypesWhileFlaggingNonAccessorsAndInstantiatedTypes(
+                @TempDir Path dir) throws IOException {
+            var report = analyzeFixture(dir, "overwide-visibility-issues/config-and-bound-fields", RULE);
+            var keys = report.findings().stream()
+                    .map(Finding.Item::key)
+                    .filter(k -> k.startsWith("demo."))
+                    .toList();
+
+            assertThat(keys)
+                    .containsExactlyInAnyOrder(
+                            "demo.cfg.AppProps.Pool#internalHelper()",
+                            "demo.cfg.InstantiatedBoundDep",
+                            "demo.cfg.PlainUninstantiated");
         }
     }
 }

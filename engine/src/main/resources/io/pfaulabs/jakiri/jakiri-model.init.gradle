@@ -305,7 +305,21 @@ def modelSpec = { Project project, boolean excluded ->
     model.jakiriVersion = jakiriVersion
     model.projectPath = project.path
     model.buildDir = canon(project.layout.buildDirectory.get().asFile)
-    model.isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    def isLibrary = libraryPlugins.any { project.pluginManager.hasPlugin(it) }
+    if (isLibrary
+            && project.pluginManager.hasPlugin('org.springframework.boot')
+            && !project.pluginManager.hasPlugin('java-library')
+            && !project.pluginManager.hasPlugin('java-gradle-plugin')) {
+        try {
+            def bootJar = project.tasks.findByName('bootJar')
+            def bootWar = project.tasks.findByName('bootWar')
+            if ((bootJar != null && bootJar.enabled) || (bootWar != null && bootWar.enabled)) {
+                isLibrary = false
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+    model.isLibrary = isLibrary
     model.projectDependencies = declaredProjectDependencies(project)
 
     def spec = [model: model, units: []]

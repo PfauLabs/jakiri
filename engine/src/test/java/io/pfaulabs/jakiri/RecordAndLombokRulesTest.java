@@ -71,6 +71,20 @@ final class RecordAndLombokRulesTest {
 
             assertThat(report.findings()).isEmpty();
         }
+
+        @Test
+        void staysSilentOnNonFinalPublishedLibraryClassesArrayFieldsAndThrowingCtors(@TempDir Path dir)
+                throws IOException {
+            var libReport = TestModels.analyzeFixture(
+                    dir.resolve("lib"), "record-lombok/audit-record-exclusions", true, "class-could-be-record");
+            assertThat(libReport.findings()).extracting(Finding.Item::key).containsExactly("demo.FinalPublishedApi");
+
+            var appReport = TestModels.analyzeFixture(
+                    dir.resolve("app"), "record-lombok/audit-record-exclusions", false, "class-could-be-record");
+            assertThat(appReport.findings())
+                    .extracting(Finding.Item::key)
+                    .containsExactlyInAnyOrder("demo.FinalPublishedApi", "demo.NonFinalPublishedApi");
+        }
     }
 
     @Nested
@@ -160,6 +174,20 @@ final class RecordAndLombokRulesTest {
                     .contains("field-level `@Getter @Accessors(fluent = true)` on `hasProvider`")
                     .contains("field-level `@Getter(AccessLevel.PACKAGE)` on `tag`")
                     .contains("class-level `@Setter(AccessLevel.PACKAGE)`");
+        }
+
+        @Test
+        void staysSilentOnConstructorsDeclaringThrowsWhilePreservingConstructorCounts(@TempDir Path dir)
+                throws IOException {
+            var rules =
+                    Set.of("lombok-constructor", "lombok-data-class", "lombok-utility-class", "class-could-be-record");
+            var report = analyzeLombok(dir, "record-lombok/throws-ctors", false, rules);
+
+            assertThat(report.findings())
+                    .extracting(f -> f.rule().name() + ":" + f.key())
+                    .containsExactlyInAnyOrder(
+                            "lombok-constructor:demo.ThrowsCtors.ThrowingNoArg#<init>(int)",
+                            "lombok-constructor:demo.ThrowsCtors.PlainNoArgWithThrowingOverload#<init>()");
         }
     }
 

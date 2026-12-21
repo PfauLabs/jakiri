@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri;
 
+import static io.pfaulabs.jakiri.TestModels.copyGradleWrapper;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -8,7 +9,6 @@ import io.pfaulabs.jakiri.core.ToolError;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Set;
@@ -56,6 +56,89 @@ final class GradleModelLoaderTest {
 
         assertThat(model.usedByExcluded()).containsExactlyInAnyOrder(":core", ":mid");
         assertThat(model.units()).extracting(u -> u.projectPath()).containsExactly(":core", ":mid");
+    }
+
+    @Test
+    void marksBenchmarkAndHarnessSourceSetsAsTest(@TempDir Path dir) throws IOException {
+        var modelDir = dir.resolve("model");
+        Files.createDirectories(modelDir);
+        var buildDir = dir.resolve("build").toString().replace("\\", "\\\\");
+        var srcDir = dir.resolve("src").toString().replace("\\", "\\\\");
+        var sourceSets = List.of(
+                "main",
+                "benchmarkSupport",
+                "test",
+                "integrationTest",
+                "jmh",
+                "customJmh",
+                "jcstress",
+                "benchmark",
+                "benchmarks",
+                "gatling",
+                "fuzz");
+        var unitsJson = new StringBuilder("[");
+        for (var i = 0; i < sourceSets.size(); i++) {
+            if (i > 0) {
+                unitsJson.append(",");
+            }
+            unitsJson.append("""
+                    {
+                      "sourceSet": "%s",
+                      "javaDirs": ["%s"],
+                      "generatedDirs": [],
+                      "otherSourceDirs": [],
+                      "resourceDirs": [],
+                      "classpath": [],
+                      "directClasspath": [],
+                      "annotationProcessorPath": [],
+                      "dependencies": [],
+                      "projectVariants": [],
+                      "release": 21,
+                      "sourceCompatibility": "21",
+                      "targetCompatibility": "21",
+                      "encoding": "UTF-8",
+                      "compilerArgs": []
+                    }
+                    """.formatted(sourceSets.get(i), srcDir));
+        }
+        unitsJson.append("]");
+        Files.writeString(modelDir.resolve("root.json"), """
+                {
+                  "formatVersion": 2,
+                  "jakiriVersion": "%s",
+                  "projectPath": ":",
+                  "buildDir": "%s",
+                  "isLibrary": false,
+                  "hasSourceGenTaskDeps": false,
+                  "mainClasses": [],
+                  "manifestClasses": [],
+                  "artifacts": {},
+                  "units": %s
+                }
+                """.formatted(Version.CURRENT, buildDir, unitsJson));
+
+        var model = GradleModelLoader.readModelDir(dir, modelDir, Set.of());
+        var testSets = model.units().stream()
+                .filter(u -> u.isTest())
+                .map(u -> u.sourceSet())
+                .toList();
+        var prodSets = model.units().stream()
+                .filter(u -> !u.isTest())
+                .map(u -> u.sourceSet())
+                .toList();
+
+        assertThat(testSets)
+                .containsExactlyInAnyOrder(
+                        "test",
+                        "integrationTest",
+                        "jmh",
+                        "customJmh",
+                        "jcstress",
+                        "benchmark",
+                        "benchmarks",
+                        "gatling",
+                        "fuzz");
+        assertThat(prodSets).containsExactlyInAnyOrder("main", "benchmarkSupport");
     }
 
     @Test
@@ -391,22 +474,5 @@ final class GradleModelLoaderTest {
                 .only(only)
                 .exclude(exclude)
                 .build();
-    }
-
-    private static void copyGradleWrapper(Path targetDir) throws IOException {
-        var repoRoot = Path.of(System.getProperty("jakiri.repoRoot"));
-        for (var rel : List.of(
-                "gradlew",
-                "gradlew.bat",
-                "gradle/wrapper/gradle-wrapper.jar",
-                "gradle/wrapper/gradle-wrapper.properties")) {
-            var src = repoRoot.resolve(rel);
-            var dst = targetDir.resolve(rel);
-            Files.createDirectories(dst.getParent());
-            Files.copy(src, dst, StandardCopyOption.REPLACE_EXISTING);
-            if (rel.equals("gradlew")) {
-                dst.toFile().setExecutable(true);
-            }
-        }
     }
 }

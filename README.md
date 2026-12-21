@@ -25,9 +25,9 @@
 
 **jakiri** reads your Gradle build model, compiles every main and test source set in memory with `javac`, merges the full symbol and call graph, and **proves cross-module defects and AI-generated bloat deterministically**:
 
-- **Sees the whole Gradle build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test`.
+- **Sees the whole Gradle build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
 - **Zero LLMs, zero runtime dependencies** — deterministic, offline, byte-identical output on **JDK 21+**, analyzing **Java 8+** builds up to the host JDK.
-- **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 34 built-in framework model packs.
+- **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 42 built-in framework model packs.
 - **Verified `jakiri fix`** — mechanically removes dead code, write-only fields, redundant `@Nullable` annotations, overwide `public` modifiers, and unused suppressions, verifying every batch in memory with `javac`.
 
 <p align="center">
@@ -180,8 +180,8 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
 </p>
 
 - **Zero disruption to analyzed builds.** Compiles every unit in memory via `javac`'s Compiler Tree API with per-unit incremental caching under `$TMPDIR`; project build files and lockfiles stay untouched.
-- **Published libraries stay safe.** Modules publishing artifacts (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) keep their exported API (respecting JPMS `exports`), while internal packages and closed-world apps are checked in full.
-- **Honest on real Java stacks.** Understands Spring, Micronaut, Quarkus, Jakarta EE, JPA, Picocli, JUnit (`@MethodSource`, `@FieldSource`, `@EnabledIf`), `META-INF/services`, cross-language Kotlin/Groovy/Scala refs, and never flags generated code. Fails fast with exit code `2` on compiler errors — never partial results.
+- **Published libraries stay safe.** Modules publishing artifacts (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) preserve their exported API — including `public`/`protected` members re-exported through published subclasses and sub-interfaces (respecting JPMS `exports`) — while internal packages and closed-world apps (including executable Spring Boot `bootJar`/`bootWar` apps without `java-library`) are checked in full.
+- **Honest on real Java stacks.** Understands Spring, Micronaut, Quarkus, Jakarta EE, JPA, Jackson/REST DTOs, Picocli, JUnit (`@MethodSource`, `@FieldSource`, `@EnabledIf`), `META-INF/services`, `VarHandle`/`Atomic*FieldUpdater` reflective field access, `record` component interface overrides, cross-language Kotlin/Groovy/Scala refs, and skips generated code and benchmark/stress harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`). Fails fast with exit code `2` on compiler errors — never partial results.
 
 ## What it catches
 
@@ -262,7 +262,7 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (34 built-in packs)
+# Extend built-in Library Models (42 built-in packs)
 [models]
 files = ["config/jakiri-models/*.toml"]
 

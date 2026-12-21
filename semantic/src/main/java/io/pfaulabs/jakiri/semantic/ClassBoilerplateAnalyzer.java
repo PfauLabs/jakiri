@@ -142,7 +142,6 @@ final class ClassBoilerplateAnalyzer {
                 .classKey(classKey)
                 .extendsObject(isExtendsObject(te))
                 .isInnerNonStatic(isInnerNonStatic)
-                .isSealed(te.getModifiers().contains(Modifier.SEALED))
                 .hasSynchronizedMembers(fields.hasSynchronized || members.hasSynchronized)
                 .hasCustomSerialization(implementsExternalizable(te) || members.hasCustomSerialization)
                 .hasInstanceInitializerBlock(fields.hasInstanceInitBlock)
@@ -374,7 +373,9 @@ final class ClassBoilerplateAnalyzer {
 
         var header = parseCtorHeader(mt);
         var bodyPath = mt.getBody() != null ? new TreePath(ctorPath, mt.getBody()) : ctorPath;
-        var isEmptyBody = !header.callsSuperWithArgs()
+        var hasThrows = !ee.getThrownTypes().isEmpty();
+        var isEmptyBody = !hasThrows
+                && !header.callsSuperWithArgs()
                 && !header.callsThis()
                 && header.remaining().isEmpty();
         var isUnsupportedThrowOnly = !header.callsSuperWithArgs()
@@ -382,14 +383,17 @@ final class ClassBoilerplateAnalyzer {
                 && header.remaining().size() == 1
                 && isUnsupportedThrowStmt(header.remaining().get(0), bodyPath);
 
-        var match = matchConstructorAssignments(header, bodyPath, paramEls, owner, fields.instanceFields.size());
+        var match = hasThrows
+                ? new CtorAssignmentMatch(false, List.of(), false)
+                : matchConstructorAssignments(header, bodyPath, paramEls, owner, fields.instanceFields.size());
         var assignsAllRequired = match.pureOk()
                 && !fields.requiredFieldNames.isEmpty()
                 && match.pureFieldNames().equals(fields.requiredFieldNames);
         var assignsAllLombok = match.pureOk()
                 && !fields.allLombokFieldNames.isEmpty()
                 && match.pureFieldNames().equals(fields.allLombokFieldNames);
-        var recordDelegating = header.callsThis() && header.remaining().isEmpty();
+        var recordDelegating =
+                !hasThrows && header.callsThis() && header.remaining().isEmpty();
 
         return CtorStructureFact.builder()
                 .key(symbols.executableKey(ee))

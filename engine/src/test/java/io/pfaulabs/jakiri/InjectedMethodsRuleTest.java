@@ -66,4 +66,14 @@ final class InjectedMethodsRuleTest {
 
         assertThat(report.findings()).isEmpty();
     }
+
+    @Test
+    void staysSilentWhenBoundMethodsArePrivateAndStillFlagsNonPrivateMethods(@TempDir Path dir) throws Exception {
+        var report = TestModels.analyzeFixture(dir, "injected-methods/private-methods", "injected-methods");
+
+        assertThat(report.findings()).hasSize(1);
+        var f = report.findings().getFirst();
+        assertThat(f.message()).contains("FlaggedHelper", "demo.PrivateMethods", "`ready`", "`send`");
+        assertThat(f.evidence()).anySatisfy(e -> assertThat(e).contains("isPackageReady", "sendPackage"));
+    }
 }

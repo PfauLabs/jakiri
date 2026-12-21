@@ -75,8 +75,9 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (entry.unit().effectiveLanguageLevel() < 16
                 || cs.isInnerNonStatic()
-                || cs.isSealed()
+                || d.isSealed()
                 || !cs.extendsObject()
+                || (program.isExternalApi(entry) && !d.isFinal())
                 || hasSubclasses(program, d)
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
@@ -85,7 +86,7 @@ final class BoilerplateRulesSupport {
                 || hasResourceOrConcurrencyField(program, cs)) {
             return false;
         }
-        return areFieldsRecordEligible(program, d, cs)
+        return areFieldsRecordEligible(program, cs)
                 && hasRecordCompatibleConstructors(d, cs)
                 && areFieldsExposedForRecord(program, entry, cs);
     }
@@ -155,7 +156,7 @@ final class BoilerplateRulesSupport {
         var d = entry.decl();
         if (!entry.unit().hasLombok()
                 || cs.isInnerNonStatic()
-                || cs.isSealed()
+                || d.isSealed()
                 || cs.hasAnyLombok(DATA_OR_VALUE)
                 || cs.instanceFields().isEmpty()
                 || cs.hasSpecialJvmSemantics()
@@ -226,16 +227,15 @@ final class BoilerplateRulesSupport {
                 && hasUniformStyle(covering);
     }
 
-    private static boolean areFieldsRecordEligible(Program program, DeclFact d, ClassStructureFact cs) {
-        var hasArrayField = false;
+    private static boolean areFieldsRecordEligible(Program program, ClassStructureFact cs) {
         for (var f : cs.instanceFields()) {
             if (!f.isFinal() || f.isVolatile() || f.isTransient() || f.hasInitializer()) return false;
             if (FORBIDDEN_RECORD_COMPONENT_NAMES.contains(f.name())) return false;
             if (hasCollectionMutation(program, f)) return false;
-            if (f.typeFq().endsWith("[]")) hasArrayField = true;
+            // Records compare array components by reference (==), not Arrays.equals
+            if (f.typeFq().endsWith("[]")) return false;
         }
-        // Records compare array components by reference (==), not Arrays.equals
-        return !hasArrayField || (!cs.hasBoilerplateEquals() && !hasHandWrittenObjectMethod(program, d, "equals"));
+        return true;
     }
 
     private static boolean hasRecordCompatibleConstructors(DeclFact d, ClassStructureFact cs) {
