@@ -286,4 +286,14 @@ final class UnitSourceLoader {
         }
         return Collections.unmodifiableSet(out);
     }
+
+    static boolean isTestPath(String relPath) {
+        var p = relPath.replace('\\', '/');
+        return p.contains("/src/test/")
+                || p.startsWith("src/test/")
+                || p.contains("/src/androidTest/")
+                || p.startsWith("src/androidTest/")
+                || p.contains("/src/integrationTest/")
+                || p.startsWith("src/integrationTest/");
+    }
 }

@@ -21,6 +21,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -46,6 +47,8 @@ public final class Program {
         DATA
     }
 
+    private static final Pattern TEST_SUPPORT_NAME = Pattern.compile(
+            "(?:^|[-_.:/])(?:tests?|testing|test-?(?:kit|support|utils?|fixtures|common|harness|helpers)|benchmarks?|jmh)$");
     private static final Pattern PADDING_FIELD_NAME = Pattern.compile("(?:p|pad|padding|b|l)[0-9]+|pad|padding");
 
     public final ProgramFacts facts;
@@ -64,12 +67,15 @@ public final class Program {
     public final Set<String> rootKeys;
 
     private final AnnotationMatcher annotations;
-    private final Set<String> instantiatedTypeFqNames;
+    private final Map<String, List<RefFact>> constructionsByTypeFq;
     private final Set<String> mockedTypeFqNames;
+    private final Map<String, List<RefFact>> refsBySourceDecl;
     private final Set<String> nativeMethodOwnerKeys;
     private final Map<String, Set<String>> inheritedOverridesByMethod;
     private final Set<String> directConfigClassFqNames;
     private final Set<String> liveKeys;
+    private final Set<String> productionLiveKeys;
+    private final Set<String> testSupportProjects;
     private final Map<String, Boolean> externalApiCache = new HashMap<>();
     private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
     private final Map<String, String> topLevelOwnerCache = new HashMap<>();
@@ -97,9 +103,11 @@ public final class Program {
         this.inheritedOverridesByMethod = acc.inheritedOverridesByMethod;
         this.classStructuresByKey = acc.classStructuresByKey;
         this.allProdPackages = Collections.unmodifiableSet(acc.prodPackages);
+        this.testSupportProjects = findTestSupportProjects(facts);
         this.annotations = new AnnotationMatcher(models, declsByKey);
-        this.instantiatedTypeFqNames = acc.instantiatedTypeFqNames;
+        this.constructionsByTypeFq = acc.constructionsByTypeFq;
         this.mockedTypeFqNames = acc.mockedTypeFqNames;
+        this.refsBySourceDecl = acc.refsBySourceDecl;
         this.nativeMethodOwnerKeys = acc.nativeMethodOwnerKeys;
 
         var directConfigs = new HashSet<String>();
@@ -112,6 +120,7 @@ public final class Program {
         var liveness = LivenessAnalyzer.compute(this, initialRoots, acc.refsBySourceDecl);
         this.rootKeys = liveness.rootKeys();
         this.liveKeys = liveness.liveKeys();
+        this.productionLiveKeys = LivenessAnalyzer.computeProductionLive(this, initialRoots, acc.refsBySourceDecl);
     }
 
     public static Program build(ProgramFacts facts, LibraryModels models) {
@@ -177,7 +186,17 @@ public final class Program {
     }
 
     public boolean isInstantiated(String fqName) {
-        return instantiatedTypeFqNames.contains(fqName);
+        return constructionsByTypeFq.containsKey(fqName);
+    }
+
+    /** Every {@code new X(...)} and {@code X::new} of the type itself, Lombok-generated code included. */
+    public List<RefFact> constructionsOf(String fqName) {
+        return constructionsByTypeFq.getOrDefault(fqName, List.of());
+    }
+
+    /** Everything the declaration itself mentions, library members included. */
+    public List<RefFact> refsFrom(String declKey) {
+        return refsBySourceDecl.getOrDefault(declKey, List.of());
     }
 
     public boolean isMocked(String fqName) {
@@ -262,7 +281,7 @@ public final class Program {
         return annotations.annotationMatchesAny(a, targets);
     }
 
-    boolean annotationMatchesAny(AnnotationFact a, FqMatcher matcher) {
+    public boolean annotationMatchesAny(AnnotationFact a, FqMatcher matcher) {
         return annotations.annotationMatchesAny(a, matcher);
     }
 
@@ -286,6 +305,102 @@ public final class Program {
 
     public boolean isLive(String declKey) {
         return liveKeys.contains(declKey);
+    }
+
+    /** The mention is in production code that may run. */
+    public boolean isLiveProduction(RefFact ref) {
+        var file = filesByPath.get(ref.pos().file());
+        if (file != null && (file.unit().isTest() || file.file().isTestFile())) {
+            return false; // generated production code counts, since it runs like any other
+        }
+        var from = ref.fromDeclKey();
+        if (from == null || isProductionLive(from)) {
+            return true;
+        }
+        // The initializer of a field nobody reads still runs with its class.
+        var entry = declsByKey.get(from);
+        return entry != null
+                && entry.decl().kind() == DeclKind.FIELD
+                && entry.decl().ownerKey() != null
+                && isProductionLive(entry.decl().ownerKey());
+    }
+
+    /** The mention is in a member that Lombok or the compiler wrote. */
+    public boolean isGeneratedRef(RefFact ref) {
+        var from = ref.fromDeclKey() == null ? null : declsByKey.get(ref.fromDeclKey());
+        return from != null && from.decl().isSynthetic();
+    }
+
+    /** The build contains every caller of the method or constructor, so it may change its signature. */
+    public boolean ownsSignature(DeclEntry entry) {
+        var d = entry.decl();
+        return isLive(d.key())
+                && !isExternalApi(entry)
+                && !rootKeys.contains(d.key())
+                && !hasFrameworkBindingAnnotation(d)
+                && !facts.externalRefs().bytecodeMethods().contains(d.key())
+                && !d.isOverride()
+                && overridesBySuperKey.getOrDefault(d.key(), Set.of()).isEmpty()
+                && d.params().stream().noneMatch(this::isFilledByFramework)
+                && !isGraphqlResolverMethod(d);
+    }
+
+    /** {@code @Observes}, {@code @RequestParam} and the like: the framework calls the method, whatever the build does. */
+    private boolean isFilledByFramework(ParamFact param) {
+        var roots = models.roots();
+        for (var annotation : param.annotationFqNames()) {
+            if (roots.entryAnnotations().matches(annotation)
+                    || roots.bindingAnnotations().matches(annotation)
+                    || annotation.startsWith("org.springframework.web.bind.")
+                    || annotation.startsWith("org.springframework.messaging.")
+                    || annotation.startsWith("jakarta.ws.rs.")
+                    || annotation.startsWith("jakarta.enterprise.event.")
+                    || annotation.startsWith("javax.ws.rs.")
+                    || annotation.startsWith("javax.enterprise.event.")) {
+                return true;
+            }
+        }
+        return hasMatchingParamAnnotation(param, models.reflection().payloadParamAnnotations());
+    }
+
+    /** graphql-java-tools calls the public methods of a resolver by the names in the schema. */
+    public boolean isGraphqlResolverMethod(DeclFact d) {
+        return d.kind() == DeclKind.METHOD
+                && d.visibility() == Visibility.PUBLIC
+                && d.ownerFqName() != null
+                && supertypeClosure(d.ownerFqName()).stream()
+                        .anyMatch(s -> s.startsWith("graphql.kickstart.tools.")
+                                || s.startsWith("com.coxautodev.graphql.tools."));
+    }
+
+    /** A project that exists for the tests of others: it is named so, or only test source sets depend on it. */
+    public boolean isTestSupport(UnitFacts unit) {
+        return TEST_SUPPORT_NAME
+                        .matcher(unit.projectPath().toLowerCase(Locale.ROOT))
+                        .find()
+                || testSupportProjects.contains(unit.projectPath());
+    }
+
+    private static Set<String> findTestSupportProjects(ProgramFacts facts) {
+        var projectByUnit = new HashMap<String, String>();
+        facts.units().forEach(u -> projectByUnit.put(u.unitId(), u.projectPath()));
+        var usedByTests = new HashSet<String>();
+        var usedByProduction = new HashSet<String>();
+        for (var unit : facts.units()) {
+            for (var dependency : unit.dependencies()) {
+                var project = projectByUnit.get(dependency);
+                if (project != null && !project.equals(unit.projectPath())) {
+                    (unit.isTest() ? usedByTests : usedByProduction).add(project);
+                }
+            }
+        }
+        usedByTests.removeAll(usedByProduction);
+        return usedByTests;
+    }
+
+    /** Reachable from an entry point or public API without the help of tests. */
+    public boolean isProductionLive(String declKey) {
+        return productionLiveKeys.contains(declKey);
     }
 
     public boolean isExternalApi(DeclEntry entry) {
@@ -480,7 +595,7 @@ public final class Program {
         final Map<String, Set<String>> overridesBySuperKey = new HashMap<>();
         final Map<String, Set<String>> inheritedOverridesByMethod = new HashMap<>();
         final Map<String, ClassStructureFact> classStructuresByKey = new HashMap<>();
-        final Set<String> instantiatedTypeFqNames = new HashSet<>();
+        final Map<String, List<RefFact>> constructionsByTypeFq = new HashMap<>();
         final Set<String> mockedTypeFqNames = new HashSet<>();
         final Set<String> nativeMethodOwnerKeys = new HashSet<>();
         final Map<String, List<RefFact>> refsBySourceDecl = new HashMap<>();
@@ -570,7 +685,9 @@ public final class Program {
             if ((r.kind() == RefKind.NEW
                             || (r.kind() == RefKind.METHOD_REF && r.targetKey().contains("#<init>(")))
                     && !r.targetOwnerFqName().isEmpty()) {
-                instantiatedTypeFqNames.add(r.targetOwnerFqName());
+                constructionsByTypeFq
+                        .computeIfAbsent(r.targetOwnerFqName(), k -> new ArrayList<>())
+                        .add(r);
             }
             if (r.fromDeclKey() != null) {
                 refsBySourceDecl

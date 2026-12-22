@@ -75,6 +75,25 @@ final class SymbolKeys {
         return elements.getOrigin(el) == Elements.Origin.EXPLICIT;
     }
 
+    boolean isSyntheticMethod(
+            ExecutableElement ee,
+            TypeElement owner,
+            List<AnnotationFact> annos,
+            String displayName,
+            long start,
+            long end,
+            SourceLocator locator) {
+        if (!isExplicit(ee) || start < 0 || hasAnnotation(annos, "lombok.Generated")) {
+            return true;
+        }
+        if (ee.getKind() == ElementKind.METHOD) {
+            return !locator.hasMethodOrCtorHeader(start, end, displayName);
+        }
+        return ee.getKind() == ElementKind.CONSTRUCTOR
+                && owner.getKind() != ElementKind.RECORD
+                && !locator.hasMethodOrCtorHeader(start, end, displayName);
+    }
+
     String executableKey(ExecutableElement ee) {
         return symbolKeyCache.computeIfAbsent(ee, k -> formatExecutableKey(ee));
     }
@@ -624,7 +643,11 @@ final class SymbolKeys {
     }
 
     List<ParamFact> extractParameters(
-            MethodTree node, ExecutableElement ee, TreePath methodPath, SourceLocator locator) {
+            MethodTree node,
+            ExecutableElement ee,
+            TreePath methodPath,
+            SourceLocator locator,
+            ConstantFlowAnalyzer.ParamFlow flow) {
         var paramTrees = node.getParameters();
         var paramEls = ee.getParameters();
         var count = Math.min(paramTrees.size(), paramEls.size());
@@ -646,7 +669,8 @@ final class SymbolKeys {
                     toTypeFact(pe.asType(), pt.getModifiers(), locator),
                     locator.treePos(pt),
                     annoFqNames,
-                    metaSet.isEmpty() ? List.of() : List.copyOf(metaSet)));
+                    metaSet.isEmpty() ? List.of() : List.copyOf(metaSet),
+                    flow.branchesOf(i)));
         }
         return params;
     }

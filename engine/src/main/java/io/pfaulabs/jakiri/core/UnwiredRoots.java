@@ -34,6 +34,9 @@ final class UnwiredRoots {
     private static final Set<String> DI_SCOPE_ANNOTATIONS =
             Set.of("javax.inject.Singleton", "jakarta.inject.Singleton");
 
+    /** The FXML loader fills such fields and calls such methods by the names in the {@code .fxml} file. */
+    private static final String JAVAFX_FXML = "javafx.fxml.FXML";
+
     static Set<String> computeRoots(Program program) {
         var roots = new LinkedHashSet<String>();
         var namedRootClasses = collectNamedRootClasses(program.facts);
@@ -306,6 +309,9 @@ final class UnwiredRoots {
     private static boolean matchesFrameworkAnnotation(Program program, UnitFacts u, DeclFact d, FqMatcher matcher) {
         if (matcher.isEmpty() || d.annotations().isEmpty()) {
             return false;
+        }
+        if (d.annotations().stream().anyMatch(a -> a.fqName().equals(JAVAFX_FXML))) {
+            return true;
         }
         var daggerOrGuice = program.hasDaggerOrGuice(u);
         for (var a : d.annotations()) {

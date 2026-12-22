@@ -205,7 +205,9 @@ final class CallAndWriteClassifier {
             Trees trees,
             SymbolKeys symbols) {
         if (isAssignmentTarget(path)) {
-            var kind = isAliasParameterAssign(path, trees, symbols) ? RefKind.ALIAS_WRITE : RefKind.WRITE;
+            var kind = isAliasParameterAssign(path, trees, symbols)
+                    ? RefKind.ALIAS_WRITE
+                    : isNullAssignment(path) ? RefKind.WRITE_NULL : RefKind.WRITE;
             return List.of(new RefFact(fromDeclKey, key, ownerFq, kind, pos, stmtPos, isWriteStatementPure(path)));
         }
         var readRef = new RefFact(fromDeclKey, key, ownerFq, RefKind.READ, pos, null, false);
@@ -213,6 +215,11 @@ final class CallAndWriteClassifier {
             return List.of(new RefFact(fromDeclKey, key, ownerFq, RefKind.WRITE, pos, stmtPos, false), readRef);
         }
         return List.of(readRef);
+    }
+
+    private static boolean isNullAssignment(TreePath lhsPath) {
+        return lhsPath.getParentPath().getLeaf() instanceof AssignmentTree at
+                && AstTrees.isNullLiteral(at.getExpression());
     }
 
     private static boolean isAliasParameterAssign(TreePath lhsPath, Trees trees, SymbolKeys symbols) {
@@ -272,13 +279,7 @@ final class CallAndWriteClassifier {
         if (parent == null) return false;
         var leaf = parent.getLeaf();
         if (leaf instanceof CompoundAssignmentTree cat && cat.getVariable() == path.getLeaf()) return true;
-        if (leaf instanceof UnaryTree ut && ut.getExpression() == path.getLeaf()) {
-            return switch (ut.getKind()) {
-                case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> true;
-                default -> false;
-            };
-        }
-        return false;
+        return leaf instanceof UnaryTree ut && ut.getExpression() == path.getLeaf() && AstTrees.isStep(ut);
     }
 
     private static boolean isWriteStatementPure(TreePath lhsPath) {

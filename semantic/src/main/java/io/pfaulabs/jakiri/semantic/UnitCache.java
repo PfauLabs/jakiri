@@ -33,7 +33,7 @@ import org.jspecify.annotations.Nullable;
  * {@code JAKIRI_NO_CACHE=1}.
  */
 final class UnitCache {
-    static final int CACHE_FORMAT_VERSION = 17;
+    static final int CACHE_FORMAT_VERSION = 19;
     private static final int MAX_CP_DIR_FILES = 2_000;
 
     private final @Nullable Path cacheDir; // null when disabled
@@ -167,6 +167,7 @@ final class UnitCache {
         hashStringList(unit.dependencies(), h);
         hashStringList(unit.compilerArgs(), h);
         hashStringList(unit.externalArtifacts(), h);
+        hashStringList(unit.testSelections(), h);
     }
 
     private static void hashStringList(List<String> items, Sha256Writer h) {

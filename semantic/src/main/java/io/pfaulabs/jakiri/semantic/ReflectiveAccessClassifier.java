@@ -85,7 +85,8 @@ final class ReflectiveAccessClassifier {
         return null;
     }
 
-    static @Nullable RefFact detectReflectiveFieldAccess(
+    /** A getter handle reads the field, a setter handle writes it, and any other handle may do both. */
+    static List<RefFact> detectReflectiveFieldAccess(
             MethodInvocationTree node,
             TreePath callPath,
             String ownerFq,
@@ -97,15 +98,14 @@ final class ReflectiveAccessClassifier {
         var args = node.getArguments();
         TreePath classExprPath;
         ExpressionTree fieldNameExpr;
-        var kind = RefKind.READ;
+        var kinds = List.of(RefKind.READ, RefKind.WRITE);
         if (ownerFq.equals("java.lang.invoke.MethodHandles.Lookup") && args.size() == 3) {
             if (methodName.equals("findSetter") || methodName.equals("findStaticSetter")) {
-                kind = RefKind.WRITE;
-            } else if (!methodName.equals("findVarHandle")
-                    && !methodName.equals("findStaticVarHandle")
-                    && !methodName.equals("findGetter")
-                    && !methodName.equals("findStaticGetter")) {
-                return null;
+                kinds = List.of(RefKind.WRITE);
+            } else if (methodName.equals("findGetter") || methodName.equals("findStaticGetter")) {
+                kinds = List.of(RefKind.READ);
+            } else if (!methodName.equals("findVarHandle") && !methodName.equals("findStaticVarHandle")) {
+                return List.of();
             }
             classExprPath = new TreePath(callPath, args.get(0));
             fieldNameExpr = args.get(1);
@@ -132,21 +132,25 @@ final class ReflectiveAccessClassifier {
             classExprPath = new TreePath(new TreePath(callPath, ms), ms.getExpression());
             fieldNameExpr = args.get(0);
         } else {
-            return null;
+            return List.of();
         }
         var fieldName = extractStringLiteral(fieldNameExpr);
         if (fieldName == null || fieldName.isEmpty()) {
-            return null;
+            return List.of();
         }
         var targetType = resolveClassLiteralTypeElement(AstTrees.unwrapParensPath(classExprPath), trees);
         if (targetType == null) {
-            return null;
+            return List.of();
         }
         var ve = findDeclaredOrInheritedField(targetType, fieldName);
         if (ve == null) {
-            return null;
+            return List.of();
         }
-        return new RefFact(fromDeclKey, symbols.memberKey(ve), SymbolKeys.enclosingTypeFq(ve), kind, pos, null, false);
+        var key = symbols.memberKey(ve);
+        var fieldOwner = SymbolKeys.enclosingTypeFq(ve);
+        return kinds.stream()
+                .map(kind -> new RefFact(fromDeclKey, key, fieldOwner, kind, pos, null, false))
+                .toList();
     }
 
     static List<RefFact> detectReflectiveMethodAccess(

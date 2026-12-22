@@ -10,7 +10,6 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -33,15 +32,7 @@ public final class OverwideContractRule {
             if (!checkParams && !checkReturn) {
                 continue;
             }
-            if (!program.isLive(d.key())
-                    || program.isExternalApi(entry)
-                    || program.rootKeys.contains(d.key())
-                    || program.hasFrameworkBindingAnnotation(d)
-                    || program.facts.externalRefs().bytecodeMethods().contains(d.key())
-                    || d.isOverride()
-                    || !program.overridesBySuperKey
-                            .getOrDefault(d.key(), Set.of())
-                            .isEmpty()) {
+            if (!program.ownsSignature(entry)) {
                 continue;
             }
             if (checkParams) {

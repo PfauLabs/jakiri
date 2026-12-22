@@ -13,6 +13,7 @@ import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedOverlay;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
+import io.pfaulabs.jakiri.maven.TestSelectionReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -73,12 +74,13 @@ final class Maven4ModelCollector {
         var apCache = new TreeMap<Path, Boolean>();
         var modules = new ArrayList<ModuleData>(orderedEntries.size());
         for (var entry : orderedEntries) {
-            modules.add(buildModule(session, projectManager, entry, entriesByGa, apCache));
+            modules.add(buildModule(rootDir, session, projectManager, entry, entriesByGa, apCache));
         }
         return new CollectedReactor(rootDir, List.copyOf(modules));
     }
 
     private static ModuleData buildModule(
+            Path rootDir,
             Session session,
             ProjectManager projectManager,
             ReactorEntry entry,
@@ -94,7 +96,9 @@ final class Maven4ModelCollector {
         var dist = model.getDistributionManagement();
         var hasDistRepo = dist != null && (dist.getRepository() != null || dist.getSnapshotRepository() != null);
         var packaging = proj.getPackaging().id();
-        var isLibrary = MavenMetadataExtractor.detectIsLibrary(packaging, plugins, mainClasses, hasDistRepo);
+        var isLibrary = MavenMetadataExtractor.detectIsLibrary(packaging, plugins, mainClasses, hasDistRepo)
+                || MavenMetadataExtractor.isPublishedFromProfile(
+                        rootDir, entry.baseDir(), packaging, mainClasses, plugins, props);
 
         var projectDeps = new TreeSet<String>();
         var artifacts = MavenMetadataExtractor.collectModuleArtifacts(
@@ -240,7 +244,8 @@ final class Maven4ModelCollector {
                         testOther,
                         testResources,
                         testDeps,
-                        compiler));
+                        compiler,
+                        TestSelectionReader.read(rootDir, entry.baseDir(), plugins)));
             }
         }
 

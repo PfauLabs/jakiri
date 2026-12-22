@@ -89,6 +89,7 @@ public final class Facts {
             boolean isLibrary,
             List<String> dependencies,
             List<String> externalArtifacts,
+            List<String> testSelections,
             List<String> classpathJarNames,
             boolean hasLombok,
             int effectiveLanguageLevel,
@@ -109,6 +110,7 @@ public final class Facts {
         public UnitFacts {
             dependencies = immutableList(dependencies);
             externalArtifacts = immutableList(externalArtifacts);
+            testSelections = immutableList(testSelections);
             classpathJarNames = immutableList(classpathJarNames);
             jpmsExportedPackages = sortedSet(jpmsExportedPackages);
             jpmsServiceProviders = sortedSet(jpmsServiceProviders);
@@ -226,14 +228,26 @@ public final class Facts {
             boolean isOptional,
             boolean isPrimitive) {}
 
+    /** What a branch on a parameter tests, which decides the constants that settle it. */
+    public enum BranchKind {
+        BOOLEAN,
+        NULL,
+        ENUM,
+        EMPTY
+    }
+
+    public record BranchFact(BranchKind kind, Pos pos) {}
+
     public record ParamFact(
             String name,
             int index,
             TypeFact type,
             Pos pos,
             List<String> annotationFqNames,
-            List<String> metaAnnotationFqNames) {
+            List<String> metaAnnotationFqNames,
+            List<BranchFact> branches) {
         public ParamFact {
+            branches = immutableList(branches);
             annotationFqNames = List.copyOf(annotationFqNames);
             metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);
         }
@@ -301,6 +315,7 @@ public final class Facts {
             boolean isGenerated,
             boolean isOverride,
             boolean hidesSuperMethod,
+            boolean isDocumentedTestSeam,
             List<AnnotationFact> annotations,
             List<String> supertypes,
             List<String> overriddenKeys,
@@ -308,6 +323,7 @@ public final class Facts {
             List<ParamFact> params,
             @Nullable TypeFact fieldType,
             boolean initializerPure,
+            boolean initialized,
             @Nullable BodyFact body) {
         public DeclFact {
             annotations = immutableList(annotations);
@@ -323,9 +339,13 @@ public final class Facts {
 
     public enum RefKind {
         CALL,
+        /** Goes with the {@code CALL} of a method with a proxy annotation, if the caller calls it on {@code this}. */
+        SELF_CALL,
         READ,
         WRITE,
         ALIAS_WRITE,
+        /** An assignment of the literal {@code null}. */
+        WRITE_NULL,
         MUTATE_COLLECTION,
         TYPE,
         NEW,
@@ -334,6 +354,12 @@ public final class Facts {
         SUPER,
         ANONYMOUS_IMPL,
         CLASS_LITERAL,
+        /** An enum constant or type that a value is only compared with: {@code ==}, {@code case}, {@code instanceof}. */
+        MATCH,
+        /** A type argument of a library type that may create or read its values: {@code TypeReference<Page>}. */
+        TYPE_ARGUMENT,
+        /** Values of the type are printed, compared, hashed or handed to code that takes an {@code Object}. */
+        WHOLE_VALUE,
         OVERRIDE,
         INHERITED_OVERRIDE,
         REFLECTIVE_ANNOTATION_QUERY,
@@ -357,15 +383,38 @@ public final class Facts {
 
     public record BoundMethodArg(int paramIndex, String receiverKey, String receiverTypeFq, String methodName) {}
 
+    /**
+     * What a call passes for one parameter: a constant ({@code true}, {@code null}, {@code Mode.FAST}), the caller's own
+     * parameter {@code forwardedParam}, or anything else ({@link #OTHER}).
+     */
+    public record ArgValue(@Nullable String constant, int forwardedParam) {
+        public static final ArgValue OTHER = new ArgValue(null, -1);
+
+        static ArgValue constant(String text) {
+            return new ArgValue(text, -1);
+        }
+
+        static ArgValue forwarded(int paramIndex) {
+            return new ArgValue(null, paramIndex);
+        }
+    }
+
     public record CallFact(
+            @Nullable String fromDeclKey,
             String targetKey,
             List<ArgNullability> argNullabilities,
+            List<ArgValue> argValues,
             @Nullable String mockedTypeFqName,
             List<BoundMethodArg> boundMethodArgs,
-            String file) {
+            Pos pos) {
         public CallFact {
+            argValues = immutableList(argValues);
             argNullabilities = immutableList(argNullabilities);
             boundMethodArgs = immutableList(boundMethodArgs);
+        }
+
+        public String file() {
+            return pos.file();
         }
     }
 

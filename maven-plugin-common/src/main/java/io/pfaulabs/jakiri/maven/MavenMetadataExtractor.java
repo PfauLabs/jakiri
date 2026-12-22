@@ -35,6 +35,9 @@ public final class MavenMetadataExtractor {
 
     public static final Set<String> NON_JAVA_LANGUAGES = Set.of("kotlin", "groovy", "scala");
 
+    private static final List<String> CENTRAL_PUBLISHING_PLUGINS =
+            List.of("central-publishing-maven-plugin", "nexus-staging-maven-plugin");
+
     private static final Set<String> PUBLISHING_PLUGINS = Set.of(
             "org.sonatype.central:central-publishing-maven-plugin",
             "org.sonatype.plugins:nexus-staging-maven-plugin",
@@ -275,6 +278,23 @@ public final class MavenMetadataExtractor {
         return hasDistributionRepo;
     }
 
+    /** The usual setup of a library on Maven Central: a release profile holds the publishing plugin. */
+    public static boolean isPublishedFromProfile(
+            Path rootDir,
+            Path moduleDir,
+            String packaging,
+            List<String> mainClasses,
+            Map<String, PluginData> plugins,
+            Map<String, String> props) {
+        var deploy = plugins.get("org.apache.maven.plugins:maven-deploy-plugin");
+        var skipsDeploy = Boolean.parseBoolean(props.get("maven.deploy.skip"))
+                || (deploy != null && Boolean.parseBoolean(childText(deploy.configuration(), "skip")));
+        return (packaging.equals("jar") || packaging.equals("bundle"))
+                && mainClasses.isEmpty()
+                && !skipsDeploy
+                && PomProfiles.mention(rootDir, moduleDir, CENTRAL_PUBLISHING_PLUGINS);
+    }
+
     public static boolean isSkippedApDir(Path dir, boolean skipApGen) {
         if (!skipApGen) {
             return false;
@@ -426,7 +446,8 @@ public final class MavenMetadataExtractor {
             Collection<Path> otherSourceDirs,
             Collection<Path> resourceDirs,
             ResolvedUnitDeps deps,
-            CompilerConfig compiler) {
+            CompilerConfig compiler,
+            List<String> testSelections) {
         var reactorDeps = new TreeSet<>(deps.reactorDeps());
         if (hasMain) {
             reactorDeps.add(projectPath + "/main");
@@ -443,6 +464,7 @@ public final class MavenMetadataExtractor {
                 .dependencies(List.copyOf(reactorDeps))
                 .projectVariants(deps.projectVariants())
                 .externalArtifacts(deps.externalArtifacts())
+                .testSelections(testSelections)
                 .release(compiler.testRelease())
                 .sourceCompatibility(compiler.testSource())
                 .targetCompatibility(compiler.testTarget())

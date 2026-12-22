@@ -284,6 +284,7 @@ final class JavacOptions {
                 .isLibrary(unit.isLibrary())
                 .dependencies(unit.dependencies())
                 .externalArtifacts(unit.externalArtifacts())
+                .testSelections(unit.testSelections())
                 .classpathJarNames(t.classpathJarNames())
                 .hasLombok(t.hasLombok())
                 .effectiveLanguageLevel(t.effectiveLanguageLevel())

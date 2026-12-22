@@ -109,6 +109,18 @@ public final class Rules {
                     "Dead code",
                     "Declarations and clusters unreachable from any entry point or public API"),
             new Rule(
+                    "test-only-code",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Dead code",
+                    "Production class or method that only tests use"),
+            new Rule(
+                    "unproduced-variant",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Dead code",
+                    "Enum constant or class that production code checks for but never produces"),
+            new Rule(
                     "single-impl-abstraction",
                     Profile.EXPERIMENTAL,
                     Severity.WARNING,
@@ -145,6 +157,12 @@ public final class Rules {
                     "Overwide interfaces",
                     "@Nullable or Optional parameter/return that is always non-null or always present"),
             new Rule(
+                    "constant-parameter",
+                    Profile.SLOP,
+                    Severity.WARNING,
+                    "Overwide interfaces",
+                    "Parameter a method branches on that has the same constant value at every call, tests included"),
+            new Rule(
                     "semantic-clone",
                     Profile.SLOP,
                     Severity.ERROR,
@@ -157,11 +175,35 @@ public final class Rules {
                     "State",
                     "Field or collection written to but never read"),
             new Rule(
+                    "lossy-copy",
+                    Profile.EXPERIMENTAL,
+                    Severity.ERROR,
+                    "State",
+                    "Copy constructor or copy method that misses a property production code sets and reads"),
+            new Rule(
+                    "never-assigned-field",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "State",
+                    "Field that production code reads but nothing in the build assigns"),
+            new Rule(
+                    "unread-property",
+                    Profile.SLOP,
+                    Severity.WARNING,
+                    "State",
+                    "Record component or Lombok field that production code fills in but never reads"),
+            new Rule(
                     "fake-implementation",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,
                     "Dead & hollow layers",
                     "Reachable production method with a placeholder or TODO stub body"),
+            new Rule(
+                    "ineffective-annotation",
+                    Profile.EXPERIMENTAL,
+                    Severity.ERROR,
+                    "Dead & hollow layers",
+                    "Spring annotation that never takes effect because calls bypass the proxy or nothing enables it"),
             new Rule(
                     "inert-config-field",
                     Profile.EXPERIMENTAL,
@@ -198,6 +240,18 @@ public final class Rules {
                     Severity.WARNING,
                     "Tests",
                     "Real wall-clock time or Thread.sleep used directly in a test"),
+            new Rule(
+                    "test-without-subject",
+                    Profile.EXPERIMENTAL,
+                    Severity.ERROR,
+                    "Tests",
+                    "Tests that never reach production code, so no change to it can make them fail"),
+            new Rule(
+                    "skipped-test",
+                    Profile.EXPERIMENTAL,
+                    Severity.ERROR,
+                    "Tests",
+                    "Test that JUnit or Maven passes over while the build stays green"),
             new Rule(
                     "overwide-visibility",
                     Profile.ARCHITECTURE,

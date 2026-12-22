@@ -116,7 +116,7 @@ final class FixVerifier {
         if (chosen.isEmpty()) {
             return new Result(kept, rejected, new Stats(0, 0, 0));
         }
-        verifyWithPeeling(chosen, List.of(), null, kept, rejected);
+        verifyWithPeeling(chosen, List.of(), kept, rejected);
         if (!kept.isEmpty() && !rejected.isEmpty()) {
             var finalKeptSize = kept.size();
             var retryBatch = new ArrayList<Candidate>();
@@ -133,7 +133,7 @@ final class FixVerifier {
                 retriedCandidates += retryBatch.size();
                 var retryKept = new ArrayList<Candidate>();
                 var retryRejected = new ArrayList<RejectedCandidate>();
-                verifyWithPeeling(retryBatch, kept, null, retryKept, retryRejected);
+                verifyWithPeeling(retryBatch, kept, retryKept, retryRejected);
                 kept.addAll(retryKept);
                 permanentRejected.addAll(retryRejected);
                 permanentRejected.sort(
@@ -189,10 +189,9 @@ final class FixVerifier {
     private void verifyWithPeeling(
             List<Candidate> batch,
             List<Candidate> committed,
-            @Nullable List<String> knownFailure,
             List<Candidate> keptOut,
             List<RejectedCandidate> rejectedOut) {
-        var errors = knownFailure != null ? knownFailure : verifyCandidates(concat(committed, batch));
+        var errors = verifyCandidates(concat(committed, batch));
         if (errors.isEmpty()) {
             keptOut.addAll(batch);
             return;

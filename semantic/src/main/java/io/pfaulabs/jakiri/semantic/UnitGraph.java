@@ -335,6 +335,9 @@ record UnitGraph(
                 for (var r : uf.references()) {
                     var file = r.pos().file();
                     var isTypeRef = r.kind() == RefKind.TYPE
+                            || r.kind() == RefKind.MATCH
+                            || r.kind() == RefKind.TYPE_ARGUMENT
+                            || r.kind() == RefKind.WHOLE_VALUE
                             || r.kind() == RefKind.CLASS_LITERAL
                             || r.kind() == RefKind.ANNOTATION
                             || r.kind() == RefKind.ANONYMOUS_IMPL;

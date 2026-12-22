@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Nine rules, two in `slop` (`constant-parameter`, `unread-property`) and seven in `experimental`, found by studying agent-written repositories and bug fixes in open-source Java projects:
+  - `constant-parameter`: parameters a method branches on that have the same constant value at every call in the build, followed through methods that only pass them on.
+  - `unproduced-variant`: enum constants, classes and exceptions that production code checks for and never produces.
+  - `test-only-code`: production classes and methods that only tests use, which `unwired-code` keeps alive.
+  - `unread-property`: record components and Lombok fields that production code fills in and never reads.
+  - `never-assigned-field`: fields that production code reads while nothing in the build assigns them.
+  - `lossy-copy`: copy constructors and copy methods that miss a property production code sets and reads.
+  - `ineffective-annotation`: Spring annotations that never take effect, because every call is on `this` or because nothing declares the matching `@Enable...`.
+  - `test-without-subject`: tests that never reach production code.
+  - `skipped-test`: tests that JUnit Jupiter or Maven passes over while the build stays green. The Maven plugins now read which classes Surefire and Failsafe select.
+- `scripts/corpus/heldout`: labels for repositories that the rules were not tuned on, which `precision.py` shows apart from the corpus.
+
+### Changed
+
+- Bump the unit cache format to v19.
+
+### Fixed
+
+- Maven modules that publish from a release profile (`central-publishing-maven-plugin` or `nexus-staging-maven-plugin`) count as published libraries, so their public API is no longer reported as dead or too visible.
+- JavaFX `@FXML` handlers and fields count as entry points.
+- Type arguments with a type annotation, such as `List<@Valid Order>`, are no longer lost, so what a serialized or injected type holds is recognized.
+
 ## [0.6.1] - 2026-12-21
 
 ### Changed

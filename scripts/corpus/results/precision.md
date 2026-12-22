@@ -2,10 +2,14 @@
 
 | Rule | TP | FP | Unsure | Unlabeled | Precision | 95% Wilson CI | Repos | Slop-ready? |
 |---|---:|---:|---:|---:|---:|---|---:|---|
+| `constant-parameter` | 37 | 0 | 0 | 0 | 1.00 | [0.91, 1.00] | 11 | yes |
 | `exception-cause-erasure` | 20 | 0 | 0 | 0 | 1.00 | [0.84, 1.00] | 3 | no |
 | `fake-implementation` | 2 | 0 | 0 | 0 | 1.00 | [0.34, 1.00] | 1 | no |
+| `ineffective-annotation` | 8 | 0 | 0 | 0 | 1.00 | [0.68, 1.00] | 3 | no |
 | `inert-config-field` | 3 | 0 | 0 | 0 | 1.00 | [0.44, 1.00] | 1 | no |
 | `long-file` | 0 | 0 | 0 | 59 | 0.00 | [0.00, 0.00] | 0 | no |
+| `lossy-copy` | 6 | 2 | 0 | 0 | 0.75 | [0.41, 0.93] | 2 | no |
+| `never-assigned-field` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `overwide-contract` | 6 | 0 | 0 | 0 | 1.00 | [0.61, 1.00] | 2 | no |
 | `overwide-visibility` | 39 | 1 | 0 | 446 | 0.97 | [0.87, 1.00] | 6 | yes |
 | `package-cycle` | 0 | 0 | 0 | 52 | 0.00 | [0.00, 0.00] | 0 | no |
@@ -13,8 +17,27 @@
 | `semantic-clone` | 42 | 2 | 0 | 0 | 0.95 | [0.85, 0.99] | 7 | yes |
 | `silent-exception` | 34 | 11 | 0 | 203 | 0.76 | [0.61, 0.86] | 3 | no |
 | `single-impl-abstraction` | 7 | 1 | 0 | 0 | 0.88 | [0.53, 0.98] | 5 | no |
+| `skipped-test` | 2 | 0 | 0 | 0 | 1.00 | [0.34, 1.00] | 2 | no |
+| `test-only-code` | 48 | 5 | 0 | 0 | 0.91 | [0.80, 0.96] | 13 | yes |
+| `test-without-subject` | 2 | 1 | 0 | 0 | 0.67 | [0.21, 0.94] | 3 | no |
 | `time-in-test` | 44 | 2 | 0 | 189 | 0.96 | [0.85, 0.99] | 5 | yes |
+| `unproduced-variant` | 16 | 0 | 0 | 0 | 1.00 | [0.81, 1.00] | 2 | no |
+| `unread-property` | 41 | 4 | 0 | 0 | 0.91 | [0.79, 0.96] | 11 | yes |
 | `unused-contract-member` | 6 | 0 | 0 | 0 | 1.00 | [0.61, 1.00] | 3 | no |
 | `unwired-code` | 66 | 2 | 0 | 21 | 0.97 | [0.90, 0.99] | 10 | yes |
 | `wide-directory` | 0 | 0 | 0 | 27 | 0.00 | [0.00, 0.00] | 0 | no |
 | `write-only-state` | 39 | 0 | 0 | 0 | 1.00 | [0.91, 1.00] | 5 | yes |
+
+## Held-out repositories
+
+Never seen before the build was frozen; labels are for what that build reported.
+
+| Rule | TP | FP | Unsure | Unlabeled | Precision | 95% Wilson CI | Repos | Slop-ready? |
+|---|---:|---:|---:|---:|---:|---|---:|---|
+| `constant-parameter` | 16 | 1 | 0 | 0 | 0.94 | [0.73, 0.99] | 10 | no |
+| `never-assigned-field` | 4 | 0 | 0 | 0 | 1.00 | [0.51, 1.00] | 2 | no |
+| `skipped-test` | 1 | 3 | 0 | 0 | 0.25 | [0.05, 0.70] | 3 | no |
+| `test-only-code` | 50 | 10 | 0 | 0 | 0.83 | [0.72, 0.91] | 29 | yes |
+| `test-without-subject` | 6 | 1 | 0 | 0 | 0.86 | [0.49, 0.97] | 4 | no |
+| `unproduced-variant` | 10 | 1 | 0 | 0 | 0.91 | [0.62, 0.98] | 5 | no |
+| `unread-property` | 50 | 10 | 0 | 0 | 0.83 | [0.72, 0.91] | 17 | yes |

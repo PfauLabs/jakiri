@@ -1,8 +1,11 @@
 package io.pfaulabs.jakiri.semantic;
 
+import com.sun.source.tree.ModifiersTree;
+import com.sun.source.tree.Tree;
 import io.pfaulabs.jakiri.semantic.Facts.DirectiveFact;
 import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
+import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +29,11 @@ final class DirectiveScanner {
     private static final Pattern RULE_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
     private static final Pattern DIRECTIVE_PREFIX =
             Pattern.compile("^\\s*jakiri-ignore(-file)?(?:\\s*\\[([^]]*)])?(.*)$");
+
+    private static final Pattern TEST_SEAM = Pattern.compile(
+            "\\b(?:for|by|in|from)\\s+(?:the\\s+|unit\\s+|integration\\s+|controlled\\s+|our\\s+)*tests?\\b"
+                    + "|\\bfor testing\\b|\\btests? (?:only|hook|seam|fixtures?)\\b|\\btest-only\\b",
+            Pattern.CASE_INSENSITIVE);
 
     private record LineSpan(int start, int end) {}
 
@@ -392,5 +400,46 @@ final class DirectiveScanner {
             }
         }
         return null;
+    }
+
+    /** The comment right before the declaration says that the declaration is there for tests. */
+    static boolean isDocumentedTestSeam(List<String> lines, Pos declPos) {
+        var before = lines.get(declPos.line() - 1).substring(0, declPos.column() - 1);
+        if (TEST_SEAM.matcher(before).find()) {
+            return true;
+        }
+        for (var i = declPos.line() - 2; i >= 0; i--) {
+            var line = lines.get(i).strip();
+            if (!line.startsWith("*") && !line.startsWith("/") && !line.startsWith("@") && !line.endsWith("*/")) {
+                return false;
+            }
+            if (TEST_SEAM.matcher(line).find()) {
+                return true;
+            }
+            if (line.startsWith("/*")) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    /** The {@code @SuppressWarnings} written on a declaration, with the reason next to each. */
+    static List<SuppressAnnotationFact> suppressWarnings(
+            @Nullable ModifiersTree mods, Tree targetTree, SourceLocator locator, List<String> lines) {
+        if (mods == null || mods.getAnnotations().isEmpty()) return List.of();
+        var found = new ArrayList<SuppressAnnotationFact>();
+        Pos covers = null;
+        for (var at : mods.getAnnotations()) {
+            if (!SymbolKeys.simpleTreeName(at.getAnnotationType()).equals("SuppressWarnings")) continue;
+            if (!locator.isExplicitAnnotation(at, "SuppressWarnings")) continue;
+            var vals = SymbolKeys.extractAnnotationStringArgs(at);
+            if (vals.isEmpty()) continue;
+            if (covers == null) covers = locator.treePos(targetTree);
+            var aPos = locator.treePos(at);
+            var reason = findAdjacentReason(lines, aPos.line());
+            if (reason == null) reason = findAdjacentReason(lines, covers.line());
+            found.add(new SuppressAnnotationFact(aPos, covers, vals, reason));
+        }
+        return List.copyOf(found);
     }
 }

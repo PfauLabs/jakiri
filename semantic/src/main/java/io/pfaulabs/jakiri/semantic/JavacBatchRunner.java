@@ -847,6 +847,7 @@ final class JavacBatchRunner {
                 .isLibrary(unit.isLibrary())
                 .dependencies(unit.dependencies())
                 .externalArtifacts(unit.externalArtifacts())
+                .testSelections(unit.testSelections())
                 .classpathJarNames(traits.classpathJarNames())
                 .hasLombok(traits.hasLombok())
                 .effectiveLanguageLevel(traits.effectiveLanguageLevel())
