@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-22
+
 ### Added
 
 - Nine rules, two in `slop` (`constant-parameter`, `unread-property`) and seven in `experimental`, found by studying agent-written repositories and bug fixes in open-source Java projects:
