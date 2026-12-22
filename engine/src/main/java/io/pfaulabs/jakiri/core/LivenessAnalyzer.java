@@ -31,9 +31,12 @@ final class LivenessAnalyzer {
     private final Deque<String> queue = new ArrayDeque<>();
     private final Set<String> allGraphqlFields;
     private final AnnotationRefResolver annotationRefs;
+    private final boolean withTests;
 
-    private LivenessAnalyzer(Program program, Set<String> initialRoots, Map<String, List<RefFact>> refsBySourceDecl) {
+    private LivenessAnalyzer(
+            Program program, Set<String> initialRoots, Map<String, List<RefFact>> refsBySourceDecl, boolean withTests) {
         this.program = program;
+        this.withTests = withTests;
         this.refsBySourceDecl = refsBySourceDecl;
         this.allGraphqlFields = collectAllGraphqlFields(program);
         this.annotationRefs = new AnnotationRefResolver(program, this);
@@ -43,7 +46,31 @@ final class LivenessAnalyzer {
     }
 
     static Result compute(Program program, Set<String> initialRoots, Map<String, List<RefFact>> refsBySourceDecl) {
-        return new LivenessAnalyzer(program, initialRoots, refsBySourceDecl).run();
+        return new LivenessAnalyzer(program, initialRoots, refsBySourceDecl, true).run();
+    }
+
+    /** What is reachable without running any test. */
+    static Set<String> computeProductionLive(
+            Program program, Set<String> roots, Map<String, List<RefFact>> refsBySourceDecl) {
+        var productionRoots = new LinkedHashSet<String>();
+        for (var root : roots) {
+            var entry = program.declsByKey.get(root);
+            if (entry != null && !entry.unit().isTest()) {
+                productionRoots.add(root);
+            }
+        }
+        // An annotation nobody has described, such as `@Tool` or `@Action`, is how an unknown framework finds its
+        // methods.
+        for (var entry : program.prodDecls) {
+            var d = entry.decl();
+            if ((d.kind() == DeclKind.METHOD || Program.isTypeDecl(d.kind()))
+                    && !program.customAnnotations(d).isEmpty()) {
+                productionRoots.add(d.key());
+            }
+        }
+        return new LivenessAnalyzer(program, productionRoots, refsBySourceDecl, false)
+                .run()
+                .liveKeys();
     }
 
     private Result run() {
@@ -120,7 +147,8 @@ final class LivenessAnalyzer {
     }
 
     private void enqueueIfPresent(@Nullable String key) {
-        if (key != null && program.declsByKey.containsKey(key) && liveKeys.add(key)) {
+        var entry = key == null ? null : program.declsByKey.get(key);
+        if (key != null && entry != null && (withTests || !entry.unit().isTest()) && liveKeys.add(key)) {
             queue.add(key);
         }
     }

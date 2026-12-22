@@ -1,3 +1,4 @@
+// jakiri-ignore-file[long-file]: one table of matching writers and readers, kept together so that they stay in step
 package io.pfaulabs.jakiri.semantic;
 
 import io.pfaulabs.jakiri.semantic.UnitCache.CachedUnit;
@@ -117,6 +118,7 @@ final class UnitFactsCodec {
         w.bools(u.isTest(), u.isLibrary());
         w.list(u.dependencies(), BodyWriter::str);
         w.list(u.externalArtifacts(), BodyWriter::str);
+        w.list(u.testSelections(), BodyWriter::str);
         w.list(u.classpathJarNames(), BodyWriter::str);
         w.bool(u.hasLombok());
         w.i32(u.effectiveLanguageLevel());
@@ -143,6 +145,7 @@ final class UnitFactsCodec {
                 r.reqStr(),
                 r.bool(),
                 r.bool(),
+                r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
@@ -333,14 +336,15 @@ final class UnitFactsCodec {
                 d.isSynthetic(),
                 d.isGenerated(),
                 d.isOverride(),
-                d.hidesSuperMethod());
+                d.hidesSuperMethod(),
+                d.isDocumentedTestSeam());
         w.list(d.annotations(), UnitFactsCodec::writeAnnotationFact);
         w.list(d.supertypes(), BodyWriter::str);
         w.list(d.overriddenKeys(), BodyWriter::str);
         writeTypeFact(w, d.returnType());
         w.list(d.params(), UnitFactsCodec::writeParamFact);
         writeTypeFact(w, d.fieldType());
-        w.bool(d.initializerPure());
+        w.bools(d.initializerPure(), d.initialized());
         writeBodyFact(w, d.body());
     }
 
@@ -365,12 +369,14 @@ final class UnitFactsCodec {
                 r.bool(),
                 r.bool(),
                 r.bool(),
+                r.bool(),
                 r.list(UnitFactsCodec::readAnnotationFact),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 readTypeFact(r),
                 r.list(UnitFactsCodec::readParamFact),
                 readTypeFact(r),
+                r.bool(),
                 r.bool(),
                 readBodyFact(r));
     }
@@ -405,6 +411,10 @@ final class UnitFactsCodec {
         writePos(w, p.pos());
         w.list(p.annotationFqNames(), BodyWriter::str);
         w.list(p.metaAnnotationFqNames(), BodyWriter::str);
+        w.list(p.branches(), (bw, b) -> {
+            bw.enm(b.kind());
+            writePos(bw, b.pos());
+        });
     }
 
     private static Facts.ParamFact readParamFact(BodyReader r) throws IOException {
@@ -414,7 +424,8 @@ final class UnitFactsCodec {
                 readReqTypeFact(r),
                 readReqPos(r),
                 r.list(BodyReader::reqStr),
-                r.list(BodyReader::reqStr));
+                r.list(BodyReader::reqStr),
+                r.list(br -> new Facts.BranchFact(br.enm(Facts.BranchKind.class), readReqPos(br))));
     }
 
     private static void writeRefFact(BodyWriter w, Facts.RefFact ref) throws IOException {
@@ -433,8 +444,13 @@ final class UnitFactsCodec {
     }
 
     private static void writeCallFact(BodyWriter w, Facts.CallFact c) throws IOException {
+        w.str(c.fromDeclKey());
         w.str(c.targetKey());
         w.list(c.argNullabilities(), BodyWriter::enm);
+        w.list(c.argValues(), (bw, a) -> {
+            bw.str(a.constant());
+            bw.i32(a.forwardedParam());
+        });
         w.str(c.mockedTypeFqName());
         w.list(c.boundMethodArgs(), (bw, b) -> {
             bw.i32(b.paramIndex());
@@ -442,16 +458,18 @@ final class UnitFactsCodec {
             bw.str(b.receiverTypeFq());
             bw.str(b.methodName());
         });
-        w.str(c.file());
+        writePos(w, c.pos());
     }
 
     private static Facts.CallFact readCallFact(BodyReader r) throws IOException {
         return new Facts.CallFact(
+                r.str(),
                 r.reqStr(),
                 r.list(br -> br.enm(Facts.ArgNullability.class)),
+                r.list(br -> new Facts.ArgValue(br.str(), br.i32())),
                 r.str(),
                 r.list(br -> new Facts.BoundMethodArg(br.i32(), br.reqStr(), br.reqStr(), br.reqStr())),
-                r.reqStr());
+                readReqPos(r));
     }
 
     private static void writeCatchFact(BodyWriter w, Facts.CatchFact c) throws IOException {

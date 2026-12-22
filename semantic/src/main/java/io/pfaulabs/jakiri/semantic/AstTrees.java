@@ -164,6 +164,27 @@ final class AstTrees {
                         && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
     }
 
+    /** {@code load()}, {@code this.load()} or {@code super.load()}. */
+    static boolean isCallOnThis(ExpressionTree select) {
+        return select instanceof IdentifierTree
+                || (select instanceof MemberSelectTree ms
+                        && ms.getExpression() instanceof IdentifierTree receiver
+                        && (receiver.getName().contentEquals("this")
+                                || receiver.getName().contentEquals("super")));
+    }
+
+    static boolean isNullLiteral(ExpressionTree expr) {
+        return unwrapParensAndCasts(expr).getKind() == Tree.Kind.NULL_LITERAL;
+    }
+
+    /** {@code ++} and {@code --} on either side. */
+    static boolean isStep(UnaryTree unary) {
+        return switch (unary.getKind()) {
+            case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> true;
+            default -> false;
+        };
+    }
+
     static boolean isPureExpr(ExpressionTree expr) {
         return switch (expr) {
             case LiteralTree ignored -> true;
@@ -172,11 +193,7 @@ final class AstTrees {
             case ParenthesizedTree pt -> isPureExpr(pt.getExpression());
             case TypeCastTree tc -> isPureExpr(tc.getExpression());
             case BinaryTree bt -> isPureExpr(bt.getLeftOperand()) && isPureExpr(bt.getRightOperand());
-            case UnaryTree ut ->
-                switch (ut.getKind()) {
-                    case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> false;
-                    default -> isPureExpr(ut.getExpression());
-                };
+            case UnaryTree ut -> !isStep(ut) && isPureExpr(ut.getExpression());
             case ConditionalExpressionTree ce ->
                 isPureExpr(ce.getCondition())
                         && isPureExpr(ce.getTrueExpression())

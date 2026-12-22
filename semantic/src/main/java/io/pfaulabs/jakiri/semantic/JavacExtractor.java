@@ -128,6 +128,7 @@ public final class JavacExtractor {
         private int diagnoseTotalFileCount;
         private int reextractCompileCount;
 
+        // jakiri-ignore[unread-property]: tests assert how many files an incremental verification compiles
         @Getter(AccessLevel.PACKAGE)
         @Accessors(fluent = true)
         private int lastDiagnoseCompiledFiles;

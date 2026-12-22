@@ -11,6 +11,7 @@ import io.pfaulabs.jakiri.maven.MavenPluginModels.ProjectVariant;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.ResolvedUnitDeps;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.UnitData;
 import io.pfaulabs.jakiri.maven.MavenPluginModels.XmlElement;
+import io.pfaulabs.jakiri.maven.TestSelectionReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -78,12 +79,14 @@ final class Maven3ModelCollector {
         var apCache = new TreeMap<Path, Boolean>();
         var modules = new ArrayList<ModuleData>(orderedEntries.size());
         for (var entry : orderedEntries) {
-            modules.add(buildModule(entry, entriesByGa, session.getRepositorySession(), resolver, repoSystem, apCache));
+            modules.add(buildModule(
+                    rootDir, entry, entriesByGa, session.getRepositorySession(), resolver, repoSystem, apCache));
         }
         return new CollectedReactor(rootDir, List.copyOf(modules));
     }
 
     private static ModuleData buildModule(
+            Path rootDir,
             ReactorEntry entry,
             Map<String, ReactorEntry> entriesByGa,
             RepositorySystemSession repoSession,
@@ -99,7 +102,9 @@ final class Maven3ModelCollector {
         var mainClasses = MavenMetadataExtractor.extractMainClasses(plugins, props);
         var dist = proj.getDistributionManagement();
         var hasDistRepo = dist != null && (dist.getRepository() != null || dist.getSnapshotRepository() != null);
-        var isLibrary = MavenMetadataExtractor.detectIsLibrary(proj.getPackaging(), plugins, mainClasses, hasDistRepo);
+        var isLibrary = MavenMetadataExtractor.detectIsLibrary(proj.getPackaging(), plugins, mainClasses, hasDistRepo)
+                || MavenMetadataExtractor.isPublishedFromProfile(
+                        rootDir, entry.baseDir(), proj.getPackaging(), mainClasses, plugins, props);
 
         var projectDeps = new TreeSet<String>();
         var finalName = proj.getBuild() != null ? proj.getBuild().getFinalName() : null;
@@ -190,7 +195,8 @@ final class Maven3ModelCollector {
                             testOther,
                             collectResourceDirs(proj.getTestResources(), entry.baseDir()),
                             testDeps,
-                            compiler));
+                            compiler,
+                            TestSelectionReader.read(rootDir, entry.baseDir(), plugins)));
                 }
             }
         }

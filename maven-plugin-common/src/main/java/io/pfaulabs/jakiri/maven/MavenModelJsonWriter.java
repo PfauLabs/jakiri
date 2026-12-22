@@ -68,6 +68,8 @@ final class MavenModelJsonWriter {
         fieldStringList(sb, "dependencies", u.dependencies());
         fieldProjectVariants(sb, u.projectVariants());
         fieldStringList(sb, "externalArtifacts", u.externalArtifacts());
+        var testSelections = u.testSelections();
+        fieldStringList(sb, "testSelections", testSelections == null ? List.of() : testSelections);
         fieldNullableInt(sb, "release", u.release());
         fieldNullableStr(sb, "sourceCompatibility", u.sourceCompatibility());
         fieldNullableStr(sb, "targetCompatibility", u.targetCompatibility());

@@ -41,6 +41,7 @@ public record BuildModel(
             List<Path> annotationProcessorPath,
             List<String> dependencies,
             List<String> externalArtifacts,
+            List<String> testSelections,
             @Nullable Integer release,
             @Nullable String sourceCompatibility,
             @Nullable String targetCompatibility,
@@ -56,6 +57,7 @@ public record BuildModel(
             annotationProcessorPath = immutableList(annotationProcessorPath);
             dependencies = immutableList(dependencies);
             externalArtifacts = immutableList(externalArtifacts);
+            testSelections = immutableList(testSelections);
             compilerArgs = immutableList(compilerArgs);
         }
 

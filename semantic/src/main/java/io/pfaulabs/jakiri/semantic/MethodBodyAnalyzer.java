@@ -275,6 +275,22 @@ final class MethodBodyAnalyzer {
         return null;
     }
 
+    List<ArgNullability> classifyArgs(
+            List<? extends ExpressionTree> args, ExecutableElement callee, TreePath callPath) {
+        var argNulls = new ArrayList<ArgNullability>(args.size());
+        var params = callee.getParameters();
+        var matchParams = params.size() == args.size();
+        for (var i = 0; i < args.size(); i++) {
+            if (matchParams && params.get(i).asType().getKind().isPrimitive()) {
+                argNulls.add(ArgNullability.NON_NULL);
+            } else {
+                var arg = args.get(i);
+                argNulls.add(classifyArgNullability(arg, new TreePath(callPath, arg)));
+            }
+        }
+        return argNulls;
+    }
+
     ArgNullability classifyArgNullability(ExpressionTree expr, @Nullable TreePath exprPath) {
         if (expr instanceof ParenthesizedTree) {
             if (exprPath != null) {

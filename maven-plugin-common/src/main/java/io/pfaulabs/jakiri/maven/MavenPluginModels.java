@@ -105,6 +105,7 @@ public final class MavenPluginModels {
             List<String> dependencies,
             List<ProjectVariant> projectVariants,
             List<String> externalArtifacts,
+            @Nullable List<String> testSelections,
             @Nullable Integer release,
             @Nullable String sourceCompatibility,
             @Nullable String targetCompatibility,

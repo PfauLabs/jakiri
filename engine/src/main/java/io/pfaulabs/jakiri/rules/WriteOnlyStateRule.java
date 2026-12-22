@@ -214,7 +214,10 @@ public final class WriteOnlyStateRule {
             if (k == RefKind.READ) {
                 return null;
             }
-            if (k == RefKind.WRITE || k == RefKind.ALIAS_WRITE || k == RefKind.MUTATE_COLLECTION) {
+            if (k == RefKind.WRITE
+                    || k == RefKind.WRITE_NULL
+                    || k == RefKind.ALIAS_WRITE
+                    || k == RefKind.MUTATE_COLLECTION) {
                 writes++;
                 if (k == RefKind.MUTATE_COLLECTION) mutates++;
                 if (k == RefKind.ALIAS_WRITE) aliasWrites++;

@@ -7,7 +7,7 @@ disruptor	https://github.com/LMAX-Exchange/disruptor.git	c871ca49826a6be7ada6957
 kestra	https://github.com/kestra-io/kestra.git	56b38f089e497cd40987df24bf9828d97f3c9eb4	reference-app	gradle				Modern Java 21+ workflow orchestration platform (Micronaut + Lombok, closed-world app)
 javaclaw	https://github.com/ClawRunr/JavaClaw.git	d6c79b098df9cb2e0cffac469c42a4eccf7591b8	agent	gradle				Java version of OpenClaw on Spring Boot, Spring AI & JobRunr (Java 25, Gradle 9.3, AGENTS.md, AI commits)
 silentchain	https://github.com/silentchainai/SILENTCHAIN.git	eed72be5c440327a000fa00a5204f5e9754e2265	agent	gradle		21		AI-powered vulnerability scanner extension (Java 21, Gradle 8.14, 53% AI commits)
-klag	https://github.com/themoah/klag.git	7d1866c76a2cbef9645792ba9c5f5ac2411d894	agent	gradle		21		Kafka lag exporter (Java 21, CLAUDE.md + AGENTS.md, 29% AI commits)
+klag	https://github.com/themoah/klag.git	7d1866c76a2cbef59645792ba9c5f5ac2411d894	agent	gradle		21		Kafka lag exporter (Java 21, CLAUDE.md + AGENTS.md, 29% AI commits)
 async-test-lib	https://github.com/PIsberg/async-test-lib.git	979c6ae1b524ebc6549f147d212c28ee69bbf345	agent	gradle				@AsyncTest concurrency testing framework (Java 21, Gradle 9.9, CLAUDE.md + AGENTS.md + .claude, 92/100 AI commits)
 solr-mcp	https://github.com/apache/solr-mcp.git	7f9896057f8b27426da6ba6bbb43477e41de561c	agent	gradle				Apache Solr MCP Server on Spring Boot (Java 25, Gradle 9.8, CLAUDE.md + AGENTS.md, 93% AI commits)
 netty	https://github.com/netty/netty.git	c4ee6c09e017a76eed2e85c90bd12bac95bdbc3d	reference-library	maven	:testsuite-jpms,:microbench,:example		$MVN -B -pl common -am compile test-compile -DskipTests -Dcheckstyle.skip=true -Dforbiddenapis.skip=true -Danimal.sniffer.skip=true -Dmaven.javadoc.skip=true -T 1C	Netty asynchronous event-driven network framework (62-module Maven reactor; JPMS harness, JMH microbench, and examples excluded)
@@ -18,3 +18,12 @@ jackson-databind	https://github.com/FasterXML/jackson-databind.git	673864bb688a4
 jsoup	https://github.com/jhy/jsoup.git	d90d57521d931db7bf7ee464a4c0a1a9293db088	reference-library	maven				jsoup Java HTML parser (zero-dependency Maven library)
 vertx	https://github.com/eclipse-vertx/vert.x.git	78be7bcc6f9de327b7507fa7cb4b68702af957ab	reference-library	maven	:vertx-core-java21-tests			Eclipse Vert.x reactive event-loop toolkit (multi-module Maven reactor with vertx-codegen AP)
 commons-lang	https://github.com/apache/commons-lang.git	9beda907bf8c9ebfc3e234e956efc5f03be256db	reference-library	maven				Apache Commons Lang core utility library (Maven)
+account	https://github.com/LeeKyuHyeong/account.git	abc1cb555fec3f225013113797fdccbf62bf650f	agent	gradle		21		Household ledger
+bankforge	https://github.com/Harry-Zhao-AU/BankForge.git	07738388c1ae48929de6707ea9144d86e62ce9bc	agent	maven				Banking microservices
+open-finance	https://github.com/openfinance-app/open-finance.git	9b0cb9db721fc0a98043142a70af7cacf5d3ac8a	agent	maven		21		Personal finance backend
+ravenbrain	https://github.com/RunnymedeRobotics1310/RavenBrain.git	0ec1ca201a6a07ec4815bdaf43d193d5e19117c9	agent	gradle				Robotics scouting backend
+cc-gui	https://github.com/zhukunpenglinyutong/jetbrains-cc-gui.git	d4bfc26a0bbffd22627a81b74100208249536fce	agent	gradle				IntelliJ plugin for Claude Code
+date-program	https://github.com/TomShtern/Date_Program.git	4109cb38883eb5fb3e2347f071b50468573bcbd5	agent	maven				Dating app
+notify-hub	https://github.com/GabrielBBaldez/Notify-Hub.git	4909c1098b8e2a83faab78489c0f669ad4572425	agent	maven				Notification library
+pcpanel	https://github.com/nvdweem/PCPanel.git	2bd4a5f55111789f9d4151eed9167ebe6d14624b	agent	maven				Desktop controller
+zhiwei	https://github.com/ntygod/ZhiWei.git	7043f3f6c5c51072e1f48e569f362d5b967f4d9a	agent	maven				Knowledge base backend

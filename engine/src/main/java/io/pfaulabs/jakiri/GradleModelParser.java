@@ -299,6 +299,7 @@ final class GradleModelParser {
                 .annotationProcessorPath(ap)
                 .dependencies(List.copyOf(depSet))
                 .externalArtifacts(uo.stringList("externalArtifacts"))
+                .testSelections(uo.stringList("testSelections"))
                 .release(uo.intOrNull("release"))
                 .sourceCompatibility(uo.string("sourceCompatibility"))
                 .targetCompatibility(uo.string("targetCompatibility"))

@@ -45,11 +45,17 @@ public final class TypeNames {
                 continue;
             }
             if (Character.isJavaIdentifierStart(c)) {
-                var start = i++;
-                while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
-                    i++;
+                var name = new StringBuilder();
+                i = readName(raw, i, len, name);
+                // javac writes an annotated type as `demo.@Valid Order`
+                while (name.charAt(name.length() - 1) == '.' && i < len && raw.charAt(i) == '@') {
+                    i = skipTypeUseAnnotation(raw, i, len);
+                    while (i < len && raw.charAt(i) == ' ') {
+                        i++;
+                    }
+                    i = readName(raw, i, len, name);
                 }
-                var token = raw.substring(start, i);
+                var token = name.toString();
                 if (!token.equals("extends") && !token.equals("super")) {
                     out.accept(token);
                 }
@@ -57,6 +63,14 @@ public final class TypeNames {
                 i++;
             }
         }
+    }
+
+    private static int readName(String raw, int start, int len, StringBuilder out) {
+        var i = start;
+        while (i < len && (Character.isJavaIdentifierPart(raw.charAt(i)) || raw.charAt(i) == '.')) {
+            out.append(raw.charAt(i++));
+        }
+        return i;
     }
 
     private static int skipTypeUseAnnotation(String raw, int i, int len) {
