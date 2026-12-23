@@ -1,0 +1,155 @@
+name: Action
+
+on:
+  pull_request:
+    paths:
+      - action.yml
+      - scripts/action.sh
+      - .github/workflows/action.yml
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs the last released binary: the action downloads the version that gradle.properties names.
+  action:
+    name: Action (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PROJECT: demo
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Write a project with a finding
+        shell: bash
+        run: |
+          mkdir -p "${PROJECT}/src/main/java/demo"
+          echo 'rootProject.name = "demo"' > "${PROJECT}/settings.gradle"
+          echo 'plugins { id "java" }' > "${PROJECT}/build.gradle"
+          cat > "${PROJECT}/src/main/java/demo/Main.java" <<'EOF'
+          package demo;
+
+          public class Main {
+              private int runs;
+
+              public static void main(String[] args) {
+                  new Main().runs = args.length;
+              }
+          }
+          EOF
+
+      # Windows runners have no Gradle, and most builds bring their wrapper.
+      - name: Give the project a Gradle wrapper
+        shell: bash
+        run: cp -R gradlew gradlew.bat gradle "${PROJECT}/"
+
+      - name: Findings that do not fail
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          only: write-only-state
+          sarif: out/jakiri.sarif
+          fail-on-findings: false
+
+      - name: The SARIF file names files of the repository
+        shell: bash
+        run: |
+          grep -o "\"uri\": \"${PROJECT}/[^\"]*" out/jakiri.sarif | cut -d'"' -f4 | while read -r file; do
+            test -f "${file}"
+            echo "${file}"
+          done | grep .
+
+      - name: Findings that fail
+        id: findings
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ./${{ env.PROJECT }}/
+          only: write-only-state
+
+      - name: No findings
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          only: time-in-test
+
+      - name: An unknown rule
+        id: unknown
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          only: no-such-rule
+          fail-on-findings: false
+
+      - name: Apply the Gradle plugin
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          echo "plugins { id(\"io.pfaulabs.jakiri\") version \"${version}\" }" > "${PROJECT}/settings.gradle"
+          echo 'rootProject.name = "demo"' >> "${PROJECT}/settings.gradle"
+
+      - name: Findings of the plugin that fail
+        id: plugin
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          sarif: out/plugin.sarif
+
+      - name: Turn the rules off in settings.gradle
+        shell: bash
+        run: echo 'jakiri { ignore = ["write-only-state"] }' >> "${PROJECT}/settings.gradle"
+
+      - name: No findings of the plugin
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+
+      - name: Turn the project into a Maven build
+        shell: bash
+        run: |
+          rm "${PROJECT}"/*.gradle
+          cat > "${PROJECT}/pom.xml" <<'EOF'
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>demo</groupId>
+            <artifactId>demo</artifactId>
+            <version>1</version>
+            <properties>
+              <maven.compiler.release>21</maven.compiler.release>
+            </properties>
+          </project>
+          EOF
+
+      - name: Findings of the Maven plugin that fail
+        id: maven
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          sarif: out/maven.sarif
+
+      - name: No findings of the Maven plugin
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          ignore: write-only-state
+
+      - name: Check the outcomes
+        shell: bash
+        run: |
+          test "${{ steps.findings.outcome }}" = failure
+          test "${{ steps.unknown.outcome }}" = failure
+          test "${{ steps.plugin.outcome }}" = failure
+          grep -q "\"uri\": \"${PROJECT}/" out/plugin.sarif
+          test "${{ steps.maven.outcome }}" = failure
+          grep -q "\"uri\": \"${PROJECT}/" out/maven.sarif

@@ -215,6 +215,40 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
 
 > After Java changes, run `./gradlew jakiriCheck` and fix what it reports (or add `// jakiri-ignore[<rule>]: <reason>` only when `legit if` holds).
 
+<details>
+<summary><b>GitHub Action</b></summary>
+
+```yaml
+- uses: actions/checkout@v7
+- uses: actions/setup-java@v6
+  with:
+    distribution: temurin
+    java-version: 21
+- uses: PfauLabs/jakiri@vX.Y.Z
+  # with:
+  #   path: backend                          # the project, `.` by default
+  #   profile: slop                          # all rules by default
+  #   only: write-only-state,semantic-clone  # run just these rules
+  #   ignore: time-in-test                   # skip these rules
+  #   baseline: jakiri-baseline.json         # accept the findings in this file
+  #   sarif: jakiri.sarif                    # a report for github/codeql-action/upload-sarif
+  #   fail-on-findings: false                # report without failing the step
+```
+
+Set up the rules in the `jakiri { }` block, the POM or `jakiri.toml`, so that local runs and CI agree, and leave `with:` for what only CI needs, such as `sarif`.
+
+Findings become annotations on the pull request and fail the step. The action needs JDK 21+ and runs jakiri the way your build does:
+
+| Build | What runs |
+|---|---|
+| Gradle with the jakiri plugin | `jakiriCheck`, with the version and the `jakiri { }` block of `settings.gradle(.kts)` |
+| Maven | `jakiri:check` of the Maven 3 or 4 plugin, with the version and configuration of the POM if it declares the plugin |
+| Gradle without the plugin | the standalone CLI |
+
+`jakiri.toml` applies where the build sets nothing. `with:` overrides both, except for what the POM configures. Without a version in the build, the tag of the action decides.
+
+</details>
+
 ## How it works
 
 <p align="center">

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- GitHub Action: `uses: PfauLabs/jakiri@v<version>` checks a Gradle or Maven build and annotates the pull request. It runs the jakiri plugin of the build if there is one, and otherwise that version of jakiri. It takes `path`, `profile`, `only`, `ignore`, `baseline`, `sarif` and `fail-on-findings`.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
