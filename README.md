@@ -215,6 +215,24 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
 
 > After Java changes, run `./gradlew jakiriCheck` and fix what it reports (or add `// jakiri-ignore[<rule>]: <reason>` only when `legit if` holds).
 
+<details>
+<summary><b>GitHub Action</b></summary>
+
+```yaml
+- uses: actions/checkout@v7
+- uses: actions/setup-java@v6
+  with:
+    distribution: temurin
+    java-version: 21
+- uses: PfauLabs/jakiri@vX.Y.Z
+  with:
+    profile: slop
+```
+
+The tag is the jakiri release to run. Findings become annotations on the pull request and fail the step. Inputs: `path`, `profile`, `only`, `ignore`, `baseline`, `sarif` (a report for `github/codeql-action/upload-sarif`) and `fail-on-findings`. It needs JDK 21+ and a Gradle build. For Maven, run the `jakiri:check` goal.
+
+</details>
+
 ## How it works
 
 <p align="center">
