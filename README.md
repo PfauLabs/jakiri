@@ -235,6 +235,8 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
   #   fail-on-findings: false                # report without failing the step
 ```
 
+Set up the rules in the `jakiri { }` block, the POM or `jakiri.toml`, so that local runs and CI agree, and leave `with:` for what only CI needs, such as `sarif`.
+
 Findings become annotations on the pull request and fail the step. The action needs JDK 21+ and runs jakiri the way your build does:
 
 | Build | What runs |
