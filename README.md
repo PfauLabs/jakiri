@@ -27,7 +27,7 @@
 
 - **Sees the whole Gradle or Maven build** — traces reachability, field reads, and semantic clones across modules while separating production code from `src/test` and non-production harnesses (`jmh`, `jcstress`, `benchmark`, `gatling`, `fuzz`).
 - **Zero LLMs, zero runtime dependencies** — deterministic, offline, byte-identical output on **JDK 21+**, analyzing **Java 8+** builds up to the host JDK.
-- **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 42 built-in framework model packs.
+- **Understands real Java builds** — respects JPMS `module-info.java`, Multi-Release JARs, Lombok, annotation processors, published APIs, and 43 built-in framework model packs.
 - **Verified `jakiri fix`** — mechanically removes dead code, write-only fields, redundant `@Nullable` annotations, overwide `public` modifiers, and unused suppressions, verifying every batch in memory with `javac`.
 
 <p align="center">
@@ -313,7 +313,7 @@ exclude_paths = ["**/generated/**"]
 disable_models = ["hibernate"]
 meta_annotations = "all"   # all (default), project, or off
 
-# Extend built-in Library Models (42 built-in packs)
+# Extend built-in Library Models (43 built-in packs)
 [models]
 files = ["config/jakiri-models/*.toml"]
 
@@ -334,7 +334,7 @@ proxy_type_annotations = ["com.company.tx.Transactional"]
 blocking_calls = ["com.company.legacy.SyncClient#execute"]
 ```
 
-Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist so unknown annotations never silently hide dead code, and unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules matching the preset's resolved Gradle coordinates.
+Built-in presets cover JDK, Spring/Web/Data/AI/Retry, Resilience4j/Hystrix/MicroProfile Fault Tolerance, Kora, Jakarta/Javax EE, Micronaut, Quarkus, Vaadin, Bukkit/Paper, Dagger/Guice, Hibernate, MyBatis, jOOQ/Spring JDBC/Flyway/Liquibase/BSON, Jackson, Gson/Moshi, MapStruct, Feign, Retrofit, OkHttp/Apache HttpClient, gRPC, GraphQL, Kafka/RabbitMQ/JMS/SQS/Pulsar/Temporal/Axon/Camel/Redis/Quartz, Reactor/RxJava/Mutiny/Netty/Vert.x, Micrometer/OpenTelemetry, SLF4J/Logback/Log4j/Flogger, Guava, GraalVM Native Image, Picocli/JCommander, Joda-Time, AWS SDK, JUnit/TestNG/Mockito/JMH/Testcontainers/ArchUnit/Cucumber, Gradle/Android, and AutoService/Error Prone/AutoValue/Immutables. Root and member-binding detection uses a positive allowlist so unknown annotations never silently hide dead code, and unit-wide flags (`reflective_serializer`, `di_container`) activate only on modules matching the preset's resolved Gradle coordinates.
 
 </details>
 
