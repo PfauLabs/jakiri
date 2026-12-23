@@ -225,11 +225,17 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
     distribution: temurin
     java-version: 21
 - uses: PfauLabs/jakiri@vX.Y.Z
-  with:
-    profile: slop
+  # with:
+  #   path: backend                          # the project, `.` by default
+  #   profile: slop                          # all rules by default
+  #   only: write-only-state,semantic-clone  # run just these rules
+  #   ignore: time-in-test                   # skip these rules
+  #   baseline: jakiri-baseline.json         # accept the findings in this file
+  #   sarif: jakiri.sarif                    # a report for github/codeql-action/upload-sarif
+  #   fail-on-findings: false                # report without failing the step
 ```
 
-The tag is the jakiri release to run. Findings become annotations on the pull request and fail the step. Inputs: `path`, `profile`, `only`, `ignore`, `baseline`, `sarif` (a report for `github/codeql-action/upload-sarif`) and `fail-on-findings`. It needs JDK 21+ and a Gradle build. For Maven, run the `jakiri:check` goal.
+The tag is the jakiri release to run. Findings become annotations on the pull request and fail the step. It needs JDK 21+ and a Gradle build. For Maven, run the `jakiri:check` goal.
 
 </details>
 
