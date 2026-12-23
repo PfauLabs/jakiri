@@ -235,7 +235,7 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
   #   fail-on-findings: false                # report without failing the step
 ```
 
-The tag is the jakiri release to run. Findings become annotations on the pull request and fail the step. It needs JDK 21+ and a Gradle build. For Maven, run the `jakiri:check` goal.
+Findings become annotations on the pull request and fail the step. If `settings.gradle(.kts)` applies the jakiri Gradle plugin, the action runs `jakiriCheck` with the version and the `jakiri { }` block from there. Otherwise it runs the jakiri release of the tag with the settings from `jakiri.toml`. `with:` overrides either. It needs JDK 21+ and a Gradle build. For Maven, run the `jakiri:check` goal.
 
 </details>
 

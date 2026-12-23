@@ -90,8 +90,34 @@ jobs:
           only: no-such-rule
           fail-on-findings: false
 
+      - name: Apply the Gradle plugin
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties)
+          echo "plugins { id(\"io.pfaulabs.jakiri\") version \"${version}\" }" > "${PROJECT}/settings.gradle"
+          echo 'rootProject.name = "demo"' >> "${PROJECT}/settings.gradle"
+
+      - name: Findings of the plugin that fail
+        id: plugin
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          sarif: out/plugin.sarif
+
+      - name: Turn the rules off in settings.gradle
+        shell: bash
+        run: echo 'jakiri { ignore = ["write-only-state"] }' >> "${PROJECT}/settings.gradle"
+
+      - name: No findings of the plugin
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+
       - name: Check the outcomes
         shell: bash
         run: |
           test "${{ steps.findings.outcome }}" = failure
           test "${{ steps.unknown.outcome }}" = failure
+          test "${{ steps.plugin.outcome }}" = failure
+          grep -q "\"uri\": \"${PROJECT}/" out/plugin.sarif
