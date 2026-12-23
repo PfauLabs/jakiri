@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# The GitHub Action (action.yml): runs the jakiri Gradle plugin if the build applies it, and otherwise downloads the
-# jakiri release that this checkout belongs to.
+# The GitHub Action (action.yml): runs jakiri through its Gradle or Maven plugin, or for a Gradle build that does not
+# apply the plugin, downloads the jakiri release that this checkout belongs to.
 set -euo pipefail
 
 fail() {
@@ -14,26 +14,33 @@ case "$INPUT_FAIL_ON_FINDINGS" in
     *) fail "fail-on-findings must be true or false, got '$INPUT_FAIL_ON_FINDINGS'." ;;
 esac
 
-# Both kinds of `check` take a format, print the report, and return 0 (no findings), 1 (findings) or 2 (error).
+# The release workflow stamps the version, so a tag of this repository runs the release of that tag.
+version=$(sed -n 's/^version=//p' "$GITHUB_ACTION_PATH/gradle.properties")
+
+# Every `check` below takes a format, prints the report, and returns 0 (no findings), 1 (findings) or 2 (error).
+tool=cli
+pom_plugin=$(sed -n 's/.*<artifactId>\(jakiri-maven4*-plugin\)<.*/\1/p' "$INPUT_PATH/pom.xml" 2>/dev/null || true)
 if grep -Eqs "^[^/]*[\"']io\.pfaulabs\.jakiri[\"']" "$INPUT_PATH/settings.gradle" "$INPUT_PATH/settings.gradle.kts"; then
-    echo "Running the jakiri Gradle plugin of this build."
-    args=(:jakiriCheck)
-    profile_flag=--rule-profile
-    # Gradle resolves files against the build, the action against the repository.
-    if [ -n "$INPUT_BASELINE" ]; then
-        INPUT_BASELINE="$(cd "$(dirname "$INPUT_BASELINE")" && pwd)/$(basename "$INPUT_BASELINE")"
-        [ "$RUNNER_OS" != Windows ] || INPUT_BASELINE=$(cygpath -m "$INPUT_BASELINE")
+    tool=gradle
+elif [ -n "$pom_plugin" ]; then
+    tool=maven
+elif [ -f "$INPUT_PATH/pom.xml" ] && ! compgen -G "$INPUT_PATH/*.gradle*" >/dev/null; then
+    tool=maven
+fi
+
+if [ "$tool" != cli ]; then
+    # The build tools resolve files against the build, the action against the repository.
+    [ -z "$INPUT_BASELINE" ] || INPUT_BASELINE="$(cd "$(dirname "$INPUT_BASELINE")" && pwd)/$(basename "$INPUT_BASELINE")"
+    out="$RUNNER_TEMP/jakiri-report"
+    if [ "$RUNNER_OS" = Windows ]; then
+        out=$(cygpath -m "$out")
+        [ -z "$INPUT_BASELINE" ] || INPUT_BASELINE=$(cygpath -m "$INPUT_BASELINE")
     fi
     check() {
-        local out="$RUNNER_TEMP/jakiri-report" log="$RUNNER_TEMP/jakiri-gradle.log" code=0
+        local log="$RUNNER_TEMP/jakiri-build.log" code=0
         rm -f "$out"
-        (
-            cd "$INPUT_PATH"
-            gradle=(gradle)
-            [ ! -f gradlew ] || gradle=(sh ./gradlew)
-            "${gradle[@]}" -q --console=plain "${args[@]}" --format "$1" --output "$out"
-        ) >"$log" 2>&1 || code=$?
-        # Gradle fails the same way for findings and for errors, but only findings leave a report.
+        (cd "$INPUT_PATH" && "${args[@]}" "${format_flag}$1") >"$log" 2>&1 || code=$?
+        # A build fails the same way for findings and for errors, but only findings leave a report.
         if [ -s "$out" ]; then
             cat "$out"
             [ "$code" -eq 0 ] || return 1
@@ -42,40 +49,70 @@ if grep -Eqs "^[^/]*[\"']io\.pfaulabs\.jakiri[\"']" "$INPUT_PATH/settings.gradle
             [ "$code" -eq 0 ] || return 2
         fi
     }
-else
-    # The release workflow stamps the version, so a tag of this repository runs the release of that tag.
-    version=$(sed -n 's/^version=//p' "$GITHUB_ACTION_PATH/gradle.properties")
-    name="jakiri-$version"
-    archive="$name.tar.gz"
-    dir="$RUNNER_TEMP/jakiri-$version"
-    if [ ! -d "$dir" ]; then
-        download=$(mktemp -d "$RUNNER_TEMP/jakiri.XXXXXX")
-        # No `|| fail` after the subshell: it would turn `set -e` off inside, and with it the checksum.
-        (
-            cd "$download"
-            for file in "$archive" SHA256SUMS.txt; do
-                curl -fsSL --retry 3 -O "https://github.com/PfauLabs/jakiri/releases/download/v$version/$file"
-            done
-            # macOS may lack `sha256sum`, and Git Bash on Windows lacks `shasum`.
-            sha256=$(command -v sha256sum || echo "shasum -a 256")
-            grep " [ *]$archive\$" SHA256SUMS.txt | $sha256 -c -
-            tar -xzf "$archive"
-        )
-        mv "$download" "$dir"
-    fi
-    linter="$dir/$name/bin/jakiri"
-    [ "$RUNNER_OS" != Windows ] || linter="$linter.bat"
-
-    args=(--color never)
-    profile_flag=--profile
-    check() {
-        "$linter" check "$INPUT_PATH" "${args[@]}" --format "$1"
-    }
 fi
-[ -z "$INPUT_PROFILE" ] || args+=("$profile_flag" "$INPUT_PROFILE")
-[ -z "$INPUT_ONLY" ] || args+=(--only "$INPUT_ONLY")
-[ -z "$INPUT_IGNORE" ] || args+=(--ignore "$INPUT_IGNORE")
-[ -z "$INPUT_BASELINE" ] || args+=(--baseline "$INPUT_BASELINE")
+
+case "$tool" in
+    gradle)
+        echo "Running the jakiri Gradle plugin of this build."
+        args=(gradle)
+        [ ! -f "$INPUT_PATH/gradlew" ] || args=(sh ./gradlew)
+        args+=(-q --console=plain :jakiriCheck "--output=$out")
+        format_flag=--format=
+        prefix_flag=--
+        profile_flag=--rule-profile=
+        ;;
+    maven)
+        args=(mvn)
+        [ ! -f "$INPUT_PATH/mvnw" ] || args=(sh ./mvnw)
+        if [ -n "$pom_plugin" ]; then
+            # Without a version, Maven takes the one in the POM.
+            goal="io.pfaulabs:${pom_plugin%%$'\n'*}:check"
+        else
+            case "$(cd "$INPUT_PATH" && "${args[@]}" -v)" in
+                *"Apache Maven 4"*) goal="io.pfaulabs:jakiri-maven4-plugin:$version:check" ;;
+                *) goal="io.pfaulabs:jakiri-maven-plugin:$version:check" ;;
+            esac
+        fi
+        echo "Running $goal."
+        args+=(-q -B "$goal" "-Djakiri.output=$out")
+        format_flag=-Djakiri.format=
+        prefix_flag=-Djakiri.
+        profile_flag=-Djakiri.profile=
+        ;;
+    cli)
+        name="jakiri-$version"
+        archive="$name.tar.gz"
+        dir="$RUNNER_TEMP/jakiri-$version"
+        if [ ! -d "$dir" ]; then
+            download=$(mktemp -d "$RUNNER_TEMP/jakiri.XXXXXX")
+            # No `|| fail` after the subshell: it would turn `set -e` off inside, and with it the checksum.
+            (
+                cd "$download"
+                for file in "$archive" SHA256SUMS.txt; do
+                    curl -fsSL --retry 3 -O "https://github.com/PfauLabs/jakiri/releases/download/v$version/$file"
+                done
+                # macOS may lack `sha256sum`, and Git Bash on Windows lacks `shasum`.
+                sha256=$(command -v sha256sum || echo "shasum -a 256")
+                grep " [ *]$archive\$" SHA256SUMS.txt | $sha256 -c -
+                tar -xzf "$archive"
+            )
+            mv "$download" "$dir"
+        fi
+        linter="$dir/$name/bin/jakiri"
+        [ "$RUNNER_OS" != Windows ] || linter="$linter.bat"
+
+        args=(check "$INPUT_PATH" --color=never)
+        prefix_flag=--
+        profile_flag=--profile=
+        check() {
+            "$linter" "${args[@]}" "--format=$1"
+        }
+        ;;
+esac
+[ -z "$INPUT_PROFILE" ] || args+=("$profile_flag$INPUT_PROFILE")
+[ -z "$INPUT_ONLY" ] || args+=("${prefix_flag}only=$INPUT_ONLY")
+[ -z "$INPUT_IGNORE" ] || args+=("${prefix_flag}ignore=$INPUT_IGNORE")
+[ -z "$INPUT_BASELINE" ] || args+=("${prefix_flag}baseline=$INPUT_BASELINE")
 
 # jakiri reports paths relative to the project, GitHub wants them relative to the repository.
 prefix=${INPUT_PATH#./}

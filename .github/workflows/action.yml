@@ -114,6 +114,36 @@ jobs:
         with:
           path: ${{ env.PROJECT }}
 
+      - name: Turn the project into a Maven build
+        shell: bash
+        run: |
+          rm "${PROJECT}"/*.gradle
+          cat > "${PROJECT}/pom.xml" <<'EOF'
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>demo</groupId>
+            <artifactId>demo</artifactId>
+            <version>1</version>
+            <properties>
+              <maven.compiler.release>21</maven.compiler.release>
+            </properties>
+          </project>
+          EOF
+
+      - name: Findings of the Maven plugin that fail
+        id: maven
+        continue-on-error: true
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          sarif: out/maven.sarif
+
+      - name: No findings of the Maven plugin
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          ignore: write-only-state
+
       - name: Check the outcomes
         shell: bash
         run: |
@@ -121,3 +151,5 @@ jobs:
           test "${{ steps.unknown.outcome }}" = failure
           test "${{ steps.plugin.outcome }}" = failure
           grep -q "\"uri\": \"${PROJECT}/" out/plugin.sarif
+          test "${{ steps.maven.outcome }}" = failure
+          grep -q "\"uri\": \"${PROJECT}/" out/maven.sarif
