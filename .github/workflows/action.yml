@@ -27,10 +27,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # The project below has no Gradle wrapper, and Windows runners have no Gradle.
-      - uses: gradle/actions/setup-gradle@v6
-        with:
-          gradle-version: wrapper
 
       - name: Write a project with a finding
         shell: bash
@@ -49,6 +45,11 @@ jobs:
               }
           }
           EOF
+
+      # Windows runners have no Gradle, and most builds bring their wrapper.
+      - name: Give the project a Gradle wrapper
+        shell: bash
+        run: cp -R gradlew gradlew.bat gradle "${PROJECT}/"
 
       - name: Findings that do not fail
         uses: ./
