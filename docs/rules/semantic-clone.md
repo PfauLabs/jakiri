@@ -1,8 +1,8 @@
 # semantic-clone
 
-**Profile:** slop · **Severity:** error · **Category:** Duplication · **Precision:** 0.95 (42/44, 95% CI [0.85, 0.99])
+**Profile:** slop · **Severity:** error · **Category:** Duplication · **Precision:** 0.98 (96/98, 95% CI [0.93, 0.99])
 
-Live production methods with identical signatures and normalized AST bodies once parameters and locals are renamed and every non-local call, field, and type resolves to the same declaration. Keeps the canonical copy (preferring published API, wider visibility, then first location) and reports duplicates.
+Live production methods with identical signatures and normalized AST bodies once parameters and locals are renamed and every non-local call, field, and type resolves to the same declaration. Calls of helpers that are copies themselves count as the same call, and so do constants with the same name and value. Copies that were changed afterwards are for [`repeated-logic`](repeated-logic.md). Keeps the canonical copy (preferring published API, wider visibility, then first location) and reports duplicates.
 
 ```text
 error[semantic-clone]: `com.example.CartHelper.showTotal` repeats the logic of `com.example.PriceFormatter.formatPrice` in src/main/java/com/example/PriceFormatter.java
@@ -23,8 +23,9 @@ Call the canonical method directly and delete the duplicate, or extract a shared
 ## When it stays silent
 
 - Identical source text whose calls, fields, or types resolve to different declarations.
-- Small bodies (< 20 AST nodes or < 3 statements).
-- Constructors, record accessors, test methods, and standard boilerplate (`equals`, `hashCode`, `toString`, `compareTo`).
+- Small bodies: about three trivial statements, or one or two with fewer than 16 expressions.
+- `synchronized` methods next to plain ones.
+- Constructors, `main` methods, record accessors, test methods, and standard boilerplate (`equals`, `hashCode`, `toString`, `compareTo`).
 - Bodies differing in operators, literals, or cast/`instanceof` target types.
 
 ## Suppression

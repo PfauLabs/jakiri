@@ -121,13 +121,16 @@ final class SourceLocator {
     }
 
     boolean hasMethodOrCtorHeader(long start, long end, String name) {
-        if (start < 0 || end <= start || name.isEmpty()) return false;
-        return findIdentifierInRange(clampOffset(start), clampOffset(end), name, true, true) >= 0;
+        return isDeclaredWithin(start, end, name, true);
     }
 
     boolean hasFieldDeclaration(long start, long end, String name) {
+        return isDeclaredWithin(start, end, name, false);
+    }
+
+    private boolean isDeclaredWithin(long start, long end, String name, boolean isExecutable) {
         if (start < 0 || end <= start || name.isEmpty()) return false;
-        return findIdentifierInRange(clampOffset(start), clampOffset(end), name, false, false) >= 0;
+        return findIdentifierInRange(clampOffset(start), clampOffset(end), name, isExecutable, isExecutable) >= 0;
     }
 
     boolean hasClassHeader(long start, long end, String name) {

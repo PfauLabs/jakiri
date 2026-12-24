@@ -466,8 +466,7 @@ public final class OverwideVisibilityRule {
     }
 
     private static void enqueueKnownType(Program program, String fq, Set<String> serialized, ArrayDeque<String> queue) {
-        var entry = program.declsByKey.get(fq);
-        if (entry != null && Program.isTypeDecl(entry.decl().kind()) && serialized.add(fq)) {
+        if (program.declaresType(fq) && serialized.add(fq)) {
             queue.add(fq);
         }
     }

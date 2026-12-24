@@ -144,7 +144,7 @@ final class MaterializedTypes {
     }
 
     /** {@code LoggerFactory.getLogger(Foo.class)} in {@code Foo} itself says nothing about its values. */
-    private static boolean isInsideType(RefFact ref, DeclFact type) {
+    static boolean isInsideType(RefFact ref, DeclFact type) {
         var from = ref.fromDeclKey();
         return from != null
                 && (from.equals(type.key()) || from.startsWith(type.key() + "#") || from.startsWith(type.key() + "."));
@@ -157,8 +157,7 @@ final class MaterializedTypes {
         private final ArrayDeque<String> queue = new ArrayDeque<>();
 
         void add(String typeKey) {
-            var entry = program.declsByKey.get(typeKey);
-            if (entry != null && Program.isTypeDecl(entry.decl().kind()) && found.add(typeKey)) {
+            if (program.declaresType(typeKey) && found.add(typeKey)) {
                 queue.add(typeKey);
             }
         }

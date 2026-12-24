@@ -225,6 +225,7 @@ final class Json {
         }
     }
 
+    // jakiri-ignore[repeated-logic]: MavenModelJsonWriter runs in Maven without the engine, and this is no public API
     private static void writeString(String s, StringBuilder sb) {
         sb.append('"');
         for (var i = 0; i < s.length(); i++) {

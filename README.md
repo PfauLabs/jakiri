@@ -47,7 +47,7 @@ plugins {
 ```
 
 ```bash
-./gradlew jakiriCheck                      # lint the entire build (all 37 rules)
+./gradlew jakiriCheck                      # lint the entire build (all 38 rules)
 ./gradlew jakiriCheck --rule-profile=slop  # only the 7 highest-precision rules
 ./gradlew jakiriFix --preview              # preview mechanical fixes
 ./gradlew jakiriFix                        # apply fixes, verified in memory with javac
@@ -103,7 +103,7 @@ Run from any Gradle build root:
 
 ```bash
 jakiri check --profile slop   # high-precision structural bugs & AI slop
-jakiri check                  # all 37 rules
+jakiri check                  # all 38 rules
 jakiri fix --dry-run          # preview mechanical fixes verified with javac
 ```
 
@@ -165,8 +165,9 @@ Hand-labeled precision ([`precision.md`](scripts/corpus/results/precision.md), 9
 | `write-only-state` | `slop` | 39 | 0 | **1.00** | `[0.91, 1.00]` | 5 |
 | `unwired-code` | `slop` | 66 | 2 | **0.97** | `[0.90, 0.99]` | 10 |
 | `time-in-test` | `slop` | 44 | 2 | **0.96** | `[0.85, 0.99]` | 5 |
-| `semantic-clone` | `slop` | 42 | 2 | **0.95** | `[0.85, 0.99]` | 7 |
+| `semantic-clone` | `slop` | 96 | 2 | **0.98** | `[0.93, 0.99]` | 14 |
 | `overwide-visibility` | `architecture` | 39 | 1 | **0.97** | `[0.87, 1.00]` | 6 |
+| `repeated-logic` | `experimental` | 22 | 2 | **0.92** | `[0.74, 0.98]` | 13 |
 | `pass-through` | `experimental` | 26 | 0 | **1.00** | `[0.87, 1.00]` | 8 |
 | `exception-cause-erasure` | `experimental` | 20 | 0 | **1.00** | `[0.84, 1.00]` | 3 |
 | `overwide-contract` | `experimental` | 6 | 0 | **1.00** | `[0.61, 1.00]` | 2 |
@@ -264,10 +265,10 @@ Findings become annotations on the pull request and fail the step. The action ne
 
 ## What it catches
 
-All **37 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules graduate to **`slop`** only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories:
+All **38 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules graduate to **`slop`** only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories:
 
 - **Dead code &amp; state** — [`unwired-code`](docs/rules/unwired-code.md) *(autofix, 97%)* (declarations and clusters unreachable from any entry point or public API), [`write-only-state`](docs/rules/write-only-state.md) *(autofix, 100%)* (fields or collections written and never read), [`test-only-code`](docs/rules/test-only-code.md) (tested and never wired in), [`unproduced-variant`](docs/rules/unproduced-variant.md) (checked for and never produced), [`unread-property`](docs/rules/unread-property.md), [`never-assigned-field`](docs/rules/never-assigned-field.md), [`lossy-copy`](docs/rules/lossy-copy.md) (a copy that forgets a property), [`inert-config-field`](docs/rules/inert-config-field.md), [`fake-implementation`](docs/rules/fake-implementation.md).
-- **Duplication &amp; boilerplate** — [`semantic-clone`](docs/rules/semantic-clone.md) *(95%)* (methods with identical normalized AST and symbol resolution after renaming locals), [`class-could-be-record`](docs/rules/class-could-be-record.md) (immutable Java 16+ data carriers with 0 subclasses), plus 7 auto-activated Lombok rules ([`lombok-utility-class`](docs/rules/lombok-utility-class.md), [`lombok-logger`](docs/rules/lombok-logger.md), [`lombok-data-class`](docs/rules/lombok-data-class.md), [`lombok-constructor`](docs/rules/lombok-constructor.md), [`lombok-accessor`](docs/rules/lombok-accessor.md), [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md), [`lombok-builder`](docs/rules/lombok-builder.md)).
+- **Duplication &amp; boilerplate** — [`semantic-clone`](docs/rules/semantic-clone.md) *(98%)* (methods with identical normalized AST and symbol resolution after renaming locals), [`repeated-logic`](docs/rules/repeated-logic.md) (methods that were copied and then changed, code that writes out an existing method, shared blocks), [`class-could-be-record`](docs/rules/class-could-be-record.md) (immutable Java 16+ data carriers with 0 subclasses), plus 7 auto-activated Lombok rules ([`lombok-utility-class`](docs/rules/lombok-utility-class.md), [`lombok-logger`](docs/rules/lombok-logger.md), [`lombok-data-class`](docs/rules/lombok-data-class.md), [`lombok-constructor`](docs/rules/lombok-constructor.md), [`lombok-accessor`](docs/rules/lombok-accessor.md), [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md), [`lombok-builder`](docs/rules/lombok-builder.md)).
 - **Hollow layers &amp; overwide contracts** — [`pass-through`](docs/rules/pass-through.md), [`pass-through-layer`](docs/rules/pass-through-layer.md), [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md), [`injected-methods`](docs/rules/injected-methods.md), [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)*, [`constant-parameter`](docs/rules/constant-parameter.md) (a flag nobody turns on), [`unused-contract-member`](docs/rules/unused-contract-member.md), [`ineffective-annotation`](docs/rules/ineffective-annotation.md) (`@Transactional`, `@Async` or `@Scheduled` that never takes effect).
 - **Errors, async &amp; tests** — [`time-in-test`](docs/rules/time-in-test.md) *(96%)* (`Thread.sleep` outside polling loops and wall-clock `now()` assertions), [`test-without-subject`](docs/rules/test-without-subject.md) (tests that never reach production code), [`skipped-test`](docs/rules/skipped-test.md) (tests JUnit or Maven passes over), [`blocking-in-async`](docs/rules/blocking-in-async.md), [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md), [`silent-exception`](docs/rules/silent-exception.md), [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md).
 - **Architecture** — [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)*, [`package-cycle`](docs/rules/package-cycle.md), [`long-file`](docs/rules/long-file.md), [`wide-directory`](docs/rules/wide-directory.md).
@@ -280,7 +281,7 @@ All **37 rules** run by default (`lombok` rules activate automatically only on m
 | [`write-only-state`](docs/rules/write-only-state.md) | 100% | Yes | Fields or collections written in production and never read |
 | [`unwired-code`](docs/rules/unwired-code.md) | 97% | Yes | Declarations and clusters unreachable from any entry point or public API |
 | [`time-in-test`](docs/rules/time-in-test.md) | 96% | — | `Thread.sleep` (outside polling loops) and assertions against wall-clock `now()` |
-| [`semantic-clone`](docs/rules/semantic-clone.md) | 95% | — | Methods with identical normalized AST and symbol resolution after renaming locals |
+| [`semantic-clone`](docs/rules/semantic-clone.md) | 98% | — | Methods with identical normalized AST and symbol resolution after renaming locals |
 | [`constant-parameter`](docs/rules/constant-parameter.md) | 94%¹ | — | Parameters a method branches on that have the same constant value at every call |
 | [`unread-property`](docs/rules/unread-property.md) | 83%¹ | — | Record components and Lombok fields that production code fills in and never reads |
 | [`class-could-be-record`](docs/rules/class-could-be-record.md) | — | — | Immutable data-carrier classes (Java 16+) with 0 subclasses across the build |
@@ -293,6 +294,7 @@ All **37 rules** run by default (`lombok` rules activate automatically only on m
 | **Lombok** (`lombok`) | [`lombok-utility-class`](docs/rules/lombok-utility-class.md) · [`lombok-logger`](docs/rules/lombok-logger.md) · [`lombok-data-class`](docs/rules/lombok-data-class.md) · [`lombok-constructor`](docs/rules/lombok-constructor.md) · [`lombok-accessor`](docs/rules/lombok-accessor.md) *(info)* · [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md) *(info)* · [`lombok-builder`](docs/rules/lombok-builder.md) *(info)* |
 | **Hollow layers** (`experimental`) | [`pass-through`](docs/rules/pass-through.md) · [`pass-through-layer`](docs/rules/pass-through-layer.md) · [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md) · [`injected-methods`](docs/rules/injected-methods.md) · [`fake-implementation`](docs/rules/fake-implementation.md) · [`ineffective-annotation`](docs/rules/ineffective-annotation.md) |
 | **Dead ends** (`experimental`) | [`test-only-code`](docs/rules/test-only-code.md) · [`unproduced-variant`](docs/rules/unproduced-variant.md) · [`never-assigned-field`](docs/rules/never-assigned-field.md) · [`lossy-copy`](docs/rules/lossy-copy.md) |
+| **Copies** (`experimental`) | [`repeated-logic`](docs/rules/repeated-logic.md) |
 | **Overwide contracts** (`experimental`) | [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)* · [`unused-contract-member`](docs/rules/unused-contract-member.md) · [`inert-config-field`](docs/rules/inert-config-field.md) |
 | **Error &amp; async** (`experimental`) | [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md) · [`silent-exception`](docs/rules/silent-exception.md) · [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md) · [`blocking-in-async`](docs/rules/blocking-in-async.md) |
 | **Tests** (`experimental`) | [`test-without-subject`](docs/rules/test-without-subject.md) · [`skipped-test`](docs/rules/skipped-test.md) |

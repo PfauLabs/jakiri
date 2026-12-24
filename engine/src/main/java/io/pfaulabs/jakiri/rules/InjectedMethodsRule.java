@@ -3,12 +3,11 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
+import io.pfaulabs.jakiri.core.Reach;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.BoundMethodArg;
 import io.pfaulabs.jakiri.semantic.Facts.CallFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
-import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +25,7 @@ public final class InjectedMethodsRule {
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var findings = new ArrayList<Finding.Item>();
-        Map<String, Set<String>> unitTransDeps = null;
+        var reach = new Reach(program);
 
         for (var entry : program.prodDecls) {
             var d = entry.decl();
@@ -50,11 +49,8 @@ public final class InjectedMethodsRule {
             if (groups.isEmpty()) {
                 continue;
             }
-            if (unitTransDeps == null) {
-                unitTransDeps = computeUnitTransDeps(program.facts.units());
-            }
             for (var group : groups) {
-                findings.add(buildFinding(program, rule, entry, owner, group, prodCalls.size(), unitTransDeps));
+                findings.add(buildFinding(program, rule, entry, owner, group, prodCalls.size(), reach));
             }
         }
         return findings;
@@ -149,7 +145,7 @@ public final class InjectedMethodsRule {
             DeclEntry ownerEntry,
             ReceiverGroup group,
             int callSiteCount,
-            Map<String, Set<String>> unitTransDeps) {
+            Reach reach) {
         var d = ctorEntry.decl();
         var paramNames = new ArrayList<String>(group.paramIndices().size());
         for (var idx : group.paramIndices()) {
@@ -160,9 +156,7 @@ public final class InjectedMethodsRule {
         var simpleCollab = simpleName(group.receiverTypeFq());
         var ownerName = ownerEntry.decl().name();
         var collabEntry = program.declsByKey.get(group.receiverTypeFq());
-        var accessible = collabEntry == null
-                || isUnitAccessible(
-                        ctorEntry.unit().unitId(), collabEntry.unit().unitId(), unitTransDeps);
+        var accessible = collabEntry == null || reach.canUse(ctorEntry.unit(), collabEntry.unit());
         var siteWord = callSiteCount == 1 ? "1 production call site" : callSiteCount + " production call sites";
 
         var fix = accessible
@@ -187,32 +181,6 @@ public final class InjectedMethodsRule {
                 .legitIf("these function parameters represent independent behaviors that vary across callers — "
                         + "suppress with `" + rule.suppression() + "`")
                 .build();
-    }
-
-    private static Map<String, Set<String>> computeUnitTransDeps(List<UnitFacts> units) {
-        var direct = new TreeMap<String, List<String>>();
-        for (var u : units) {
-            direct.put(u.unitId(), u.dependencies());
-        }
-        var trans = new TreeMap<String, Set<String>>();
-        for (var u : units) {
-            var reachable = new TreeSet<String>();
-            var queue = new ArrayDeque<>(u.dependencies());
-            while (!queue.isEmpty()) {
-                var dep = queue.poll();
-                if (reachable.add(dep)) {
-                    queue.addAll(direct.getOrDefault(dep, List.of()));
-                }
-            }
-            trans.put(u.unitId(), reachable);
-        }
-        return trans;
-    }
-
-    private static boolean isUnitAccessible(
-            String fromUnitId, String targetUnitId, Map<String, Set<String>> unitTransDeps) {
-        return fromUnitId.equals(targetUnitId)
-                || unitTransDeps.getOrDefault(fromUnitId, Set.of()).contains(targetUnitId);
     }
 
     private static String simpleName(String fqName) {

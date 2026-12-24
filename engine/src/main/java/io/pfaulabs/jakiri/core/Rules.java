@@ -169,6 +169,12 @@ public final class Rules {
                     "Duplication",
                     "Methods whose bodies match once local names are renamed and symbols resolve to the same declarations"),
             new Rule(
+                    "repeated-logic",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Duplication",
+                    "Code that was copied and then changed, or that writes out what a method already does"),
+            new Rule(
                     "write-only-state",
                     Profile.SLOP,
                     Severity.ERROR,

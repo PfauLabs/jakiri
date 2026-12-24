@@ -348,21 +348,13 @@ public final class AbiHasher {
         hashModulePackageTargets(r, cp, out);
         hashModulePackageTargets(r, cp, out);
 
-        int usesCount = r.u2();
-        out.writeInt(usesCount);
-        for (int i = 0; i < usesCount; i++) {
-            out.writeBytes(cp.className(r.u2()));
-        }
+        hashClassNameList(r, cp, out);
 
         int providesCount = r.u2();
         out.writeInt(providesCount);
         for (int i = 0; i < providesCount; i++) {
             out.writeBytes(cp.className(r.u2()));
-            int withCount = r.u2();
-            out.writeInt(withCount);
-            for (int j = 0; j < withCount; j++) {
-                out.writeBytes(cp.className(r.u2()));
-            }
+            hashClassNameList(r, cp, out);
         }
     }
 

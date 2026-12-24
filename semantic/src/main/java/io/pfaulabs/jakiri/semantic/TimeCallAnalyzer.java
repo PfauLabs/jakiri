@@ -169,30 +169,21 @@ final class TimeCallAnalyzer {
     }
 
     private static boolean isAssertCallName(String lower) {
-        return lower.equals("fail") || startsWithAny(lower, ASSERT_PREFIXES);
+        return lower.equals("fail") || CatchAstMatchers.startsWithAny(lower, ASSERT_PREFIXES);
     }
 
     private static boolean isAssertMatcherCallName(String lower) {
-        return ASSERT_MATCHER_EXACT.contains(lower) || startsWithAny(lower, ASSERT_MATCHER_PREFIXES);
+        return ASSERT_MATCHER_EXACT.contains(lower) || CatchAstMatchers.startsWithAny(lower, ASSERT_MATCHER_PREFIXES);
     }
 
     private static boolean isTimeOrMatcherCall(String lower, MethodInvocationTree mi) {
         if (isAssertMatcherCallName(lower)
                 || TIME_OR_MATCHER_EXACT.contains(lower)
-                || startsWithAny(lower, TIME_OR_MATCHER_PREFIXES)) {
+                || CatchAstMatchers.startsWithAny(lower, TIME_OR_MATCHER_PREFIXES)) {
             return true;
         }
         return mi.getArguments().isEmpty()
                 && (ZERO_ARG_TIME_CONVERSIONS.contains(lower) || lower.startsWith("tolocaldate"));
-    }
-
-    private static boolean startsWithAny(String value, List<String> prefixes) {
-        for (var prefix : prefixes) {
-            if (value.startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean receiverStartsWithAssert(MethodInvocationTree mi) {
