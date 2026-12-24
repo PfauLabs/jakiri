@@ -81,6 +81,7 @@ final class JakiriMaven4PluginTest {
                 .isLibrary(false)
                 .mainClasses(List.of("demo.Base"))
                 .projectDependencies(List.of())
+                .exposedProjects(List.of())
                 .artifacts(Map.of())
                 .units(List.of(
                         UnitData.builder()
@@ -147,6 +148,7 @@ final class JakiriMaven4PluginTest {
                 .isLibrary(true)
                 .mainClasses(List.of())
                 .projectDependencies(List.of())
+                .exposedProjects(List.of())
                 .artifacts(Map.of())
                 .units(List.of(MavenMetadataExtractor.buildResourceOnlyMainUnit(List.of(resDir), "UTF-8")))
                 .build();

@@ -65,11 +65,10 @@ final class MavenPluginCommonTest {
 
         var mainClasses = MavenMetadataExtractor.extractMainClasses(plugins, props);
         assertThat(mainClasses).containsExactly("demo.Application");
-        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", plugins, mainClasses, true))
-                .isFalse();
-        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", Map.of(), List.of(), true))
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", plugins, true)).isFalse();
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", Map.of(), true))
                 .isTrue();
-        assertThat(MavenMetadataExtractor.detectIsLibrary("war", Map.of(), List.of(), true))
+        assertThat(MavenMetadataExtractor.detectIsLibrary("war", Map.of(), true))
                 .isFalse();
 
         var modules = List.of(
@@ -79,6 +78,7 @@ final class MavenPluginCommonTest {
                         .buildDir(Path.of("target"))
                         .mainClasses(List.of())
                         .projectDependencies(List.of())
+                        .exposedProjects(List.of())
                         .artifacts(Map.of())
                         .units(List.of())
                         .build(),
@@ -88,11 +88,36 @@ final class MavenPluginCommonTest {
                         .buildDir(Path.of("services/legacy/target"))
                         .mainClasses(List.of())
                         .projectDependencies(List.of())
+                        .exposedProjects(List.of())
                         .artifacts(Map.of())
                         .units(List.of())
                         .build());
         assertThat(MavenMetadataExtractor.normalizeExcludes(List.of("legacy-svc, :bench"), modules))
                 .containsExactly(":bench", ":services:legacy");
+    }
+
+    @Test
+    void mainClassMakesDeployedModuleAnApplicationOnlyInRunnableFatJar() {
+        var archive = el("archive", el("manifest", el("mainClass", "demo.Cli")));
+        var jar = Map.of(
+                "org.apache.maven.plugins:maven-jar-plugin", new PluginData(el("configuration", archive), List.of()));
+        var generator = Map.of(
+                "org.codehaus.mojo:exec-maven-plugin",
+                new PluginData(el("configuration", el("mainClass", "demo.Generator")), List.of()));
+        var assembly = Map.of(
+                "org.apache.maven.plugins:maven-assembly-plugin",
+                new PluginData(el("configuration", archive), List.of()));
+        var centralAndAssembly = new TreeMap<>(assembly);
+        centralAndAssembly.put("org.sonatype.central:central-publishing-maven-plugin", new PluginData(null, List.of()));
+
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", jar, true)).isTrue();
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", jar, false)).isFalse();
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", generator, true))
+                .isTrue();
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", assembly, true))
+                .isFalse();
+        assertThat(MavenMetadataExtractor.detectIsLibrary("jar", centralAndAssembly, false))
+                .isTrue();
     }
 
     @Test
@@ -142,6 +167,7 @@ final class MavenPluginCommonTest {
                 .isLibrary(false)
                 .mainClasses(List.of("demo.App"))
                 .projectDependencies(List.of(":core"))
+                .exposedProjects(List.of(":core"))
                 .artifacts(Map.of("main", List.of(dir.resolve("target/classes"))))
                 .units(List.of(unit))
                 .build();
@@ -150,6 +176,7 @@ final class MavenPluginCommonTest {
         MavenModelJsonWriter.writeModelDir(modelDir, "0.5.8", List.of(module));
         var json = Files.readString(modelDir.resolve("app.json"), StandardCharsets.UTF_8);
         assertThat(json)
+                .contains("\"exposedProjects\":[\":core\"]")
                 .contains(
                         "\"formatVersion\":2",
                         "\"jakiriVersion\":\"0.5.8\"",

@@ -252,15 +252,14 @@ public final class MavenMetadataExtractor {
     }
 
     public static boolean detectIsLibrary(
-            String packaging, Map<String, PluginData> plugins, List<String> mainClasses, boolean hasDistributionRepo) {
+            String packaging, Map<String, PluginData> plugins, boolean hasDistributionRepo) {
         if (packaging.equals("war") || packaging.equals("ear") || packaging.equals("pom")) {
             return false;
         }
         if (isExecutableSpringBoot(plugins)
                 || plugins.containsKey("io.quarkus:quarkus-maven-plugin")
                 || plugins.containsKey("io.quarkus.platform:quarkus-maven-plugin")
-                || plugins.containsKey("io.micronaut.maven:micronaut-maven-plugin")
-                || !mainClasses.isEmpty()) {
+                || plugins.containsKey("io.micronaut.maven:micronaut-maven-plugin")) {
             return false;
         }
         var deployPlugin = plugins.get("org.apache.maven.plugins:maven-deploy-plugin");
@@ -275,7 +274,20 @@ public final class MavenMetadataExtractor {
                 return true;
             }
         }
-        return hasDistributionRepo;
+        return hasDistributionRepo && !shipsRunnableJar(plugins);
+    }
+
+    /**
+     * An application packed with its dependencies. Company poms give applications a repository to deploy to as well.
+     * A main class elsewhere proves nothing: a library may have a command line or run a generator in its build.
+     */
+    private static boolean shipsRunnableJar(Map<String, PluginData> plugins) {
+        var packers = new TreeMap<>(plugins);
+        packers.keySet()
+                .retainAll(Set.of(
+                        "org.apache.maven.plugins:maven-shade-plugin",
+                        "org.apache.maven.plugins:maven-assembly-plugin"));
+        return !extractMainClasses(packers, Map.of()).isEmpty();
     }
 
     /** The usual setup of a library on Maven Central: a release profile holds the publishing plugin. */
@@ -283,16 +295,21 @@ public final class MavenMetadataExtractor {
             Path rootDir,
             Path moduleDir,
             String packaging,
-            List<String> mainClasses,
             Map<String, PluginData> plugins,
             Map<String, String> props) {
         var deploy = plugins.get("org.apache.maven.plugins:maven-deploy-plugin");
         var skipsDeploy = Boolean.parseBoolean(props.get("maven.deploy.skip"))
                 || (deploy != null && Boolean.parseBoolean(childText(deploy.configuration(), "skip")));
         return (packaging.equals("jar") || packaging.equals("bundle"))
-                && mainClasses.isEmpty()
+                && !shipsRunnableJar(plugins)
                 && !skipsDeploy
                 && PomProfiles.mention(rootDir, moduleDir, CENTRAL_PUBLISHING_PLUGINS);
+    }
+
+    /** Whether whoever depends on a module also gets its dependency of this scope, by itself or inside the jar. */
+    public static boolean isExposingScope(@Nullable String scope) {
+        return scope == null
+                || Set.of("", "compile", "provided", "compile-only").contains(scope);
     }
 
     public static boolean isSkippedApDir(Path dir, boolean skipApGen) {

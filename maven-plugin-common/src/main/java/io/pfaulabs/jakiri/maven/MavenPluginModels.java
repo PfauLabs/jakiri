@@ -120,6 +120,7 @@ public final class MavenPluginModels {
             boolean isLibrary,
             List<String> mainClasses,
             List<String> projectDependencies,
+            List<String> exposedProjects,
             Map<String, List<Path>> artifacts,
             List<UnitData> units) {}
 }

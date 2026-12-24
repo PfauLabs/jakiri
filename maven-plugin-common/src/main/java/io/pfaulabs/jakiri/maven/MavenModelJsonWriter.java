@@ -41,6 +41,7 @@ final class MavenModelJsonWriter {
         fieldStringList(sb, "mainClasses", module.mainClasses());
         fieldStringList(sb, "manifestClasses", List.of());
         fieldStringList(sb, "projectDependencies", module.projectDependencies());
+        fieldStringList(sb, "exposedProjects", module.exposedProjects());
         fieldArtifacts(sb, module.artifacts());
         appendKey(sb, "units");
         sb.append('[');

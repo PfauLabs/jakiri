@@ -27,6 +27,7 @@ Accept the collaborator (or a narrow interface when crossing module boundaries) 
 - Parameters whose call sites pass distinct behaviors, custom lambdas, or curried/adapted arguments (e.g. `() -> link.send(DEFAULT_BATCH)`).
 - Static method references (e.g. `System::currentTimeMillis`, `System::nanoTime`) and unbound instance references (e.g. `String::isEmpty`).
 - Records, enums, abstract classes, constructors referenced via `Foo::new`, and classes instantiated only from tests or DI/reflection (0 production `new` sites).
+- Public constructors of a published module, or of one that a published module exposes.
 - Collaborators in another Gradle module not visible to the constructor's unit receive a cross-module fix suggesting a narrow interface instead of direct injection.
 
 ## Suppression

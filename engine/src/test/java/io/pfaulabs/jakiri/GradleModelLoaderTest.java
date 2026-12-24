@@ -59,6 +59,32 @@ final class GradleModelLoaderTest {
     }
 
     @Test
+    void publicApiOfProjectsThatPublishedOnesExposeIsPublished(@TempDir Path dir) throws IOException {
+        copyGradleWrapper(dir);
+        Files.writeString(dir.resolve("settings.gradle.kts"), """
+                rootProject.name = "exposed"
+                include(":sdk", ":model", ":types", ":internal", ":ivy")
+                """);
+        writeJavaSubproject(dir, "sdk", "`java-library`; `maven-publish`", """
+                dependencies {
+                    api(project(":model"))
+                    implementation(project(":internal"))
+                }
+                """, null);
+        writeJavaSubproject(dir, "model", "`java-library`", "dependencies { compileOnly(project(\":types\")) }", null);
+        writeJavaSubproject(dir, "types", "`java-library`", "", null);
+        writeJavaSubproject(dir, "internal", "`java-library`", "", null);
+        writeJavaSubproject(dir, "ivy", "`java-library`; `ivy-publish`", "", null);
+
+        var model = GradleModelLoader.loadFromGradle(dir, Set.of());
+
+        assertThat(model.units())
+                .filteredOn(u -> u.sourceSet().equals("main") && u.isLibrary())
+                .extracting(u -> u.projectPath())
+                .containsExactlyInAnyOrder(":sdk", ":model", ":types", ":ivy");
+    }
+
+    @Test
     void marksBenchmarkAndHarnessSourceSetsAsTest(@TempDir Path dir) throws IOException {
         var modelDir = dir.resolve("model");
         Files.createDirectories(modelDir);

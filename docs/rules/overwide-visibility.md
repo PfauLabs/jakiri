@@ -24,7 +24,7 @@ Narrow the declaration to `private` or package-private (remove `public`).
 
 ## When it stays silent
 
-- Published library APIs (`maven-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`) unless in an unexported JPMS package; executable Spring Boot application modules (`org.springframework.boot` with an enabled `bootJar` or `bootWar` task, without `java-library` or `java-gradle-plugin`) are treated as closed-world apps even when `maven-publish` is applied.
+- Published library APIs (`maven-publish`, `ivy-publish`, `java-gradle-plugin`, `vanniktech`, `plugin-publish`, or a Maven module that is deployed), including those of modules a published one exposes, unless in an unexported JPMS package; executable Spring Boot application modules (`org.springframework.boot` with an enabled `bootJar` or `bootWar` task, without `java-library` or `java-gradle-plugin`) are treated as closed-world apps even when `maven-publish` is applied.
 - Entry points (`main`, SPI providers, `AndroidManifest`, framework-annotated declarations, cross-language Kotlin/Groovy/Scala references) and `public` methods on types annotated with class-level proxy annotations (`[models.reflection] proxy_type_annotations`, such as `@Transactional`, `@Validated`, `@CacheConfig`, `@Secured`).
 - `@Override`, `abstract`, `native`, interface members, record components, enum constants, and `Object`/serialization contract methods.
 - Types exposed in the signatures (return, parameter, field, or supertype) of cross-package declarations.

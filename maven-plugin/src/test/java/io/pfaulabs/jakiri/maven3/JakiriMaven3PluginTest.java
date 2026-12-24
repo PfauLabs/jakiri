@@ -63,6 +63,7 @@ final class JakiriMaven3PluginTest {
                 .isLibrary(false)
                 .mainClasses(List.of("demo.App"))
                 .projectDependencies(List.of())
+                .exposedProjects(List.of())
                 .artifacts(Map.of())
                 .units(List.of(UnitData.builder()
                         .sourceSet("main")
@@ -238,6 +239,7 @@ final class JakiriMaven3PluginTest {
                 .isLibrary(false)
                 .mainClasses(List.of("com.example.demo.BaseEntry"))
                 .projectDependencies(List.of())
+                .exposedProjects(List.of())
                 .artifacts(Map.of())
                 .units(List.copyOf(coreUnits))
                 .build();
@@ -248,6 +250,7 @@ final class JakiriMaven3PluginTest {
                 .isLibrary(false)
                 .mainClasses(List.of())
                 .projectDependencies(List.of())
+                .exposedProjects(List.of())
                 .artifacts(Map.of())
                 .units(List.of(MavenMetadataExtractor.buildResourceOnlyMainUnit(List.of(nativeResDir), "UTF-8")))
                 .build();
