@@ -133,8 +133,8 @@ public final class RepeatedLogicRule {
         report(
                 host,
                 "repeat:" + keys(codes),
-                listed(names.subList(1, names.size())) + (repeats.size() == 1 ? " writes" : " write") + " out what "
-                        + names.getFirst() + " does",
+                listed(names.subList(1, names.size()), MAX_NAMES) + (repeats.size() == 1 ? " writes" : " write")
+                        + " out what " + names.getFirst() + " does",
                 evidence,
                 "call " + names.getFirst() + " there"
                         + (isVisible ? "" : ", and make it visible to the code that needs it"));
@@ -188,7 +188,7 @@ public final class RepeatedLogicRule {
             report(
                     family.first(),
                     "family:" + keys(codes),
-                    listed(names) + " are the same code"
+                    listed(names, MAX_NAMES) + " are the same code"
                             + (places.isEmpty()
                                     ? ""
                                     : " but for " + (places.size() == 1 ? "1 place" : places.size() + " places")),
@@ -235,7 +235,8 @@ public final class RepeatedLogicRule {
             report(
                     first.code(),
                     "block:" + keys(codes),
-                    listed(names) + " share " + (first.lines() == 1 ? "1 line" : first.lines() + " lines") + " of code",
+                    listed(names, MAX_NAMES) + " share " + (first.lines() == 1 ? "1 line" : first.lines() + " lines")
+                            + " of code",
                     evidence,
                     "move the statements into a method in " + home + parameters(family, places, home)
                             + ", and call it from each");
@@ -264,9 +265,9 @@ public final class RepeatedLogicRule {
                 .toList();
     }
 
-    private static String listed(List<String> names) {
-        var shown = names.stream().limit(MAX_NAMES).collect(Collectors.joining(", "));
-        return names.size() > MAX_NAMES ? shown + " and " + (names.size() - MAX_NAMES) + " more" : shown;
+    private static String listed(List<String> texts, int max) {
+        var shown = texts.stream().limit(max).collect(Collectors.joining(", "));
+        return texts.size() > max ? shown + " and " + (texts.size() - max) + " more" : shown;
     }
 
     private static String keys(List<Code> codes) {
@@ -310,12 +311,8 @@ public final class RepeatedLogicRule {
 
     private static String describe(Code a, Code b, List<Difference> differences) {
         // Overloads of a method have the same name.
-        var texts = new LinkedHashSet<String>();
-        for (var difference : differences) {
-            texts.add(describe(a, b, difference));
-        }
-        var shown = texts.stream().limit(MAX_DIFFERENCES).collect(Collectors.joining(", "));
-        return texts.size() > MAX_DIFFERENCES ? shown + " and " + (texts.size() - MAX_DIFFERENCES) + " more" : shown;
+        return listed(
+                differences.stream().map(d -> describe(a, b, d)).distinct().toList(), MAX_DIFFERENCES);
     }
 
     private static String describe(Code a, Code b, Difference difference) {

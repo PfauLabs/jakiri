@@ -36,13 +36,14 @@ final class Repeats {
         var ours = helper.kids(helper.body());
         int last = ours.getLast();
         var isReturn = helper.kind(last).equals("RETURN") && helper.node(last).size() > 1;
+        var isExpression = isReturn && ours.size() == 1;
         for (var at = host.body(); at < host.count(); at++) {
-            var repeat = isReturn && ours.size() == 1 ? expression(helper, host, last + 1, at) : null;
-            if (repeat == null
-                    && (ours.size() > 1 || !isReturn)
-                    && host.kind(at).equals("BLOCK")) {
+            Repeat repeat = null;
+            if (isExpression) {
+                repeat = expression(helper, host, last + 1, at);
+            } else if (host.kind(at).equals("BLOCK")) {
                 repeat = inBlock(helper, host, ours, at);
-                if (repeat == null && isReturn && ours.size() > 1 && helper.isLocal(last + 1)) {
+                if (repeat == null && isReturn && helper.isLocal(last + 1)) {
                     repeat = inBlock(helper, host, ours.subList(0, ours.size() - 1), at);
                 }
             }

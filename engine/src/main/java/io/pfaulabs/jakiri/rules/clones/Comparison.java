@@ -104,9 +104,7 @@ final class Comparison {
                         differ(x, y);
                     }
                 } else if (isSame) {
-                    if (!a.node(x).type().equals(b.node(y).type())) {
-                        differInType(x, y, a.node(x).type(), b.node(y).type());
-                    }
+                    differInType(x, y, a.node(x).type(), b.node(y).type());
                     match(x, y);
                 } else {
                     compareCalls(x, y);
@@ -179,20 +177,18 @@ final class Comparison {
     }
 
     private void compareKids(int x, int y) {
-        var mayHaveMore = Set.of("BLOCK", "IF").contains(a.kind(x));
-        if (!mayHaveMore && a.kids(x).size() != b.kids(y).size()) {
-            // No flag turns a catch or a case off.
-            add(Need.IMPOSSIBLE, x, y, List.of());
-            return;
-        }
-        compareLists(a.kids(x), b.kids(y), a.kind(x).equals("BLOCK"));
-    }
-
-    void compareLists(List<Integer> xs, List<Integer> ys, boolean areStatements) {
-        if (!areStatements && xs.size() == ys.size()) {
+        var xs = a.kids(x);
+        var ys = b.kids(y);
+        var isBlock = a.kind(x).equals("BLOCK");
+        if (!isBlock && xs.size() == ys.size()) {
             for (var i = 0; i < xs.size(); i++) {
                 compare(xs.get(i), ys.get(i));
             }
+            return;
+        }
+        if (!isBlock && !a.kind(x).equals("IF")) {
+            // No flag turns a catch or a case off.
+            add(Need.IMPOSSIBLE, x, y, List.of());
             return;
         }
         var pairs = align(xs, ys);
@@ -231,9 +227,7 @@ final class Comparison {
         if (isNew) {
             localsOfA.put(localA, localB);
             localsOfB.put(localB, localA);
-            if (!a.node(x).type().equals(b.node(y).type())) {
-                differInType(x, y, a.node(x).type(), b.node(y).type());
-            }
+            differInType(x, y, a.node(x).type(), b.node(y).type());
         }
         if (Integer.valueOf(localB).equals(localsOfA.get(localA))) {
             match(x, y);
@@ -283,6 +277,9 @@ final class Comparison {
 
     /** One type parameter serves {@code List<A>} and {@code A[]} against {@code List<B>} and {@code B[]}. */
     private void differInType(int x, int y, String typeA, String typeB) {
+        if (typeA.equals(typeB)) {
+            return;
+        }
         var namesA =
                 Code.TYPE_NAME.matcher(typeA).results().map(MatchResult::group).toList();
         var namesB =

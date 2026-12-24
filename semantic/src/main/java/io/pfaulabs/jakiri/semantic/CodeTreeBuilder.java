@@ -189,7 +189,7 @@ final class CodeTreeBuilder {
             if (tree == null
                     || tree instanceof ModifiersTree
                     || tree instanceof EmptyStatementTree
-                    || (tree instanceof StatementTree st && isGeneratedNullCheck(st, cu, bodyStart, bodyEnd))) {
+                    || (tree instanceof StatementTree st && isGeneratedNullCheck(st))) {
                 return null;
             }
             var outer = path;
@@ -200,6 +200,29 @@ final class CodeTreeBuilder {
                 path = outer;
             }
             return null;
+        }
+
+        private boolean isGeneratedNullCheck(StatementTree stmt) {
+            if (bodyStart < 0) {
+                return false;
+            }
+            var start = positions.getStartPosition(cu, stmt);
+            // Any user statement written inside `{ ... }` starts strictly after `{` (`bodyStart`)
+            // and before `}` (`bodyEnd`). Processor-generated checks (e.g. Lombok `@NonNull`) either
+            // have NOPOS (< 0) or carry the position of the `@NonNull` parameter/annotation before `{`.
+            var outsideBody = start < 0 || start <= bodyStart || (bodyEnd > bodyStart && start >= bodyEnd);
+            if (!outsideBody) {
+                return false;
+            }
+            return switch (stmt) {
+                case IfTree it ->
+                    it.getElseStatement() == null
+                            && isNullEqualityCheck(it.getCondition())
+                            && AstTrees.isSingleThrow(it.getThenStatement());
+                case ExpressionStatementTree est -> est.getExpression() instanceof MethodInvocationTree;
+                case AssertTree ignored -> true;
+                default -> false;
+            };
         }
 
         private void write(Tree tree) {
@@ -350,9 +373,7 @@ final class CodeTreeBuilder {
                 path = new TreePath(outer, select);
                 writeReceiver(element, select, select instanceof MemberSelectTree ms ? ms.getExpression() : null);
                 path = outer;
-                for (var type : call.getTypeArguments()) {
-                    AstTrees.scan(this, type);
-                }
+                AstTrees.scan(this, call.getTypeArguments());
                 AstTrees.scan(this, call.getArguments());
             });
         }
@@ -422,12 +443,7 @@ final class CodeTreeBuilder {
         }
 
         private int localId(Element element) {
-            var known = locals.get(element);
-            if (known != null) {
-                return known;
-            }
-            locals.put(element, locals.size());
-            return locals.size() - 1;
+            return locals.computeIfAbsent(element, k -> locals.size());
         }
 
         private String typeHere() {
@@ -563,29 +579,6 @@ final class CodeTreeBuilder {
                         && only.getExpression() != null
                 ? only.getExpression()
                 : body;
-    }
-
-    private boolean isGeneratedNullCheck(StatementTree stmt, CompilationUnitTree cu, long bodyStart, long bodyEnd) {
-        if (bodyStart < 0) {
-            return false;
-        }
-        var start = positions.getStartPosition(cu, stmt);
-        // Any user statement written inside `{ ... }` starts strictly after `{` (`bodyStart`)
-        // and before `}` (`bodyEnd`). Processor-generated checks (e.g. Lombok `@NonNull`) either
-        // have NOPOS (< 0) or carry the position of the `@NonNull` parameter/annotation before `{`.
-        var outsideBody = start < 0 || start <= bodyStart || (bodyEnd > bodyStart && start >= bodyEnd);
-        if (!outsideBody) {
-            return false;
-        }
-        return switch (stmt) {
-            case IfTree it ->
-                it.getElseStatement() == null
-                        && isNullEqualityCheck(it.getCondition())
-                        && AstTrees.isSingleThrow(it.getThenStatement());
-            case ExpressionStatementTree est -> est.getExpression() instanceof MethodInvocationTree;
-            case AssertTree ignored -> true;
-            default -> false;
-        };
     }
 
     private static boolean isNullEqualityCheck(ExpressionTree expr) {

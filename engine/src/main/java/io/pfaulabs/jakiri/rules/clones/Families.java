@@ -60,10 +60,9 @@ final class Families {
                     .max(Comparator.comparingInt((Map.Entry<Code, TreeSet<Code>> e) ->
                                     e.getValue().size())
                             .thenComparing(Map.Entry::getKey, Comparator.reverseOrder()))
-                    .orElseThrow()
-                    .getKey();
-            var family = gather(center, near.getOrDefault(center, new TreeSet<>()), mayShare);
-            var done = family == null ? List.of(center) : family.codes();
+                    .orElseThrow();
+            var family = gather(center.getKey(), center.getValue(), mayShare);
+            var done = family == null ? List.of(center.getKey()) : family.codes();
             if (family != null) {
                 families.add(family);
             }
