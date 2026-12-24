@@ -68,6 +68,18 @@ final class InjectedMethodsRuleTest {
     }
 
     @Test
+    void staysSilentOnPublicConstructorOfPublishedModule(@TempDir Path dir) throws Exception {
+        var fixture = "injected-methods/PublicWiring.java";
+
+        assertThat(TestModels.analyzeFixture(dir.resolve("app"), fixture, false, "injected-methods")
+                        .findings())
+                .hasSize(2);
+        var published = TestModels.analyzeFixture(dir.resolve("library"), fixture, true, "injected-methods");
+        assertThat(published.findings()).hasSize(1);
+        assertThat(published.findings().getFirst().message()).contains("Internal");
+    }
+
+    @Test
     void staysSilentWhenBoundMethodsArePrivateAndStillFlagsNonPrivateMethods(@TempDir Path dir) throws Exception {
         var report = TestModels.analyzeFixture(dir, "injected-methods/private-methods", "injected-methods");
 

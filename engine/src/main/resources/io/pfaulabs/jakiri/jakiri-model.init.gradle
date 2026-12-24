@@ -41,6 +41,7 @@ def isProjectExcluded = { String projectPath ->
 
 def libraryPlugins = [
     'maven-publish',
+    'ivy-publish',
     'java-gradle-plugin',
     'com.vanniktech.maven.publish',
     'com.gradle.plugin-publish',
@@ -298,6 +299,16 @@ def declaredProjectDependencies = { Project project ->
     deps.toList()
 }
 
+// Projects whose classes the users of [project] get with it: an `api` dependency, or a `compileOnly` one, which it
+// ships in its own jar or expects them to bring.
+def exposedProjects = { Project project ->
+    ['api', 'compileOnlyApi', 'compileOnly'].collect { project.configurations.findByName(it) }.findAll { it != null }
+        .collectMany { it.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).toList() }
+        // Gradle 8.11 named the path; `dependencyProject` is gone in Gradle 9.
+        .collect { (it.metaClass.respondsTo(it, 'getPath') ? it.path : it.dependencyProject.path).toString() }
+        .toSorted().unique()
+}
+
 def modelSpec = { Project project, boolean excluded ->
     def canon = newCanon()
     def model = new TreeMap()
@@ -321,6 +332,7 @@ def modelSpec = { Project project, boolean excluded ->
     }
     model.isLibrary = isLibrary
     model.projectDependencies = declaredProjectDependencies(project)
+    model.exposedProjects = exposedProjects(project)
 
     def spec = [model: model, units: []]
     spec.artifacts = skipArtifacts

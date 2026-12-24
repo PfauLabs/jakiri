@@ -102,9 +102,9 @@ final class Maven3ModelCollector {
         var mainClasses = MavenMetadataExtractor.extractMainClasses(plugins, props);
         var dist = proj.getDistributionManagement();
         var hasDistRepo = dist != null && (dist.getRepository() != null || dist.getSnapshotRepository() != null);
-        var isLibrary = MavenMetadataExtractor.detectIsLibrary(proj.getPackaging(), plugins, mainClasses, hasDistRepo)
+        var isLibrary = MavenMetadataExtractor.detectIsLibrary(proj.getPackaging(), plugins, hasDistRepo)
                 || MavenMetadataExtractor.isPublishedFromProfile(
-                        rootDir, entry.baseDir(), proj.getPackaging(), mainClasses, plugins, props);
+                        rootDir, entry.baseDir(), proj.getPackaging(), plugins, props);
 
         var projectDeps = new TreeSet<String>();
         var finalName = proj.getBuild() != null ? proj.getBuild().getFinalName() : null;
@@ -208,9 +208,24 @@ final class Maven3ModelCollector {
                 .isLibrary(isLibrary)
                 .mainClasses(mainClasses)
                 .projectDependencies(List.copyOf(projectDeps))
+                .exposedProjects(exposedProjects(proj, entriesByGa))
                 .artifacts(artifacts)
                 .units(List.copyOf(units))
                 .build();
+    }
+
+    private static List<String> exposedProjects(MavenProject project, Map<String, ReactorEntry> entriesByGa) {
+        var exposed = new TreeSet<String>();
+        for (var dep : project.getDependencies()) {
+            var sibling = entriesByGa.get(dep.getGroupId() + ":" + dep.getArtifactId());
+            if (sibling != null
+                    && MavenMetadataExtractor.isExposingScope(dep.getScope())
+                    && !Objects.equals(dep.getType(), "test-jar")
+                    && !Objects.equals(dep.getClassifier(), "tests")) {
+                exposed.add(sibling.projectPath());
+            }
+        }
+        return List.copyOf(exposed);
     }
 
     private static DependencyResolutionResult resolveProjectDependencies(

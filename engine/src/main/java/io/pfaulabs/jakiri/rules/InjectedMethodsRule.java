@@ -39,7 +39,7 @@ public final class InjectedMethodsRule {
             if (owner == null || !isEligibleOwner(owner)) {
                 continue;
             }
-            if (program.hasMethodRef(d.key())) {
+            if (program.hasMethodRef(d.key()) || program.isExternalApi(entry)) {
                 continue;
             }
             var prodCalls = collectProductionCalls(program, d.key());

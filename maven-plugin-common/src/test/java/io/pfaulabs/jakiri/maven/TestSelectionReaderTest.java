@@ -74,18 +74,27 @@ final class TestSelectionReaderTest {
                         + "</profile></profiles></project>");
         var module = dir.resolve("core");
 
-        assertThat(isPublished(dir, module, "jar", List.of(), Map.of())).isTrue();
-        assertThat(isPublished(dir, module, "war", List.of(), Map.of())).isFalse();
-        assertThat(isPublished(dir, module, "jar", List.of("demo.Main"), Map.of()))
+        assertThat(isPublished(dir, module, "jar", Map.of())).isTrue();
+        assertThat(isPublished(dir, module, "war", Map.of())).isFalse();
+        assertThat(MavenMetadataExtractor.isPublishedFromProfile(
+                        dir,
+                        module,
+                        "jar",
+                        Map.of(
+                                "org.apache.maven.plugins:maven-shade-plugin",
+                                plugin(new XmlElement(
+                                        "configuration",
+                                        null,
+                                        List.of(new XmlElement("mainClass", "demo.Main", List.of()))))),
+                        Map.of()))
                 .isFalse();
-        assertThat(isPublished(dir, module, "jar", List.of(), Map.of("maven.deploy.skip", "true")))
+        assertThat(isPublished(dir, module, "jar", Map.of("maven.deploy.skip", "true")))
                 .isFalse();
-        assertThat(isPublished(module, module, "jar", List.of(), Map.of())).isFalse();
+        assertThat(isPublished(module, module, "jar", Map.of())).isFalse();
     }
 
-    private static boolean isPublished(
-            Path root, Path module, String packaging, List<String> mainClasses, Map<String, String> props) {
-        return MavenMetadataExtractor.isPublishedFromProfile(root, module, packaging, mainClasses, Map.of(), props);
+    private static boolean isPublished(Path root, Path module, String packaging, Map<String, String> props) {
+        return MavenMetadataExtractor.isPublishedFromProfile(root, module, packaging, Map.of(), props);
     }
 
     @Test

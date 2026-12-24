@@ -96,9 +96,8 @@ final class Maven4ModelCollector {
         var dist = model.getDistributionManagement();
         var hasDistRepo = dist != null && (dist.getRepository() != null || dist.getSnapshotRepository() != null);
         var packaging = proj.getPackaging().id();
-        var isLibrary = MavenMetadataExtractor.detectIsLibrary(packaging, plugins, mainClasses, hasDistRepo)
-                || MavenMetadataExtractor.isPublishedFromProfile(
-                        rootDir, entry.baseDir(), packaging, mainClasses, plugins, props);
+        var isLibrary = MavenMetadataExtractor.detectIsLibrary(packaging, plugins, hasDistRepo)
+                || MavenMetadataExtractor.isPublishedFromProfile(rootDir, entry.baseDir(), packaging, plugins, props);
 
         var projectDeps = new TreeSet<String>();
         var artifacts = MavenMetadataExtractor.collectModuleArtifacts(
@@ -256,9 +255,24 @@ final class Maven4ModelCollector {
                 .isLibrary(isLibrary)
                 .mainClasses(mainClasses)
                 .projectDependencies(List.copyOf(projectDeps))
+                .exposedProjects(exposedProjects(proj, entriesByGa))
                 .artifacts(artifacts)
                 .units(List.copyOf(units))
                 .build();
+    }
+
+    private static List<String> exposedProjects(Project project, Map<String, ReactorEntry> entriesByGa) {
+        var exposed = new TreeSet<String>();
+        for (var dep : project.getDependencies()) {
+            var sibling = entriesByGa.get(dep.getGroupId() + ":" + dep.getArtifactId());
+            if (sibling != null
+                    && MavenMetadataExtractor.isExposingScope(dep.getScope().id())
+                    && !dep.getType().id().equals(Type.TEST_JAR)
+                    && !Objects.equals(dep.getClassifier(), "tests")) {
+                exposed.add(sibling.projectPath());
+            }
+        }
+        return List.copyOf(exposed);
     }
 
     private static ResolvedUnitDeps resolveUnitDeps(

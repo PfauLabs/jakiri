@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -36,6 +37,7 @@ final class GradleModelParser {
             List<String> mainClasses,
             List<String> manifestClasses,
             List<String> projectDependencies,
+            List<String> exposedProjects,
             Map<String, List<Path>> artifacts,
             List<Json.Obj> rawUnits) {}
 
@@ -48,6 +50,7 @@ final class GradleModelParser {
         var projects = parsed.byPath();
         var excluded = computeExcludedProjects(projects.keySet(), excludedProjects);
         var usedByExcluded = computeUsedByExcluded(projects, excluded);
+        var published = computePublishedProjects(projects);
         var analyzedBuildDirs = collectAnalyzedBuildDirs(projects, excluded);
 
         var units = new ArrayList<UnitModel>();
@@ -62,7 +65,8 @@ final class GradleModelParser {
             manifestClasses.addAll(rp.manifestClasses());
 
             for (var uo : rp.rawUnits()) {
-                units.add(buildUnitModel(rp, uo, projects, excluded, analyzedBuildDirs));
+                units.add(buildUnitModel(
+                        rp, uo, published.contains(rp.projectPath()), projects, excluded, analyzedBuildDirs));
             }
         }
 
@@ -176,6 +180,7 @@ final class GradleModelParser {
                 mainClasses,
                 manifestClasses,
                 obj.stringList("projectDependencies"),
+                obj.stringList("exposedProjects"),
                 artifacts,
                 rawUnits);
     }
@@ -227,6 +232,23 @@ final class GradleModelParser {
         return usedByExcluded;
     }
 
+    /** Projects whose public API code outside the build can use: the published ones, and those they expose. */
+    private static Set<String> computePublishedProjects(Map<String, RawProject> projects) {
+        var published = new TreeSet<String>();
+        var pending = new ArrayDeque<RawProject>();
+        projects.values().stream().filter(RawProject::isLibrary).forEach(pending::add);
+        while (!pending.isEmpty()) {
+            var project = pending.remove();
+            if (published.add(project.projectPath())) {
+                project.exposedProjects().stream()
+                        .map(projects::get)
+                        .filter(Objects::nonNull)
+                        .forEach(pending::add);
+            }
+        }
+        return published;
+    }
+
     private static Set<Path> collectAnalyzedBuildDirs(Map<String, RawProject> projects, Set<String> excluded) {
         var analyzedBuildDirs = new TreeSet<Path>();
         for (var rp : projects.values()) {
@@ -240,6 +262,7 @@ final class GradleModelParser {
     private static UnitModel buildUnitModel(
             RawProject rp,
             Json.Obj uo,
+            boolean isPublished,
             Map<String, RawProject> projects,
             Set<String> excluded,
             Set<Path> analyzedBuildDirs) {
@@ -285,7 +308,7 @@ final class GradleModelParser {
                 .projectPath(rp.projectPath())
                 .sourceSet(ss)
                 .isTest(isTestSourceSet(ss))
-                .isLibrary(rp.isLibrary())
+                .isLibrary(isPublished)
                 .javaDirs(uo.stringList("javaDirs").stream().map(Path::of).toList())
                 .generatedDirs(
                         uo.stringList("generatedDirs").stream().map(Path::of).toList())

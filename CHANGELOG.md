@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - GitHub Action: `uses: PfauLabs/jakiri@v<version>` checks a Gradle or Maven build and annotates the pull request. It runs the jakiri plugin of the build if there is one, and otherwise that version of jakiri. It takes `path`, `profile`, `only`, `ignore`, `baseline`, `sarif` and `fail-on-findings`.
 
+### Fixed
+
+- The public API of a module that a published one exposes, through a Gradle `api` or `compileOnly` project dependency or a Maven dependency of `compile` or `provided` scope, is no longer reported as dead or too visible, and `jakiri fix` no longer deletes it.
+- Maven: a main class in the jar manifest or in `exec-maven-plugin` no longer makes a published library an application. An application is a deployed module that `maven-shade-plugin` or `maven-assembly-plugin` packs into a runnable jar, unless a Maven Central publishing plugin is active in its build.
+- Gradle: modules with the `ivy-publish` plugin count as published.
+- `injected-methods` skips public constructors of published modules.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
