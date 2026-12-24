@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
 ### Added
 
 - `repeated-logic` (experimental): methods that are the same but for a few places, code that writes out what an existing method does, and statements that several methods share. The finding names each difference and says where the shared method can live.
