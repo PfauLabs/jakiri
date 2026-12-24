@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `repeated-logic` (experimental): methods that are the same but for a few places, code that writes out what an existing method does, and statements that several methods share. The finding names each difference and says where the shared method can live.
+
 ### Changed
 
+- `semantic-clone` finds more copies, so a build that was green may fail after the upgrade: short methods with enough code in one or two statements, copies that call copies of each other's helpers or constants, and recursive methods. `this.x` and `x`, or a branch with and without braces, are the same code now.
 - The GitHub Action is called `jakiri-lint` in the Marketplace. `uses: PfauLabs/jakiri@v<version>` stays the same.
+
+### Fixed
+
+- `semantic-clone` no longer takes `break` for `break outer`, `new int[3]` for `new int[] {3}`, `Outer.this` for `this`, or a `synchronized` method for a plain one, and leaves `main` methods alone.
+- `semantic-clone` no longer proposes to remove a method that a subclass overrides or that has an annotation such as `@GetMapping`.
 
 ## [0.7.1] - 2026-12-24
 

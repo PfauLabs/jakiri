@@ -476,6 +476,11 @@ public final class Program {
         };
     }
 
+    public boolean declaresType(String fqName) {
+        var entry = declsByKey.get(fqName);
+        return entry != null && isTypeDecl(entry.decl().kind());
+    }
+
     public static boolean isStandardObjectMethod(DeclFact d) {
         if (d.kind() != DeclKind.METHOD) return false;
         var params = d.params();

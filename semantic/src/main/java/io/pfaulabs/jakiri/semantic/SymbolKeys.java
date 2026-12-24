@@ -174,6 +174,11 @@ final class SymbolKeys {
         return result;
     }
 
+    boolean hasMember(TypeElement type, Element member) {
+        return member.getEnclosingElement() instanceof TypeElement owner
+                && types.isSubtype(types.erasure(type.asType()), types.erasure(owner.asType()));
+    }
+
     boolean isTypeSubtypeOf(String typeFqName, String targetFqName) {
         if (typeFqName.equals(targetFqName)) {
             return true;

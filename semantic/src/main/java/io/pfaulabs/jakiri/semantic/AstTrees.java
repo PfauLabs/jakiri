@@ -230,7 +230,7 @@ final class AstTrees {
     }
 
     @SuppressWarnings("DataFlowIssue")
-    static void scan(TreeScanner<Void, Void> scanner, Iterable<? extends Tree> trees) {
+    static void scan(TreeScanner<Void, Void> scanner, @Nullable Iterable<? extends Tree> trees) {
         scanner.scan(trees, null);
     }
 

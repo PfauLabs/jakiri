@@ -261,16 +261,6 @@ public final class Facts {
         UNKNOWN
     }
 
-    public record CloneFact(String hash, int nodeCount, int statementCount, Map<String, String> externalTypeOrigins) {
-        public CloneFact {
-            if (externalTypeOrigins.isEmpty()) {
-                externalTypeOrigins = Map.of();
-            } else {
-                externalTypeOrigins = Collections.unmodifiableMap(new TreeMap<>(externalTypeOrigins));
-            }
-        }
-    }
-
     @Builder
     public record BodyFact(
             boolean hasBody,
@@ -284,7 +274,7 @@ public final class Facts {
             boolean hasClockParam,
             boolean isTestMethod,
             boolean isMainMethod,
-            @Nullable CloneFact cloneFact) {
+            @Nullable CodeFact code) {
         // Lombok @Builder passes null for unset record components
         @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public BodyFact {

@@ -149,17 +149,11 @@ public final class TestOnlyCodeRule {
                                 d, program.models.roots().entryAnnotations()));
     }
 
-    private static boolean isInside(RefFact ref, DeclFact d) {
-        var from = ref.fromDeclKey();
-        return from != null
-                && (from.equals(d.key()) || from.startsWith(d.key() + "#") || from.startsWith(d.key() + "."));
-    }
-
     private static Finding.Item finding(Program program, Rules.Rule rule, DeclFact d, List<RefFact> uses) {
         var isMethod = d.kind() == DeclKind.METHOD;
         // Somebody who searches for the name finds these callers first, so say why they do not count.
         var idle = program.refsByTarget.getOrDefault(d.key(), List.of()).stream()
-                .filter(r -> program.isProductionFile(r.pos().file()) && !isInside(r, d))
+                .filter(r -> program.isProductionFile(r.pos().file()) && !MaterializedTypes.isInsideType(r, d))
                 .toList();
         return Finding.Item.builder()
                 .rule(rule)

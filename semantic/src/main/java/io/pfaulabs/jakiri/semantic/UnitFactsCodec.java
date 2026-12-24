@@ -268,10 +268,10 @@ final class UnitFactsCodec {
         w.str(b.fakeReason());
         w.enm(b.returnNullability());
         w.bools(b.hasClockParam(), b.isTestMethod(), b.isMainMethod());
-        var cf = b.cloneFact();
-        w.bool(cf != null);
-        if (cf != null) {
-            writeCloneFact(w, cf);
+        var code = b.code();
+        w.bool(code != null);
+        if (code != null) {
+            writeCodeFact(w, code);
         }
     }
 
@@ -289,31 +289,38 @@ final class UnitFactsCodec {
                 r.bool(),
                 r.bool(),
                 r.bool(),
-                r.bool() ? readCloneFact(r) : null);
+                r.bool() ? readCodeFact(r) : null);
     }
 
-    private static void writeCloneFact(BodyWriter w, Facts.CloneFact cf) throws IOException {
-        w.str(cf.hash());
-        w.i32s(cf.nodeCount(), cf.statementCount(), cf.externalTypeOrigins().size());
-        for (var e : cf.externalTypeOrigins().entrySet()) {
+    private static void writeCodeFact(BodyWriter w, CodeFact code) throws IOException {
+        var header = code.header();
+        w.str(header.typeBounds());
+        w.str(header.lock());
+        w.str(header.thrown());
+        w.bool(header.isVarArgs());
+        w.list(code.nodes(), (out, n) -> {
+            out.str(n.kind());
+            out.str(n.label());
+            out.str(n.type());
+            out.i32s(n.local(), n.size(), n.line(), n.endLine());
+        });
+        w.i32(code.externalTypeOrigins().size());
+        for (var e : code.externalTypeOrigins().entrySet()) {
             w.str(e.getKey());
             w.str(e.getValue());
         }
     }
 
-    private static Facts.CloneFact readCloneFact(BodyReader r) throws IOException {
-        var hash = r.reqStr();
-        int nodes = r.i32();
-        int stmts = r.i32();
+    private static CodeFact readCodeFact(BodyReader r) throws IOException {
+        var header = new CodeFact.Header(r.reqStr(), r.reqStr(), r.reqStr(), r.bool());
+        var nodes = r.list(
+                in -> new CodeFact.Node(in.reqStr(), in.reqStr(), in.reqStr(), in.i32(), in.i32(), in.i32(), in.i32()));
         int count = readBoundedCount(r.in, MAX_COLLECTION_SIZE);
-        if (count == 0) return new Facts.CloneFact(hash, nodes, stmts, Map.of());
         var origins = new TreeMap<String, String>();
         for (int i = 0; i < count; i++) {
-            var k = r.str();
-            var v = r.str();
-            if (k != null && v != null) origins.put(k, v);
+            origins.put(r.reqStr(), r.reqStr());
         }
-        return new Facts.CloneFact(hash, nodes, stmts, origins);
+        return new CodeFact(header, nodes, origins);
     }
 
     private static void writeDeclFact(BodyWriter w, Facts.DeclFact d) throws IOException {

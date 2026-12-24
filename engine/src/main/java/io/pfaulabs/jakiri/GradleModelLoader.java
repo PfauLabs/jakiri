@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri;
 import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -216,7 +217,7 @@ final class GradleModelLoader {
                 throw new ToolError("internal error: missing " + INIT_SCRIPT_RESOURCE);
             }
             var bytes = in.readAllBytes();
-            var shortHash = HexFormat.of().formatHex(GradleModelCache.sha256().digest(bytes), 0, 6);
+            var shortHash = HexFormat.of().formatHex(Sha256Writer.newSha256().digest(bytes), 0, 6);
             var loaded = new InitScript(bytes, shortHash);
             cachedInitScript = loaded;
             return loaded;

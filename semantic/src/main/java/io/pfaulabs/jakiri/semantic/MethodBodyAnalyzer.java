@@ -26,7 +26,6 @@ import com.sun.source.util.Trees;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.ArgNullability;
 import io.pfaulabs.jakiri.semantic.Facts.BodyFact;
-import io.pfaulabs.jakiri.semantic.Facts.CloneFact;
 import io.pfaulabs.jakiri.semantic.Facts.ReturnNullability;
 import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import java.util.ArrayList;
@@ -110,13 +109,13 @@ final class MethodBodyAnalyzer {
 
     private final Trees trees;
     private final SymbolKeys symbols;
-    private final CloneFingerprinter cloneFingerprinter;
+    private final CodeTreeBuilder codeTrees;
 
     MethodBodyAnalyzer(
             Trees trees, SymbolKeys symbols, Function<TypeElement, @Nullable String> externalOriginResolver) {
         this.trees = trees;
         this.symbols = symbols;
-        this.cloneFingerprinter = new CloneFingerprinter(trees, symbols, externalOriginResolver);
+        this.codeTrees = new CodeTreeBuilder(trees, symbols, externalOriginResolver);
     }
 
     BodyFact analyzeBody(MethodTree node, TreePath methodPath, MethodContext ctx, SourceLocator locator) {
@@ -143,8 +142,7 @@ final class MethodBodyAnalyzer {
         var passThrough = detectPassThrough(node, body, methodPath, ctx, isTestMethod, isMainMethod);
         var fakeReason = detectFakeImplReason(body, methodPath, ctx, isTestMethod, isMainMethod, locator);
         var retNull = analyzeReturnNullability(ctx.returnType(), body, methodPath);
-        CloneFact cloneFact =
-                (!ctx.isTestUnit() && !isTestMethod) ? cloneFingerprinter.fingerprint(node, methodPath, ee) : null;
+        var code = ctx.isTestUnit() || isTestMethod ? null : codeTrees.build(node, methodPath, ee);
 
         return BodyFact.builder()
                 .hasBody(true)
@@ -158,7 +156,7 @@ final class MethodBodyAnalyzer {
                 .hasClockParam(hasClockParam)
                 .isTestMethod(isTestMethod)
                 .isMainMethod(isMainMethod)
-                .cloneFact(cloneFact)
+                .code(code)
                 .build();
     }
 

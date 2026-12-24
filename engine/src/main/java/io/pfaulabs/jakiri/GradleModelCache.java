@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.api.RuntimeFiles;
 import io.pfaulabs.jakiri.semantic.BuildModel;
+import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +14,6 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -133,7 +133,7 @@ final class GradleModelCache {
             return null;
         }
 
-        var md = sha256();
+        var md = Sha256Writer.newSha256();
         updateDigest(md, "version=" + Version.CURRENT);
         updateDigest(md, "init=" + initScriptHash);
         updateDigest(md, "java=" + Runtime.version().feature());
@@ -217,16 +217,8 @@ final class GradleModelCache {
     }
 
     static String rootHash(Path canonicalRoot) {
-        var digest = sha256().digest(canonicalRoot.toString().getBytes(StandardCharsets.UTF_8));
+        var digest = Sha256Writer.newSha256().digest(canonicalRoot.toString().getBytes(StandardCharsets.UTF_8));
         return HexFormat.of().formatHex(digest, 0, 8);
-    }
-
-    static MessageDigest sha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
     }
 
     static boolean isWindows() {
