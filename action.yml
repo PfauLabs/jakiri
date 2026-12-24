@@ -1,4 +1,4 @@
-name: jakiri
+name: jakiri-lint
 description: Find cross-module bugs and AI slop in a Java project, with annotations on the pull request
 author: Pfau Labs
 branding:

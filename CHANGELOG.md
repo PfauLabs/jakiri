@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The GitHub Action is called `jakiri-lint` in the Marketplace. `uses: PfauLabs/jakiri@v<version>` stays the same.
+
 ## [0.7.1] - 2026-12-24
 
 ### Added
