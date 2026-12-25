@@ -10,6 +10,7 @@ public final class Main {
         http.authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN") // bad
+                .requestMatchers(HttpMethod.POST, "/api/**").authenticated()
                 .anyRequest().authenticated());
     }
 

@@ -44,6 +44,10 @@ public final class CascadeToSharedRule {
                         "in a many-to-many relation, other `" + owner + "` objects can have the same elements",
                         "`cascade` goes on to them when the `" + owner + "` is deleted"))
                 .fix("cascade only what you need: `cascade = {CascadeType.PERSIST, CascadeType.MERGE}`")
+                .autofix(Finding.Rewrite.of(
+                        field.declPos(),
+                        "(?<=cascade)\\s*=\\s*(?:\\{[^}]*}|CascadeType\\.\\w+)",
+                        " = {CascadeType.PERSIST, CascadeType.MERGE}"))
                 .legitIf("no two objects ever share an element — suppress with `" + rule.suppression() + "`")
                 .build();
     }

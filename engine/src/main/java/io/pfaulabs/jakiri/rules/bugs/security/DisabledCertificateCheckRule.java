@@ -46,7 +46,7 @@ public final class DisabledCertificateCheckRule {
                         occurrences));
             }
             for (var i : method.code()) {
-                if (TRUSTING.stream().anyMatch(i.symbol()::startsWith)) {
+                if (i.op() != Op.CONSTANT && TRUSTING.stream().anyMatch(i.symbol()::startsWith)) {
                     findings.add(check.finding(
                             method,
                             check.flow.posOf(method, i),

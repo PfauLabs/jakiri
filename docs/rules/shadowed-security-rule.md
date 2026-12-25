@@ -9,7 +9,7 @@ warning[shadowed-security-rule]: `hasRole(ADMIN)` never applies to `/api/admin/*
  --> src/main/java/com/example/Security.java:12:34
    = evidence: `/api/**` says `permitAll()` (src/main/java/com/example/Security.java:11:34)
    = evidence: Spring Security takes the first path that fits
-   = fix: put `/api/admin/**` before `/api/**`
+   = fix: put the rule for `/api/**` behind the more exact paths
    = legit if: the first rule is the one that counts, and this one can go — suppress with `// jakiri-ignore[shadowed-security-rule]: <reason>`
 ```
 

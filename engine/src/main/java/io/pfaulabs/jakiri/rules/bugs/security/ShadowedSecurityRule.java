@@ -10,10 +10,12 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -39,6 +41,13 @@ public final class ShadowedSecurityRule {
     ///
     /// @param verb the HTTP method, or an empty string for all of them
     private record Entry(Instruction call, String verb, List<String> paths, String decision) {}
+
+    /// A path whose rule never applies, and the one before it that covers it.
+    private record Shadowed(Entry entry, String path, Entry earlier, String cover) {
+        String name() {
+            return "`" + (entry.verb().isEmpty() ? "" : entry.verb() + " ") + path + "`";
+        }
+    }
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
@@ -66,13 +75,20 @@ public final class ShadowedSecurityRule {
             }
         }
         for (var entries : byRegistry.values()) {
+            // Moving one line down brings back all the rules behind it.
+            var byCover = new LinkedHashMap<String, List<Shadowed>>();
             for (var later = 1; later < entries.size(); later++) {
-                report(entries.get(later), entries.subList(0, later), findings);
+                for (var shadowed : shadowed(entries.get(later), entries.subList(0, later))) {
+                    byCover.computeIfAbsent(shadowed.cover(), k -> new ArrayList<>())
+                            .add(shadowed);
+                }
             }
+            byCover.values().forEach(all -> findings.add(finding(all)));
         }
     }
 
-    private void report(Entry entry, List<Entry> before, List<Finding.Item> findings) {
+    private static List<Shadowed> shadowed(Entry entry, List<Entry> before) {
+        var result = new ArrayList<Shadowed>();
         for (var path : entry.paths()) {
             for (var earlier : before) {
                 var isSameVerb = earlier.verb().isEmpty() || earlier.verb().equals(entry.verb());
@@ -82,13 +98,14 @@ public final class ShadowedSecurityRule {
                         .orElse(null);
                 if (isSameVerb && cover != null) {
                     if (!earlier.decision().equals(entry.decision())) {
-                        findings.add(finding(entry, path, earlier, cover));
+                        result.add(new Shadowed(entry, path, earlier, cover));
                     }
                     // Only the first path that fits counts.
                     break;
                 }
             }
         }
+        return result;
     }
 
     private static boolean isMatcher(Instruction call) {
@@ -179,19 +196,27 @@ public final class ShadowedSecurityRule {
                 .orElseGet(() -> flow.posOf(method, call.end() - 1, call.end()));
     }
 
-    private Finding.Item finding(Entry entry, String path, Entry earlier, String cover) {
-        var name = "`" + path + "`";
+    private Finding.Item finding(List<Shadowed> all) {
+        var first = all.get(0);
+        var entry = first.entry();
+        var earlier = first.earlier();
+        var cover = first.cover();
+        var evidence = new ArrayList<String>();
+        evidence.add("`" + cover + "` says `" + earlier.decision() + "` ("
+                + placeOf(earlier.call(), cover).location() + ")");
+        evidence.add("Spring Security takes the first path that fits");
+        if (all.size() > 1) {
+            evidence.add("the same goes for "
+                    + all.stream().skip(1).map(Shadowed::name).collect(Collectors.joining(", ")));
+        }
         return Finding.Item.builder()
                 .rule(rule)
-                .key(method.key() + "#" + entry.verb() + path)
-                .message("`" + entry.decision() + "` never applies to " + name + ", since `" + cover
+                .key(method.key() + "#" + entry.verb() + first.path())
+                .message("`" + entry.decision() + "` never applies to " + first.name() + ", since `" + cover
                         + "` before it already does")
-                .pos(placeOf(entry.call(), path))
-                .evidence(List.of(
-                        "`" + cover + "` says `" + earlier.decision() + "` ("
-                                + placeOf(earlier.call(), cover).location() + ")",
-                        "Spring Security takes the first path that fits"))
-                .fix("put " + name + " before `" + cover + "`")
+                .pos(placeOf(entry.call(), first.path()))
+                .evidence(evidence)
+                .fix("put the rule for `" + cover + "` behind the more exact paths")
                 .legitIf("the first rule is the one that counts, and this one can go — suppress with `"
                         + rule.suppression() + "`")
                 .build();

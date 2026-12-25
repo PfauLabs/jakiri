@@ -20,6 +20,8 @@ warning[cascade-to-shared]: deleting one `Post` also deletes everything in `tags
 private Set<Tag> tags;
 ```
 
+**Autofix:** `jakiri fix` replaces the cascade with `PERSIST` and `MERGE`.
+
 ## When it stays silent
 
 - The relation is `@OneToMany`, whose elements belong to one object.

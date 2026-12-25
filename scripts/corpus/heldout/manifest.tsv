@@ -51,3 +51,22 @@ vhr	https://github.com/lenve/vhr.git	28a9f8a5b5619234b9d6d99389f9046dd79c99d5	re
 petclinic-rest	https://github.com/spring-petclinic/spring-petclinic-rest.git	226abcdc12baa65f2f1cf4f49f2733d4319b7324	reference-app	maven			$MVN -B generate-test-sources -DskipTests	yes	Spring REST sample
 stirling-pdf	https://github.com/Stirling-Tools/Stirling-PDF.git	8e6dbb291d4a9665b7dc9fe690578067b6e54180	reference-app	gradle				yes	Spring Boot PDF tools
 spring-boot-admin	https://github.com/codecentric/spring-boot-admin.git	8de46b268f50269060a0ae672a7874687ebd8417	reference-app	maven				yes	admin UI for Spring Boot
+shopizer	https://github.com/shopizer-ecommerce/shopizer.git	6a4a0a65a3408ee8f62597b51d1b3aac24b77dee	reference-app	maven				yes	unseen for the rules on silent mistakes
+alfio	https://github.com/alfio-event/alf.io.git	5d3e02f175979a3b5d6523a05c2202a69dafd186	reference-app	gradle				yes	unseen for the rules on silent mistakes
+jhipster-sample	https://github.com/jhipster/jhipster-sample-app.git	cd6f935f6733d51b7051d1f50d418263ebc0dcd2	reference-app	maven				yes	unseen for the rules on silent mistakes
+polls-app	https://github.com/callicoder/spring-security-react-ant-design-polls-app.git	362fad90cab17e76453b3b9e273c594de6ee3d7f	reference-app	maven				yes	unseen for the rules on silent mistakes, in polling-app-server
+flow-core	https://github.com/FlowCI/flow-core-x.git	df5cdacae514859094b0b4098aae35637df250a9	reference-app	maven		21		yes	unseen for the rules on silent mistakes
+spring-boot-jwt	https://github.com/murraco/spring-boot-jwt.git	1777455a50bd70c906f68620276230c8c3b66aac	reference-app	maven				yes	unseen for the rules on silent mistakes
+booklore	https://github.com/booklore-app/booklore.git	01b3407528a6ce00d064dbb9aa3f69b72d82641b	reference-app	gradle				yes	unseen for the rules on silent mistakes, in booklore-api
+reitti	https://github.com/dedicatedcode/reitti.git	f0a7c484feafd25e66c6002d9f99a1985924582c	reference-app	maven				yes	unseen for the rules on silent mistakes
+spring-petclinic	https://github.com/spring-projects/spring-petclinic.git	3be767b4d6ebde5e331302c546d31a3e6884737c	reference-app	maven				yes	unseen for the rules on silent mistakes
+youlai-boot	https://github.com/youlaitech/youlai-boot.git	713908dffcee0c3ade9b31bc73e235448aa25311	reference-app	maven				yes	unseen for the rules on silent mistakes
+continew-admin	https://github.com/continew-org/continew-admin.git	d15b50e2c8f0abf34d69608f5ef23fc4d3417c1c	reference-app	maven				yes	unseen for the rules on silent mistakes
+rd-user-profile	https://github.com/hmcts/rd-user-profile-api.git	bb409086e726d32476ac9124c752dc60be5e6c4d	reference-app	gradle				yes	unseen for the rules on silent mistakes
+pybbs	https://github.com/atjiu/pybbs.git	c95b333736581c204bbbd86f01691e83ae48ab33	reference-app	maven				yes	unseen for the rules on silent mistakes
+sample-boot-jpa	https://github.com/jkazama/sample-boot-jpa.git	8f663e8a05d781656fff1c01a13ed76392da7b6f	reference-app	gradle		21		yes	unseen for the rules on silent mistakes
+security-registration	https://github.com/Baeldung/spring-security-registration.git	ddfba5867b5eba89a5e0b717b2ff247456b87a80	reference-app	maven				yes	unseen for the rules on silent mistakes
+oauth2-demo	https://github.com/callicoder/spring-boot-react-oauth2-social-login-demo.git	1b77669e0ca326b1c556a83dc0c3bae233653788	reference-app	maven				yes	unseen for the rules on silent mistakes, in spring-social
+webflux-jwt	https://github.com/raphaelDL/spring-webflux-security-jwt.git	4137eba9c70f9030d1469f8211ad8e4b106bd020	reference-app	maven				yes	unseen for the rules on silent mistakes
+reactive-ms	https://github.com/LearningByExample/reactive-ms-example.git	c40d5855ce2c5e0b6dfb06aa4a421ae9560d6548	reference-app	maven				yes	unseen for the rules on silent mistakes
+jwt-security	https://github.com/ali-bouali/spring-boot-3-jwt-security.git	ad5109f1d5435042372db6b4262ad3206fa851cd	reference-app	maven		21		yes	unseen for the rules on silent mistakes

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `shadowed-security-rule`: a path in the Spring Security configuration whose rule never applies, since a wider path comes first.
   - `write-after-commit`: a change through JPA in a `@TransactionalEventListener` or `afterCommit()`, which nothing commits.
   - `lazy-outside-transaction`: a lazy JPA relation that is used in a scheduled task or a listener without a session.
-  - `cascade-to-shared`: a `@ManyToMany` relation that deletes what other objects still use.
+  - `cascade-to-shared`: a `@ManyToMany` relation that deletes what other objects still use. `jakiri fix` narrows the cascade.
   - `call-under-lock`: a request to another server, or a pause, under a lock that all requests need.
   - `blocked-event-loop`: a handler on WebFlux or Quarkus that waits, be it several methods away.
   - `open-redirect`: text from a request decides which page the browser opens next.
@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Projects that take an annotation processor from the classpath, such as Hibernate's, no longer end with a `NoClassDefFoundError`, and a processor that asks for a file of an earlier run gets told that there is none.
 - `request-forgery` and `path-traversal` no longer report an address or path that starts with fixed text and only gets longer in a variable, and `request-forgery` understands a comparison of the host.
 - `inconsistent-lock` no longer takes the locks of a map, one for each key, for a single lock.
 
