@@ -70,3 +70,4 @@ oauth2-demo	https://github.com/callicoder/spring-boot-react-oauth2-social-login-
 webflux-jwt	https://github.com/raphaelDL/spring-webflux-security-jwt.git	4137eba9c70f9030d1469f8211ad8e4b106bd020	reference-app	maven				yes	unseen for the rules on silent mistakes
 reactive-ms	https://github.com/LearningByExample/reactive-ms-example.git	c40d5855ce2c5e0b6dfb06aa4a421ae9560d6548	reference-app	maven				yes	unseen for the rules on silent mistakes
 jwt-security	https://github.com/ali-bouali/spring-boot-3-jwt-security.git	ad5109f1d5435042372db6b4262ad3206fa851cd	reference-app	maven		21		yes	unseen for the rules on silent mistakes
+jetlinks	https://github.com/jetlinks/jetlinks-community.git	06785eb570254d8f756f8b226957b1e479cc13d0	reference-app	maven				yes	unseen for the rules on silent mistakes

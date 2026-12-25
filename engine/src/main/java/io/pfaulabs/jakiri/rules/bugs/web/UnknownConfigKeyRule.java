@@ -68,7 +68,11 @@ public final class UnknownConfigKeyRule {
     }
 
     private void collect() {
-        for (var entry : program.prodDecls) {
+        for (var entry : program.declsByKey.values()) {
+            if (entry.unit().isTest()) {
+                continue;
+            }
+            // Generated classes read settings as well.
             for (var annotation : entry.decl().annotations()) {
                 if (annotation.fqName().equals(PROPERTIES)) {
                     var type = typeOf(entry.decl());

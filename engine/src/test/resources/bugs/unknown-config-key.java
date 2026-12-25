@@ -27,6 +27,14 @@ public final class Main {
         void setPerHour(int perHour) { this.perHour = perHour; }
     }
 
+    @javax.annotation.processing.Generated("a tool")
+    @ConfigurationProperties("app.mail.archive")
+    static final class ArchiveProperties {
+        private int days;
+
+        void setDays(int days) { this.days = days; }
+    }
+
     @ConfigurationProperties("app.jobs")
     record JobProperties(Duration pause, List<String> names) {}
 
@@ -51,6 +59,8 @@ app:
     retryCount: 3
     sender: me@example.com
     footer-text: bye
+    archive:
+      days: 3
     imprint: me
     headers:
       X-Anything: "yes: it's fine"

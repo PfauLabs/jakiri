@@ -495,3 +495,6 @@ e410fd7c6f7702539bca7cbf786a6c87	ineffective-annotation	shopizer	sm-shop/src/mai
 ec81d53133406ba7334fddbbc5c24f49	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/controller/order/facade/OrderFacadeImpl.java:1362	TP	yes	nothing enables it, or all calls are on this
 68fb4cb6bef819b4bbf8fc8d92754c73	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/facade/customer/CustomerFacadeImpl.java:164	TP	yes	nothing enables it, or all calls are on this
 339c732384ad78ffe50ddbf0bb95d35c	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/facade/user/UserFacadeImpl.java:897	TP	yes	nothing enables it, or all calls are on this
+d168a8a7345e3570a25332c7b23d53e2	ineffective-annotation	jetlinks	jetlinks-manager/device-manager/src/main/java/org/jetlinks/community/device/service/data/DatabaseDeviceLatestDataService.java:364	TP	yes	all calls are on this
+6a42dfa17cbc106ca6ef5f6909e3b2eb	ineffective-annotation	jetlinks	jetlinks-manager/rule-engine-manager/src/main/java/org/jetlinks/community/rule/engine/service/RuleInstanceService.java:59	TP	yes	all calls are on this
+d417fa55c9d6f4da02a64987a40d9897	unknown-config-key	jetlinks	jetlinks-standalone/src/main/resources/application.yml:90	FP	no	a class with @Generated reads the settings
