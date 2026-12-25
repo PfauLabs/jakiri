@@ -8,6 +8,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -50,10 +51,10 @@ public final class LoggedSecretRule {
 
     /// The name of a value with a secret that becomes a part of the message, or null.
     private static @Nullable String secretIn(Method method, Instruction call) {
-        var pending = new TreeSet<>(call.args().subList(1, call.args().size()));
+        var pending = new ArrayDeque<>(call.args().subList(1, call.args().size()));
         var seen = new TreeSet<Integer>();
         while (!pending.isEmpty()) {
-            var register = pending.pollFirst();
+            var register = pending.remove();
             if (!seen.add(register)) {
                 continue;
             }

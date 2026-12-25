@@ -7,7 +7,7 @@ import lombok.experimental.UtilityClass;
 @UtilityClass
 final class SecretNames {
     private static final Pattern SECRET = Pattern.compile(
-            "(?:.*(?:[pP]assword|[pP]asswd|Pwd|Secret|SecretKey|PrivateKey|[aA]piKey|AccessToken|RefreshToken|PasswordHash))"
+            ".*(?:[pP]assword|[pP]asswd|Pwd|Secret|SecretKey|PrivateKey|[aA]piKey|AccessToken|RefreshToken|PasswordHash)"
                     + "|password.*Hash|pwd|salt|secret|secretKey|privateKey|accessToken|refreshToken|jwt");
 
     /// Names that talk about a secret without holding it: `hasPassword`, `passwordPolicy`.

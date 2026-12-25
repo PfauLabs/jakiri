@@ -383,8 +383,8 @@ b4584abef3ab060cb8ca737ebf2b0833	load-all	stirling-pdf	app/proprietary/src/main/
 ffdd015f30b351289b45c1b5a301b1ca	log-placeholders	scoold	src/main/java/com/erudika/scoold/utils/ScooldRequestInterceptor.java:69	TP	yes	the value does not get into the log
 1bf11bfa2a6b6df75bc76e8970a301b4	log-placeholders	stirling-pdf	app/core/src/main/java/stirling/software/SPDF/controller/api/misc/AddCommentsController.java:147	TP	yes	the value does not get into the log
 6189807725a84309f59304f9096c2bb0	log-placeholders	stirling-pdf	app/common/src/main/java/stirling/software/common/service/ResourceMonitor.java:249	TP	yes	the value does not get into the log
-27025c3574de818a81888d8a8120fd99	log-placeholders	vhr	vhrserver/vhr-web/src/main/java/org/javaboy/vhr/exception/GlobalExceptionHandler.java:33	TP	yes	the value does not get into the log
-6d2c1bedd9b61d77ba8927358060f7b3	log-placeholders	vhr	vhrserver/vhr-web/src/main/java/org/javaboy/vhr/exception/GlobalExceptionHandler.java:27	TP	yes	the value does not get into the log
+27025c3574de818a81888d8a8120fd99	log-placeholders	vhr	vhrserver/vhr-web/src/main/java/org/javaboy/vhr/exception/GlobalExceptionHandler.java:33	FP	no	the value is an exception, which SLF4J prints with its stack trace
+6d2c1bedd9b61d77ba8927358060f7b3	log-placeholders	vhr	vhrserver/vhr-web/src/main/java/org/javaboy/vhr/exception/GlobalExceptionHandler.java:27	FP	no	the value is an exception, which SLF4J prints with its stack trace
 32a3964aeea3721595dd77367ec4d247	missing-timeout	ehealthid-relying-party	ehealthid-rp/src/main/java/com/oviva/ehealthid/relyingparty/util/DiscoveryJwkSetSource.java:49	TP	yes	nothing sets a read timeout
 358741fddd0f33976facb69a2e3c71de	missing-timeout	ehealthid-relying-party	ehealthid/src/main/java/com/oviva/ehealthid/fedclient/api/JavaHttpClient.java:35	TP	yes	nothing sets a read timeout
 8a9321c5728f5f5dbb5a908eb4416d86	missing-timeout	ehealthid-relying-party	ehealthid-rp/src/main/java/com/oviva/ehealthid/relyingparty/util/DiscoveryJwkSetSource.java:95	TP	yes	nothing sets a read timeout

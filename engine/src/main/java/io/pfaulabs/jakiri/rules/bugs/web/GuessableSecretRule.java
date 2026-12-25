@@ -23,8 +23,8 @@ public final class GuessableSecretRule {
                     + "|org\\.apache\\.commons\\.lang3\\.RandomStringUtils#random.*");
 
     private static final Pattern SECRET = Pattern.compile(
-            "(?:.*(?:[pP]assword|[sS]ecret|[oO]tp|[aA]uthCode|[vV]erif(?:y|ication)Code|[rR]esetCode|[iI]nviteCode"
-                    + "|[sS]essionId|[aA]piKey|[sS]alt|[nN]once|[cC]aptcha))|token|.*[a-z]Token");
+            ".*(?:[pP]assword|[sS]ecret|[oO]tp|[aA]uthCode|[vV]erif(?:y|ication)Code|[rR]esetCode|[iI]nviteCode"
+                    + "|[sS]essionId|[aA]piKey|[sS]alt|[nN]once|[cC]aptcha)|token|.*[a-z]Token");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
