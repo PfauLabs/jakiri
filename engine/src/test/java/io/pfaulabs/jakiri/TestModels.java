@@ -278,10 +278,12 @@ final class TestModels {
         var testSrc = dir.resolve("src/test/java");
         var relStr = Integer.toString(release);
         writeSources(mainSrc, mainFiles);
+        var resources = dir.resolve("src/main/resources");
         var units = new ArrayList<BuildModel.UnitModel>();
         units.add(unitBuilder(":", "main")
                 .isLibrary(isLibrary)
                 .javaDirs(List.of(mainSrc))
+                .resourceDirs(Files.isDirectory(resources) ? List.of(resources) : List.of())
                 .classpath(classpath)
                 .annotationProcessorPath(annotationProcessorPath)
                 .release(release)

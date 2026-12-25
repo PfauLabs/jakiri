@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.rules.bugs.security;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Taint;
@@ -58,6 +58,15 @@ public final class UntrustedInputRule {
                         "%s decides which server is asked, which may be one inside of your network",
                         "compare the host with a fixed list before the request")
                 .check(Danger.REQUEST);
+    }
+
+    public static List<Finding.Item> openRedirect(Program program, Rules.Rule rule) {
+        return new UntrustedInputRule(
+                        program.flow(),
+                        rule,
+                        "%s decides where the browser goes next, which may be the page of someone else",
+                        "only redirect to paths of this server, or compare the host with a fixed list")
+                .check(Danger.REDIRECT);
     }
 
     private List<Finding.Item> check(Danger danger) {

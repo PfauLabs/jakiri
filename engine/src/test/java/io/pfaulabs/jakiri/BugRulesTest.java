@@ -26,7 +26,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/// Each file in `bugs/` is a program for the rule it is named after, which must report the lines with `// bad`.
+/// Each file in `bugs/` is a program for the rule it is named after, which must report the lines with `// bad`, or
+/// `# bad` in its configuration.
 final class BugRulesTest {
     private static final String NEXT_FILE = "// file: ";
 
@@ -77,27 +78,37 @@ final class BugRulesTest {
     }
 
     private static Finding.Report check(String rule, Path dir) throws IOException, URISyntaxException {
+        var sources = new TreeMap<String, String>();
+        for (var part : filesIn(samples().resolve(rule + ".java")).entrySet()) {
+            if (part.getKey().endsWith(".java")) {
+                sources.put(part.getKey(), part.getValue());
+            } else {
+                var file = dir.resolve("src/main/resources").resolve(part.getKey());
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, part.getValue());
+            }
+        }
         return TestModels.analyzeSingleProject(
-                dir,
-                filesIn(samples().resolve(rule + ".java")),
-                Map.of(),
-                false,
-                List.of(libraries),
-                List.of(),
-                21,
-                Set.of(rule));
+                dir, sources, Map.of(), false, List.of(libraries), List.of(), 21, Set.of(rule));
     }
 
     @ParameterizedTest
     @MethodSource("rules")
     void reportsTheMarkedLinesAndNoOthers(String rule, @TempDir Path dir) throws IOException, URISyntaxException {
-        var lines = Files.readAllLines(samples().resolve(rule + ".java"));
-        var expected = IntStream.range(0, lines.size())
-                .filter(i -> lines.get(i).endsWith("// bad"))
-                .mapToObj(i -> i + 1)
-                .toList();
+        var expected = new ArrayList<String>();
+        filesIn(samples().resolve(rule + ".java")).forEach((file, text) -> {
+            var lines = text.lines().toList();
+            IntStream.range(0, lines.size())
+                    .filter(i -> lines.get(i).endsWith("// bad") || lines.get(i).endsWith("# bad"))
+                    .forEach(i -> expected.add(Path.of(file).getFileName() + ":" + (i + 1)));
+        });
+        expected.sort(null);
         var findings = check(rule, dir).findings();
-        assertThat(findings.stream().map(f -> f.pos().line()).sorted().toList())
+        assertThat(findings.stream()
+                        .map(f -> Path.of(f.pos().file()).getFileName() + ":"
+                                + f.pos().line())
+                        .sorted()
+                        .toList())
                 .as("%s", findings)
                 .isEqualTo(expected);
         assertThat(findings).allSatisfy(f -> {

@@ -45,7 +45,7 @@ public @interface Bean {}
 // file: org/springframework/transaction/annotation/Transactional.java
 package org.springframework.transaction.annotation;
 
-public @interface Transactional { boolean readOnly() default false; Class<? extends Throwable>[] rollbackFor() default {}; }
+public @interface Transactional { Propagation propagation() default Propagation.REQUIRED; boolean readOnly() default false; Class<? extends Throwable>[] rollbackFor() default {}; }
 // file: org/springframework/cache/annotation/Cacheable.java
 package org.springframework.cache.annotation;
 
@@ -114,6 +114,9 @@ public abstract class Mono<T> {
     public abstract <R> Mono<R> map(java.util.function.Function<T, R> function);
     public abstract Mono<T> then(Mono<?> other);
     public abstract void subscribe();
+    public abstract Mono<T> subscribeOn(Object scheduler);
+    public static <T> Mono<T> just(T value) { throw new UnsupportedOperationException(); }
+    public static <T> Mono<T> fromCallable(java.util.concurrent.Callable<T> task) { throw new UnsupportedOperationException(); }
 }
 // file: org/slf4j/Logger.java
 package org.slf4j;
@@ -135,3 +138,85 @@ public @interface JsonProperty {
 
     enum Access { AUTO, WRITE_ONLY }
 }
+// file: org/springframework/http/HttpMethod.java
+package org.springframework.http;
+
+public final class HttpMethod { public static final HttpMethod GET = new HttpMethod(); public static final HttpMethod POST = new HttpMethod(); }
+// file: org/springframework/security/config/annotation/web/AuthorizeRegistry.java
+package org.springframework.security.config.annotation.web;
+
+public class AuthorizeRegistry {
+    public Url requestMatchers(String... paths) { return new Url(); }
+    public Url requestMatchers(org.springframework.http.HttpMethod verb, String... paths) { return new Url(); }
+    public Url anyRequest() { return new Url(); }
+
+    public static class Url {
+        public AuthorizeRegistry permitAll() { return new AuthorizeRegistry(); }
+        public AuthorizeRegistry authenticated() { return new AuthorizeRegistry(); }
+        public AuthorizeRegistry hasRole(String role) { return new AuthorizeRegistry(); }
+    }
+}
+// file: org/springframework/security/config/annotation/web/HttpSecurity.java
+package org.springframework.security.config.annotation.web;
+
+public class HttpSecurity { public HttpSecurity authorizeHttpRequests(java.util.function.Consumer<AuthorizeRegistry> rules) { rules.accept(new AuthorizeRegistry()); return this; } }
+// file: jakarta/servlet/http/HttpServletResponse.java
+package jakarta.servlet.http;
+
+public interface HttpServletResponse { void sendRedirect(String url) throws java.io.IOException; }
+// file: org/springframework/transaction/event/TransactionPhase.java
+package org.springframework.transaction.event;
+
+public enum TransactionPhase { BEFORE_COMMIT, AFTER_COMMIT }
+// file: org/springframework/transaction/event/TransactionalEventListener.java
+package org.springframework.transaction.event;
+
+public @interface TransactionalEventListener { TransactionPhase phase() default TransactionPhase.AFTER_COMMIT; }
+// file: org/springframework/scheduling/annotation/Scheduled.java
+package org.springframework.scheduling.annotation;
+
+public @interface Scheduled { long fixedDelay() default -1; }
+// file: org/springframework/scheduling/annotation/Async.java
+package org.springframework.scheduling.annotation;
+
+public @interface Async {}
+// file: org/springframework/boot/context/properties/ConfigurationProperties.java
+package org.springframework.boot.context.properties;
+
+public @interface ConfigurationProperties { String prefix() default ""; String value() default ""; }
+// file: org/springframework/beans/factory/annotation/Value.java
+package org.springframework.beans.factory.annotation;
+
+public @interface Value { String value(); }
+// file: org/springframework/data/jpa/repository/EntityGraph.java
+package org.springframework.data.jpa.repository;
+
+public @interface EntityGraph { String[] attributePaths() default {}; }
+// file: jakarta/persistence/Entity.java
+package jakarta.persistence;
+
+public @interface Entity {}
+// file: jakarta/persistence/CascadeType.java
+package jakarta.persistence;
+
+public enum CascadeType { ALL, PERSIST, MERGE, REMOVE }
+// file: jakarta/persistence/FetchType.java
+package jakarta.persistence;
+
+public enum FetchType { LAZY, EAGER }
+// file: jakarta/persistence/ManyToMany.java
+package jakarta.persistence;
+
+public @interface ManyToMany { CascadeType[] cascade() default {}; FetchType fetch() default FetchType.LAZY; }
+// file: jakarta/persistence/OneToMany.java
+package jakarta.persistence;
+
+public @interface OneToMany { CascadeType[] cascade() default {}; FetchType fetch() default FetchType.LAZY; }
+// file: jakarta/persistence/ManyToOne.java
+package jakarta.persistence;
+
+public @interface ManyToOne { FetchType fetch() default FetchType.EAGER; }
+// file: org/springframework/transaction/annotation/Propagation.java
+package org.springframework.transaction.annotation;
+
+public enum Propagation { REQUIRED, REQUIRES_NEW }

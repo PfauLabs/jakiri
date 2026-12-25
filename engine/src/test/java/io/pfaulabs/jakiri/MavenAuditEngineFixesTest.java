@@ -581,6 +581,7 @@ final class MavenAuditEngineFixesTest {
                         List.of(),
                         List.of(),
                         ExternalRefs.builder().build(),
+                        List.of(),
                         List.of()),
                 Config.resolveModels(null, Configuration.EMPTY));
         var rule = Objects.requireNonNull(Rules.BY_NAME.get("fake-implementation"));

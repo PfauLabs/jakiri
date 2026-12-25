@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.rules.bugs.security;
 
 import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;

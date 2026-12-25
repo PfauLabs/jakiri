@@ -1,0 +1,41 @@
+package demo;
+
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+
+public final class Main {
+    static String store(String password, String salt) throws NoSuchAlgorithmException {
+        var digest = MessageDigest.getInstance("SHA-256");
+        return HexFormat.of().formatHex(digest.digest((salt + password).getBytes(StandardCharsets.UTF_8))); // bad
+    }
+
+    static String md5Hex(String text) throws NoSuchAlgorithmException {
+        return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("MD5").digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static boolean isRight(String password, String stored) throws NoSuchAlgorithmException {
+        return md5Hex(password).equals(stored); // bad
+    }
+
+    static String change(String newPassword) throws NoSuchAlgorithmException {
+        return md5Hex(newPassword);
+    }
+
+    static String fingerprint(String file) throws NoSuchAlgorithmException {
+        return md5Hex(file);
+    }
+
+    /** The cookie changes with the password, but does not store it. */
+    static String cookie(String user, long until, String password, String key) throws NoSuchAlgorithmException {
+        var text = user + ":" + until + ":" + password + ":" + key;
+        return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    public static void main(String[] args) throws NoSuchAlgorithmException {
+        System.out.println(store(args[0], args[1]) + isRight(args[0], args[1]) + change(args[0]));
+        System.out.println(fingerprint(args[0]) + cookie("me", 1, args[0], args[1]));
+    }
+}
