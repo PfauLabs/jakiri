@@ -151,6 +151,56 @@ public final class CodeFlow {
         return origins.size() == 1 ? origins.get(0) : null;
     }
 
+    /// The texts that a register holds: one, those of an array or a list, or those of the constant that it was read
+    /// from. Null if any of them is not written out.
+    public @Nullable List<String> strings(Method method, int register) {
+        var origin = onlyOrigin(method, register);
+        if (origin == null) {
+            return null;
+        }
+        if (origin.op() == Op.CONSTANT) {
+            return origin.type().equals("java.lang.String") ? List.of(origin.symbol()) : null;
+        }
+        if (origin.op() == Op.NEW_ARRAY) {
+            return stringsOf(
+                    method,
+                    method.code().stream()
+                            .filter(i -> i.op() == Op.SET_ELEMENT && i.arg(0) == origin.to())
+                            .map(i -> i.arg(2))
+                            .toList());
+        }
+        if (origin.op() == Op.CALL_STATIC && origin.symbol().startsWith("java.util.List#of(")) {
+            return stringsOf(method, origin.args());
+        }
+        if (origin.op() == Op.GET_FIELD) {
+            var info = program.field(origin.symbol());
+            if (info != null
+                    && info.isFinal()
+                    && functions.writtenTo(origin.symbol()).size() == 1) {
+                for (var writer : program.methods()) {
+                    for (var i : writer.code()) {
+                        if (i.op() == Op.SET_FIELD && i.symbol().equals(origin.symbol())) {
+                            return strings(writer, i.arg(i.args().size() - 1));
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private @Nullable List<String> stringsOf(Method method, List<Integer> registers) {
+        var result = new ArrayList<String>();
+        for (var register : registers) {
+            var found = strings(method, register);
+            if (found == null) {
+                return null;
+            }
+            result.addAll(found);
+        }
+        return result;
+    }
+
     /// Whether a register may hold the literal `null`.
     public boolean isNull(Method method, int register) {
         return functions.origins(method, register).stream()

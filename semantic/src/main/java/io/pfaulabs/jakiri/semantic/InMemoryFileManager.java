@@ -11,6 +11,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -427,6 +428,7 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
     private static final class MemoryFile extends SimpleJavaFileObject {
         private final @Nullable String binaryName;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        private boolean isWritten;
 
         MemoryFile(URI uri, Kind kind, @Nullable String binaryName) {
             super(uri, kind);
@@ -439,18 +441,24 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
         @Override
         public OutputStream openOutputStream() {
+            isWritten = true;
             out.reset();
             return out;
         }
 
         @Override
         public Writer openWriter() {
+            isWritten = true;
             out.reset();
             return new OutputStreamWriter(out, StandardCharsets.UTF_8);
         }
 
+        /// Processors ask for a file of an earlier run, which javac looks up as one to write. It is not there.
         @Override
-        public InputStream openInputStream() {
+        public InputStream openInputStream() throws IOException {
+            if (!isWritten) {
+                throw new NoSuchFileException(getName());
+            }
             return new ByteArrayInputStream(out.toByteArray());
         }
 

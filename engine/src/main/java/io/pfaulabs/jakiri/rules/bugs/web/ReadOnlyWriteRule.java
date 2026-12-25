@@ -43,15 +43,13 @@ public final class ReadOnlyWriteRule {
         return setting.replace(" ", "").equals("readOnly=true");
     }
 
-    /// Whether a method on the way starts a transaction of its own, or runs in another thread.
     private static boolean hasOwnTransaction(CodeFlow flow, List<Caller> way) {
+        // A call on `this` does not pass the proxy, so the annotations of the same class change nothing.
+        var owner = way.get(0).method().owner();
         return way.stream()
                 .skip(1)
-                .anyMatch(step -> flow.components()
-                        .has(
-                                step.method().key(),
-                                a -> a.simpleName().equals("Async")
-                                        || a.settings().stream().anyMatch(s -> s.contains("REQUIRES_NEW"))));
+                .anyMatch(step ->
+                        !step.method().owner().equals(owner) && AfterCommitWriteRule.leaves(flow, step.method()));
     }
 
     private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, Method method, List<Caller> way) {

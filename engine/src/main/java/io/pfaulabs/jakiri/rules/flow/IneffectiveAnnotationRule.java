@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
 
 /// Reports Spring annotations that never take effect: `@Transactional`, `@Async` or `@Cacheable` on a
 /// method that production code only calls on `this`, past the proxy, and `@Scheduled`, `@Async`,
-/// `@Cacheable` or `@Retryable` in an application where nothing enables them.
+/// `@Cacheable`, `@Retryable` or `@PreAuthorize` in an application where nothing enables them.
 @UtilityClass
 public final class IneffectiveAnnotationRule {
     private static final int MAX_SHOWN = 4;
@@ -36,6 +36,10 @@ public final class IneffectiveAnnotationRule {
     private static final String ASYNC = "org.springframework.scheduling.annotation.Async";
     private static final String CACHEABLE = "org.springframework.cache.annotation.Cacheable";
     private static final String RETRYABLE = "org.springframework.retry.annotation.Retryable";
+    /// The start of several names, and any of these annotations will do.
+    private static final String METHOD_SECURITY =
+            "org.springframework.security.config.annotation.method.configuration.Enable";
+    private static final String SECURITY = "org.springframework.security.access.";
     private static final String BOOT_APPLICATION = "org.springframework.boot.autoconfigure.SpringBootApplication";
 
     private static final Map<String, String> ENABLERS = new TreeMap<>(Map.of(
@@ -65,7 +69,8 @@ public final class IneffectiveAnnotationRule {
                 continue;
             }
             for (var annotation : d.annotations()) {
-                var enabler = ENABLERS.get(annotation.fqName());
+                var enabler =
+                        annotation.fqName().startsWith(SECURITY) ? METHOD_SECURITY : ENABLERS.get(annotation.fqName());
                 if (enabler != null && solver.isNeverEnabled(entry, enabler)) {
                     findings.add(notEnabled(rule, d, annotation, enabler));
                 } else if (ProxyAnnotations.SPRING.contains(annotation.fqName())) {
@@ -222,8 +227,8 @@ public final class IneffectiveAnnotationRule {
             for (var d : unit.declarations()) {
                 if (Program.isTypeDecl(d.kind())) {
                     for (var a : d.annotations()) {
-                        if (a.fqName().equals(annotation)
-                                || a.metaAnnotationFqNames().contains(annotation)) {
+                        if (a.fqName().startsWith(annotation)
+                                || a.metaAnnotationFqNames().stream().anyMatch(n -> n.startsWith(annotation))) {
                             return true;
                         }
                     }
@@ -268,7 +273,7 @@ public final class IneffectiveAnnotationRule {
     private static Finding.Item notEnabled(
             Rules.Rule rule, DeclFact method, AnnotationFact annotation, String enabler) {
         var name = "@" + annotation.simpleName();
-        var enablerName = "@" + Program.simpleName(enabler);
+        var enablerName = enabler.equals(METHOD_SECURITY) ? "@EnableMethodSecurity" : "@" + Program.simpleName(enabler);
         return Finding.Item.builder()
                 .rule(rule)
                 .key(method.key() + "#" + annotation.simpleName())

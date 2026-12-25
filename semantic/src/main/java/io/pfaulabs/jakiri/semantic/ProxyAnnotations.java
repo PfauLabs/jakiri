@@ -14,6 +14,11 @@ public final class ProxyAnnotations {
             "org.springframework.cache.annotation.Cacheable",
             "org.springframework.retry.annotation.Retryable",
             "org.springframework.scheduling.annotation.Async",
+            "org.springframework.security.access.annotation.Secured",
+            "org.springframework.security.access.prepost.PostAuthorize",
+            "org.springframework.security.access.prepost.PostFilter",
+            "org.springframework.security.access.prepost.PreAuthorize",
+            "org.springframework.security.access.prepost.PreFilter",
             "org.springframework.transaction.annotation.Transactional");
 
     static boolean isProxied(ExecutableElement method) {

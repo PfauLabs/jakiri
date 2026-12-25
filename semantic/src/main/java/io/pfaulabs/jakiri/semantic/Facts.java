@@ -45,8 +45,10 @@ public final class Facts {
             List<String> mainClasses,
             List<String> manifestClasses,
             ExternalRefs externalRefs,
+            List<ConfigEntry> config,
             List<String> notes) {
         public ProgramFacts {
+            config = List.copyOf(config);
             units = List.copyOf(units);
             usedByExcluded = sortedSet(usedByExcluded);
             mainClasses = List.copyOf(mainClasses);
@@ -54,6 +56,11 @@ public final class Facts {
             notes = List.copyOf(notes);
         }
     }
+
+    /// A line of `application.yml` or `application.properties`.
+    ///
+    /// @param key the whole path to the value, with `[]` behind a key whose value is a list
+    public record ConfigEntry(String projectPath, String key, String value, Pos pos) {}
 
     public record Pos(String file, int startOffset, int endOffset, int line, int column, int endLine, int endColumn)
             implements Comparable<Pos> {
@@ -282,8 +289,10 @@ public final class Facts {
             Pos pos,
             List<String> annotationFqNames,
             List<String> metaAnnotationFqNames,
+            List<String> annotationTexts,
             List<BranchFact> branches) {
         public ParamFact {
+            annotationTexts = immutableList(annotationTexts);
             branches = immutableList(branches);
             annotationFqNames = List.copyOf(annotationFqNames);
             metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);

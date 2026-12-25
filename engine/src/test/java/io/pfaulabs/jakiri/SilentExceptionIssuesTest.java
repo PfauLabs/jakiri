@@ -121,7 +121,7 @@ final class SilentExceptionIssuesTest {
                 .build();
         var emptyRefs = ExternalRefs.builder().build();
         var program = Program.build(
-                new ProgramFacts(List.of(unit), Set.of(), List.of(), List.of(), emptyRefs, List.of()),
+                new ProgramFacts(List.of(unit), Set.of(), List.of(), List.of(), emptyRefs, List.of(), List.of()),
                 Config.resolveModels(Path.of("."), Configuration.EMPTY));
 
         var findings = SilentExceptionRule.check(program, Rules.require("silent-exception"));

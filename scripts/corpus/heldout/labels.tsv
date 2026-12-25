@@ -483,3 +483,18 @@ f2b4c7a5878ea923c8956622eaf49cee	shared-unsafe-object	scoold	src/main/java/com/e
 69625a82626613283ecf7022581b9463	unclosed-resource	litemall	litemall-core/src/main/java/org/linlinjava/litemall/core/task/TaskService.java:17	FP	no	@PostConstruct starts one worker that lives as long as the program
 a061ed6640ef29f55b8f4b676fd5ff1c	unclosed-resource	litemall	litemall-core/src/main/java/org/linlinjava/litemall/core/qcode/QCodeService.java:36	TP	yes	nothing closes the stream
 57605f7aaad8f0bf2421d67fbb00ee55	uninjected-instance	newbee-mall	src/main/java/ltd/newbee/mall/controller/common/ErrorPageController.java:35	FP	no	the constructor sets the field
+4c89ab5cf992457167c30c858b1263af	ineffective-annotation	alfio	src/main/java/alfio/extension/ExtensionService.java:239	TP	yes	nothing enables it, or all calls are on this
+b87aedc3b55c2442668117c2fd4be188	weak-password-hash	booklore	src/main/java/org/booklore/service/koreader/KoreaderUserService.java:35	FP	no	the KOReader protocol asks for MD5
+a043313559339116bf52422c10af34af	ineffective-annotation	booklore	src/main/java/org/booklore/service/library/BookDeletionService.java:79	TP	yes	nothing enables it, or all calls are on this
+7188f2cdfea921ac826cc32e5e9a7645	hardcoded-secret	continew-admin	continew-common/src/main/java/top/continew/admin/common/constant/RegexConstants.java:40	FP	no	a regular expression that passwords have to match
+b1c6d48d9b95f52da5c8756e0ecfb954	weak-password-hash	continew-admin	continew-plugin/continew-plugin-schedule/src/main/java/top/continew/admin/schedule/api/JobClient.java:131	FP	no	another server asks for MD5 at its login
+936b0448154aa4621de94d6fba2bc9a1	call-under-lock	flow-core	core/src/main/java/com/flowci/core/plugin/service/PluginServiceImpl.java:232	FP	no	only the next reload waits for the lock
+a1c395bdc4df44dc0a83326e05056c17	weak-password-hash	jhipster-sample	src/main/java/io/github/jhipster/sample/security/DomainUserDetailsService.java:89	FP	no	a stamp that changes with the password, and nobody stores it
+cbf99bbdb22352f0970657755d48d665	call-under-lock	reitti	src/main/java/com/dedicatedcode/reitti/service/SupportersService.java:97	TP	yes	readers of the cache wait for the request
+e410fd7c6f7702539bca7cbf786a6c87	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/controller/customer/facade/CustomerFacadeImpl.java:659	TP	yes	nothing enables it, or all calls are on this
+ec81d53133406ba7334fddbbc5c24f49	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/controller/order/facade/OrderFacadeImpl.java:1362	TP	yes	nothing enables it, or all calls are on this
+68fb4cb6bef819b4bbf8fc8d92754c73	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/facade/customer/CustomerFacadeImpl.java:164	TP	yes	nothing enables it, or all calls are on this
+339c732384ad78ffe50ddbf0bb95d35c	ineffective-annotation	shopizer	sm-shop/src/main/java/com/salesmanager/shop/store/facade/user/UserFacadeImpl.java:897	TP	yes	nothing enables it, or all calls are on this
+d168a8a7345e3570a25332c7b23d53e2	ineffective-annotation	jetlinks	jetlinks-manager/device-manager/src/main/java/org/jetlinks/community/device/service/data/DatabaseDeviceLatestDataService.java:364	TP	yes	all calls are on this
+6a42dfa17cbc106ca6ef5f6909e3b2eb	ineffective-annotation	jetlinks	jetlinks-manager/rule-engine-manager/src/main/java/org/jetlinks/community/rule/engine/service/RuleInstanceService.java:59	TP	yes	all calls are on this
+d417fa55c9d6f4da02a64987a40d9897	unknown-config-key	jetlinks	jetlinks-standalone/src/main/resources/application.yml:90	FP	no	a class with @Generated reads the settings

@@ -684,6 +684,7 @@ final class SymbolKeys {
                     locator.treePos(pt),
                     annoFqNames,
                     metaSet.isEmpty() ? List.of() : List.copyOf(metaSet),
+                    paramAnnos.stream().flatMap(a -> a.stringArgs().stream()).toList(),
                     flow.branchesOf(i)));
         }
         return params;

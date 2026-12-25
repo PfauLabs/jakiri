@@ -30,12 +30,20 @@ final class IneffectiveAnnotationRuleTest {
         annotation(files, "org.springframework.scheduling.annotation", "Scheduled", "long fixedDelay() default 0;");
         annotation(files, "org.springframework.scheduling.annotation", "EnableAsync", "");
         annotation(files, "org.springframework.scheduling.annotation", "EnableScheduling", "");
+        annotation(files, "org.springframework.security.access.prepost", "PreAuthorize", "String value();");
+        annotation(
+                files,
+                "org.springframework.security.config.annotation.method.configuration",
+                "EnableGlobalMethodSecurity",
+                "");
         annotation(files, "org.springframework.stereotype", "Service", "");
         annotation(files, "org.springframework.boot.autoconfigure", "SpringBootApplication", "");
         var imports = """
                 package demo;
                 import org.springframework.transaction.annotation.*;
                 import org.springframework.scheduling.annotation.*;
+                import org.springframework.security.access.prepost.*;
+                import org.springframework.security.config.annotation.method.configuration.*;
                 import org.springframework.stereotype.*;
                 import org.springframework.boot.autoconfigure.*;
                 """;
@@ -108,5 +116,22 @@ final class IneffectiveAnnotationRuleTest {
                         .isEqualTo("`@Scheduled` on `demo.Rules.tick` never takes effect: nothing declares"
                                 + " `@EnableScheduling`"));
         assertThat(check(dir.resolve("enabled"), "@EnableScheduling", body, "")).isEmpty();
+    }
+
+    @Test
+    void reportsRightsThatNothingChecks(@TempDir Path dir) throws IOException {
+        var called = "@PreAuthorize(\"hasRole('ADMIN')\") public void runAll() { }";
+        var bypassed = "public void runAll() { wipe(); } @PreAuthorize(\"hasRole('ADMIN')\") public void wipe() { }";
+
+        assertThat(check(dir, "", called, ""))
+                .singleElement()
+                .satisfies(f -> assertThat(f.message())
+                        .isEqualTo("`@PreAuthorize` on `demo.Rules.runAll` never takes effect: nothing declares"
+                                + " `@EnableMethodSecurity`"));
+        assertThat(check(dir.resolve("enabled"), "@EnableGlobalMethodSecurity", called, ""))
+                .isEmpty();
+        assertThat(check(dir.resolve("bypassed"), "@EnableGlobalMethodSecurity", bypassed, ""))
+                .singleElement()
+                .satisfies(f -> assertThat(f.message()).contains("calls it only on `this`"));
     }
 }

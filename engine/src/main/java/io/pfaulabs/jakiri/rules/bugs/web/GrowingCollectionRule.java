@@ -105,7 +105,7 @@ public final class GrowingCollectionRule {
         if (call.args().size() < 2) {
             return false;
         }
-        var type = call.detail().isEmpty() ? Keys.owner(call.symbol()) : call.detail();
+        var type = call.receiverType();
         if (type.endsWith("List") || type.endsWith("Queue") || type.endsWith("Deque")) {
             var origins = flow.functions().origins(place.method(), call.arg(1));
             return origins.isEmpty() || origins.stream().anyMatch(o -> o.op() != Op.CONSTANT);

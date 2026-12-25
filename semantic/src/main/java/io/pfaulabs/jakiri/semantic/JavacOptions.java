@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -412,6 +413,14 @@ final class JavacOptions {
         }
 
         if (hasProcessorPath) {
+            var classpath = new LinkedHashSet<>(unit.classpath());
+            if (!anyApDir && classpath.containsAll(existingApPaths)) {
+                // Processors from the classpath find the classes that they need there.
+                existingApPaths.forEach(classpath::remove);
+                classpath.stream()
+                        .filter(p -> runCaches.stat(p).exists())
+                        .forEach(p -> existingApStrings.add(p.toString()));
+            }
             opts.add("-processorpath");
             opts.add(String.join(File.pathSeparator, existingApStrings));
             if (filteredProcessors != null) {

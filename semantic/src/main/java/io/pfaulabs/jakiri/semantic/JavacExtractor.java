@@ -4,6 +4,7 @@ import io.pfaulabs.deslop.jvm.bytecode.BytecodeRefScanner;
 import io.pfaulabs.deslop.jvm.model.SemanticModels;
 import io.pfaulabs.deslop.jvm.scan.ExternalResourceScanner;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
+import io.pfaulabs.jakiri.semantic.Facts.ConfigEntry;
 import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
@@ -512,7 +513,20 @@ public final class JavacExtractor {
                 model.mainClasses(),
                 model.manifestClasses(),
                 externalRefs,
+                readConfig(model),
                 allNotes);
+    }
+
+    private static List<ConfigEntry> readConfig(BuildModel model) {
+        var folders = new TreeMap<Path, String>();
+        for (var unit : model.units()) {
+            if (!unit.isTest()) {
+                unit.resourceDirs().forEach(folder -> folders.putIfAbsent(folder, unit.projectPath()));
+            }
+        }
+        var entries = new ArrayList<ConfigEntry>();
+        folders.forEach((folder, project) -> entries.addAll(ConfigReader.read(model.rootDir(), folder, project)));
+        return entries;
     }
 
     private static ExternalRefs scanExternalRefs(BuildModel model, Set<String> stringLiteralFqNames) {
