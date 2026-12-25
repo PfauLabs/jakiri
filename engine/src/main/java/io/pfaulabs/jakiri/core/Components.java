@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
@@ -93,15 +94,23 @@ public final class Components implements Remote.Types {
         return entry != null && entry.decl().annotations().stream().anyMatch(wanted);
     }
 
-    /// The annotation of a method or, without one, of its class, or null. That of the class says nothing about private
-    /// methods, which only the class itself calls, and none counts for function literals and initializers.
+    /// The annotation of a method, of its class or of the method in an interface that it implements, or null.
+    ///
+    /// That of the class says nothing about private methods, which only the class itself calls. None counts
+    /// for function literals and initializers.
     public @Nullable AnnotationFact annotation(Method method, Set<String> names) {
         if (method.isFunction() || method.name().startsWith("<")) {
             return null;
         }
         var declared = declaration(method.key());
         var isPrivate = declared != null && declared.visibility() == Visibility.PRIVATE;
-        for (var key : isPrivate ? List.of(method.key()) : List.of(method.key(), method.owner())) {
+        var keys = new ArrayList<>(List.of(method.key()));
+        if (!isPrivate) {
+            keys.add(method.owner());
+            keys.addAll(method.overrides());
+            method.overrides().forEach(o -> keys.add(Keys.owner(o)));
+        }
+        for (var key : keys) {
             var entry = program.declsByKey.get(key);
             if (entry != null) {
                 for (var annotation : entry.decl().annotations()) {
@@ -160,6 +169,11 @@ public final class Components implements Remote.Types {
                         a -> SINGLETONS.contains(a.fqName())
                                 || a.metaAnnotationFqNames().stream().anyMatch(SINGLETONS::contains))
                 && !has(type, a -> SCOPES.contains(a.simpleName()));
+    }
+
+    public boolean isFinal(String type) {
+        var entry = program.declsByKey.get(type);
+        return entry != null && entry.decl().isFinal();
     }
 
     public static boolean isHandler(DeclFact method) {

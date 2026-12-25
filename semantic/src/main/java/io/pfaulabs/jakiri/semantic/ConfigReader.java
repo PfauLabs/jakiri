@@ -54,7 +54,7 @@ final class ConfigReader {
                         .toList();
                 for (var file : inOrder) {
                     var name = file.getFileName().toString();
-                    if (NAME.matcher(name).matches()) {
+                    if (isConfig(file)) {
                         var text = Files.readString(file).replace("\r\n", "\n");
                         var lines = text.split("\n", -1);
                         var reader =
@@ -72,6 +72,10 @@ final class ConfigReader {
             }
         }
         return result;
+    }
+
+    static boolean isConfig(Path file) {
+        return NAME.matcher(file.getFileName().toString()).matches();
     }
 
     private static String relative(Path root, Path file) {

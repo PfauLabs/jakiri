@@ -1,3 +1,4 @@
+// jakiri-ignore-file[long-file]: one table with a row for each rule
 package io.pfaulabs.jakiri.core;
 
 import java.nio.charset.StandardCharsets;
@@ -628,6 +629,78 @@ public final class Rules {
                     Severity.WARNING,
                     "Bugs",
                     "A temporary file that nothing deletes"),
+            new Rule(
+                    "missing-owner-check",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A request gets to any record by its number, although other code compares the owner"),
+            new Rule(
+                    "missed-eviction",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A @CacheEvict whose key no entry of the cache can have"),
+            new Rule(
+                    "unheard-event",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "An event that the program publishes and nothing listens to"),
+            new Rule(
+                    "unknown-variable",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "An expression or a path names a variable that the method does not have"),
+            new Rule(
+                    "missing-template",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A handler answers with a page that does not exist"),
+            new Rule(
+                    "missing-message",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "The code asks for a message that no file has"),
+            new Rule(
+                    "replace-without-transaction",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "The old rows are deleted before the new ones are inserted, without a transaction around both"),
+            new Rule(
+                    "racy-insert",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A request looks whether a row exists and then inserts it, and no unique key stops two at once"),
+            new Rule(
+                    "stuck-process",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "An external program is waited for in an order in which it can hang forever"),
+            new Rule(
+                    "unchecked-status",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "The body of an HTTP response is used, and nothing looks at the status"),
+            new Rule(
+                    "early-exit-comparison",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A secret is compared with equals, whose time tells how much of a guess is right"),
+            new Rule(
+                    "endless-token",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A signed token has no time at which it ends"),
             new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,

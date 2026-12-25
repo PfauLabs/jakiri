@@ -670,21 +670,12 @@ final class SymbolKeys {
             var pt = paramTrees.get(i);
             var pe = paramEls.get(i);
             var paramAnnos = extractAnnotations(pt.getModifiers(), pe, new TreePath(methodPath, pt));
-            var annoFqNames = paramAnnos.isEmpty()
-                    ? List.<String>of()
-                    : paramAnnos.stream().map(AnnotationFact::fqName).toList();
-            var metaSet = new TreeSet<String>();
-            for (var pa : paramAnnos) {
-                metaSet.addAll(pa.metaAnnotationFqNames());
-            }
             params.add(new ParamFact(
                     pe.getSimpleName().toString(),
                     i,
                     toTypeFact(pe.asType(), pt.getModifiers(), locator),
                     locator.treePos(pt),
-                    annoFqNames,
-                    metaSet.isEmpty() ? List.of() : List.copyOf(metaSet),
-                    paramAnnos.stream().flatMap(a -> a.stringArgs().stream()).toList(),
+                    paramAnnos,
                     flow.branchesOf(i)));
         }
         return params;

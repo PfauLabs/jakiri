@@ -46,6 +46,7 @@ public final class Facts {
             List<String> manifestClasses,
             ExternalRefs externalRefs,
             List<ConfigEntry> config,
+            ResourceFacts resources,
             List<String> notes) {
         public ProgramFacts {
             config = List.copyOf(config);
@@ -54,6 +55,30 @@ public final class Facts {
             mainClasses = List.copyOf(mainClasses);
             manifestClasses = List.copyOf(manifestClasses);
             notes = List.copyOf(notes);
+        }
+    }
+
+    /// What the code can name in the resources of the program.
+    ///
+    /// @param templates the paths below `templates/`, without the extension
+    /// @param messages the keys of all `.properties` files that are not the configuration
+    /// @param tables the tables that `.sql` files create, in lower case
+    public record ResourceFacts(
+            Set<String> templates, Set<String> messages, Set<String> tables, List<UniqueKey> uniqueKeys) {
+        public static final ResourceFacts EMPTY = new ResourceFacts(Set.of(), Set.of(), Set.of(), List.of());
+
+        public ResourceFacts {
+            templates = sortedSet(templates);
+            messages = sortedSet(messages);
+            tables = sortedSet(tables);
+            uniqueKeys = List.copyOf(uniqueKeys);
+        }
+    }
+
+    /// Columns of a table whose values no two rows can have in common.
+    public record UniqueKey(String table, Set<String> columns) {
+        public UniqueKey {
+            columns = sortedSet(columns);
         }
     }
 
@@ -287,15 +312,23 @@ public final class Facts {
             int index,
             TypeFact type,
             Pos pos,
-            List<String> annotationFqNames,
-            List<String> metaAnnotationFqNames,
-            List<String> annotationTexts,
+            List<AnnotationFact> annotations,
             List<BranchFact> branches) {
         public ParamFact {
-            annotationTexts = immutableList(annotationTexts);
+            annotations = immutableList(annotations);
             branches = immutableList(branches);
-            annotationFqNames = List.copyOf(annotationFqNames);
-            metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);
+        }
+
+        public List<String> annotationFqNames() {
+            return annotations.stream().map(AnnotationFact::fqName).toList();
+        }
+
+        public List<String> metaAnnotationFqNames() {
+            return annotations.stream()
+                    .flatMap(a -> a.metaAnnotationFqNames().stream())
+                    .distinct()
+                    .sorted()
+                    .toList();
         }
     }
 

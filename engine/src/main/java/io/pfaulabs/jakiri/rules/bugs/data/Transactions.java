@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 /// Which code runs inside of a transaction, and which without one.
 @UtilityClass
-final class Transactions {
+public final class Transactions {
     private static final int MAX_CALLS = 6;
     private static final int MAX_CALLERS = 3;
 
@@ -32,11 +32,11 @@ final class Transactions {
     record Visit(Method method, List<Caller> way) {}
 
     /// Whether the framework starts the method in a thread without a request.
-    static boolean isBackground(CodeFlow flow, Method method) {
+    public static boolean isBackground(CodeFlow flow, Method method) {
         return flow.components().has(method.key(), a -> BACKGROUND.contains(a.simpleName()));
     }
 
-    static boolean isHandler(CodeFlow flow, Method method) {
+    public static boolean isHandler(CodeFlow flow, Method method) {
         var declaration = flow.components().declaration(method.key());
         return declaration != null && Components.isHandler(declaration);
     }

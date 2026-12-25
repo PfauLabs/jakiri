@@ -103,11 +103,9 @@ public final class SecretInResponseRule {
                                 + handler.pos().location() + ")",
                         "every property with a getter ends up in the JSON"))
                 .fix("return a class without the secret, or put `@JsonProperty(access = WRITE_ONLY)` on the field")
-                .autofix(new Finding.Rewrite(
+                .autofix(Finding.Rewrite.annotate(
                         secret.declPos(),
-                        "\\A",
-                        "@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)\n"
-                                + " ".repeat(secret.declPos().column() - 1),
+                        "@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)",
                         "com.fasterxml.jackson.annotation.JsonProperty"))
                 .legitIf("the client has to get this secret — suppress with `" + rule.suppression() + "`")
                 .build();

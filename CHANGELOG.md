@@ -38,6 +38,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `open-cors`: every origin is allowed, along with cookies.
   - `unverified-token`: a JWT from a request that is decoded and never verified.
   - `xml-external-entities` and `unsafe-deserialization`: XML and serialized objects from outside.
+- 12 rules that compare your code with what is around it: database keys, templates, message files, caches and other programs (experimental):
+  - `missing-owner-check`: a request that gets to any record by its number, although other code compares the owner.
+  - `racy-insert`: a row that two requests at once can insert twice, since the table has no unique key. jakiri reads the keys from your `.sql` files.
+  - `replace-without-transaction`: old rows that are deleted before the new ones are inserted, without a transaction. `jakiri fix` adds `@Transactional`.
+  - `stuck-process`: an external program that can hang forever, because the output is read too late or the timeout starts too late.
+  - `unchecked-status`: an error page of a server that is taken for the data.
+  - `missed-eviction`: a `@CacheEvict` whose key no entry can have.
+  - `unheard-event`: an event that nothing listens to.
+  - `unknown-variable`: a name in `@Cacheable`, `@PreAuthorize` or the like that is no parameter, and a `@PathVariable` that is not in the path.
+  - `missing-template` and `missing-message`: a page or a text that the code names and that no file has.
+  - `early-exit-comparison`: a key or signature that is compared with `equals`.
+  - `endless-token`: a signed token that never expires.
 - `query-in-loop` finds lazy JPA relations that a loop loads one by one, be it in a method that it calls.
 - `ineffective-annotation` also looks at `@PreAuthorize`, `@Secured` and the like: rights that nothing checks because `@EnableMethodSecurity` is missing, or because the method is only called on `this`.
 
@@ -45,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Maven plugins keep the classpath and the annotation processors in the order of Maven. Until now they were sorted by name, so MapStruct ran before Lombok in some projects, and jakiri ended with errors such as `Unknown property` that the build itself does not have.
 - Projects that take an annotation processor from the classpath, such as Hibernate's, no longer end with a `NoClassDefFoundError`, and a processor that asks for a file of an earlier run gets told that there is none.
+- The rules on transactions, caches and access rights also see an annotation such as `@Transactional` on the method of an interface.
 - `request-forgery` and `path-traversal` no longer report an address or path that starts with fixed text and only gets longer in a variable, and `request-forgery` understands a comparison of the host.
 - `inconsistent-lock` no longer takes the locks of a map, one for each key, for a single lock.
 

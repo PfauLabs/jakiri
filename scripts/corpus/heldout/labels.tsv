@@ -512,3 +512,10 @@ f92ccf7cfdcea9030029d168316bb74f	cascade-to-shared	alovoa	src/main/java/com/nono
 7b52e80be79929dd550be061dcbb4a0f	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:230	TP	yes	a lazy relation in a loop
 16f08e9f9aee836ac77434ca1577bbf0	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:242	TP	yes	a lazy relation in a loop
 121a40cf151d201068aa610e55825461	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:246	TP	yes	a lazy relation in a loop
+89e21946f1facd74c8bfbaed8f6409f7	stuck-process	cocktailpi	backend/src/main/java/net/alex9849/cocktailpi/service/wifi/Nmcli.java:26	FP	yes	nmcli writes too little to fill the buffer, as a comment there says
+7a893ca2696eb6c78086a13e19ce7ce8	unchecked-status	harbor	src/main/java/io/binarycodes/harbor/library/service/BrowserPageArchiver.java:102	FP	yes	an error page has no socket address in it, and the code handles that
+dec0a4651acd5b2538f198469454296b	missing-template	newbee-mall	src/main/java/ltd/newbee/mall/controller/admin/AdminController.java:44	TP	yes	templates/admin has no test.html
+d077cf7c3453f2d61c2b6286dad43fd6	missing-template	newbee-mall	src/main/java/ltd/newbee/mall/controller/mall/PersonalController.java:59	TP	yes	templates/mall has no addresses.html
+20632c75c453501d2262487e09afe88d	missing-template	newbee-mall	src/main/java/ltd/newbee/mall/controller/mall/ShoppingCartController.java:115	TP	yes	redirect: is missing in front of /shop-cart
+e608c44c8f19da1dd57aeca9d5c9fc98	missing-message	security-registration	src/main/java/com/baeldung/web/controller/RegistrationRestController.java:103	TP	yes	the files only have auth.message.invalidUser and auth.message.invalidToken
+7e7efef5229fcab58ff0d10f005c5324	racy-insert	bankforge	ledger-service/src/main/java/au/com/bankforge/ledger/kafka/LedgerEventListener.java:70	FP	no	the key on transfer_id and entry_type stops the second insert

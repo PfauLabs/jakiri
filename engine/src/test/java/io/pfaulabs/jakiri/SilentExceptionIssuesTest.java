@@ -15,6 +15,7 @@ import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
 import io.pfaulabs.jakiri.semantic.Facts.FileFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
+import io.pfaulabs.jakiri.semantic.Facts.ResourceFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -121,7 +122,15 @@ final class SilentExceptionIssuesTest {
                 .build();
         var emptyRefs = ExternalRefs.builder().build();
         var program = Program.build(
-                new ProgramFacts(List.of(unit), Set.of(), List.of(), List.of(), emptyRefs, List.of(), List.of()),
+                new ProgramFacts(
+                        List.of(unit),
+                        Set.of(),
+                        List.of(),
+                        List.of(),
+                        emptyRefs,
+                        List.of(),
+                        ResourceFacts.EMPTY,
+                        List.of()),
                 Config.resolveModels(Path.of("."), Configuration.EMPTY));
 
         var findings = SilentExceptionRule.check(program, Rules.require("silent-exception"));

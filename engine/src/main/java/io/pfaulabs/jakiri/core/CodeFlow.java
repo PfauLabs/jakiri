@@ -17,9 +17,14 @@ import io.pfaulabs.deslop.jvm.flow.Summaries;
 import io.pfaulabs.deslop.jvm.flow.Taint;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
@@ -27,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 /// What the methods of the program do. Each analysis runs when a rule first asks for it.
 public final class CodeFlow {
     private static final int MAX_LINES = 5;
+    private static final int MAX_TEXT_CALLS = 3;
 
     private final Program whole;
 
@@ -182,6 +188,138 @@ public final class CodeFlow {
             }
         }
         return null;
+    }
+
+    /// A text that is written out somewhere and gets to a call, through constants and the parameters of methods.
+    ///
+    /// @param at the instruction with the text
+    /// @param user the call that the text was given to where it is written
+    public record Text(Method method, Instruction at, Instruction user, int depth) {
+        public String value() {
+            return at.symbol();
+        }
+    }
+
+    /// All the texts that an argument of a call can be, as far as they are written out in code that people maintain.
+    public List<Text> textsFor(Method method, Instruction call, int argument) {
+        var found = new ArrayList<Text>();
+        collectTexts(method, argument, call, 0, new TreeSet<>(), found);
+        return found;
+    }
+
+    private void collectTexts(
+            Method method, int register, Instruction user, int depth, Set<String> seen, List<Text> found) {
+        if (depth > MAX_TEXT_CALLS || !seen.add(method.key() + " " + register)) {
+            return;
+        }
+        for (var origin : functions.origins(method, register)) {
+            if (origin.op() == Op.CONSTANT && origin.type().equals("java.lang.String")) {
+                found.add(new Text(method, origin, user, depth));
+            } else if (origin.op() == Op.GET_FIELD) {
+                for (var writer : writersOf(origin.symbol())) {
+                    collectTexts(writer.method(), written(writer.call()), user, depth + 1, seen, found);
+                }
+            }
+        }
+        var parameter = parameterIn(method, register);
+        if (parameter >= 0) {
+            for (var caller : program.callers(method)) {
+                var argument = caller.call().argumentFor(parameter);
+                if (argument != Instruction.NONE && isReportable(caller.method())) {
+                    collectTexts(caller.method(), argument, caller.call(), depth + 1, seen, found);
+                }
+            }
+        }
+    }
+
+    /// Whether the second instruction can run after the first one.
+    public static boolean leadsTo(Method method, int from, int to) {
+        return canReach(method, from, to, true);
+    }
+
+    /// Whether the second instruction can run after the first one within the same round of each loop.
+    public static boolean leadsToInSameRound(Method method, int from, int to) {
+        return canReach(method, from, to, false);
+    }
+
+    private static boolean canReach(Method method, int from, int to, boolean canRepeat) {
+        var seen = new TreeSet<Integer>();
+        var pending = new ArrayDeque<Integer>(List.of(from));
+        while (!pending.isEmpty()) {
+            int at = pending.remove();
+            if (at >= method.code().size() || !seen.add(at)) {
+                continue;
+            }
+            if (at == to) {
+                return true;
+            }
+            var i = method.code().get(at);
+            if (!Set.of(Op.JUMP, Op.RETURN, Op.THROW).contains(i.op())) {
+                pending.add(at + 1);
+            }
+            // The way out of a loop goes over its start, so a jump back is fine on the way to what comes after it.
+            if (i.target() != Instruction.NONE && (canRepeat || i.target() > at || to > at)) {
+                pending.add(i.target());
+            }
+        }
+        return false;
+    }
+
+    /// The registers that hold the same object as this one, under the names of other variables or as another type.
+    public static Set<Integer> copiesOf(Method method, int register) {
+        return copiesOf(method, register, i -> false);
+    }
+
+    /// @param handsOn whether a call returns the object that it is called on, or one that stands for it
+    public static Set<Integer> copiesOf(Method method, int register, Predicate<Instruction> handsOn) {
+        var found = new TreeSet<Integer>(Set.of(register));
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var i : method.code()) {
+                if ((i.op() == Op.MOVE || i.op() == Op.CAST || (i.op() == Op.CALL && handsOn.test(i)))
+                        && i.to() != Instruction.NONE
+                        && found.contains(i.arg(0))) {
+                    isChanged |= found.add(i.to());
+                }
+            }
+        }
+        return found;
+    }
+
+    /// The method, and those that lead to it in a few calls. A function counts as called where it is written.
+    public List<Method> withCallers(Method method, int calls) {
+        var found = new ArrayList<Method>(List.of(method));
+        var latest = List.of(method);
+        for (var depth = 0; depth < calls; depth++) {
+            latest = latest.stream()
+                    .flatMap(m -> {
+                        var writer = m.enclosing() == null ? null : program.method(m.enclosing());
+                        return Stream.concat(
+                                Stream.ofNullable(writer),
+                                program.callers(m).stream().map(c -> c.method()));
+                    })
+                    .distinct()
+                    .toList();
+            found.addAll(latest);
+        }
+        return found;
+    }
+
+    /// How a text got to the call that takes it, to go behind a sentence. Empty if it is written right there.
+    public String through(Text text) {
+        return text.depth() == 0 ? "" : " through " + callName(text.user());
+    }
+
+    /// The number of the parameter that a register holds, maybe under the name of a variable, or -1.
+    public static int parameterIn(Method method, int register) {
+        var at = method.parameters().indexOf(register);
+        return at >= 0
+                ? at
+                : method.code().stream()
+                        .filter(i -> i.to() == register && i.op() == Op.MOVE)
+                        .mapToInt(i -> method.parameters().indexOf(i.arg(0)))
+                        .max()
+                        .orElse(-1);
     }
 
     /// The instructions that write a field, and the methods that they are in.

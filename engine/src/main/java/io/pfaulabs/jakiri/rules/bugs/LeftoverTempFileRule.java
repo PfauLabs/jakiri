@@ -11,7 +11,6 @@ import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -87,21 +86,8 @@ public final class LeftoverTempFileRule {
 
     /// The registers that hold the file.
     private static Set<Integer> names(Method method, int file) {
-        var names = new TreeSet<Integer>(Set.of(file));
-        for (var isChanged = true; isChanged; ) {
-            isChanged = false;
-            for (var i : method.code()) {
-                var isSame = i.op() == Op.MOVE
-                        || i.op() == Op.CAST
-                        || (i.op() == Op.CALL
-                                && SAME.contains(i.name())
-                                && i.args().size() == 1);
-                if (isSame && i.to() != Instruction.NONE && names.contains(i.arg(0))) {
-                    isChanged |= names.add(i.to());
-                }
-            }
-        }
-        return names;
+        return CodeFlow.copiesOf(
+                method, file, i -> SAME.contains(i.name()) && i.args().size() == 1);
     }
 
     private Finding.Item finding(Method method, Instruction made, OccurrenceCounter occurrences) {

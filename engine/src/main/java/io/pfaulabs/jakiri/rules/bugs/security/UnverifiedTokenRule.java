@@ -48,17 +48,8 @@ public final class UnverifiedTokenRule {
 
     /// Whether the method, one that it runs, or one that leads to it has the signature checked.
     private boolean isChecked(Method method) {
-        var near = new ArrayList<Method>(List.of(method));
+        var near = new ArrayList<>(flow.withCallers(method, 2));
         method.code().forEach(i -> near.addAll(flow.functions().startedBy(method, i)));
-        var callers = List.of(method);
-        for (var depth = 0; depth < 2; depth++) {
-            callers = callers.stream()
-                    .flatMap(m -> flow.program().callers(m).stream())
-                    .map(c -> c.method())
-                    .distinct()
-                    .toList();
-            near.addAll(callers);
-        }
         return near.stream()
                 .anyMatch(m -> CHECKS.matcher(m.name()).matches()
                         || m.code().stream()
