@@ -36,7 +36,7 @@ public final class UntrustedFormatRule {
     private static final Pattern NUMBER =
             Pattern.compile("[a-z]+|java\\.lang\\.(?:Integer|Long|Short|Byte|Boolean|Double|Float)");
     /// A `%` on its own that `replace` looks for, or a pattern of it, but no `%20` and no `%player%`.
-    private static final Pattern PERCENT = Pattern.compile("[\\[\\\\(]*%[\\])+*]*");
+    private static final Pattern PERCENT = Pattern.compile("[\\[\\\\(]*%(?:[)+*]|])*");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
