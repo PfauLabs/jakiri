@@ -448,6 +448,7 @@ public final class Program {
                     queue.add(sup);
                 }
             }
+            visited.addAll(typeEntry.decl().indirectSupertypes());
         }
         var result = Collections.unmodifiableSet(visited);
         supertypeClosureCache.put(startKey, result);

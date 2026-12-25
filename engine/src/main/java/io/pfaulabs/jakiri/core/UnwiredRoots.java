@@ -146,6 +146,15 @@ final class UnwiredRoots {
             return;
         }
 
+        // Bukkit asks each class of an event for its listeners by the name of this method.
+        if (d.name().equals("getHandlerList")
+                && d.isStatic()
+                && d.ownerFqName() != null
+                && program.supertypeClosure(d.ownerFqName()).contains("org.bukkit.event.Event")) {
+            roots.add(d.key());
+            return;
+        }
+
         // 8. Standard @SuppressWarnings("unused") and JVM cache-line padding fields
         if (hasSuppressUnused(unusedSuppressSpans, d) || isCacheLinePaddingField(d, paddingOwnerKeys)) {
             roots.add(d.key());

@@ -466,6 +466,24 @@ final class SymbolKeys {
         return List.copyOf(supers);
     }
 
+    /// The supertypes that only others of its supertypes name, except for those of Java. A class of a
+    /// library may stand between a class of the program and the one that its framework looks for.
+    List<String> indirectSupertypesOf(TypeElement te) {
+        var found = new TreeSet<String>();
+        var pending = new ArrayDeque<TypeMirror>(types.directSupertypes(te.asType()));
+        while (!pending.isEmpty()) {
+            for (var type : types.directSupertypes(pending.remove())) {
+                if (type instanceof DeclaredType declared
+                        && declared.asElement() instanceof TypeElement element
+                        && !element.getQualifiedName().toString().startsWith("java.")
+                        && found.add(element.getQualifiedName().toString())) {
+                    pending.add(type);
+                }
+            }
+        }
+        return List.copyOf(found);
+    }
+
     boolean hasThrowableCauseConstructor(TypeMirror tm) {
         if (!(tm instanceof DeclaredType dt) || !(dt.asElement() instanceof TypeElement te)) {
             return false;

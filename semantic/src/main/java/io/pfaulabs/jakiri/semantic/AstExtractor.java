@@ -269,6 +269,7 @@ final class AstExtractor {
                     .isGenerated(generated)
                     .annotations(annos)
                     .supertypes(supers)
+                    .indirectSupertypes(symbols.indirectSupertypesOf(te))
                     .initializerPure(true)
                     .isDocumentedTestSeam(DirectiveScanner.isDocumentedTestSeam(lines, declPos))
                     .build());

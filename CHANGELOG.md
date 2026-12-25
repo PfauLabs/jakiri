@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Entry points are found if a class of a library stands between them and the framework, as in `MyPlugin extends TeamPlugin` with a `TeamPlugin extends JavaPlugin` from a jar. Until now `unwired-code` took the plugin and all that only it starts for dead. The same goes for filters, listeners and other base classes.
+- `unwired-code` leaves out `getHandlerList` in events of Bukkit, which the server calls by its name.
 - Classes that the generator of MyBatis has written (`UserExample`) count as generated even without a comment that says so. In one shop they made up 9,500 of 9,800 findings.
 - `xml-external-entities` and `unsafe-deserialization` no longer stay silent because a class nearby has `Entity` in its name, and report each parser once.
 - `leftover-thread-local` finds a map that is filled with the data of a request.

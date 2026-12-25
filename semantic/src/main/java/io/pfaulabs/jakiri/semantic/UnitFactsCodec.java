@@ -349,6 +349,7 @@ final class UnitFactsCodec {
                 d.isDocumentedTestSeam());
         w.list(d.annotations(), UnitFactsCodec::writeAnnotationFact);
         w.list(d.supertypes(), BodyWriter::str);
+        w.list(d.indirectSupertypes(), BodyWriter::str);
         w.list(d.overriddenKeys(), BodyWriter::str);
         writeTypeFact(w, d.returnType());
         w.list(d.params(), UnitFactsCodec::writeParamFact);
@@ -380,6 +381,7 @@ final class UnitFactsCodec {
                 r.bool(),
                 r.bool(),
                 r.list(UnitFactsCodec::readAnnotationFact),
+                r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 readTypeFact(r),
