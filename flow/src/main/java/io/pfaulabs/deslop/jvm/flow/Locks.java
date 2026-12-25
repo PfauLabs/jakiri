@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -158,7 +159,7 @@ public final class Locks {
             var number = pending.first();
             pending.remove(number);
             var block = blocks.get(number);
-            var now = new TreeSet<>(held.get(block.from()));
+            var now = new TreeSet<>(Objects.requireNonNull(held.get(block.from())));
             for (var index = block.from(); index < block.to(); index++) {
                 held.set(index, Set.copyOf(now));
                 var i = code.get(index);

@@ -30,7 +30,7 @@ public final class LossyCopyRule {
     private static final List<String> COPY_NAMES = List.of("copy", "clone", "duplicate");
 
     /** Identity and bookkeeping of the original that a copy is right to start afresh. */
-    private static final Set<String> FRESH_NAMES = Set.of(
+    static final Set<String> FRESH_NAMES = Set.of(
             "created",
             "createdat",
             "hash",
@@ -80,6 +80,7 @@ public final class LossyCopyRule {
                 }
             }
         }
+        findings.addAll(new BuilderCopies(program, rule).find());
         return findings;
     }
 

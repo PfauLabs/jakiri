@@ -137,7 +137,7 @@ public final class Resources {
         var pending = new ArrayDeque<Integer>();
         pending.add(opened + 1);
         while (!pending.isEmpty()) {
-            var index = pending.remove();
+            int index = pending.remove();
             if (index >= code.size() || seen[index]) {
                 continue;
             }

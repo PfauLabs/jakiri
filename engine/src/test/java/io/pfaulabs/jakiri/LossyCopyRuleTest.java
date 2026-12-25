@@ -98,4 +98,72 @@ final class LossyCopyRuleTest {
         assertThat(check(dir, cached, "Query n = new Query(q); n.setSharing(true); run(n); n.text();"))
                 .isEmpty();
     }
+
+    private static List<Finding.Item> checkBuilder(Path dir, String copying) throws IOException {
+        var request = """
+                package demo;
+                public final class Request {
+                    private final int a, b, c, d, retries;
+                    private Request(Builder b) { this.a = b.a; this.b = b.b; this.c = b.c; this.d = b.d; this.retries = b.retries; }
+                    int getA() { return a; }
+                    int getB() { return b; }
+                    int getC() { return c; }
+                    int getD() { return d; }
+                    int getRetries() { return retries; }
+                    static Builder builder() { return new Builder(); }
+                    %s
+                    static final class Builder {
+                        private int a, b, c, d, retries;
+                        Builder a(int v) { this.a = v; return this; }
+                        Builder b(int v) { this.b = v; return this; }
+                        Builder c(int v) { this.c = v; return this; }
+                        Builder d(int v) { this.d = v; return this; }
+                        Builder retries(int v) { this.retries = v; return this; }
+                        Request build() { return new Request(this); }
+                    }
+                }
+                """.formatted(copying);
+        var main = """
+                package demo;
+                public final class Main {
+                    public static void main(String[] args) {
+                        var r = Request.builder().a(1).b(2).c(3).d(4).retries(args.length).build().mutate().build();
+                        System.out.println(r.getRetries());
+                    }
+                }
+                """;
+        return TestModels.analyzeSingleProject(
+                        dir,
+                        Map.of("demo/Request.java", request, "demo/Main.java", main),
+                        Map.of(),
+                        false,
+                        "lossy-copy")
+                .findings();
+    }
+
+    @Test
+    void reportsPropertyThatACopyThroughABuilderMisses(@TempDir Path dir) throws IOException {
+        assertThat(checkBuilder(dir, "Builder mutate() { return builder().a(a).b(getB()).c(this.c).d(d); }"))
+                .singleElement()
+                .satisfies(f -> {
+                    assertThat(f.message())
+                            .isEqualTo(
+                                    "`Request.mutate` copies 4 properties of `Request` into its builder but not `retries`");
+                    assertThat(f.evidence())
+                            .hasSize(2)
+                            .allSatisfy(e -> assertThat(e).contains("Main.java"));
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Builder mutate() { return builder().a(a).b(b).c(c).d(d).retries(retries); }",
+                "Builder mutate() { return builder().a(a).b(b).c(c).d(d).retries(0); }",
+                "Builder mutate() { return builder().a(a).b(b); }",
+                "Builder mutate() { return builder().a(1).b(2).c(3).d(4); }",
+            })
+    void staysSilentOnCompleteAndNewBuilders(String copying, @TempDir Path dir) throws IOException {
+        assertThat(checkBuilder(dir, copying)).isEmpty();
+    }
 }

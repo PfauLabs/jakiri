@@ -18,6 +18,33 @@ final class Blocks {
 
     Blocks(Method method) {
         var code = method.code();
+        var bounds = bounds(method);
+        blockAt = new int[code.size() + 1];
+        for (var i = 0; i + 1 < bounds.size() && bounds.get(i) < code.size(); i++) {
+            blockAt[bounds.get(i)] = i;
+        }
+        for (var i = 0; i + 1 < bounds.size() && bounds.get(i) < code.size(); i++) {
+            int from = bounds.get(i);
+            int to = bounds.get(i + 1);
+            var last = code.get(to - 1);
+            var next = new ArrayList<Integer>();
+            if (last.fallsThrough() && to < code.size()) {
+                next.add(blockAt[to]);
+            }
+            if (last.target() != Instruction.NONE) {
+                next.add(blockAt[last.target()]);
+            }
+            var handlers = method.handlersAt(from).stream()
+                    .map(r -> blockAt[r.handler()])
+                    .distinct()
+                    .toList();
+            all.add(new Block(from, to, next, handlers));
+        }
+    }
+
+    /** Where the blocks start, and the end of the code. */
+    private static List<Integer> bounds(Method method) {
+        var code = method.code();
         var starts = new TreeSet<Integer>();
         starts.add(0);
         for (var i = 0; i < code.size(); i++) {
@@ -35,28 +62,7 @@ final class Blocks {
             starts.add(region.handler());
         }
         starts.add(code.size());
-        blockAt = new int[code.size() + 1];
-        var bounds = List.copyOf(starts);
-        for (var i = 0; i + 1 < bounds.size() && bounds.get(i) < code.size(); i++) {
-            blockAt[bounds.get(i)] = i;
-        }
-        for (var i = 0; i + 1 < bounds.size() && bounds.get(i) < code.size(); i++) {
-            var from = bounds.get(i);
-            var to = bounds.get(i + 1);
-            var last = code.get(to - 1);
-            var next = new ArrayList<Integer>();
-            if (last.fallsThrough() && to < code.size()) {
-                next.add(blockAt[to]);
-            }
-            if (last.target() != Instruction.NONE) {
-                next.add(blockAt[last.target()]);
-            }
-            var handlers = method.handlersAt(from).stream()
-                    .map(r -> blockAt[r.handler()])
-                    .distinct()
-                    .toList();
-            all.add(new Block(from, to, next, handlers));
-        }
+        return List.copyOf(starts);
     }
 
     int size() {

@@ -28,7 +28,7 @@ public enum Op {
     CALL_EXACT,
     /** {@code to = symbol(args)}. */
     CALL_STATIC,
-    /** {@code to} = the function {@code symbol}, a method with {@link Method#captured} registers for the arguments. */
+    /** {@code to} = the function {@code symbol}, a method with {@code captured} registers for the arguments. */
     LAMBDA,
     /** {@code to} = a reference to the method {@code symbol}, bound to the object {@code a} if there is one. */
     METHOD_REFERENCE,

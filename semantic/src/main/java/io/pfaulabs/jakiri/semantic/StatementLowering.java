@@ -279,17 +279,24 @@ final class StatementLowering {
 
     private void jump(@Nullable CharSequence name, boolean isContinue) {
         for (var i = scopes.size() - 1; i >= 0; i--) {
-            if (scopes.get(i) instanceof Target target
-                    && target.result() == Instruction.NONE
-                    && (!isContinue || target.onContinue() != null)
-                    && (name == null
-                            ? target.onContinue() != null || target.name() == null
-                            : name.toString().equals(target.name()))) {
-                var goal = isContinue && target.onContinue() != null ? target.onContinue() : target.onBreak();
-                leaveTo(i, () -> out.jump(goal));
-                return;
+            if (scopes.get(i) instanceof Target target && isMeant(target, name)) {
+                var goal = isContinue ? target.onContinue() : target.onBreak();
+                if (goal != null) {
+                    leaveTo(i, () -> out.jump(goal));
+                    return;
+                }
             }
         }
+    }
+
+    /** Whether a jump with this label, or without any, may leave the statement. */
+    private static boolean isMeant(Target target, @Nullable CharSequence name) {
+        if (target.result() != Instruction.NONE) {
+            return false;
+        }
+        return name == null
+                ? target.onContinue() != null || target.name() == null
+                : name.toString().equals(target.name());
     }
 
     private void yieldValue(TreePath result) {
