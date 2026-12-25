@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -23,7 +24,7 @@ public final class WrongDelegateRule {
     /** A method that does nothing but call a method of a field with its own parameters. */
     private record Forward(Method method, String field, Instruction call) {
         String calledName() {
-            return nameOf(call.symbol());
+            return call.name();
         }
     }
 
@@ -92,8 +93,8 @@ public final class WrongDelegateRule {
     /** The method of the wrapped object with the name and the parameters of the wrapper's, if there is one. */
     private @Nullable String expected(Forward forward) {
         var called = forward.call().symbol();
-        var owner = called.substring(0, called.indexOf('#'));
-        var parameters = called.substring(called.indexOf('('));
+        var owner = Keys.owner(called);
+        var parameters = Keys.member(called).substring(Keys.name(called).length());
         for (var type : flow.program()
                 .supertypes(
                         forward.call().detail().isEmpty()
@@ -121,12 +122,8 @@ public final class WrongDelegateRule {
                 : name;
     }
 
-    private static String nameOf(String key) {
-        return key.substring(key.indexOf('#') + 1, key.indexOf('('));
-    }
-
     private Finding.Item finding(Forward forward, String expected, long neighbors) {
-        var field = forward.field().substring(forward.field().indexOf('#') + 1);
+        var field = Keys.member(forward.field());
         return Finding.Item.builder()
                 .rule(rule)
                 .key(forward.method().key())

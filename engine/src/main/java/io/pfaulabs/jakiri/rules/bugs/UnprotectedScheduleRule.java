@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.rules.bugs;
 import io.pfaulabs.deslop.jvm.flow.Exceptions;
 import io.pfaulabs.deslop.jvm.flow.Exceptions.Step;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -59,9 +60,7 @@ public final class UnprotectedScheduleRule {
         var handovers = new ArrayDeque<Handover>();
         for (var method : flow.program().methods()) {
             for (var call : method.code()) {
-                var effect = call.isCall()
-                        ? SCHEDULERS.get(call.symbol().substring(call.symbol().indexOf('#') + 1))
-                        : null;
+                var effect = call.isCall() ? SCHEDULERS.get(Keys.member(call.symbol())) : null;
                 if (effect != null) {
                     schedule(method, call, call.arg(1), effect, handovers);
                 }

@@ -6,12 +6,13 @@
 | `exception-cause-erasure` | 20 | 0 | 0 | 0 | 1.00 | [0.84, 1.00] | 3 | no |
 | `fake-implementation` | 2 | 0 | 0 | 0 | 1.00 | [0.34, 1.00] | 1 | no |
 | `impossible-condition` | 6 | 2 | 0 | 0 | 0.75 | [0.41, 0.93] | 5 | no |
+| `incomplete-mapping` | 8 | 1 | 1 | 0 | 0.89 | [0.57, 0.98] | 1 | no |
 | `inconsistent-lock` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `ineffective-annotation` | 8 | 0 | 0 | 0 | 1.00 | [0.68, 1.00] | 3 | no |
 | `inert-config-field` | 3 | 0 | 0 | 0 | 1.00 | [0.44, 1.00] | 1 | no |
 | `log-placeholders` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `long-file` | 0 | 0 | 0 | 59 | 0.00 | [0.00, 0.00] | 0 | no |
-| `lossy-copy` | 13 | 3 | 1 | 0 | 0.81 | [0.57, 0.93] | 2 | no |
+| `lossy-copy` | 6 | 2 | 0 | 0 | 0.75 | [0.41, 0.93] | 2 | no |
 | `lost-update` | 2 | 0 | 0 | 0 | 1.00 | [0.34, 1.00] | 1 | no |
 | `never-assigned-field` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `overwide-contract` | 6 | 0 | 0 | 0 | 1.00 | [0.61, 1.00] | 2 | no |

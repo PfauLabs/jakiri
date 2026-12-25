@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Locks.Access;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
@@ -100,7 +101,7 @@ public final class StaleFlagRule {
     }
 
     private Finding.Item finding(Instruction read, Access writer, OccurrenceCounter occurrences) {
-        var name = "`" + CodeFlow.memberName(read.symbol()) + "`";
+        var name = "`" + Keys.member(read.symbol()) + "`";
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + read.symbol()))

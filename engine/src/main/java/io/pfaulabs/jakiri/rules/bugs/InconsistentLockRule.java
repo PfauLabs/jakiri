@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Locks.Access;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -39,7 +40,7 @@ public final class InconsistentLockRule {
         if (info == null || info.isFinal() || info.isVolatile()) {
             return null;
         }
-        var owner = field.substring(0, field.indexOf('#'));
+        var owner = Keys.owner(field);
         // Nobody else has the object yet while its constructor runs.
         var shared = all.stream()
                 .filter(a -> !flow.locks().isConstruction(a.method())
@@ -76,9 +77,8 @@ public final class InconsistentLockRule {
     }
 
     private Finding.Item finding(String field, String lock, List<Access> guarded, Access bare) {
-        var name = "`" + field.substring(field.indexOf('#') + 1) + "`";
-        var lockName =
-                "`" + (lock.contains("#") ? lock.substring(lock.indexOf('#') + 1) : Program.simpleName(lock)) + "`";
+        var name = "`" + Keys.member(field) + "`";
+        var lockName = "`" + (lock.contains("#") ? Keys.member(lock) : Program.simpleName(lock)) + "`";
         var write = guarded.stream().filter(Access::isWrite).findFirst().orElse(guarded.get(0));
         var evidence = new ArrayList<String>();
         evidence.add(guarded.size() + " other reads and writes hold " + lockName + ", such as in `"

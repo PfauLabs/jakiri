@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Range;
@@ -204,9 +205,7 @@ public final class ImpossibleConditionRule {
     }
 
     private static String shortConstant(String constant) {
-        return constant.startsWith("\"")
-                ? "`" + constant + "\"`"
-                : "`" + constant.substring(constant.indexOf('#') + 1) + "`";
+        return constant.startsWith("\"") ? "`" + constant + "\"`" : "`" + Keys.member(constant) + "`";
     }
 
     private static String describe(Range range) {
@@ -235,8 +234,6 @@ public final class ImpossibleConditionRule {
             return origin.symbol();
         }
         var field = origin.op() == Op.GET_FIELD ? flow.program().field(origin.symbol()) : null;
-        return field != null && field.isStatic() && field.isFinal()
-                ? origin.symbol().substring(origin.symbol().indexOf('#') + 1)
-                : null;
+        return field != null && field.isStatic() && field.isFinal() ? Keys.member(origin.symbol()) : null;
     }
 }

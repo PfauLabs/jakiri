@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.TypeInfo;
@@ -129,7 +130,7 @@ public final class ExactClassKeyRule {
             Lookup lookup, List<String> missing, Set<String> known, OccurrenceCounter occurrences) {
         var subclass = Program.simpleName(missing.get(0));
         var parent = Program.simpleName(missing.get(1));
-        var map = "`" + lookup.field().substring(lookup.field().indexOf('#') + 1) + "`";
+        var map = "`" + Keys.member(lookup.field()) + "`";
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(lookup.method().key() + "#" + lookup.field()))

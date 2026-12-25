@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- 14 rules for bugs (experimental). They follow values, exceptions, locks and open files from method to method, and leave out what Error Prone and NullAway already find:
+- 15 rules for bugs (experimental). They follow values, exceptions, locks and open files from method to method, and leave out what Error Prone and NullAway already find:
   - `unprotected-schedule`: a periodic task that one exception stops for good.
   - `unclosed-resource`: a file, connection or thread pool that nothing closes, or that stays open when a call fails.
+  - `incomplete-mapping`: a method that copies an object to another type or through a builder and misses a property that both have.
   - `impossible-condition`: a condition that is never true, or always.
   - `unused-result`: a call that only computes a value nobody uses.
   - `immutable-modified`: a change of a collection that another method made with `List.of` or the like.
@@ -27,7 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `lossy-copy` also reports copies that go through a builder and miss a property.
 - The cache of analyzed sources is about a quarter larger. The first run after the upgrade fills it again.
 
 ## [0.8.0] - 2026-12-24

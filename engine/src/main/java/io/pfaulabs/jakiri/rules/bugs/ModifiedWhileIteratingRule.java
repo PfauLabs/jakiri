@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Effects;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -122,7 +123,7 @@ public final class ModifiedWhileIteratingRule {
     private Finding.Item finding(Instruction loop, Instruction call, String field, OccurrenceCounter occurrences) {
         var target = flow.program().allTargets(call).get(0);
         var change = target.code().stream().filter(Effects::isCollectionChange).findFirst();
-        var name = field.substring(field.indexOf('#') + 1);
+        var name = Keys.member(field);
         var evidence = new ArrayList<String>();
         evidence.add(
                 "the loop goes over `" + name + "` (" + flow.posOf(method, loop).location() + ")");
