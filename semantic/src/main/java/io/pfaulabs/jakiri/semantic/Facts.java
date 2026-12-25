@@ -387,6 +387,7 @@ public final class Facts {
             boolean isDocumentedTestSeam,
             List<AnnotationFact> annotations,
             List<String> supertypes,
+            List<String> indirectSupertypes,
             List<String> overriddenKeys,
             @Nullable TypeFact returnType,
             List<ParamFact> params,
@@ -397,6 +398,7 @@ public final class Facts {
         public DeclFact {
             annotations = immutableList(annotations);
             supertypes = immutableList(supertypes);
+            indirectSupertypes = immutableList(indirectSupertypes);
             overriddenKeys = immutableList(overriddenKeys);
             params = immutableList(params);
         }

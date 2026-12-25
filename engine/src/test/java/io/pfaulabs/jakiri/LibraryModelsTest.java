@@ -7,8 +7,10 @@ import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.ToolError;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -331,6 +333,61 @@ final class LibraryModelsTest {
         assertThat(report.findings())
                 .extracting(f -> f.key())
                 .doesNotContain("demo.DemoPlugin", "demo.JoinListener#onJoin()", "demo.JoinListener#greet()");
+    }
+
+    /// Many teams have a base class for their plugins in a library of their own.
+    @Test
+    void entryPointsMayHaveAClassOfALibraryInBetween(@TempDir Path tempDir) throws IOException {
+        var library = tempDir.resolve("library");
+        var arguments = new ArrayList<>(List.of("-d", library.toString()));
+        Map.of(
+                        "org/bukkit/plugin/java/JavaPlugin",
+                                "public abstract class JavaPlugin { public void onEnable() {} }",
+                        "org/bukkit/event/Event", "public abstract class Event {}",
+                        "org/bukkit/event/player/PlayerEvent",
+                                "public abstract class PlayerEvent extends org.bukkit.event.Event {}",
+                        "team/BasePlugin",
+                                "public abstract class BasePlugin extends org.bukkit.plugin.java.JavaPlugin { protected abstract void start(); }")
+                .forEach((name, text) -> {
+                    var file = tempDir.resolve("source").resolve(name + ".java");
+                    var type = name.substring(0, name.lastIndexOf('/')).replace('/', '.');
+                    try {
+                        Files.createDirectories(file.getParent());
+                        Files.writeString(file, "package " + type + ";\n" + text);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                    arguments.add(file.toString());
+                });
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(new String[0])))
+                .isZero();
+
+        var report = TestModels.analyzeSingleProject(
+                tempDir.resolve("project"),
+                Map.of("demo/DemoPlugin.java", """
+                        package demo;
+                        public final class DemoPlugin extends team.BasePlugin {
+                            @Override
+                            protected void start() {
+                                new Left().leave();
+                            }
+                        }
+                        final class Left extends org.bukkit.event.player.PlayerEvent {
+                            void leave() {}
+                            public static Object getHandlerList() {
+                                return "";
+                            }
+                            void nobody() {}
+                        }
+                        """),
+                Map.of(),
+                false,
+                List.of(library),
+                List.of(),
+                21,
+                Set.of("unwired-code"));
+
+        assertThat(report.findings()).extracting(f -> f.key()).containsExactly("demo.Left#nobody()");
     }
 
     @Test
