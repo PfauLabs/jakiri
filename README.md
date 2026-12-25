@@ -193,7 +193,7 @@ The nine newest rules were labeled on 28 repositories, among them nine more agen
 
 ¹ The same labels after the causes of the false positives were fixed. These repositories are no longer unseen, so the figure is optimistic.
 
-The bug rules are the youngest. On the tuned corpus 25 of their 27 findings hold up. A frozen build then ran on 35 repositories it had never seen, those of the 40 above that compile without extra steps, and reported 158 findings, of which 16 are real bugs. 126 of the false ones come from a single repository, where Spring closes the JDBC statements that `unclosed-resource` took for leaks. With the causes fixed, all 16 are still reported and one false finding is left. Three of the 14 rules have not found anything yet outside of their tests: `lock-order`, `stale-flag` and `wrong-argument-checked`. So all of them stay `experimental`.
+The bug rules are the youngest. On the tuned corpus 25 of their 27 findings hold up. A frozen build then ran on 35 of the held-out repositories, none of which it had seen, and reported 158 findings, of which 16 are real bugs. 126 of the false ones come from a single repository, where Spring closes the JDBC statements that `unclosed-resource` took for leaks. With the causes fixed, all 16 are still reported and one false finding is left. Three of the 14 rules have not found anything yet outside of their tests: `lock-order`, `stale-flag` and `wrong-argument-checked`. So all of them stay `experimental`.
 
 Reproduce with `python3 scripts/corpus/run.py` ([`scripts/corpus/manifest.tsv`](scripts/corpus/manifest.tsv)).
 
