@@ -36,10 +36,8 @@ import javax.lang.model.type.TypeMirror;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Pure AST helpers for field write classification, mutable-container mutation detection,
- * mocked-type discovery, and bound method argument classification in {@link AstExtractor}.
- */
+/// Pure AST helpers for field write classification, mutable-container mutation detection,
+/// mocked-type discovery, and bound method argument classification in [AstExtractor].
 @UtilityClass
 final class CallAndWriteClassifier {
     private static final Set<String> COLLECTION_MUTATORS = Set.of(
@@ -290,11 +288,9 @@ final class CallAndWriteClassifier {
                 && AstTrees.isPureExpr(at.getExpression());
     }
 
-    /**
-     * Classifies constructor arguments that are bound instance method references ({@code link::send})
-     * or pure forwarding lambdas ({@code b -> link.send(b)}), returning empty unless at least two
-     * arguments are bound to an instance method.
-     */
+    /// Classifies constructor arguments that are bound instance method references (`link::send`)
+    /// or pure forwarding lambdas (`b -> link.send(b)`), returning empty unless at least two
+    /// arguments are bound to an instance method.
     static List<BoundMethodArg> classifyBoundMethodArgs(
             List<? extends ExpressionTree> args, TreePath callPath, Trees trees, SymbolKeys symbols) {
         if (args.size() < 2) {

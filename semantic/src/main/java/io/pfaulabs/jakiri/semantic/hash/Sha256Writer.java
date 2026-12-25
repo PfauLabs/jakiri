@@ -6,10 +6,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Allocation-light length-prefixed SHA-256 stream writer shared by unit cache hashing
- * and {@link AbiHasher}.
- */
+/// Allocation-light length-prefixed SHA-256 stream writer shared by unit cache hashing
+/// and [AbiHasher].
 public final class Sha256Writer {
     private final MessageDigest md;
     private final byte[] tmp = new byte[8];

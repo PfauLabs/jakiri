@@ -13,10 +13,8 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Computes source positions, declaration-name spans, and statement ranges
- * for a single {@link CompilationUnitTree}.
- */
+/// Computes source positions, declaration-name spans, and statement ranges
+/// for a single [CompilationUnitTree].
 @RequiredArgsConstructor
 final class SourceLocator {
     private final CompilationUnitTree cu;

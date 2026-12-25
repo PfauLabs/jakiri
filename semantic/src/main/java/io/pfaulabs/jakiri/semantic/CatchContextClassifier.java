@@ -27,10 +27,8 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import lombok.experimental.UtilityClass;
 
-/**
- * Classifies surrounding catch-site contexts (parse/reflective probes, {@code clone()},
- * pure cleanup blocks, and thread/lifecycle boundaries) for {@link CatchAnalyzer}.
- */
+/// Classifies surrounding catch-site contexts (parse/reflective probes, `clone()`,
+/// pure cleanup blocks, and thread/lifecycle boundaries) for [CatchAnalyzer].
 @UtilityClass
 final class CatchContextClassifier {
     static final Set<String> BENIGN_PROBE_EXCEPTIONS = Set.of(

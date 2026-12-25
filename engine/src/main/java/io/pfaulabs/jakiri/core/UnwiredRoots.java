@@ -21,11 +21,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Closed-world root resolution for Java builds: published APIs (respecting JPMS {@code module-info.java}),
- * {@code main}, ServiceLoader SPI, Spring/Jakarta/Quarkus/Micronaut/JPA/Jackson/Android annotations,
- * Dagger/Guice awareness, reflection/resource references, and tests.
- */
+/// Closed-world root resolution for Java builds: published APIs (respecting JPMS `module-info.java`),
+/// `main`, ServiceLoader SPI, Spring/Jakarta/Quarkus/Micronaut/JPA/Jackson/Android annotations,
+/// Dagger/Guice awareness, reflection/resource references, and tests.
 @UtilityClass
 final class UnwiredRoots {
     private static final Set<String> UNUSED_SUPPRESS_VALUES =
@@ -34,7 +32,7 @@ final class UnwiredRoots {
     private static final Set<String> DI_SCOPE_ANNOTATIONS =
             Set.of("javax.inject.Singleton", "jakarta.inject.Singleton");
 
-    /** The FXML loader fills such fields and calls such methods by the names in the {@code .fxml} file. */
+    /// The FXML loader fills such fields and calls such methods by the names in the `.fxml` file.
     private static final String JAVAFX_FXML = "javafx.fxml.FXML";
 
     static Set<String> computeRoots(Program program) {
@@ -85,7 +83,7 @@ final class UnwiredRoots {
         return named;
     }
 
-    /** Collects classes with >= 4 primitive JVM cache-line padding fields. */
+    /// Collects classes with >= 4 primitive JVM cache-line padding fields.
     private static Set<String> scanPaddingOwners(Program program) {
         var paddingCounts = new HashMap<String, Integer>();
         for (var entry : program.declsByKey.values()) {

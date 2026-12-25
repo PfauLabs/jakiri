@@ -34,10 +34,8 @@ import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Classifies wall-clock and sleep calls for {@code time-in-test}, driven declaratively
- * by {@link SemanticModels}.
- */
+/// Classifies wall-clock and sleep calls for `time-in-test`, driven declaratively
+/// by [SemanticModels].
 final class TimeCallAnalyzer {
     private static final List<String> ASSERT_PREFIXES = List.of("assert", "expect", "should", "verify");
     private static final Set<String> NULLNESS_ASSERT_EXACT = Set.of("assertnotnull", "assertnull");

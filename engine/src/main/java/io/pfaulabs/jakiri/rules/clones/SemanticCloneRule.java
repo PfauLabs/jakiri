@@ -16,10 +16,8 @@ import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports production methods whose normalized, symbol-resolved AST bodies are identical to another
- * method once local variable and parameter names are alpha-renamed.
- */
+/// Reports production methods whose normalized, symbol-resolved AST bodies are identical to another
+/// method once local variable and parameter names are alpha-renamed.
 @UtilityClass
 public final class SemanticCloneRule {
     private static final Set<String> PLAIN_ANNOTATIONS = Set.of(
@@ -33,7 +31,7 @@ public final class SemanticCloneRule {
             "Deprecated");
     private static final int MIN_STATEMENTS = 3;
     private static final int MIN_NODES = 14;
-    /** One or two statements have to hold this much code instead. */
+    /// One or two statements have to hold this much code instead.
     private static final int MIN_DENSE_WEIGHT = 16;
 
     private static final int MIN_DENSE_LOGIC = 3;
@@ -180,7 +178,7 @@ public final class SemanticCloneRule {
         return "call `" + canonical.fqName() + "` instead and remove `" + dup.name() + "`";
     }
 
-    /** A framework may look for the annotation or act on it, so the method has to stay what it is. */
+    /// A framework may look for the annotation or act on it, so the method has to stay what it is.
     private static boolean hasMeaning(List<AnnotationFact> annotations) {
         return annotations.stream().anyMatch(a -> !PLAIN_ANNOTATIONS.contains(a.simpleName()));
     }

@@ -13,9 +13,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reads and writes OneMoreLint v1 baseline files ({@code { "version": 1, "findings": [...] }}).
- */
+/// Reads and writes OneMoreLint v1 baseline files (`{ "version": 1, "findings": [...] }`).
 @UtilityClass
 final class Baseline {
     private static final int VERSION = 1;

@@ -26,17 +26,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports {@code public} declarations in closed-world modules that are only referenced within their
- * own package (can be package-private) or only within their enclosing class (can be {@code private}).
- */
+/// Reports `public` declarations in closed-world modules that are only referenced within their
+/// own package (can be package-private) or only within their enclosing class (can be `private`).
 @UtilityClass
 public final class OverwideVisibilityRule {
-    /**
-     * Annotations that never imply reflective/proxy/framework visibility requirements.
-     * Unknown annotations are treated as non-inert by default; model-declared framework
-     * annotations are checked separately before consulting this allowlist.
-     */
+    /// Annotations that never imply reflective/proxy/framework visibility requirements.
+    /// Unknown annotations are treated as non-inert by default; model-declared framework
+    /// annotations are checked separately before consulting this allowlist.
     private static final FqMatcher INERT_ANNOTATIONS = FqMatcher.compile(Set.of(
             // JDK compiler & documentation annotations
             "java.lang.Deprecated",
@@ -198,10 +194,8 @@ public final class OverwideVisibilityRule {
         return findings;
     }
 
-    /**
-     * Scans all external references to {@code d} (and its nested subtree if {@code isType}).
-     * Returns {@code null} if there are zero external references or any cross-package reference.
-     */
+    /// Scans all external references to `d` (and its nested subtree if `isType`).
+    /// Returns `null` if there are zero external references or any cross-package reference.
     private static @Nullable RefScope inspectSamePackageRefs(
             Program program, DeclFact d, boolean isType, @Nullable String ownerTop) {
         Set<String> subtree = null;
@@ -516,12 +510,10 @@ public final class OverwideVisibilityRule {
         return false;
     }
 
-    /**
-     * Collects type FQCNs referenced across packages (including via implicit record accessors /
-     * enum methods via {@code targetOwnerFqName}) or exposed in the signature of any cross-package
-     * declaration, propagated to a fixed point through exposed {@code public}/{@code protected}
-     * members and record components.
-     */
+    /// Collects type FQCNs referenced across packages (including via implicit record accessors /
+    /// enum methods via `targetOwnerFqName`) or exposed in the signature of any cross-package
+    /// declaration, propagated to a fixed point through exposed `public`/`protected`
+    /// members and record components.
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class CrossPackageExposure {
         private final Program program;

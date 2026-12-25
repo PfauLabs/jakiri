@@ -15,10 +15,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports production classes and methods that only tests use: written and tested, never wired in. {@code unwired-code}
- * takes tests for entry points, so to it such code is alive.
- */
+/// Reports production classes and methods that only tests use: written and tested, never wired in. `unwired-code`
+/// takes tests for entry points, so to it such code is alive.
 @UtilityClass
 public final class TestOnlyCodeRule {
     private static final int MAX_SHOWN = 3;
@@ -64,7 +62,7 @@ public final class TestOnlyCodeRule {
         };
     }
 
-    /** {@code name()} or {@code withName(x)} next to a field {@code name} says little about missing wiring. */
+    /// `name()` or `withName(x)` next to a field `name` says little about missing wiring.
     private static boolean isPlainAccessor(Program program, DeclFact method) {
         var structure = method.ownerKey() == null ? null : program.classStructuresByKey.get(method.ownerKey());
         if (structure == null) {
@@ -111,10 +109,8 @@ public final class TestOnlyCodeRule {
         return uses;
     }
 
-    /**
-     * Units whose users are in the build: one with an entry point of its own, or one that another project ships. Any
-     * other, such as a folder of samples or a library that is not published yet, has its users elsewhere.
-     */
+    /// Units whose users are in the build: one with an entry point of its own, or one that another project ships. Any
+    /// other, such as a folder of samples or a library that is not published yet, has its users elsewhere.
     private static Set<String> findUnitsInUse(Program program) {
         var inUse = new TreeSet<String>();
         for (var unit : program.facts.units()) {

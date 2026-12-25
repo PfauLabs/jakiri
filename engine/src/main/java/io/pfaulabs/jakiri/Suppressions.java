@@ -15,11 +15,9 @@ import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
-/**
- * Applies inline comment suppressions ({@code // jakiri-ignore[rule]: reason}), file-level
- * suppressions ({@code // jakiri-ignore-file[rule]: reason}), and
- * {@code @SuppressWarnings("jakiri:<rule>")} annotations with mandatory reasons.
- */
+/// Applies inline comment suppressions (`// jakiri-ignore[rule]: reason`), file-level
+/// suppressions (`// jakiri-ignore-file[rule]: reason`), and
+/// `@SuppressWarnings("jakiri:<rule>")` annotations with mandatory reasons.
 @UtilityClass
 final class Suppressions {
     private static final String ANNOTATION_PREFIX = "jakiri:";

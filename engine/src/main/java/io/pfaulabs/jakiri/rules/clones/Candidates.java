@@ -8,13 +8,13 @@ import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
-/** Finds the pairs of methods that are worth comparing: those with subtrees of the same shape. */
+/// Finds the pairs of methods that are worth comparing: those with subtrees of the same shape.
 @UtilityClass
 final class Candidates {
-    /** Smaller subtrees say little: {@code x.size()} is everywhere. */
+    /// Smaller subtrees say little: `x.size()` is everywhere.
     private static final int MIN_SUBTREE = 3;
 
-    /** A shape that more methods have pairs only the first and the next ones in the list. */
+    /// A shape that more methods have pairs only the first and the next ones in the list.
     private static final int COMMON = 24;
 
     private record Use(int method, int count) {}
@@ -48,7 +48,7 @@ final class Candidates {
                 .toList();
     }
 
-    /** The hash of a subtree without the names of locals and the values of literals. */
+    /// The hash of a subtree without the names of locals and the values of literals.
     private static long shape(Code code, int at, Map<Long, Integer> counts) {
         var node = code.node(at);
         var hash = 31L * node.kind().hashCode();

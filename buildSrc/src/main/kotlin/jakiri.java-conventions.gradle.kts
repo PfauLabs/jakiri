@@ -123,6 +123,11 @@ tasks.withType<JavaCompile>().configureEach {
     }
 }
 
+tasks.withType<Javadoc>().configureEach {
+    // Older versions of the tool do not see Markdown comments and write empty pages.
+    javadocTool.set(javaToolchains.javadocToolFor { languageVersion.set(JavaLanguageVersion.of(25)) })
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     testLogging {

@@ -9,11 +9,9 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
-/**
- * Prunes single-type and single-static {@code import} lines that became unused specifically
- * because of autofix edits, preserving wildcard imports, Javadoc references, and pre-existing
- * unused imports.
- */
+/// Prunes single-type and single-static `import` lines that became unused specifically
+/// because of autofix edits, preserving wildcard imports, Javadoc references, and pre-existing
+/// unused imports.
 @UtilityClass
 final class ImportPruner {
     private record ImportLine(int start, int end, String simpleName) {}
@@ -125,7 +123,12 @@ final class ImportPruner {
             }
             if (c == '/' && i + 1 < len && text.charAt(i + 1) == '/') {
                 var nl = text.indexOf('\n', i + 2);
-                i = nl >= 0 ? nl : len;
+                var end = nl >= 0 ? nl : len;
+                // A Markdown comment links to types as `[Type]`.
+                if (i + 2 < len && text.charAt(i + 2) == '/') {
+                    collectIdentifiersInSlice(text, i + 3, end, idents);
+                }
+                i = end;
                 continue;
             }
             if (c == '/' && i + 1 < len && text.charAt(i + 1) == '*') {

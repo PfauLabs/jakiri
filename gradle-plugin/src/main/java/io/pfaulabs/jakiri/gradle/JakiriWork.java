@@ -8,10 +8,8 @@ import org.gradle.api.provider.Property;
 import org.gradle.workers.WorkAction;
 import org.gradle.workers.WorkParameters;
 
-/**
- * Isolated Gradle worker action that loads the bundled engine JARs listed in {@code manifest.txt}
- * behind an API-only parent classloader and invokes {@code io.pfaulabs.jakiri.GradleEngine}.
- */
+/// Isolated Gradle worker action that loads the bundled engine JARs listed in `manifest.txt`
+/// behind an API-only parent classloader and invokes `io.pfaulabs.jakiri.GradleEngine`.
 public abstract class JakiriWork implements WorkAction<JakiriWork.Params> {
     public interface Params extends WorkParameters {
         Property<String> getRuntimeDir();

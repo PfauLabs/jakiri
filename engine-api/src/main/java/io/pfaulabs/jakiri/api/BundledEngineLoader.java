@@ -11,11 +11,9 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.experimental.UtilityClass;
 
-/**
- * Loads and caches {@code io.pfaulabs.jakiri.GradleEngine} from an unpacked bundled runtime
- * directory behind an API-only parent classloader so engine classes stay isolated from Gradle
- * and Maven plugin classpaths.
- */
+/// Loads and caches `io.pfaulabs.jakiri.GradleEngine` from an unpacked bundled runtime
+/// directory behind an API-only parent classloader so engine classes stay isolated from Gradle
+/// and Maven plugin classpaths.
 @UtilityClass
 public final class BundledEngineLoader {
     private static final String ENGINE_CLASS = "io.pfaulabs.jakiri.GradleEngine";

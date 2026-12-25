@@ -125,6 +125,13 @@ final class DirectiveScannerTest {
         }
 
         @Test
+        void aMarkdownCommentIsNoReason() {
+            var lines = List.of("/// Loads the page.", "@SuppressWarnings(\"jakiri:unwired-code\")", "void m() {}");
+
+            assertThat(DirectiveScanner.findAdjacentReason(lines, 2)).isNull();
+        }
+
+        @Test
         void lexesTextBlockWithTrailingQuoteBeforeClosingDelimiter() {
             var text = "\"\"\"\nhello\"\"\"\" + 1";
             assertThat(JavaLex.skipQuotedLiteral(text, 0, text.length())).isEqualTo(text.indexOf(" + 1"));

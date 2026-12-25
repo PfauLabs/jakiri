@@ -18,12 +18,10 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Stateful resolver used by {@link LivenessAnalyzer} to expand reflective member references,
- * expression references (Resilience4j {@code fallbackMethod}, Spring {@code @Bean(initMethod)},
- * SpEL {@code @bean.method(...)}, {@code #root.target.*}, {@code T(pkg.Type).*}), and
- * runtime annotation queries.
- */
+/// Stateful resolver used by [LivenessAnalyzer] to expand reflective member references,
+/// expression references (Resilience4j `fallbackMethod`, Spring `@Bean(initMethod)`,
+/// SpEL `@bean.method(...)`, `#root.target.*`, `T(pkg.Type).*`), and
+/// runtime annotation queries.
 @RequiredArgsConstructor
 final class AnnotationRefResolver {
     private static final Pattern EXPR_BEAN_MEMBER =

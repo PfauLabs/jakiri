@@ -47,7 +47,7 @@ plugins {
 ```
 
 ```bash
-./gradlew jakiriCheck                      # lint the entire build (all 38 rules)
+./gradlew jakiriCheck                      # lint the entire build (all 53 rules)
 ./gradlew jakiriCheck --rule-profile=slop  # only the 7 highest-precision rules
 ./gradlew jakiriFix --preview              # preview mechanical fixes
 ./gradlew jakiriFix                        # apply fixes, verified in memory with javac
@@ -103,7 +103,7 @@ Run from any Gradle build root:
 
 ```bash
 jakiri check --profile slop   # high-precision structural bugs & AI slop
-jakiri check                  # all 38 rules
+jakiri check                  # all 53 rules
 jakiri fix --dry-run          # preview mechanical fixes verified with javac
 ```
 
@@ -193,6 +193,8 @@ The nine newest rules were labeled on 28 repositories, among them nine more agen
 
 ¹ The same labels after the causes of the false positives were fixed. These repositories are no longer unseen, so the figure is optimistic.
 
+The bug rules are the youngest. On the tuned corpus 33 of their 36 clear findings hold up. A frozen build then ran on 35 of the held-out repositories, none of which it had seen, and reported 158 findings, of which 16 are real bugs. 126 of the false ones come from a single repository, where Spring closes the JDBC statements that `unclosed-resource` took for leaks. With the causes fixed, all 16 are still reported and one false finding is left. Written after that run, `incomplete-mapping` has not had such a test. Five of the 15 rules have not found anything yet outside of their samples: `modified-while-iterating`, `exact-class-key`, `lock-order`, `stale-flag` and `wrong-argument-checked`. So all of them stay `experimental`.
+
 Reproduce with `python3 scripts/corpus/run.py` ([`scripts/corpus/manifest.tsv`](scripts/corpus/manifest.tsv)).
 
 </details>
@@ -265,16 +267,17 @@ Findings become annotations on the pull request and fail the step. The action ne
 
 ## What it catches
 
-All **38 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules graduate to **`slop`** only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories:
+All **53 rules** run by default (`lombok` rules activate automatically only on modules with Lombok on the annotation processor path; `info`-severity rules report without failing the build). Rules graduate to **`slop`** only after proving **≥ 80% precision** across **≥ 30** hand-labeled findings from **≥ 3** real repositories:
 
 - **Dead code &amp; state** — [`unwired-code`](docs/rules/unwired-code.md) *(autofix, 97%)* (declarations and clusters unreachable from any entry point or public API), [`write-only-state`](docs/rules/write-only-state.md) *(autofix, 100%)* (fields or collections written and never read), [`test-only-code`](docs/rules/test-only-code.md) (tested and never wired in), [`unproduced-variant`](docs/rules/unproduced-variant.md) (checked for and never produced), [`unread-property`](docs/rules/unread-property.md), [`never-assigned-field`](docs/rules/never-assigned-field.md), [`lossy-copy`](docs/rules/lossy-copy.md) (a copy that forgets a property), [`inert-config-field`](docs/rules/inert-config-field.md), [`fake-implementation`](docs/rules/fake-implementation.md).
 - **Duplication &amp; boilerplate** — [`semantic-clone`](docs/rules/semantic-clone.md) *(98%)* (methods with identical normalized AST and symbol resolution after renaming locals), [`repeated-logic`](docs/rules/repeated-logic.md) (methods that were copied and then changed, code that writes out an existing method, shared blocks), [`class-could-be-record`](docs/rules/class-could-be-record.md) (immutable Java 16+ data carriers with 0 subclasses), plus 7 auto-activated Lombok rules ([`lombok-utility-class`](docs/rules/lombok-utility-class.md), [`lombok-logger`](docs/rules/lombok-logger.md), [`lombok-data-class`](docs/rules/lombok-data-class.md), [`lombok-constructor`](docs/rules/lombok-constructor.md), [`lombok-accessor`](docs/rules/lombok-accessor.md), [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md), [`lombok-builder`](docs/rules/lombok-builder.md)).
 - **Hollow layers &amp; overwide contracts** — [`pass-through`](docs/rules/pass-through.md), [`pass-through-layer`](docs/rules/pass-through-layer.md), [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md), [`injected-methods`](docs/rules/injected-methods.md), [`overwide-contract`](docs/rules/overwide-contract.md) *(autofix)*, [`constant-parameter`](docs/rules/constant-parameter.md) (a flag nobody turns on), [`unused-contract-member`](docs/rules/unused-contract-member.md), [`ineffective-annotation`](docs/rules/ineffective-annotation.md) (`@Transactional`, `@Async` or `@Scheduled` that never takes effect).
+- **Bugs** (new, all `experimental`) — [`unprotected-schedule`](docs/rules/unprotected-schedule.md) (a periodic task that one exception stops for good), [`unclosed-resource`](docs/rules/unclosed-resource.md) (files, connections and thread pools that stay open), [`incomplete-mapping`](docs/rules/incomplete-mapping.md) (a `toDto()` that forgets a property), [`impossible-condition`](docs/rules/impossible-condition.md) (a branch that never runs), [`unused-result`](docs/rules/unused-result.md) (a call that only computes a value nobody uses), [`immutable-modified`](docs/rules/immutable-modified.md) (a change of a `List.of` from another method), [`modified-while-iterating`](docs/rules/modified-while-iterating.md) (a loop whose callee changes the list), [`inconsistent-lock`](docs/rules/inconsistent-lock.md) (a field changed without its lock), [`lock-order`](docs/rules/lock-order.md) (two locks taken in both orders), [`lost-update`](docs/rules/lost-update.md) (get, change and put on a `ConcurrentHashMap`), [`stale-flag`](docs/rules/stale-flag.md) (a loop that waits for a field without `volatile`), [`wrong-delegate`](docs/rules/wrong-delegate.md), [`exact-class-key`](docs/rules/exact-class-key.md), [`log-placeholders`](docs/rules/log-placeholders.md), [`wrong-argument-checked`](docs/rules/wrong-argument-checked.md). They follow values, exceptions, locks and open files from method to method. What Error Prone and NullAway already find is left to them.
 - **Errors, async &amp; tests** — [`time-in-test`](docs/rules/time-in-test.md) *(96%)* (`Thread.sleep` outside polling loops and wall-clock `now()` assertions), [`test-without-subject`](docs/rules/test-without-subject.md) (tests that never reach production code), [`skipped-test`](docs/rules/skipped-test.md) (tests JUnit or Maven passes over), [`blocking-in-async`](docs/rules/blocking-in-async.md), [`exception-cause-erasure`](docs/rules/exception-cause-erasure.md), [`silent-exception`](docs/rules/silent-exception.md), [`stringly-matched-exception`](docs/rules/stringly-matched-exception.md).
 - **Architecture** — [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)*, [`package-cycle`](docs/rules/package-cycle.md), [`long-file`](docs/rules/long-file.md), [`wide-directory`](docs/rules/wide-directory.md).
 
 <details>
-<summary><b>Full rule catalog (7 <code>slop</code> + 4 <code>architecture</code> + 7 <code>lombok</code> + 19 <code>experimental</code> rules)</b></summary>
+<summary><b>Full rule catalog (7 <code>slop</code> + 4 <code>architecture</code> + 7 <code>lombok</code> + 35 <code>experimental</code> rules)</b></summary>
 
 | Rule (`slop`) | Precision | Autofix | Catches |
 |---|---:|:---:|---|
@@ -292,6 +295,7 @@ All **38 rules** run by default (`lombok` rules activate automatically only on m
 |---|---|
 | **Architecture** (`architecture`) | [`overwide-visibility`](docs/rules/overwide-visibility.md) *(autofix, 97%)* · [`package-cycle`](docs/rules/package-cycle.md) · [`long-file`](docs/rules/long-file.md) · [`wide-directory`](docs/rules/wide-directory.md) |
 | **Lombok** (`lombok`) | [`lombok-utility-class`](docs/rules/lombok-utility-class.md) · [`lombok-logger`](docs/rules/lombok-logger.md) · [`lombok-data-class`](docs/rules/lombok-data-class.md) · [`lombok-constructor`](docs/rules/lombok-constructor.md) · [`lombok-accessor`](docs/rules/lombok-accessor.md) *(info)* · [`lombok-standard-methods`](docs/rules/lombok-standard-methods.md) *(info)* · [`lombok-builder`](docs/rules/lombok-builder.md) *(info)* |
+| **Bugs** (`experimental`) | [`unprotected-schedule`](docs/rules/unprotected-schedule.md) · [`unclosed-resource`](docs/rules/unclosed-resource.md) · [`incomplete-mapping`](docs/rules/incomplete-mapping.md) · [`impossible-condition`](docs/rules/impossible-condition.md) · [`unused-result`](docs/rules/unused-result.md) · [`immutable-modified`](docs/rules/immutable-modified.md) · [`modified-while-iterating`](docs/rules/modified-while-iterating.md) · [`inconsistent-lock`](docs/rules/inconsistent-lock.md) · [`lock-order`](docs/rules/lock-order.md) · [`lost-update`](docs/rules/lost-update.md) · [`stale-flag`](docs/rules/stale-flag.md) · [`wrong-delegate`](docs/rules/wrong-delegate.md) · [`exact-class-key`](docs/rules/exact-class-key.md) · [`log-placeholders`](docs/rules/log-placeholders.md) · [`wrong-argument-checked`](docs/rules/wrong-argument-checked.md) |
 | **Hollow layers** (`experimental`) | [`pass-through`](docs/rules/pass-through.md) · [`pass-through-layer`](docs/rules/pass-through-layer.md) · [`single-impl-abstraction`](docs/rules/single-impl-abstraction.md) · [`injected-methods`](docs/rules/injected-methods.md) · [`fake-implementation`](docs/rules/fake-implementation.md) · [`ineffective-annotation`](docs/rules/ineffective-annotation.md) |
 | **Dead ends** (`experimental`) | [`test-only-code`](docs/rules/test-only-code.md) · [`unproduced-variant`](docs/rules/unproduced-variant.md) · [`never-assigned-field`](docs/rules/never-assigned-field.md) · [`lossy-copy`](docs/rules/lossy-copy.md) |
 | **Copies** (`experimental`) | [`repeated-logic`](docs/rules/repeated-logic.md) |

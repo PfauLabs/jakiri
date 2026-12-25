@@ -42,10 +42,8 @@ import org.eclipse.aether.graph.DependencyNode;
 import org.eclipse.aether.resolution.DependencyRequest;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Collects a normalized whole-reactor model directly from Maven 3's {@link MavenSession} and
- * {@link ProjectDependenciesResolver} without requiring prior {@code mvn install}.
- */
+/// Collects a normalized whole-reactor model directly from Maven 3's [MavenSession] and
+/// [ProjectDependenciesResolver] without requiring prior `mvn install`.
 @UtilityClass
 final class Maven3ModelCollector {
     private static final Set<String> MAIN_SCOPES = Set.of("compile", "provided", "system");

@@ -21,10 +21,8 @@ import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Deterministic dependency DAG over {@link UnitModel}s with Kahn topological ordering and
- * affected-subgraph slicing for incremental recompilation.
- */
+/// Deterministic dependency DAG over [UnitModel]s with Kahn topological ordering and
+/// affected-subgraph slicing for incremental recompilation.
 record UnitGraph(
         Map<String, UnitModel> byId,
         Map<String, Set<String>> directDeps,
@@ -225,10 +223,8 @@ record UnitGraph(
         throw new IllegalStateException("Expected unemitted unit in cycle");
     }
 
-    /**
-     * File-level incremental compilation plan for a single unit during {@code DIAGNOSE}.
-     * When {@link #compileRelPaths()} is empty, the unit needs no {@code javac} invocation at all.
-     */
+    /// File-level incremental compilation plan for a single unit during `DIAGNOSE`.
+    /// When [#compileRelPaths()] is empty, the unit needs no `javac` invocation at all.
     record PartialUnitPlan(Set<String> compileRelPaths, Set<String> deletedRelPaths, UnitIndex selfClasspathIndex) {}
 
     record UpstreamDelta(Set<String> changedTypes, Set<String> deletedPkgs, boolean opaque) {
@@ -251,11 +247,9 @@ record UnitGraph(
 
     record PlanResult(Map<String, PartialUnitPlan> partialPlans, Map<String, UpstreamDelta> exportedDeltas) {}
 
-    /**
-     * Intra-unit and cross-unit file dependency index built once from baseline {@link UnitFacts}
-     * and source entries so {@link JavacExtractor.Session} can verify small edit deltas by
-     * recompiling only changed files and their affected dependents.
-     */
+    /// Intra-unit and cross-unit file dependency index built once from baseline [UnitFacts]
+    /// and source entries so [JavacExtractor.Session] can verify small edit deltas by
+    /// recompiling only changed files and their affected dependents.
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class FileDepIndex {
         @Builder

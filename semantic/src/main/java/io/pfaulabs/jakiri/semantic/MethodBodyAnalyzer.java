@@ -42,10 +42,8 @@ import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.TypeKind;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Analyzes method bodies and call arguments for {@code pass-through}, {@code pass-through-layer},
- * {@code fake-implementation}, {@code semantic-clone}, and {@code overwide-contract} ({@code @Nullable} and {@code Optional<T>}).
- */
+/// Analyzes method bodies and call arguments for `pass-through`, `pass-through-layer`,
+/// `fake-implementation`, `semantic-clone`, and `overwide-contract` (`@Nullable` and `Optional<T>`).
 final class MethodBodyAnalyzer {
     static final Set<String> TEST_METHOD_ANNOTATIONS = Set.of(
             "org.junit.jupiter.api.Test",

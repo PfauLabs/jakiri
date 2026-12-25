@@ -7,9 +7,7 @@ import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Diagnostics, notes, and mechanical autofix descriptors emitted by rules and suppressions.
- */
+/// Diagnostics, notes, and mechanical autofix descriptors emitted by rules and suppressions.
 @UtilityClass
 public final class Finding {
 

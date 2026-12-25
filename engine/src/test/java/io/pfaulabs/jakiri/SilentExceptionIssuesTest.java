@@ -116,7 +116,7 @@ final class SilentExceptionIssuesTest {
                 .projectPath(":")
                 .sourceSet("main")
                 .effectiveLanguageLevel(22)
-                .files(List.of(new FileFact(file, "demo", 20, false, false, List.of(), List.of())))
+                .files(List.of(new FileFact(file, "demo", 20, false, false, List.of(), List.of(), List.of(0))))
                 .catches(List.of(ignoredEmpty, droppedInterrupt))
                 .build();
         var emptyRefs = ExternalRefs.builder().build();

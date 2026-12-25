@@ -6,9 +6,7 @@ import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 
-/**
- * Applies verified mechanical jakiri fixes across the Maven 3 reactor.
- */
+/// Applies verified mechanical jakiri fixes across the Maven 3 reactor.
 @Mojo(name = "fix", aggregator = true, threadSafe = true)
 public final class JakiriFixMojo extends BaseJakiriMojo {
     @Parameter(property = "jakiri.preview", defaultValue = "false")

@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.util.Trees;
+import io.pfaulabs.deslop.jvm.flow.CodeUnit;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.UnitCache.FileMeta;
@@ -37,10 +38,8 @@ import javax.tools.JavaFileObject;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Compiler option assembly, annotation-processor selection, classpath trait detection, diagnostic
- * formatting, and stdout redirection shared by {@link JavacBatchRunner}.
- */
+/// Compiler option assembly, annotation-processor selection, classpath trait detection, diagnostic
+/// formatting, and stdout redirection shared by [JavacBatchRunner].
 @UtilityClass
 final class JavacOptions {
     private static final int MAX_REPORTED_ERRORS = 30;
@@ -426,7 +425,7 @@ final class JavacOptions {
         return new ApSelection(hasProcessorPath, apFiltered);
     }
 
-    /** Returns {@code null} if any AP jar could not be inspected. */
+    /// Returns `null` if any AP jar could not be inspected.
     private static @Nullable List<String> collectDeclaredProcessors(List<Path> apJars, RunCaches runCaches) {
         var allProcessors = new ArrayList<String>();
         var seen = new TreeSet<String>();
@@ -661,6 +660,7 @@ final class JavacOptions {
                         removedClassKeys,
                         Facts.ClassStructureFact::classKey,
                         Comparator.comparing(Facts.ClassStructureFact::classKey)))
+                .flow(base.flow().replaceFiles(replacedFiles, partial != null ? partial.flow() : CodeUnit.EMPTY))
                 .build();
     }
 

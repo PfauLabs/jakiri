@@ -20,10 +20,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Source text edit primitives for {@code jakiri fix}, preserving CRLF line endings and UTF-8 BOM,
- * cleaning blank lines around whole-line deletions, and detecting files emptied of all code.
- */
+/// Source text edit primitives for `jakiri fix`, preserving CRLF line endings and UTF-8 BOM,
+/// cleaning blank lines around whole-line deletions, and detecting files emptied of all code.
 @UtilityClass
 final class FixEdits {
     record DeletionSeam(int offset, boolean directlyAfterOpenBrace, boolean directlyBeforeCloseBrace) {}
@@ -51,7 +49,7 @@ final class FixEdits {
         }
     }
 
-    /** Caches loaded source files together with their unit-resolved charsets. */
+    /// Caches loaded source files together with their unit-resolved charsets.
     @RequiredArgsConstructor
     static final class SourceCache {
         private final Path projectRoot;
@@ -80,11 +78,9 @@ final class FixEdits {
         return nl >= 0 ? nl : text.length();
     }
 
-    /**
-     * Expands a declaration or statement span to cover leading indentation, attached Javadoc/comments
-     * (excluding {@code // region}, {@code // endregion}, {@code // <editor-fold}, {@code // jakiri-ignore-file}),
-     * and the trailing newline.
-     */
+    /// Expands a declaration or statement span to cover leading indentation, attached Javadoc/comments
+    /// (excluding `// region`, `// endregion`, `// <editor-fold`, `// jakiri-ignore-file`),
+    /// and the trailing newline.
     static Span expandDeclarationDelete(String relPath, String lfText, Pos pos, boolean includeLeadingComments) {
         var start = Math.clamp(pos.startOffset(), 0, lfText.length());
         var end = Math.clamp(pos.endOffset(), start, lfText.length());
@@ -143,10 +139,8 @@ final class FixEdits {
         return new Span(relPath, start, after, "");
     }
 
-    /**
-     * Finds the {@code public} modifier keyword in the header of a declaration (skipping annotations,
-     * comments, and string literals) and narrows it to {@link Visibility#PACKAGE} or {@link Visibility#PRIVATE}.
-     */
+    /// Finds the `public` modifier keyword in the header of a declaration (skipping annotations,
+    /// comments, and string literals) and narrows it to [Visibility#PACKAGE] or [Visibility#PRIVATE].
     static @Nullable Span narrowVisibility(String relPath, String lfText, Pos declPos, Visibility targetVisibility) {
         var start = Math.clamp(declPos.startOffset(), 0, lfText.length());
         var end = Math.clamp(declPos.endOffset(), start, lfText.length());

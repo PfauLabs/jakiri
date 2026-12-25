@@ -1,0 +1,256 @@
+package io.pfaulabs.jakiri.core;
+
+import io.pfaulabs.deslop.jvm.flow.CodeUnit;
+import io.pfaulabs.deslop.jvm.flow.Effects;
+import io.pfaulabs.deslop.jvm.flow.Exceptions;
+import io.pfaulabs.deslop.jvm.flow.FlowProgram;
+import io.pfaulabs.deslop.jvm.flow.Functions;
+import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
+import io.pfaulabs.deslop.jvm.flow.Locks;
+import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Resources;
+import io.pfaulabs.deslop.jvm.flow.Summaries;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
+import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import lombok.Getter;
+import lombok.experimental.Accessors;
+import org.jspecify.annotations.Nullable;
+
+/// What the methods of the program do. Each analysis runs when a rule first asks for it.
+public final class CodeFlow {
+    private static final int MAX_LINES = 5;
+
+    private final Map<String, Program.FileEntry> files;
+    private final Map<String, Program.DeclEntry> declarations;
+
+    @Getter
+    @Accessors(fluent = true)
+    private final FlowProgram program;
+
+    @Getter
+    @Accessors(fluent = true)
+    private final Functions functions;
+
+    private @Nullable Exceptions exceptions;
+    private @Nullable Summaries summaries;
+    private @Nullable Effects effects;
+    private @Nullable Resources resources;
+    private @Nullable Locks locks;
+
+    CodeFlow(Program program) {
+        this.files = program.filesByPath;
+        this.declarations = program.declsByKey;
+        this.program = FlowProgram.of(
+                program.facts.units().stream()
+                        .filter(u -> !u.isTest())
+                        .map(UnitFacts::flow)
+                        .filter(u -> !u.equals(CodeUnit.EMPTY))
+                        .toList(),
+                key -> isOverridableOutside(program, key));
+        this.functions = new Functions(this.program);
+    }
+
+    /// Whether the users of a library may implement the method.
+    private static boolean isOverridableOutside(Program program, String key) {
+        var method = program.declsByKey.get(key);
+        if (method == null || method.decl().isFinal() || method.decl().ownerKey() == null) {
+            return false;
+        }
+        var owner = program.declsByKey.get(method.decl().ownerKey());
+        return owner != null
+                && !owner.decl().isFinal()
+                && !owner.decl().isSealed()
+                && program.isExternalApi(owner)
+                && program.isExternalApi(method);
+    }
+
+    public Exceptions exceptions() {
+        if (exceptions == null) {
+            exceptions = new Exceptions(program, functions);
+        }
+        return exceptions;
+    }
+
+    public Locks locks() {
+        if (locks == null) {
+            locks = new Locks(program, functions);
+        }
+        return locks;
+    }
+
+    public Resources resources() {
+        if (resources == null) {
+            resources = new Resources(program, functions, exceptions());
+        }
+        return resources;
+    }
+
+    public Effects effects() {
+        if (effects == null) {
+            effects = new Effects(program, functions);
+        }
+        return effects;
+    }
+
+    public Summaries summaries() {
+        if (summaries == null) {
+            summaries = new Summaries(program);
+        }
+        return summaries;
+    }
+
+    /// The methods with code that findings are worth something in, see [#isReportable].
+    public List<Method> reportableMethods() {
+        return program.methods().stream()
+                .filter(m -> !m.code().isEmpty() && isReportable(m))
+                .toList();
+    }
+
+    /// The instruction that a register gets its value from, or null if it may come from several.
+    public @Nullable Instruction onlyOrigin(Method method, int register) {
+        var origins = functions.origins(method, register);
+        return origins.size() == 1 ? origins.get(0) : null;
+    }
+
+    /// What the source calls the value in a register: a variable, a field or the method that returned it.
+    public String valueName(Method method, int register) {
+        for (var local : method.locals()) {
+            if (local.register() == register) {
+                return "`" + local.name() + "`";
+            }
+        }
+        for (var origin : method.code()) {
+            if (origin.to() == register) {
+                return switch (origin.op()) {
+                    case MOVE, CAST -> valueName(method, origin.arg(0));
+                    case GET_FIELD -> "`" + Keys.member(origin.symbol()) + "`";
+                    case CALL, CALL_EXACT, CALL_STATIC -> "`" + shortName(origin.symbol()) + "()`";
+                    case LENGTH -> "the length";
+                    default -> "this value";
+                };
+            }
+        }
+        return "this value";
+    }
+
+    /// The static type of the value in a register, or an empty string.
+    public String typeOf(Method method, int register) {
+        for (var local : method.locals()) {
+            if (local.register() == register) {
+                return local.type();
+            }
+        }
+        for (var instruction : method.code()) {
+            if (instruction.to() == register) {
+                return instruction.type();
+            }
+        }
+        return register == method.self() ? method.owner() : "";
+    }
+
+    public static boolean isMap(String methodKey) {
+        return Keys.owner(methodKey).endsWith("Map");
+    }
+
+    /// The lower case name of a property: `name` for `name`, `getName`, `isName`, `setName` and `withName`.
+    public static String propertyOf(String member) {
+        for (var prefix : List.of("get", "set", "with", "is")) {
+            if (Program.hasBeanPrefix(member, prefix)) {
+                return member.substring(prefix.length()).toLowerCase(Locale.ROOT);
+            }
+        }
+        return member.toLowerCase(Locale.ROOT);
+    }
+
+    public String callName(Instruction call) {
+        return "`" + shortName(call.symbol()) + "`";
+    }
+
+    /// Whether the program says that the method itself, not its class, is not to be used anymore.
+    public boolean isDeprecated(String key) {
+        var method = declarations.get(key);
+        return method != null
+                && method.decl().annotations().stream().anyMatch(a -> a.fqName().equals("java.lang.Deprecated"));
+    }
+
+    /// Whether findings about the method are worth something: people wrote it, and not for tests.
+    public boolean isReportable(Method method) {
+        var file = files.get(method.file());
+        return file != null && !file.file().isGenerated() && Program.isProductionFile(file);
+    }
+
+    /// The place of an instruction in parentheses, to go behind a sentence.
+    public String at(Method method, Instruction instruction) {
+        return " (" + posOf(method, instruction).location() + ")";
+    }
+
+    /// The place of a method in parentheses.
+    public String at(Method method) {
+        return " (" + posOf(method, method.start(), method.end()).location() + ")";
+    }
+
+    public Pos posOf(Method method, Instruction instruction) {
+        return posOf(method, instruction.start(), instruction.end());
+    }
+
+    public Pos posOf(Method method, int start, int end) {
+        var file = files.get(method.file());
+        return file == null || start < 0
+                ? new Pos(method.file(), 0, 0, 1, 1, 1, 1)
+                : file.file().posOf(start, end);
+    }
+
+    /// How an exception gets out, one line for each method on its way.
+    public List<String> describe(List<Exceptions.Step> path) {
+        var lines = new ArrayList<String>();
+        for (var step : path) {
+            var escape = step.escape();
+            var what = switch (escape.reason()) {
+                case CALLED ->
+                    "`" + nameOf(step.method()) + "` calls `"
+                            + shortName(escape.at().symbol()) + "`";
+                case LIBRARY ->
+                    "`" + nameOf(step.method()) + "` calls `"
+                            + shortName(escape.at().symbol()) + "`, which throws `" + Program.simpleName(escape.type())
+                            + "`";
+                case THROWN, TRANSLATED ->
+                    "`" + nameOf(step.method()) + "` throws `" + Program.simpleName(escape.type()) + "`";
+            };
+            lines.add(what + at(step.method(), escape.at()));
+        }
+        if (lines.size() <= MAX_LINES) {
+            return lines;
+        }
+        // The two ends say the most.
+        var shown = new ArrayList<>(lines.subList(0, MAX_LINES - 2));
+        shown.add("... " + (lines.size() - MAX_LINES + 1) + " more calls");
+        shown.add(lines.getLast());
+        return shown;
+    }
+
+    /// A method as people call it: `Store.cleanUp`.
+    public String nameOf(Method method) {
+        var around = method;
+        while (around.isFunction() && around.enclosing() != null) {
+            var enclosing = program.method(around.enclosing());
+            if (enclosing == null) {
+                break;
+            }
+            around = enclosing;
+        }
+        return shortName(around.key());
+    }
+
+    /// `Store.cleanUp` for the key of a method, and `Store` for that of a constructor.
+    public static String shortName(String key) {
+        var name = Keys.name(key);
+        // A class without a name, or one in a method, goes by the class around it.
+        var owner = Program.simpleName(Keys.owner(key).replaceAll("[#$].*", ""));
+        return name.startsWith("<") ? owner : owner + "." + name;
+    }
+}

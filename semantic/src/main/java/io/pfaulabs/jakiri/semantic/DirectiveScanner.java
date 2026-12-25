@@ -15,15 +15,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Scans raw Java source text for:
- * <ul>
- *   <li>line/column tables (1-based, UTF-16 code units),</li>
- *   <li>suppression directives ({@code // jakiri-ignore[...]: reason} and {@code jakiri-ignore-file}),</li>
- *   <li>non-comment code line count (for {@code long-file}),</li>
- *   <li>generated-file header markers.</li>
- * </ul>
- */
+/// Scans raw Java source text for:
+/// - line/column tables (1-based, UTF-16 code units),
+/// - suppression directives (`// jakiri-ignore[...]: reason` and `jakiri-ignore-file`),
+/// - non-comment code line count (for `long-file`),
+/// - generated-file header markers.
 @UtilityClass
 final class DirectiveScanner {
     private static final Pattern RULE_TOKEN = Pattern.compile("[A-Za-z0-9_-]+");
@@ -45,52 +41,28 @@ final class DirectiveScanner {
         record Invalid(String message) implements ParsedRules {}
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    static final class LineTable {
-        private final int[] lineStarts;
-        private final int textLength;
-
+    record LineTable(List<Integer> starts, int textLength) {
         private static LineTable of(String[] lines, int textLength) {
-            var starts = new int[lines.length];
+            var starts = new ArrayList<Integer>(lines.length);
             var offset = 0;
-            for (var i = 0; i < lines.length; i++) {
-                starts[i] = offset;
-                offset += lines[i].length() + 1;
+            for (var line : lines) {
+                starts.add(offset);
+                offset += line.length() + 1;
             }
-            return new LineTable(starts, textLength);
+            return new LineTable(List.copyOf(starts), textLength);
         }
 
         private int lineCount() {
-            return lineStarts.length;
+            return starts.size();
         }
 
         private int lineOf(int offset) {
-            var lo = 0;
-            var hi = lineStarts.length - 1;
-            while (lo < hi) {
-                var mid = (lo + hi + 1) >>> 1;
-                if (lineStarts[mid] <= offset) {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
-            }
-            return lo + 1;
+            return Facts.lineOf(starts, offset);
         }
 
         Pos posOf(String file, int startOffset, int endOffset) {
-            var s = Math.max(0, Math.min(startOffset, textLength));
-            var e = Math.max(s, Math.min(endOffset, textLength));
-            var startLine = lineOf(s);
-            var endLine = lineOf(e);
-            return new Pos(
-                    file,
-                    s,
-                    e,
-                    startLine,
-                    (s - lineStarts[startLine - 1]) + 1,
-                    endLine,
-                    (e - lineStarts[endLine - 1]) + 1);
+            var start = Math.clamp(startOffset, 0, textLength);
+            return Facts.posOf(file, starts, start, Math.clamp(endOffset, start, textLength));
         }
     }
 
@@ -374,10 +346,8 @@ final class DirectiveScanner {
         return new LineSpan(startLine, Math.max(startLine, endLine));
     }
 
-    /**
-     * Finds a reason comment on the line directly above {@code lineNum} or trailing on {@code lineNum}
-     * (used for {@code @SuppressWarnings("jakiri:<rule>")}).
-     */
+    /// Finds a reason comment on the line directly above `lineNum` or trailing on `lineNum`
+    /// (used for `@SuppressWarnings("jakiri:<rule>")`).
     static @Nullable String findAdjacentReason(List<String> lines, int lineNum) {
         if (lineNum < 1 || lineNum > lines.size()) {
             return null;
@@ -392,7 +362,8 @@ final class DirectiveScanner {
         }
         if (lineNum >= 2) {
             var above = lines.get(lineNum - 2).trim();
-            if (above.startsWith("//")) {
+            // A Markdown comment describes the declaration.
+            if (above.startsWith("//") && !above.startsWith("///")) {
                 var comment = above.substring(2).trim();
                 if (!comment.isEmpty() && !comment.startsWith("jakiri-ignore")) {
                     return comment;
@@ -402,7 +373,7 @@ final class DirectiveScanner {
         return null;
     }
 
-    /** The comment right before the declaration says that the declaration is there for tests. */
+    /// The comment right before the declaration says that the declaration is there for tests.
     static boolean isDocumentedTestSeam(List<String> lines, Pos declPos) {
         var before = lines.get(declPos.line() - 1).substring(0, declPos.column() - 1);
         if (TEST_SEAM.matcher(before).find()) {
@@ -423,7 +394,7 @@ final class DirectiveScanner {
         return false;
     }
 
-    /** The {@code @SuppressWarnings} written on a declaration, with the reason next to each. */
+    /// The `@SuppressWarnings` written on a declaration, with the reason next to each.
     static List<SuppressAnnotationFact> suppressWarnings(
             @Nullable ModifiersTree mods, Tree targetTree, SourceLocator locator, List<String> lines) {
         if (mods == null || mods.getAnnotations().isEmpty()) return List.of();

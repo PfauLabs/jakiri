@@ -14,11 +14,9 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Integration tests for declarative Spring Boot & DI framework models:
- * DI-instantiated beans, proxy visibility safety, SpEL expression member references,
- * and blocking-in-async presets for Spring Data / JDBC / JPA / RestClient.
- */
+/// Integration tests for declarative Spring Boot & DI framework models:
+/// DI-instantiated beans, proxy visibility safety, SpEL expression member references,
+/// and blocking-in-async presets for Spring Data / JDBC / JPA / RestClient.
 final class SpringBootModelsTest {
 
     @Test

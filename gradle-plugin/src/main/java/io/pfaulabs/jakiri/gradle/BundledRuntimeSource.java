@@ -9,10 +9,8 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.provider.ValueSource;
 import org.gradle.api.provider.ValueSourceParameters;
 
-/**
- * Unpacks the bundled {@code jakiri-model.init.gradle} and embedded engine JARs into
- * {@code ~/.gradle/jakiri/<version>/} when missing or changed.
- */
+/// Unpacks the bundled `jakiri-model.init.gradle` and embedded engine JARs into
+/// `~/.gradle/jakiri/<version>/` when missing or changed.
 public abstract class BundledRuntimeSource implements ValueSource<String, BundledRuntimeSource.Parameters> {
     private static final String INIT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";
 

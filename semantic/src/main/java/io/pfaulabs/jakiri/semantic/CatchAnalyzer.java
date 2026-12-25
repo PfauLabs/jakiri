@@ -43,9 +43,7 @@ import javax.lang.model.type.WildcardType;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Analyzes {@link CatchTree} blocks for {@code silent-exception} and {@code exception-cause-erasure}.
- */
+/// Analyzes [CatchTree] blocks for `silent-exception` and `exception-cause-erasure`.
 @RequiredArgsConstructor
 final class CatchAnalyzer {
     private record CaughtTypes(List<String> names, boolean isInterrupted, boolean allUnchecked) {}
@@ -102,10 +100,8 @@ final class CatchAnalyzer {
         return new CaughtTypes(names, isInterrupted, allUnchecked);
     }
 
-    /**
-     * Tracks variables by resolved {@link Element} identity so shadowed nested locals do not collide,
-     * falling back to identifier name only when {@code trees.getElement} returns {@code null}.
-     */
+    /// Tracks variables by resolved [Element] identity so shadowed nested locals do not collide,
+    /// falling back to identifier name only when `trees.getElement` returns `null`.
     private final class VarSet {
         private final Set<Element> elements = new HashSet<>();
         private final Set<String> fallbackNames = new HashSet<>();

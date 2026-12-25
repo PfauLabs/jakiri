@@ -5,10 +5,8 @@ import java.util.List;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 
-/**
- * Thrown when javac reports compiler errors for the analyzed project.
- * jakiri never emits partial findings on code that does not compile.
- */
+/// Thrown when javac reports compiler errors for the analyzed project.
+/// jakiri never emits partial findings on code that does not compile.
 @Getter
 @Accessors(fluent = true)
 public final class CompilationException extends RuntimeException {

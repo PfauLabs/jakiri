@@ -12,9 +12,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Settings DSL extension configured as {@code jakiri { ... }} in {@code settings.gradle(.kts)}.
- */
+/// Settings DSL extension configured as `jakiri { ... }` in `settings.gradle(.kts)`.
 public abstract class JakiriExtension {
     @Getter
     private final NamedDomainObjectContainer<JakiriRuleConfig> rules;

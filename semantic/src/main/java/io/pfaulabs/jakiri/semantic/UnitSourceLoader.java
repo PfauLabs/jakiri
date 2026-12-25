@@ -18,16 +18,14 @@ import javax.tools.JavaFileObject;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Discovers unit Java source files, normalizes BOM/CRLF line endings, and applies in-memory
- * overlays/deletions consistently across both one-shot and incremental session runs.
- */
+/// Discovers unit Java source files, normalizes BOM/CRLF line endings, and applies in-memory
+/// overlays/deletions consistently across both one-shot and incremental session runs.
 @UtilityClass
 final class UnitSourceLoader {
 
     record SourceEntry(Path path, String relPath, String content, boolean generated, JavaFileObject fileObject) {}
 
-    /** Normalized in-memory overlay of edited/added and deleted file paths. */
+    /// Normalized in-memory overlay of edited/added and deleted file paths.
     record Overlay(Map<Path, String> overrides, Set<Path> deleted) {
         static final Overlay EMPTY = new Overlay(Map.of(), Set.of());
 

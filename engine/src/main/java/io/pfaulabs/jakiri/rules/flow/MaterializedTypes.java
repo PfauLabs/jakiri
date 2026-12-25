@@ -17,18 +17,16 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Finds the project types whose values code outside the build may create: a deserializer, an ORM, a configuration
- * binder, a web framework. That is every type annotated for one, handed to a call as {@code X.class} or as a type
- * argument of a library type, or passed to a method a framework calls, and whatever such types hold.
- */
+/// Finds the project types whose values code outside the build may create: a deserializer, an ORM, a configuration
+/// binder, a web framework. That is every type annotated for one, handed to a call as `X.class` or as a type
+/// argument of a library type, or passed to a method a framework calls, and whatever such types hold.
 @UtilityClass
 final class MaterializedTypes {
     static Set<String> find(Program program) {
         return closureOver(program).run();
     }
 
-    /** Those types, and the ones whose values production code prints, compares, hashes or hands on as an object. */
+    /// Those types, and the ones whose values production code prints, compares, hashes or hands on as an object.
     static Set<String> findUsedAsWhole(Program program) {
         var closure = closureOver(program);
         for (var entry : program.prodDecls) {
@@ -58,7 +56,7 @@ final class MaterializedTypes {
         return isExceptionWithToString(program, type);
     }
 
-    /** Whoever logs an exception, or another one that it caused, prints it. */
+    /// Whoever logs an exception, or another one that it caused, prints it.
     private static boolean isExceptionWithToString(Program program, DeclFact type) {
         var structure = program.classStructuresByKey.get(type.key());
         var hasToString = program.declsByKey.containsKey(type.key() + "#toString()")
@@ -143,7 +141,7 @@ final class MaterializedTypes {
         return ref.kind() == RefKind.CLASS_LITERAL || ref.kind() == RefKind.TYPE_ARGUMENT;
     }
 
-    /** {@code LoggerFactory.getLogger(Foo.class)} in {@code Foo} itself says nothing about its values. */
+    /// `LoggerFactory.getLogger(Foo.class)` in `Foo` itself says nothing about its values.
     static boolean isInsideType(RefFact ref, DeclFact type) {
         var from = ref.fromDeclKey();
         return from != null

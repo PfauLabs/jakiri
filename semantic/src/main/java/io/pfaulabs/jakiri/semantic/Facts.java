@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import io.pfaulabs.deslop.jvm.flow.CodeUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -11,10 +12,8 @@ import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Versioned, pointer-free, totally ordered semantic facts extracted by the frontend.
- * Only {@code :semantic} constructs these from javac trees; {@code :engine} consumes them purely.
- */
+/// Versioned, pointer-free, totally ordered semantic facts extracted by the frontend.
+/// Only `:semantic` constructs these from javac trees; `:engine` consumes them purely.
 @UtilityClass
 public final class Facts {
 
@@ -106,8 +105,14 @@ public final class Facts {
             List<PackageDepFact> packageDeps,
             List<ThrowFact> throwSites,
             List<MessageMatchFact> messageMatches,
-            List<ClassStructureFact> classStructures) {
+            List<ClassStructureFact> classStructures,
+            CodeUnit flow) {
+        // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public UnitFacts {
+            if (flow == null) {
+                flow = CodeUnit.EMPTY;
+            }
             dependencies = immutableList(dependencies);
             externalArtifacts = immutableList(externalArtifacts);
             testSelections = immutableList(testSelections);
@@ -128,6 +133,26 @@ public final class Facts {
         }
     }
 
+    /// The place of a part of a source file whose lines start at the given offsets.
+    static Pos posOf(String file, List<Integer> lineStarts, int start, int end) {
+        var startLine = lineOf(lineStarts, start);
+        var endLine = lineOf(lineStarts, end);
+        return new Pos(
+                file,
+                start,
+                end,
+                startLine,
+                start - lineStarts.get(startLine - 1) + 1,
+                endLine,
+                end - lineStarts.get(endLine - 1) + 1);
+    }
+
+    /// The number of the line around an offset, starting from 1.
+    static int lineOf(List<Integer> lineStarts, int offset) {
+        var found = Collections.binarySearch(lineStarts, offset);
+        return found >= 0 ? found + 1 : -found - 1;
+    }
+
     public record FileFact(
             String path,
             String packageName,
@@ -135,10 +160,17 @@ public final class Facts {
             boolean isGenerated,
             boolean isTestFile,
             List<DirectiveFact> directives,
-            List<SuppressAnnotationFact> suppressAnnotations) {
+            List<SuppressAnnotationFact> suppressAnnotations,
+            List<Integer> lineStarts) {
         public FileFact {
+            lineStarts = List.copyOf(lineStarts);
             directives = List.copyOf(directives);
             suppressAnnotations = List.copyOf(suppressAnnotations);
+        }
+
+        /// The place of a part of the source that is given by its offsets.
+        public Pos posOf(int start, int end) {
+            return Facts.posOf(path, lineStarts, start, end);
         }
     }
 
@@ -228,7 +260,7 @@ public final class Facts {
             boolean isOptional,
             boolean isPrimitive) {}
 
-    /** What a branch on a parameter tests, which decides the constants that settle it. */
+    /// What a branch on a parameter tests, which decides the constants that settle it.
     public enum BranchKind {
         BOOLEAN,
         NULL,
@@ -329,12 +361,12 @@ public final class Facts {
 
     public enum RefKind {
         CALL,
-        /** Goes with the {@code CALL} of a method with a proxy annotation, if the caller calls it on {@code this}. */
+        /// Goes with the `CALL` of a method with a proxy annotation, if the caller calls it on `this`.
         SELF_CALL,
         READ,
         WRITE,
         ALIAS_WRITE,
-        /** An assignment of the literal {@code null}. */
+        /// An assignment of the literal `null`.
         WRITE_NULL,
         MUTATE_COLLECTION,
         TYPE,
@@ -344,11 +376,11 @@ public final class Facts {
         SUPER,
         ANONYMOUS_IMPL,
         CLASS_LITERAL,
-        /** An enum constant or type that a value is only compared with: {@code ==}, {@code case}, {@code instanceof}. */
+        /// An enum constant or type that a value is only compared with: `==`, `case`, `instanceof`.
         MATCH,
-        /** A type argument of a library type that may create or read its values: {@code TypeReference<Page>}. */
+        /// A type argument of a library type that may create or read its values: `TypeReference<Page>`.
         TYPE_ARGUMENT,
-        /** Values of the type are printed, compared, hashed or handed to code that takes an {@code Object}. */
+        /// Values of the type are printed, compared, hashed or handed to code that takes an `Object`.
         WHOLE_VALUE,
         OVERRIDE,
         INHERITED_OVERRIDE,
@@ -373,10 +405,8 @@ public final class Facts {
 
     public record BoundMethodArg(int paramIndex, String receiverKey, String receiverTypeFq, String methodName) {}
 
-    /**
-     * What a call passes for one parameter: a constant ({@code true}, {@code null}, {@code Mode.FAST}), the caller's own
-     * parameter {@code forwardedParam}, or anything else ({@link #OTHER}).
-     */
+    /// What a call passes for one parameter: a constant (`true`, `null`, `Mode.FAST`), the caller's own
+    /// parameter `forwardedParam`, or anything else ([#OTHER]).
     public record ArgValue(@Nullable String constant, int forwardedParam) {
         public static final ArgValue OTHER = new ArgValue(null, -1);
 

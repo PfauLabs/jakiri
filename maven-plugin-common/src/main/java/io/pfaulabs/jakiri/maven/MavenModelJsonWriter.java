@@ -14,9 +14,7 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Serializes {@link ModuleData} into the formatVersion 2 JSON files consumed by the jakiri engine.
- */
+/// Serializes [ModuleData] into the formatVersion 2 JSON files consumed by the jakiri engine.
 @UtilityClass
 final class MavenModelJsonWriter {
     private static final int FORMAT_VERSION = 2;

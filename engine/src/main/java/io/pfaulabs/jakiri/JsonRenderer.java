@@ -4,9 +4,7 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import lombok.experimental.UtilityClass;
 
-/**
- * Renders the shared OneMoreLint JSON schema ({@code schema_version = 1}).
- */
+/// Renders the shared OneMoreLint JSON schema (`schema_version = 1`).
 @UtilityClass
 final class JsonRenderer {
     private static final int SCHEMA_VERSION = 1;

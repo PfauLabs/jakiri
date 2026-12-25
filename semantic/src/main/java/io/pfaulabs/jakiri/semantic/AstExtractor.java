@@ -77,12 +77,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Walks attributed javac {@link CompilationUnitTree}s using only public {@code jdk.compiler} APIs
- * and delegates focused analyses to {@link SymbolKeys}, {@link SourceLocator},
- * {@link CatchAnalyzer}, {@link MethodBodyAnalyzer}, {@link TimeCallAnalyzer},
- * {@link AsyncBlockingAnalyzer}, {@link ClassBoilerplateAnalyzer}, and {@link CallAndWriteClassifier}.
- */
+/// Walks attributed javac [CompilationUnitTree]s using only public `jdk.compiler` APIs
+/// and delegates focused analyses to [SymbolKeys], [SourceLocator],
+/// [CatchAnalyzer], [MethodBodyAnalyzer], [TimeCallAnalyzer],
+/// [AsyncBlockingAnalyzer], [ClassBoilerplateAnalyzer], and [CallAndWriteClassifier].
 final class AstExtractor {
     private final Trees trees;
     private final SourcePositions positions;
@@ -178,7 +176,8 @@ final class AstExtractor {
                 generated,
                 isTestUnit || UnitSourceLoader.isTestPath(relPath),
                 scan.directives(),
-                suppressAnnotations));
+                suppressAnnotations,
+                scan.lineTable().starts()));
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -639,7 +638,7 @@ final class AstExtractor {
             return super.visitReturn(node, p);
         }
 
-        /** {@code case Point(var x, _)} reads the components it names. */
+        /// `case Point(var x, _)` reads the components it names.
         @Override
         public Void visitDeconstructionPattern(DeconstructionPatternTree node, Void p) {
             var pos = locator.treePos(node);

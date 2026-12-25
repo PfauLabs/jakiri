@@ -5,7 +5,7 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import lombok.experimental.UtilityClass;
 
-/** Spring annotations that a proxy around the bean carries out, so that a call on {@code this} passes them by. */
+/// Spring annotations that a proxy around the bean carries out, so that a call on `this` passes them by.
 @UtilityClass
 public final class ProxyAnnotations {
     public static final Set<String> SPRING = Set.of(

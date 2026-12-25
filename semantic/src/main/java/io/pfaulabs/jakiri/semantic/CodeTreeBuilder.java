@@ -70,9 +70,9 @@ import javax.lang.model.type.UnionType;
 import javax.lang.model.type.WildcardType;
 import org.jspecify.annotations.Nullable;
 
-/** Writes the body of a method as a {@link CodeFact}. */
+/// Writes the body of a method as a [CodeFact].
 final class CodeTreeBuilder {
-    /** Methods with less code say too little to be compared. */
+    /// Methods with less code say too little to be compared.
     private static final int MIN_NODES = 12;
 
     private static final int MAX_TYPE_DEPTH = 12;
@@ -122,9 +122,9 @@ final class CodeTreeBuilder {
         private final Map<Element, String> typeVars = new HashMap<>();
         private final Set<TypeElement> referencedTypes = new HashSet<>();
         private final List<String> jumpLabels = new ArrayList<>();
-        /** The classes around the current node, the outermost first. */
+        /// The classes around the current node, the outermost first.
         private final List<TypeElement> classes = new ArrayList<>();
-        /** The place of the class of the method among them. */
+        /// The place of the class of the method among them.
         private int ownClass;
 
         private final CompilationUnitTree cu;
@@ -333,7 +333,7 @@ final class CodeTreeBuilder {
             node(tree.getKind().name(), label, "", NO_LOCAL, tree, children);
         }
 
-        /** A name, or what comes after the dot of {@code qualifier}. */
+        /// A name, or what comes after the dot of `qualifier`.
         private void writeName(Tree tree, String name, @Nullable ExpressionTree qualifier) {
             var element = trees.getElement(path);
             if (name.equals("this") || name.equals("super")) {
@@ -378,7 +378,7 @@ final class CodeTreeBuilder {
             });
         }
 
-        /** What an instance member is taken from: an expression, or the {@code this} that the code may leave out. */
+        /// What an instance member is taken from: an expression, or the `this` that the code may leave out.
         private void writeReceiver(@Nullable Element member, Tree tree, @Nullable ExpressionTree qualifier) {
             var isStatic = member != null && member.getModifiers().contains(Modifier.STATIC);
             if (qualifier == null) {
@@ -396,7 +396,7 @@ final class CodeTreeBuilder {
             }
         }
 
-        /** {@code this} for the object of the method itself, and another label for those around it and inside of it. */
+        /// `this` for the object of the method itself, and another label for those around it and inside of it.
         private String instanceOf(Predicate<TypeElement> isMeant, String name) {
             for (var i = classes.size() - 1; i >= 0; i--) {
                 if (isMeant.test(classes.get(i))) {
@@ -421,7 +421,7 @@ final class CodeTreeBuilder {
             node("TYPE", typeText(mirror), "", NO_LOCAL, tree, () -> {});
         }
 
-        /** The statement of a branch or loop, as if it had braces. */
+        /// The statement of a branch or loop, as if it had braces.
         private void writeBranch(@Nullable StatementTree statement) {
             if (statement == null || statement instanceof BlockTree) {
                 AstTrees.scan(this, statement);
@@ -571,7 +571,7 @@ final class CodeTreeBuilder {
         };
     }
 
-    /** The expression that a lambda gives, for {@code x -> f(x)} and {@code x -> { return f(x); }} alike. */
+    /// The expression that a lambda gives, for `x -> f(x)` and `x -> { return f(x); }` alike.
     private static Tree lambdaResult(Tree body) {
         return body instanceof BlockTree block
                         && block.getStatements().size() == 1

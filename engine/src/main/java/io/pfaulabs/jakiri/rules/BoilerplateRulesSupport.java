@@ -20,10 +20,8 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import lombok.experimental.UtilityClass;
 
-/**
- * Shared eligibility, non-overlapping priority predicates, and live-class iteration helpers for
- * {@code class-could-be-record} and the {@code lombok-*} rules.
- */
+/// Shared eligibility, non-overlapping priority predicates, and live-class iteration helpers for
+/// `class-could-be-record` and the `lombok-*` rules.
 @UtilityClass
 final class BoilerplateRulesSupport {
     private static final Set<String> THROWABLE_ROOTS =

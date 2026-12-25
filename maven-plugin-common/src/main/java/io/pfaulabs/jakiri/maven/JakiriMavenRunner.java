@@ -14,10 +14,8 @@ import java.util.List;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Shared execution pipeline invoked by both Maven 3 and Maven 4 jakiri goals
- * ({@code check}, {@code fix}, and {@code baseline}).
- */
+/// Shared execution pipeline invoked by both Maven 3 and Maven 4 jakiri goals
+/// (`check`, `fix`, and `baseline`).
 @UtilityClass
 public final class JakiriMavenRunner {
     public enum Mode {

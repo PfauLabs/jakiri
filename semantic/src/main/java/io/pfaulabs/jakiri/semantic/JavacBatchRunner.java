@@ -44,10 +44,8 @@ import javax.tools.StandardLocation;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Bounded-parallel DAG compiler executing {@link JavacTask} across a {@link UnitGraph.Subgraph}
- * with in-memory bytecode handoff and async disk cache writes.
- */
+/// Bounded-parallel DAG compiler executing [JavacTask] across a [UnitGraph.Subgraph]
+/// with in-memory bytecode handoff and async disk cache writes.
 final class JavacBatchRunner {
     private static final int CACHE_WRITER_QUEUE_CAPACITY = 32;
 
@@ -812,6 +810,8 @@ final class JavacBatchRunner {
                 te, trees, elements, fm, hasModuleInfo, scratchRoot, originCache);
         var extractor =
                 new AstExtractor(trees, elements, task.getTypes(), req.env().semanticModels(), externalOriginResolver);
+        var symbols = new SymbolKeys(trees, elements, task.getTypes());
+        var flow = new FlowExtractor(trees, symbols, elements, task.getTypes());
         var collector = new AstExtractor.Collector();
         if (!unitSources.compileModuleInfo() && !unitSources.moduleInfos().isEmpty()) {
             JpmsScratch.parseDeferredModuleInfo(unitSources.moduleInfos(), collector);
@@ -820,17 +820,16 @@ final class JavacBatchRunner {
         for (var entry : allCus.entrySet()) {
             var cu = entry.getValue();
             var se = byUri.get(entry.getKey());
+            var path = se != null ? se.relPath() : InMemoryFileManager.generatedRelPath(cu.getSourceFile());
             if (se != null) {
-                extractor.extractFile(cu, se.relPath(), se.content(), unit.isTest(), se.generated(), collector);
+                extractor.extractFile(cu, path, se.content(), unit.isTest(), se.generated(), collector);
             } else {
                 var genContent = JavacOptions.readCharContentSafe(cu.getSourceFile());
-                extractor.extractFile(
-                        cu,
-                        InMemoryFileManager.generatedRelPath(cu.getSourceFile()),
-                        genContent,
-                        unit.isTest(),
-                        true,
-                        collector);
+                extractor.extractFile(cu, path, genContent, unit.isTest(), true, collector);
+            }
+            // Tests check the program, they are not a part of what it does.
+            if (!unit.isTest()) {
+                flow.extract(cu, path);
             }
         }
 
@@ -865,6 +864,7 @@ final class JavacBatchRunner {
                 .throwSites(collector.throwSites)
                 .messageMatches(collector.messageMatches)
                 .classStructures(collector.classStructures)
+                .flow(flow.unit())
                 .build();
         return new ExtractedUnit(uf, collector.stringLiteralsByFile);
     }

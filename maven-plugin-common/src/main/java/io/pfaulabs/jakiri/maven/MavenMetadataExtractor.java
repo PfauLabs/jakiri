@@ -25,10 +25,8 @@ import java.util.zip.ZipFile;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Extracts compiler settings, annotation processor paths, entry points, library classification,
- * and source directories from normalized Maven plugin metadata.
- */
+/// Extracts compiler settings, annotation processor paths, entry points, library classification,
+/// and source directories from normalized Maven plugin metadata.
 @UtilityClass
 public final class MavenMetadataExtractor {
     private static final String PROCESSOR_SERVICE_ENTRY = "META-INF/services/javax.annotation.processing.Processor";
@@ -277,10 +275,8 @@ public final class MavenMetadataExtractor {
         return hasDistributionRepo && !shipsRunnableJar(plugins);
     }
 
-    /**
-     * An application packed with its dependencies. Company poms give applications a repository to deploy to as well.
-     * A main class elsewhere proves nothing: a library may have a command line or run a generator in its build.
-     */
+    /// An application packed with its dependencies. Company poms give applications a repository to deploy to as well.
+    /// A main class elsewhere proves nothing: a library may have a command line or run a generator in its build.
     private static boolean shipsRunnableJar(Map<String, PluginData> plugins) {
         var packers = new TreeMap<>(plugins);
         packers.keySet()
@@ -290,7 +286,7 @@ public final class MavenMetadataExtractor {
         return !extractMainClasses(packers, Map.of()).isEmpty();
     }
 
-    /** The usual setup of a library on Maven Central: a release profile holds the publishing plugin. */
+    /// The usual setup of a library on Maven Central: a release profile holds the publishing plugin.
     public static boolean isPublishedFromProfile(
             Path rootDir,
             Path moduleDir,
@@ -306,7 +302,7 @@ public final class MavenMetadataExtractor {
                 && PomProfiles.mention(rootDir, moduleDir, CENTRAL_PUBLISHING_PLUGINS);
     }
 
-    /** Whether whoever depends on a module also gets its dependency of this scope, by itself or inside the jar. */
+    /// Whether whoever depends on a module also gets its dependency of this scope, by itself or inside the jar.
     public static boolean isExposingScope(@Nullable String scope) {
         return scope == null
                 || Set.of("", "compile", "provided", "compile-only").contains(scope);
@@ -545,10 +541,8 @@ public final class MavenMetadataExtractor {
         return false;
     }
 
-    /**
-     * Normalizes user-provided Maven exclude patterns (accepting {@code :path}, {@code path}, or
-     * {@code artifactId}) to canonical {@code :projectPath} entries for the engine.
-     */
+    /// Normalizes user-provided Maven exclude patterns (accepting `:path`, `path`, or
+    /// `artifactId`) to canonical `:projectPath` entries for the engine.
     static List<String> normalizeExcludes(List<String> rawPatterns, List<ModuleData> modules) {
         var normalized = new TreeSet<String>();
         for (var trimmed : splitCsvList(rawPatterns)) {

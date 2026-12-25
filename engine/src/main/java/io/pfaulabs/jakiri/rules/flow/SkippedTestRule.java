@@ -17,11 +17,9 @@ import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports tests that never run while the build stays green: JUnit Jupiter passes over a private, static or non-void
- * {@code @Test} method and an inner class without {@code @Nested}, and Surefire and Failsafe over a class whose name none
- * of their executions selects.
- */
+/// Reports tests that never run while the build stays green: JUnit Jupiter passes over a private, static or non-void
+/// `@Test` method and an inner class without `@Nested`, and Surefire and Failsafe over a class whose name none
+/// of their executions selects.
 @UtilityClass
 public final class SkippedTestRule {
     private static final String JUPITER = "org.junit.jupiter.";
@@ -164,7 +162,7 @@ public final class SkippedTestRule {
                 .anyMatch(m -> m.decl().body() != null && m.decl().body().isMainMethod());
     }
 
-    /** The class, or one around it, is handed to a runner by another test. */
+    /// The class, or one around it, is handed to a runner by another test.
     private static boolean isInputOfAnotherTest(Program program, DeclFact d) {
         for (var key = Program.isTypeDecl(d.kind()) ? d.key() : d.ownerKey(); key != null; ) {
             if (TestClasses.isInputOfAnotherTest(program, key)) {
@@ -201,7 +199,7 @@ public final class SkippedTestRule {
         return false;
     }
 
-    /** {@code **} spans directories, {@code *} stays in one; a pattern without a directory matches in any. */
+    /// `**` spans directories, `*` stays in one; a pattern without a directory matches in any.
     private static Pattern compile(String glob) {
         var bare = glob.replaceFirst("\\.(java|class)$", "");
         if (bare.indexOf('/') < 0) {

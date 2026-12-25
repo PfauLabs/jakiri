@@ -28,12 +28,11 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
-/**
- * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
- * Order-sensitive collections use sorted {@link LinkedHashMap}/{@link TreeSet} for byte-identical
- * ordering while pure lookup tables use encapsulated {@link HashMap}/{@link HashSet} for O(1) access.
- */
+/// Deterministic, sorted whole-program index built from [ProgramFacts].
+/// Order-sensitive collections use sorted [LinkedHashMap]/[TreeSet] for byte-identical
+/// ordering while pure lookup tables use encapsulated [HashMap]/[HashSet] for O(1) access.
 public final class Program {
     public record DeclEntry(UnitFacts unit, DeclFact decl) {}
 
@@ -82,6 +81,7 @@ public final class Program {
     private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
     private final Map<String, Boolean> diUnitCache = new HashMap<>();
     private final Map<String, BoilerplateTier> boilerplateTierCache = new HashMap<>();
+    private @Nullable CodeFlow flow;
 
     private Program(
             ProgramFacts facts,
@@ -185,16 +185,23 @@ public final class Program {
                 && hasMatchingAnnotation(d, cfg.namedComponentAnnotations());
     }
 
+    public CodeFlow flow() {
+        if (flow == null) {
+            flow = new CodeFlow(this);
+        }
+        return flow;
+    }
+
     public boolean isInstantiated(String fqName) {
         return constructionsByTypeFq.containsKey(fqName);
     }
 
-    /** Every {@code new X(...)} and {@code X::new} of the type itself, Lombok-generated code included. */
+    /// Every `new X(...)` and `X::new` of the type itself, Lombok-generated code included.
     public List<RefFact> constructionsOf(String fqName) {
         return constructionsByTypeFq.getOrDefault(fqName, List.of());
     }
 
-    /** Everything the declaration itself mentions, library members included. */
+    /// Everything the declaration itself mentions, library members included.
     public List<RefFact> refsFrom(String declKey) {
         return refsBySourceDecl.getOrDefault(declKey, List.of());
     }
@@ -307,7 +314,7 @@ public final class Program {
         return liveKeys.contains(declKey);
     }
 
-    /** The mention is in production code that may run. */
+    /// The mention is in production code that may run.
     public boolean isLiveProduction(RefFact ref) {
         var file = filesByPath.get(ref.pos().file());
         if (file != null && (file.unit().isTest() || file.file().isTestFile())) {
@@ -325,13 +332,13 @@ public final class Program {
                 && isProductionLive(entry.decl().ownerKey());
     }
 
-    /** The mention is in a member that Lombok or the compiler wrote. */
+    /// The mention is in a member that Lombok or the compiler wrote.
     public boolean isGeneratedRef(RefFact ref) {
         var from = ref.fromDeclKey() == null ? null : declsByKey.get(ref.fromDeclKey());
         return from != null && from.decl().isSynthetic();
     }
 
-    /** The build contains every caller of the method or constructor, so it may change its signature. */
+    /// The build contains every caller of the method or constructor, so it may change its signature.
     public boolean ownsSignature(DeclEntry entry) {
         var d = entry.decl();
         return isLive(d.key())
@@ -345,7 +352,7 @@ public final class Program {
                 && !isGraphqlResolverMethod(d);
     }
 
-    /** {@code @Observes}, {@code @RequestParam} and the like: the framework calls the method, whatever the build does. */
+    /// `@Observes`, `@RequestParam` and the like: the framework calls the method, whatever the build does.
     private boolean isFilledByFramework(ParamFact param) {
         var roots = models.roots();
         for (var annotation : param.annotationFqNames()) {
@@ -363,7 +370,7 @@ public final class Program {
         return hasMatchingParamAnnotation(param, models.reflection().payloadParamAnnotations());
     }
 
-    /** graphql-java-tools calls the public methods of a resolver by the names in the schema. */
+    /// graphql-java-tools calls the public methods of a resolver by the names in the schema.
     public boolean isGraphqlResolverMethod(DeclFact d) {
         return d.kind() == DeclKind.METHOD
                 && d.visibility() == Visibility.PUBLIC
@@ -373,7 +380,7 @@ public final class Program {
                                 || s.startsWith("com.coxautodev.graphql.tools."));
     }
 
-    /** A project that exists for the tests of others: it is named so, or only test source sets depend on it. */
+    /// A project that exists for the tests of others: it is named so, or only test source sets depend on it.
     public boolean isTestSupport(UnitFacts unit) {
         return TEST_SUPPORT_NAME
                         .matcher(unit.projectPath().toLowerCase(Locale.ROOT))
@@ -398,7 +405,7 @@ public final class Program {
         return usedByTests;
     }
 
-    /** Reachable from an entry point or public API without the help of tests. */
+    /// Reachable from an entry point or public API without the help of tests.
     public boolean isProductionLive(String declKey) {
         return productionLiveKeys.contains(declKey);
     }
@@ -554,7 +561,7 @@ public final class Program {
                 && hasBeanPrefix(d.name(), "set");
     }
 
-    private static boolean hasBeanPrefix(String name, String prefix) {
+    static boolean hasBeanPrefix(String name, String prefix) {
         return name.length() > prefix.length()
                 && name.startsWith(prefix)
                 && Character.isUpperCase(name.charAt(prefix.length()));

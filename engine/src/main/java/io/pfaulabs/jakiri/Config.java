@@ -20,10 +20,8 @@ import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Resolves, validates, and evaluates {@link Configuration} from {@code jakiri.toml} or the Gradle
- * {@code jakiri { }} DSL.
- */
+/// Resolves, validates, and evaluates [Configuration] from `jakiri.toml` or the Gradle
+/// `jakiri { }` DSL.
 @UtilityClass
 final class Config {
     private static final String FILE_NAME = "jakiri.toml";

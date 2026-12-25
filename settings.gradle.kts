@@ -9,6 +9,14 @@ dependencyResolutionManagement {
     }
 }
 
+if (providers.gradleProperty("localCore").isPresent) {
+    val localCoreDir = file("../deslop-jvm-core")
+    check(localCoreDir.exists()) {
+        "-PlocalCore was set, but ${localCoreDir.absolutePath} does not exist"
+    }
+    includeBuild(localCoreDir)
+}
+
 include(
     ":engine-api",
     ":semantic",

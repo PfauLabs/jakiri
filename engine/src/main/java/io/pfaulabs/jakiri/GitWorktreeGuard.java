@@ -13,10 +13,8 @@ import java.util.Map;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Verifies that {@code jakiri fix} operates on a clean, tracked Git working tree (unless
- * {@code --allow-dirty} is specified) and locates the {@code git} executable across platforms.
- */
+/// Verifies that `jakiri fix` operates on a clean, tracked Git working tree (unless
+/// `--allow-dirty` is specified) and locates the `git` executable across platforms.
 @UtilityClass
 final class GitWorktreeGuard {
 

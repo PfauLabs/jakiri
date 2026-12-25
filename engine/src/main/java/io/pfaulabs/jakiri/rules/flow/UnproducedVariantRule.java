@@ -17,11 +17,9 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports enum constants and classes that production code checks for ({@code case X}, {@code == X},
- * {@code instanceof X}, {@code catch (X e)}) and never produces: the handling reads like supported behavior and cannot
- * run. {@code unwired-code} counts the check as a use.
- */
+/// Reports enum constants and classes that production code checks for (`case X`, `== X`,
+/// `instanceof X`, `catch (X e)`) and never produces: the handling reads like supported behavior and cannot
+/// run. `unwired-code` counts the check as a use.
 @UtilityClass
 public final class UnproducedVariantRule {
     private static final int MAX_SHOWN = 4;
@@ -92,7 +90,7 @@ public final class UnproducedVariantRule {
             return true;
         }
 
-        /** {@code values()} and {@code valueOf()} produce every constant. */
+        /// `values()` and `valueOf()` produce every constant.
         private boolean isEnumerated(DeclFact enumDecl) {
             for (var member : List.of("#values()", "#valueOf(java.lang.String)")) {
                 for (var ref : program.refsByTarget.getOrDefault(enumDecl.key() + member, List.of())) {
@@ -118,7 +116,7 @@ public final class UnproducedVariantRule {
             return checks;
         }
 
-        /** Every object that makes the check starts out with the value, so the check holds whenever it runs. */
+        /// Every object that makes the check starts out with the value, so the check holds whenever it runs.
         boolean startsWith(RefFact producer, RefFact check) {
             var from = producer.fromDeclKey() == null ? null : program.declsByKey.get(producer.fromDeclKey());
             var checker = check.fromDeclKey() == null ? null : program.declsByKey.get(check.fromDeclKey());
@@ -130,7 +128,7 @@ public final class UnproducedVariantRule {
                     && from.decl().ownerKey().equals(checker.decl().ownerKey());
         }
 
-        /** An enum constant is produced by any mention that is not a check, a class by a constructor of its subtree. */
+        /// An enum constant is produced by any mention that is not a check, a class by a constructor of its subtree.
         List<RefFact> producers(DeclFact d) {
             var producers = new ArrayList<RefFact>();
             if (d.kind() == DeclKind.ENUM_CONSTANT) {

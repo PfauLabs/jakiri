@@ -30,10 +30,8 @@ import java.util.Set;
 import java.util.function.BiPredicate;
 import lombok.experimental.UtilityClass;
 
-/**
- * Pure AST matching and inspection helpers shared by {@link CatchAnalyzer},
- * {@link CatchContextClassifier}, and {@link ExceptionMessageMatchAnalyzer}.
- */
+/// Pure AST matching and inspection helpers shared by [CatchAnalyzer],
+/// [CatchContextClassifier], and [ExceptionMessageMatchAnalyzer].
 @UtilityClass
 final class CatchAstMatchers {
     private static final Set<String> NON_REPORTING_MUTATION_METHODS = Set.of(

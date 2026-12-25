@@ -40,11 +40,9 @@ import org.apache.maven.api.services.ProjectManager;
 import org.apache.maven.api.xml.XmlNode;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Collects a normalized whole-reactor model directly from Maven 4's native {@link Session},
- * {@link ProjectManager}, and {@code PathScope}/{@code JavaPathType} APIs, including Maven 4
- * multi-release {@code <sources>} ({@code targetVersion}) and {@code processor} dependency types.
- */
+/// Collects a normalized whole-reactor model directly from Maven 4's native [Session],
+/// [ProjectManager], and `PathScope`/`JavaPathType` APIs, including Maven 4
+/// multi-release `<sources>` (`targetVersion`) and `processor` dependency types.
 @UtilityClass
 final class Maven4ModelCollector {
     private record ReactorEntry(Project project, String projectPath, Path baseDir, Path buildDir) {}

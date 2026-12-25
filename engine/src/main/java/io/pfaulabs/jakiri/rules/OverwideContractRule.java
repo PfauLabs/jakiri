@@ -12,10 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports internal methods/constructors whose {@code @Nullable} or {@code Optional<T>} parameters
- * or return types are never actually null/empty across every call site or return path in the build.
- */
+/// Reports internal methods/constructors whose `@Nullable` or `Optional<T>` parameters
+/// or return types are never actually null/empty across every call site or return path in the build.
 @UtilityClass
 public final class OverwideContractRule {
 

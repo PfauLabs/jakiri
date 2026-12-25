@@ -24,11 +24,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports Spring annotations that never take effect: {@code @Transactional}, {@code @Async} or {@code @Cacheable} on a
- * method that production code only calls on {@code this}, past the proxy, and {@code @Scheduled}, {@code @Async},
- * {@code @Cacheable} or {@code @Retryable} in an application where nothing enables them.
- */
+/// Reports Spring annotations that never take effect: `@Transactional`, `@Async` or `@Cacheable` on a
+/// method that production code only calls on `this`, past the proxy, and `@Scheduled`, `@Async`,
+/// `@Cacheable` or `@Retryable` in an application where nothing enables them.
 @UtilityClass
 public final class IneffectiveAnnotationRule {
     private static final int MAX_SHOWN = 4;
@@ -46,7 +44,7 @@ public final class IneffectiveAnnotationRule {
             CACHEABLE, "org.springframework.cache.annotation.EnableCaching",
             RETRYABLE, "org.springframework.retry.annotation.EnableRetry"));
 
-    /** Libraries whose own configuration turns scheduling, async calls or caching on. */
+    /// Libraries whose own configuration turns scheduling, async calls or caching on.
     private static final Set<String> SELF_ENABLING = Set.of(
             "jhipster-framework",
             "spring-boot-admin",
@@ -81,7 +79,7 @@ public final class IneffectiveAnnotationRule {
         return findings;
     }
 
-    /** Load-time or compile-time weaving puts the behavior into the class itself, so a call on {@code this} works. */
+    /// Load-time or compile-time weaving puts the behavior into the class itself, so a call on `this` works.
     private static boolean usesAspectJ(Program program) {
         return program.refsByTarget.containsKey("org.springframework.context.annotation.AdviceMode#ASPECTJ");
     }
@@ -91,7 +89,7 @@ public final class IneffectiveAnnotationRule {
         private final Program program;
         private final Map<String, UnitFacts> units = new TreeMap<>();
 
-        /** The production calls of the method if every one of them is on {@code this}, otherwise nothing. */
+        /// The production calls of the method if every one of them is on `this`, otherwise nothing.
         List<RefFact> selfCallsOnly(DeclFact method) {
             if (!method.overriddenKeys().isEmpty()
                     || !program.overridesBySuperKey
@@ -136,7 +134,7 @@ public final class IneffectiveAnnotationRule {
             return false;
         }
 
-        /** A transaction inside a transaction, or an async call inside an async one, adds nothing to lose. */
+        /// A transaction inside a transaction, or an async call inside an async one, adds nothing to lose.
         boolean isRedundant(DeclFact method, AnnotationFact annotation, List<RefFact> calls) {
             if (annotation.fqName().equals(TRANSACTIONAL)) {
                 if (mentions(method, "NOT_SUPPORTED") || mentions(method, "NEVER") || mentions(method, "SUPPORTS")) {
@@ -159,7 +157,7 @@ public final class IneffectiveAnnotationRule {
                     .anyMatch(r -> r.targetKey().equals(PROPAGATION + propagation));
         }
 
-        /** The caller, its class or every caller of a private caller carries the annotation too. */
+        /// The caller, its class or every caller of a private caller carries the annotation too.
         private boolean runsUnder(@Nullable String callerKey, String annotation, Set<String> seen) {
             var caller = callerKey == null ? null : program.declsByKey.get(callerKey);
             if (caller == null || !seen.add(caller.decl().key())) {
@@ -181,7 +179,7 @@ public final class IneffectiveAnnotationRule {
             return !callers.isEmpty() && callers.stream().allMatch(r -> runsUnder(r.fromDeclKey(), annotation, seen));
         }
 
-        /** No application that contains the method has the enabler on any class it is built from. */
+        /// No application that contains the method has the enabler on any class it is built from.
         boolean isNeverEnabled(DeclEntry entry, String enabler) {
             if (units.isEmpty()) {
                 program.facts.units().forEach(u -> units.put(u.unitId(), u));

@@ -35,7 +35,7 @@ final class RepeatedLogicRuleTest {
             }
             """;
 
-    /** Every method is an entry point, so that only the way the code is written matters. */
+    /// Every method is an entry point, so that only the way the code is written matters.
     private static List<Finding.Item> check(Path dir, String members) throws IOException {
         return check(dir, Map.of("demo/Code.java", "public class Code {\n" + members + "\n}"));
     }

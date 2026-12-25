@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- 15 rules for bugs (experimental). They follow values, exceptions, locks and open files from method to method, and leave out what Error Prone and NullAway already find:
+  - `unprotected-schedule`: a periodic task that one exception stops for good.
+  - `unclosed-resource`: a file, connection or thread pool that nothing closes, or that stays open when a call fails.
+  - `incomplete-mapping`: a method that copies an object to another type or through a builder and misses a property that both have.
+  - `impossible-condition`: a condition that is never true, or always.
+  - `unused-result`: a call that only computes a value nobody uses.
+  - `immutable-modified`: a change of a collection that another method made with `List.of` or the like.
+  - `modified-while-iterating`: a loop that calls a method which changes the collection it goes over.
+  - `inconsistent-lock`: a field that is changed without the lock that guards it elsewhere.
+  - `lock-order`: two locks that are taken in both orders.
+  - `lost-update`: a value read from a `ConcurrentHashMap` or `AtomicInteger`, changed, and written back in a second step.
+  - `stale-flag`: a loop that waits for a field without `volatile`.
+  - `wrong-delegate`: a wrapper method that calls another method of the wrapped object than its name says.
+  - `exact-class-key`: a map that is asked for `getClass()` and has no entry for a subclass.
+  - `log-placeholders`: a log message with more or fewer `{}` than values.
+  - `wrong-argument-checked`: a check of one parameter with a message about another.
+
+### Changed
+
+- The cache of analyzed sources is about a quarter larger. The first run after the upgrade fills it again.
+
+### Fixed
+
+- `jakiri fix` no longer removes an import that only a Markdown doc comment (`///`) links to.
+- A Markdown doc comment above `@SuppressWarnings("jakiri:...")` no longer counts as the reason for it.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

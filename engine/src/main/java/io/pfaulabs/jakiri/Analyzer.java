@@ -33,6 +33,21 @@ import io.pfaulabs.jakiri.rules.UnusedContractMemberRule;
 import io.pfaulabs.jakiri.rules.UnwiredCodeRule;
 import io.pfaulabs.jakiri.rules.WideDirectoryRule;
 import io.pfaulabs.jakiri.rules.WriteOnlyStateRule;
+import io.pfaulabs.jakiri.rules.bugs.ExactClassKeyRule;
+import io.pfaulabs.jakiri.rules.bugs.ImmutableModifiedRule;
+import io.pfaulabs.jakiri.rules.bugs.ImpossibleConditionRule;
+import io.pfaulabs.jakiri.rules.bugs.IncompleteMappingRule;
+import io.pfaulabs.jakiri.rules.bugs.InconsistentLockRule;
+import io.pfaulabs.jakiri.rules.bugs.LockOrderRule;
+import io.pfaulabs.jakiri.rules.bugs.LogPlaceholderRule;
+import io.pfaulabs.jakiri.rules.bugs.LostUpdateRule;
+import io.pfaulabs.jakiri.rules.bugs.ModifiedWhileIteratingRule;
+import io.pfaulabs.jakiri.rules.bugs.StaleFlagRule;
+import io.pfaulabs.jakiri.rules.bugs.UnclosedResourceRule;
+import io.pfaulabs.jakiri.rules.bugs.UnprotectedScheduleRule;
+import io.pfaulabs.jakiri.rules.bugs.UnusedResultRule;
+import io.pfaulabs.jakiri.rules.bugs.WrongArgumentCheckedRule;
+import io.pfaulabs.jakiri.rules.bugs.WrongDelegateRule;
 import io.pfaulabs.jakiri.rules.clones.RepeatedLogicRule;
 import io.pfaulabs.jakiri.rules.clones.SemanticCloneRule;
 import io.pfaulabs.jakiri.rules.flow.ConstantParameterRule;
@@ -58,10 +73,8 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Orchestrates semantic extraction, whole-program indexing, rule evaluation, path exclusions,
- * suppressions, and baseline filtering into a deterministic {@link Finding.Report}.
- */
+/// Orchestrates semantic extraction, whole-program indexing, rule evaluation, path exclusions,
+/// suppressions, and baseline filtering into a deterministic [Finding.Report].
 @UtilityClass
 final class Analyzer {
     record AnalysisResult(Program program, Finding.Report report, long extractMs, long analyzeMs) {}
@@ -94,6 +107,21 @@ final class Analyzer {
         checks.put("fake-implementation", FakeImplementationRule::check);
         checks.put("ineffective-annotation", IneffectiveAnnotationRule::check);
         checks.put("inert-config-field", InertConfigFieldRule::check);
+        checks.put("unprotected-schedule", UnprotectedScheduleRule::check);
+        checks.put("immutable-modified", ImmutableModifiedRule::check);
+        checks.put("impossible-condition", ImpossibleConditionRule::check);
+        checks.put("unused-result", UnusedResultRule::check);
+        checks.put("modified-while-iterating", ModifiedWhileIteratingRule::check);
+        checks.put("wrong-delegate", WrongDelegateRule::check);
+        checks.put("exact-class-key", ExactClassKeyRule::check);
+        checks.put("inconsistent-lock", InconsistentLockRule::check);
+        checks.put("unclosed-resource", UnclosedResourceRule::check);
+        checks.put("lock-order", LockOrderRule::check);
+        checks.put("lost-update", LostUpdateRule::check);
+        checks.put("stale-flag", StaleFlagRule::check);
+        checks.put("log-placeholders", LogPlaceholderRule::check);
+        checks.put("wrong-argument-checked", WrongArgumentCheckedRule::check);
+        checks.put("incomplete-mapping", IncompleteMappingRule::check);
         checks.put("silent-exception", SilentExceptionRule::check);
         checks.put("exception-cause-erasure", ExceptionCauseErasureRule::check);
         checks.put("stringly-matched-exception", StringlyMatchedExceptionRule::check);

@@ -30,12 +30,10 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Mechanical autofixer ({@code jakiri fix}) matching the OneMoreLint safety contract:
- * clean git worktree required (unless {@code --allow-dirty}), deterministic rule priority,
- * overlap/containment handling, in-memory javac verification via {@link FixVerifier},
- * and {@code --dry-run} support without modifying disk.
- */
+/// Mechanical autofixer (`jakiri fix`) matching the OneMoreLint safety contract:
+/// clean git worktree required (unless `--allow-dirty`), deterministic rule priority,
+/// overlap/containment handling, in-memory javac verification via [FixVerifier],
+/// and `--dry-run` support without modifying disk.
 @UtilityClass
 final class Fix {
     private static final List<String> FIX_ORDER =

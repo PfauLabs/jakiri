@@ -11,10 +11,8 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
- * and documentation URLs.
- */
+/// Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
+/// and documentation URLs.
 @UtilityClass
 public final class Rules {
     public static final String DOCS_BASE = "https://github.com/PfauLabs/jakiri/blob/main";
@@ -217,6 +215,96 @@ public final class Rules {
                     "Dead & hollow layers",
                     "Configuration class field that is populated but never read"),
             new Rule(
+                    "unprotected-schedule",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Periodic task that an exception stops for good"),
+            new Rule(
+                    "immutable-modified",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Change of a collection that rejects changes with an exception"),
+            new Rule(
+                    "impossible-condition",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Condition that comes out the same way each time"),
+            new Rule(
+                    "unused-result",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Call that only computes a result nothing uses"),
+            new Rule(
+                    "modified-while-iterating",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Loop over a collection that calls a method which changes it"),
+            new Rule(
+                    "wrong-delegate",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Wrapper method that calls another method of the wrapped object than its name says"),
+            new Rule(
+                    "exact-class-key",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Lookup by getClass() that misses subclasses"),
+            new Rule(
+                    "inconsistent-lock",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Field that is used without the lock that guards it elsewhere"),
+            new Rule(
+                    "unclosed-resource",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "File, connection or thread pool that nothing closes"),
+            new Rule(
+                    "lock-order",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Two locks that are taken in both orders"),
+            new Rule(
+                    "lost-update",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Thread-safe value that is read, changed and written back in separate steps"),
+            new Rule(
+                    "stale-flag",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Loop that waits for a field without volatile to change"),
+            new Rule(
+                    "log-placeholders",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Log message with more or fewer placeholders than values"),
+            new Rule(
+                    "wrong-argument-checked",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Check of one parameter with a message about another"),
+            new Rule(
+                    "incomplete-mapping",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Method that copies an object to another type and misses a property that both have"),
+            new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,
@@ -349,9 +437,7 @@ public final class Rules {
         return r;
     }
 
-    /**
-     * Stable, line-number-independent 32-hex-char fingerprint: first 16 bytes of SHA-256(rule + NUL + key).
-     */
+    /// Stable, line-number-independent 32-hex-char fingerprint: first 16 bytes of SHA-256(rule + NUL + key).
     public static String fingerprint(String rule, String key) {
         try {
             var md = MessageDigest.getInstance("SHA-256");

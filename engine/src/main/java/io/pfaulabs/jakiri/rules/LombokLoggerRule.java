@@ -7,10 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports hand-written {@code private static final} logger fields initialized for the enclosing
- * class in Lombok-enabled modules.
- */
+/// Reports hand-written `private static final` logger fields initialized for the enclosing
+/// class in Lombok-enabled modules.
 @UtilityClass
 public final class LombokLoggerRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

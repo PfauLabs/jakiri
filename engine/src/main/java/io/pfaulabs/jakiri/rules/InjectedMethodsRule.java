@@ -16,10 +16,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Flags constructors where two or more function-typed parameters always receive bound methods
- * (or pure forwarding lambdas) of the same collaborator instance at every production call site.
- */
+/// Flags constructors where two or more function-typed parameters always receive bound methods
+/// (or pure forwarding lambdas) of the same collaborator instance at every production call site.
 @UtilityClass
 public final class InjectedMethodsRule {
 

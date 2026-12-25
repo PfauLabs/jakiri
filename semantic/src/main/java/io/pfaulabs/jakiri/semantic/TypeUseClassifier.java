@@ -25,10 +25,10 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import lombok.RequiredArgsConstructor;
 
-/** Tells mentions of a type or an enum constant that only compare a value with it from those that may produce one. */
+/// Tells mentions of a type or an enum constant that only compare a value with it from those that may produce one.
 @RequiredArgsConstructor
 final class TypeUseClassifier {
-    /** Generic types that hold or pass values of their type argument and never look into its class. */
+    /// Generic types that hold or pass values of their type argument and never look into its class.
     private static final List<String> PLAIN_GENERICS =
             List.of("java.", "com.google.common.", "io.reactivex.", "io.smallrye.mutiny.", "reactor.");
 
@@ -42,11 +42,9 @@ final class TypeUseClassifier {
         return isLibraryTypeArgument(path) ? RefKind.TYPE_ARGUMENT : RefKind.TYPE;
     }
 
-    /**
-     * {@code X.class} hands the class over to code that may create its values, with two exceptions: {@code new
-     * EnumMap<>(X.class)} only sizes the map, and an annotation such as {@code @ExceptionHandler(X.class)} names an
-     * exception to match.
-     */
+    /// `X.class` hands the class over to code that may create its values, with two exceptions:
+    /// `new EnumMap<>(X.class)` only sizes the map, and an annotation such as `@ExceptionHandler(X.class)` names an
+    /// exception to match.
     RefKind kindOfClassLiteral(TreePath path, TypeElement type) {
         var parent = path.getParentPath();
         if (parent.getLeaf() instanceof NewClassTree creation
@@ -64,7 +62,7 @@ final class TypeUseClassifier {
         return RefKind.CLASS_LITERAL;
     }
 
-    /** The components a pattern such as {@code Point(var x, _)} binds or matches. */
+    /// The components a pattern such as `Point(var x, _)` binds or matches.
     List<RecordComponentElement> componentsNamedBy(DeconstructionPatternTree node, TreePath path) {
         var named = new ArrayList<RecordComponentElement>();
         if (trees.getTypeMirror(new TreePath(path, node.getDeconstructor())) instanceof DeclaredType type
@@ -99,7 +97,7 @@ final class TypeUseClassifier {
         return false;
     }
 
-    /** Whether the enum constant at {@code path} is only compared with a value there. */
+    /// Whether the enum constant at `path` is only compared with a value there.
     static boolean isConstantComparison(TreePath path) {
         var cur = path;
         var parent = cur.getParentPath();
@@ -124,7 +122,7 @@ final class TypeUseClassifier {
         };
     }
 
-    /** Whether the type named at {@code path} is only matched there: {@code instanceof}, a pattern or a catch. */
+    /// Whether the type named at `path` is only matched there: `instanceof`, a pattern or a catch.
     private static boolean isTypeMatch(TreePath path) {
         var cur = path;
         while (cur.getParentPath() != null) {
