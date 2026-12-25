@@ -23,6 +23,7 @@ user.setPassword(encoder.encode(password));
 
 ## When it stays silent
 
+- The method also uses a `PasswordEncoder` or BCrypt, as one that gives old users a new hash.
 - The password is one of several parts of the text, as in the signature of a cookie.
 
 ## Suppression

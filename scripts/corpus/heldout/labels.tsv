@@ -498,3 +498,17 @@ ec81d53133406ba7334fddbbc5c24f49	ineffective-annotation	shopizer	sm-shop/src/mai
 d168a8a7345e3570a25332c7b23d53e2	ineffective-annotation	jetlinks	jetlinks-manager/device-manager/src/main/java/org/jetlinks/community/device/service/data/DatabaseDeviceLatestDataService.java:364	TP	yes	all calls are on this
 6a42dfa17cbc106ca6ef5f6909e3b2eb	ineffective-annotation	jetlinks	jetlinks-manager/rule-engine-manager/src/main/java/org/jetlinks/community/rule/engine/service/RuleInstanceService.java:59	TP	yes	all calls are on this
 d417fa55c9d6f4da02a64987a40d9897	unknown-config-key	jetlinks	jetlinks-standalone/src/main/resources/application.yml:90	FP	no	a class with @Generated reads the settings
+88476bb0be72907b9314e534fbf26d0c	ineffective-annotation	novel	src/main/java/io/github/xxyopen/novel/manager/cache/BookInfoCacheManager.java:47	TP	yes	all calls are on this
+a3226c84c953cab4fb90143783a94bab	weak-password-hash	novel	src/main/java/io/github/xxyopen/novel/service/impl/UserServiceImpl.java:130	FP	no	only recognizes old hashes and replaces them with BCrypt
+2a7271f9daeee3284b837169c235e9b5	unknown-config-key	novel	src/main/resources/application.yml:188	FP	no	Spring Boot reads these settings itself
+89d9695563b85477c8392b285199e0fe	unknown-config-key	novel	src/main/resources/application.yml:194	FP	no	Spring Boot reads these settings itself
+276f238d42a9d5cf7b99d0269dbe9d05	unknown-config-key	novel	src/main/resources/application.yml:196	FP	no	Spring Boot reads these settings itself
+6a4b209fe42ea19e58f0e7b686ed864e	unknown-config-key	novel	src/main/resources/application.yml:197	FP	no	Spring Boot reads these settings itself
+8c442e65c5f65e891d9b095b758bb150	unknown-config-key	novel	src/main/resources/application.yml:201	FP	no	Spring Boot reads these settings itself
+398abdf7339ea1e8da242c4db2b9df88	cascade-to-shared	alovoa	src/main/java/com/nonononoki/alovoa/entity/User.java:130	TP	yes	others voted on the same pictures or are in the same conversation
+3156083dc397bab26a7d64e8e1b8662f	cascade-to-shared	alovoa	src/main/java/com/nonononoki/alovoa/entity/User.java:163	TP	yes	others voted on the same pictures or are in the same conversation
+f92ccf7cfdcea9030029d168316bb74f	cascade-to-shared	alovoa	src/main/java/com/nonononoki/alovoa/entity/User.java:167	TP	yes	others voted on the same pictures or are in the same conversation
+8786bc8070cfea4f6d3347d20ba1bcc9	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/html/ApiResource.java:102	TP	yes	a lazy relation in a loop
+7b52e80be79929dd550be061dcbb4a0f	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:230	TP	yes	a lazy relation in a loop
+16f08e9f9aee836ac77434ca1577bbf0	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:242	TP	yes	a lazy relation in a loop
+121a40cf151d201068aa610e55825461	query-in-loop	alovoa	src/main/java/com/nonononoki/alovoa/service/UserService.java:246	TP	yes	a lazy relation in a loop

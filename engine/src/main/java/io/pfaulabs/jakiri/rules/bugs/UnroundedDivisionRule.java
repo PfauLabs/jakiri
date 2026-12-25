@@ -74,23 +74,15 @@ public final class UnroundedDivisionRule {
                 return BigDecimal.ONE;
             }
             var written = flow.functions().writtenTo(origin.symbol());
-            // The arguments belong to the method that writes the field, so only a literal can be read here.
-            return written.size() == 1 ? constantIn(origin.symbol(), steps + 1) : null;
+            if (written.size() != 1) {
+                return null;
+            }
+            var writer = flow.writersOf(origin.symbol()).get(0);
+            return number(writer.method(), CodeFlow.written(writer.call()), steps + 1);
         }
         var isMaking = origin.symbol().startsWith("java.math.BigDecimal#<init>(")
                 || origin.symbol().startsWith("java.math.BigDecimal#valueOf(");
         return isMaking && !origin.args().isEmpty() ? number(method, origin.arg(0), steps + 1) : null;
-    }
-
-    private @Nullable BigDecimal constantIn(String field, int steps) {
-        for (var writer : flow.program().methods()) {
-            for (var i : writer.code()) {
-                if (i.op() == Op.SET_FIELD && i.symbol().equals(field)) {
-                    return number(writer, i.arg(i.args().size() - 1), steps);
-                }
-            }
-        }
-        return null;
     }
 
     private static @Nullable BigDecimal parse(String text) {

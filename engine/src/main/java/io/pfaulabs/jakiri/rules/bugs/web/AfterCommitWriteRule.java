@@ -11,15 +11,12 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 
 /// Reports changes of the database that run right after a commit, in a transaction that is already over.
 @UtilityClass
 public final class AfterCommitWriteRule {
     private static final String LISTENER = "org.springframework.transaction.event.TransactionalEventListener";
-    private static final Pattern OTHER_STORES =
-            Pattern.compile(".*\\.(?:mongodb|redis|elasticsearch|cassandra|neo4j|r2dbc|jdbc)\\..*");
     private static final String CALLBACK =
             "org.springframework.transaction.support.TransactionSynchronization#afterCom";
 
@@ -34,7 +31,12 @@ public final class AfterCommitWriteRule {
                     .map(i -> flow.remote().way(method, Kind.DATABASE, i))
                     .filter(way -> !way.isEmpty()
                             && Remote.isWrite(way.subList(way.size() - 1, way.size()))
-                            && isJpa(program, flow, way.get(way.size() - 1))
+                            // JPA only sends the change with a commit. A plain JDBC connection happens to commit it
+                            // when it goes back to the pool.
+                            && Transactions.isJpa(
+                                    program,
+                                    flow,
+                                    way.get(way.size() - 1).call().receiverType())
                             && way.stream().skip(1).noneMatch(step -> leaves(flow, step.method())))
                     .findFirst()
                     .ifPresent(way -> findings.add(finding(flow, rule, method, way)));
@@ -61,21 +63,6 @@ public final class AfterCommitWriteRule {
         return annotation.simpleName().equals("Async")
                 || annotation.settings().stream()
                         .anyMatch(s -> s.contains("REQUIRES_NEW") || s.contains("NOT_SUPPORTED"));
-    }
-
-    /// Whether the write goes through JPA, which only sends it with a commit. A plain JDBC connection happens to
-    /// commit it when it goes back to the pool.
-    private static boolean isJpa(Program program, CodeFlow flow, Caller last) {
-        var receiver = last.call().receiverType();
-        if (receiver.contains(".persistence.EntityManager")) {
-            return true;
-        }
-        var types = flow.program().supertypes(receiver);
-        return types.contains("org.springframework.data.repository.Repository")
-                && types.stream().noneMatch(t -> OTHER_STORES.matcher(t).matches())
-                && program.prodDecls.stream()
-                        .flatMap(d -> d.decl().annotations().stream())
-                        .anyMatch(a -> a.fqName().endsWith(".persistence.Entity"));
     }
 
     private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, Method method, List<Caller> way) {

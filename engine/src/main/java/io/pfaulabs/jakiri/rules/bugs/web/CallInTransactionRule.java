@@ -30,8 +30,7 @@ public final class CallInTransactionRule {
         // A request that several transactions lead to is one thing to fix.
         Map<String, List<Caller>> byRequest = new TreeMap<>();
         for (var method : flow.reportableMethods()) {
-            var annotation = flow.components().annotation(method, TRANSACTIONAL);
-            if (annotation == null || annotation.settings().stream().anyMatch(CallInTransactionRule::isNoTransaction)) {
+            if (!Transactions.isTransactional(flow, method)) {
                 continue;
             }
             var way = flow.remote().way(method, Kind.SERVER);
@@ -48,7 +47,7 @@ public final class CallInTransactionRule {
                 .toList();
     }
 
-    private static boolean isNoTransaction(String propagation) {
+    static boolean isNoTransaction(String propagation) {
         return propagation.contains("NOT_SUPPORTED")
                 || propagation.contains("NEVER")
                 || propagation.contains("SUPPORTS");

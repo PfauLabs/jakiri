@@ -3,6 +3,7 @@ package demo;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 public final class Main {
     static String hashPassword(String password, String salt) throws NoSuchAlgorithmException {
@@ -28,6 +29,24 @@ public final class Main {
         return Map.of("password", md5Hex(password));
     }
 
+    /** Users with an old hash get a new one. */
+    static String upgraded(String password, String stored, PasswordEncoder encoder) throws NoSuchAlgorithmException {
+        return md5Hex(password).equals(stored) ? encoder.encode(password) : stored;
+    }
+
+    /** Only the name is a good one. */
+    static final class ShaPasswordEncoder {
+        String hash(String password) throws NoSuchAlgorithmException {
+            var digest = MessageDigest.getInstance("SHA-512");
+            digest.update(password.getBytes(StandardCharsets.UTF_8)); // bad
+            return toHex(digest.digest());
+        }
+
+        private static String toHex(byte[] bytes) {
+            return HexFormat.of().formatHex(bytes);
+        }
+    }
+
     static String fingerprint(String file) throws NoSuchAlgorithmException {
         return md5Hex(file);
     }
@@ -40,6 +59,8 @@ public final class Main {
     }
 
     public static void main(String[] args) throws NoSuchAlgorithmException {
+        System.out.println(new ShaPasswordEncoder().hash(args[0]));
+        System.out.println(upgraded(args[0], args[1], null));
         System.out.println(hashPassword(args[0], args[1]) + isRight(args[0], args[1]) + change(args[0]));
         System.out.println(login(args[0]));
         System.out.println(fingerprint(args[0]) + cookie("me", 1, args[0], args[1]));

@@ -22,6 +22,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.eclipse.aether.artifact.Artifact;
+import org.eclipse.aether.artifact.DefaultArtifact;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -269,6 +271,20 @@ final class JakiriMaven3PluginTest {
         assertThat(res.exitCode()).isEqualTo(1);
         var json = Files.readString(reportFile, StandardCharsets.UTF_8);
         assertThat(json).contains("Java11Overlay").doesNotContain("NativeCallback");
+    }
+
+    /// MapStruct has to find what Lombok wrote, so Lombok stays in front of it.
+    @Test
+    void keepsTheOrderOfMaven(@TempDir Path dir) throws IOException {
+        var artifacts = new ArrayList<Artifact>();
+        for (var name : List.of("spring", "lombok", "mapstruct", "lombok")) {
+            var file = Files.writeString(dir.resolve(name + ".jar"), "");
+            artifacts.add(new DefaultArtifact("demo", name, "jar", "1").setFile(file.toFile()));
+        }
+
+        assertThat(Maven3ModelCollector.jars(artifacts))
+                .extracting(path -> path.getFileName().toString())
+                .containsExactly("spring.jar", "lombok.jar", "mapstruct.jar");
     }
 
     private static String readResource(String path) throws IOException {

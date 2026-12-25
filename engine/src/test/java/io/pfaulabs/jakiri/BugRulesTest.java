@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /// Each file in `bugs/` is a program for the rule it is named after, which must report the lines with `// bad`, or
@@ -151,6 +152,51 @@ final class BugRulesTest {
                 .filter(r -> r.category().equals("Bugs") && !r.name().equals("unprotected-schedule"))
                 .forEach(r -> expected.add(r.name()));
         assertThat(rules().toList()).containsExactlyElementsOf(expected);
+    }
+
+    /// Without cookies, the browser has nothing to send for the page of a stranger.
+    @ParameterizedTest
+    @CsvSource({
+        "RequestHeader, HttpSecurity::disable, 0",
+        "CookieValue, HttpSecurity::disable, 1",
+        "RequestHeader, h -> h.disable(), 0",
+        "RequestHeader, h -> {}, 1",
+        "RequestHeader, HttpSecurity::disable).httpBasic(h -> {}, 1"
+    })
+    void openCorsNeedsSomethingThatTheBrowserSends(String source, String basic, int findings, @TempDir Path dir)
+            throws IOException {
+        var main = """
+                package demo;
+                import org.springframework.security.config.annotation.web.HttpSecurity;
+                import org.springframework.security.config.http.SessionCreationPolicy;
+                import org.springframework.web.bind.annotation.*;
+                import org.springframework.web.servlet.config.annotation.CorsRegistration;
+                @RestController
+                public final class Main {
+                    static String register(CorsRegistration cors, HttpSecurity http) {
+                        http.httpBasic(%s);
+                        cors.allowedOriginPatterns("*").allowCredentials(true);
+                        return SessionCreationPolicy.STATELESS.name();
+                    }
+                    @GetMapping("/me")
+                    public String me(@%s("token") String token) { return token; }
+                    public static void main(String[] args) {
+                        System.out.println(register(new CorsRegistration(), new HttpSecurity()) + new Main().me("a"));
+                    }
+                }
+                """.formatted(basic, source);
+
+        assertThat(TestModels.analyzeSingleProject(
+                                dir,
+                                Map.of("demo/Main.java", main),
+                                Map.of(),
+                                false,
+                                List.of(libraries),
+                                List.of(),
+                                21,
+                                Set.of("open-cors"))
+                        .findings())
+                .hasSize(findings);
     }
 
     /// The names of such classes contain the parameters of the method around them.

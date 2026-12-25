@@ -92,9 +92,7 @@ public final class WriteOnlyStateRule {
             }
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
-                if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
-                        && !md.isStatic()
-                        && md.fieldType() != null) {
+                if (md.isInstanceField() && md.fieldType() != null) {
                     TypeNames.collectTypeNames(md.fieldType(), ft -> {
                         if ((program.declsByKey.containsKey(ft) || program.implementorsBySuperFq.containsKey(ft))
                                 && payloadTypes.add(ft)) {

@@ -368,6 +368,11 @@ public final class Facts {
             params = immutableList(params);
         }
 
+        /// Whether each object of the class has a value for this.
+        public boolean isInstanceField() {
+            return (kind == DeclKind.FIELD || kind == DeclKind.RECORD_COMPONENT) && !isStatic;
+        }
+
         public boolean isSerialVersionUid() {
             return kind == DeclKind.FIELD && isStatic && isFinal && name.equals("serialVersionUID");
         }

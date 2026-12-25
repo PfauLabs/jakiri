@@ -179,7 +179,7 @@ final class MaterializedTypes {
                 }
                 for (var member : program.declsByOwner.getOrDefault(key, List.of())) {
                     var d = member.decl();
-                    if ((d.kind() == DeclKind.FIELD || d.kind() == DeclKind.RECORD_COMPONENT) && !d.isStatic()) {
+                    if (d.isInstanceField()) {
                         addTypesIn(d.fieldType());
                     }
                 }

@@ -75,7 +75,7 @@ public final class WeakPasswordHashRule {
                         + (encoder.contains("NoOp") ? "keeps passwords as they are" : "uses a fast hash");
             }
         }
-        if (!HASHES.matcher(i.symbol()).matches()) {
+        if (!HASHES.matcher(i.symbol()).matches() || isReplaced(method)) {
             return null;
         }
         for (var argument : i.args()) {
@@ -85,6 +85,14 @@ public final class WeakPasswordHashRule {
             }
         }
         return null;
+    }
+
+    /// Whether the method also uses a slow hash, as one that gives old users a new hash at their next login.
+    private static boolean isReplaced(Method method) {
+        return method.code().stream()
+                .filter(i -> !Keys.owner(i.symbol()).equals(method.owner()))
+                .anyMatch(i ->
+                        i.symbol().contains("PasswordEncoder#") || i.symbol().contains("BCrypt#"));
     }
 
     /// Whether the hash is stored or compared, rather than sent to another system that wants it like that.

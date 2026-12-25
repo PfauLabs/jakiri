@@ -52,16 +52,27 @@ final class UntrustedText {
             "io.vertx.core.http.HttpServerRequest#getParam(",
             "io.vertx.ext.web.RoutingContext#queryParam(",
             "jakarta.servlet.ServletRequest#getParameter",
+            "jakarta.servlet.http.Cookie#getValue(",
             "jakarta.servlet.http.HttpServletRequest#getHeader(",
             "jakarta.servlet.http.HttpServletRequest#getQueryString(",
             "jakarta.servlet.http.Part#getSubmittedFileName(",
             "javax.servlet.ServletRequest#getParameter",
+            "javax.servlet.http.Cookie#getValue(",
             "javax.servlet.http.HttpServletRequest#getHeader(",
             "javax.servlet.http.HttpServletRequest#getQueryString(",
             "javax.servlet.http.Part#getSubmittedFileName(",
             "org.springframework.http.codec.multipart.FilePart#filename(",
             "org.springframework.web.multipart.MultipartFile#getOriginalFilename(",
             "org.springframework.web.reactive.function.server.ServerRequest#queryParam(");
+
+    /// Calls that return the body of the request.
+    private static final List<String> CONTENT_READS = List.of(
+            "jakarta.servlet.ServletRequest#getInputStream(",
+            "jakarta.servlet.ServletRequest#getReader(",
+            "jakarta.servlet.http.Part#getInputStream(",
+            "javax.servlet.ServletRequest#getInputStream(",
+            "javax.servlet.ServletRequest#getReader(",
+            "javax.servlet.http.Part#getInputStream(");
 
     /// Calls that return the name of a file as an archive has it, which may lead out of the target folder.
     private static final List<String> ARCHIVE_READS = List.of(
@@ -81,6 +92,8 @@ final class UntrustedText {
                 var i = method.code().get(at);
                 if (i.isCall() && REQUEST_READS.stream().anyMatch(i.symbol()::startsWith)) {
                     result.add(new Source(method, i.to(), at, ALL, false));
+                } else if (i.isCall() && CONTENT_READS.stream().anyMatch(i.symbol()::startsWith)) {
+                    result.add(new Source(method, i.to(), at, Set.of(Danger.XML, Danger.OBJECT), false));
                 } else if (i.isCall() && ARCHIVE_READS.stream().anyMatch(i.symbol()::startsWith)) {
                     result.add(new Source(method, i.to(), at, Set.of(Danger.PATH), true));
                 }

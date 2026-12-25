@@ -71,3 +71,7 @@ webflux-jwt	https://github.com/raphaelDL/spring-webflux-security-jwt.git	4137eba
 reactive-ms	https://github.com/LearningByExample/reactive-ms-example.git	c40d5855ce2c5e0b6dfb06aa4a421ae9560d6548	reference-app	maven				yes	unseen for the rules on silent mistakes
 jwt-security	https://github.com/ali-bouali/spring-boot-3-jwt-security.git	ad5109f1d5435042372db6b4262ad3206fa851cd	reference-app	maven		21		yes	unseen for the rules on silent mistakes
 jetlinks	https://github.com/jetlinks/jetlinks-community.git	06785eb570254d8f756f8b226957b1e479cc13d0	reference-app	maven				yes	unseen for the rules on silent mistakes
+eladmin	https://github.com/elunez/eladmin.git	c267ece232aab149365ce124f08ba640da18e9c1	reference-app	maven		21		yes	unseen for the rules on transactions and shared state, in eladmin
+novel	https://github.com/201206030/novel.git	7418b8f87ff8c1fc11ca78607cd0018dae8e3017	reference-app	maven		21		yes	unseen for the rules on transactions and shared state
+alovoa	https://github.com/Alovoa/alovoa.git	7c171427f93760d9b5f44b8fe91e73f6cfc16dbc	reference-app	maven				yes	unseen for the rules on transactions and shared state
+playedu	https://github.com/PlayEdu/PlayEdu.git	1d4b22dc1a9e43424ab86fe1871f5a04a9b2bfd0	reference-app	maven		21		yes	unseen for the rules on transactions and shared state, in playedu-api

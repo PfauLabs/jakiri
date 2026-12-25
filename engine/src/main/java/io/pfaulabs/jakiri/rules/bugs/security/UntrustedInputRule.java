@@ -1,6 +1,8 @@
 package io.pfaulabs.jakiri.rules.bugs.security;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Taint;
 import io.pfaulabs.deslop.jvm.flow.Taint.Danger;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -9,8 +11,10 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
@@ -69,6 +73,49 @@ public final class UntrustedInputRule {
                 .check(Danger.REDIRECT);
     }
 
+    public static List<Finding.Item> xmlEntities(Program program, Rules.Rule rule) {
+        return new UntrustedInputRule(
+                        program.flow(),
+                        rule,
+                        "%s is read as XML that may name files of this server, which end up in the result",
+                        "`factory.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)`")
+                .check(Danger.XML);
+    }
+
+    public static List<Finding.Item> unsafeDeserialization(Program program, Rules.Rule rule) {
+        return new UntrustedInputRule(
+                        program.flow(),
+                        rule,
+                        "%s chooses which classes are created here, and some of them run commands",
+                        "read JSON into a class of your own, or set an `ObjectInputFilter` with the classes that you expect")
+                .check(Danger.OBJECT);
+    }
+
+    /// Settings that keep an XML parser from loading what the document names, or limit the classes of objects.
+    private static final Pattern HARDENING =
+            Pattern.compile("(?i).*(?:dtd|entit|doctype|secure-processing|objectinputfilter|allowtypes).*");
+
+    /// Whether the parser at the end of the way was set up to be safe, here or where it comes from.
+    private boolean isHardened(Taint.Flow found) {
+        var near = new ArrayList<Method>(List.of(found.method()));
+        for (var depth = 0; depth < 3; depth++) {
+            for (var method : List.copyOf(near)) {
+                for (var i : method.code()) {
+                    near.addAll(flow.functions().startedBy(method, i));
+                    if (i.op() == Op.GET_FIELD) {
+                        flow.functions().writtenTo(i.symbol()).stream()
+                                .flatMap(o -> flow.program().allTargets(o).stream())
+                                .forEach(near::add);
+                    }
+                }
+            }
+            near = new ArrayList<>(new LinkedHashSet<>(near));
+        }
+        return near.stream()
+                .flatMap(m -> m.code().stream())
+                .anyMatch(i -> HARDENING.matcher(i.symbol()).matches());
+    }
+
     private List<Finding.Item> check(Danger danger) {
         var findings = new ArrayList<Finding.Item>();
         var occurrences = new OccurrenceCounter();
@@ -76,7 +123,10 @@ public final class UntrustedInputRule {
         for (var found : flow.taint().flows()) {
             // One check where the text comes in is enough for all the places that it gets to.
             var place = found.source().method().key() + " " + found.source().register();
-            if (found.danger() == danger && flow.isReportable(found.method()) && places.add(place)) {
+            if (found.danger() == danger
+                    && flow.isReportable(found.method())
+                    && !((danger == Danger.XML || danger == Danger.OBJECT) && isHardened(found))
+                    && places.add(place)) {
                 findings.add(finding(found, occurrences));
             }
         }
