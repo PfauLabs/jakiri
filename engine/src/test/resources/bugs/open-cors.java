@@ -19,6 +19,19 @@ public final class Main {
         cors.allowedOriginPatterns("*").allowCredentials(true); // bad
     }
 
+    static CorsConfiguration whileDeveloping() {
+        var cors = new CorsConfiguration();
+        cors.setAllowCredentials(true);
+        if (isDevMode()) {
+            cors.addAllowedOriginPattern("*");
+        }
+        return cors;
+    }
+
+    private static boolean isDevMode() {
+        return System.getenv("DEV") != null;
+    }
+
     static CorsConfiguration known() {
         var cors = new CorsConfiguration();
         cors.setAllowedOriginPatterns(List.of("https://*.example.com"));
@@ -53,7 +66,7 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        System.out.println(everyone() + "" + known() + withoutLogin() + new Main().me());
+        System.out.println(everyone() + "" + known() + withoutLogin() + whileDeveloping() + new Main().me());
         register(new CorsRegistration());
         echo(null, null);
         checked(null, null, List.of());

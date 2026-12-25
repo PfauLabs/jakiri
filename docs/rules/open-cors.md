@@ -25,6 +25,7 @@ registry.addMapping("/**")
 
 - The origins are listed, or come from the configuration.
 - Cookies are not allowed.
+- The method asks for a mode of development, or only runs in a profile such as `dev`.
 - A filter compares the `Origin` header with a list before it sends it back.
 
 ## Suppression

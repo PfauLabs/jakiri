@@ -12,6 +12,8 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -22,6 +24,7 @@ public final class OpenCorsRule {
     private static final Set<String> PATTERNS =
             Set.of("allowedOriginPatterns", "addAllowedOriginPattern", "setAllowedOriginPatterns");
     private static final Set<String> CREDENTIALS = Set.of("allowCredentials", "setAllowCredentials");
+    private static final Pattern DEVELOPMENT = Pattern.compile("(?i)(?:is)?(?:dev|debug|local|test).*");
     private static final Set<String> HEADERS = Set.of("setHeader", "addHeader", "header", "set", "add");
 
     private final CodeFlow flow;
@@ -35,7 +38,7 @@ public final class OpenCorsRule {
             if (open == null) {
                 open = check.openedByHeader(method);
             }
-            if (open != null) {
+            if (open != null && !check.isForDevelopment(method)) {
                 findings.add(check.finding(method.key(), check.flow.posOf(method, open)));
             }
         }
@@ -45,6 +48,22 @@ public final class OpenCorsRule {
             }
         }
         return findings;
+    }
+
+    /// Whether the method asks for a mode of development, or only runs in such a profile.
+    private boolean isForDevelopment(Method method) {
+        return method.code().stream()
+                        .anyMatch(i -> (i.isCall() || i.op() == Op.GET_FIELD)
+                                && DEVELOPMENT.matcher(i.name()).matches())
+                || Stream.of(method.key(), method.owner())
+                        .anyMatch(d -> flow.components()
+                                .has(
+                                        d,
+                                        a -> a.simpleName().equals("Profile")
+                                                && a.stringArgs().stream()
+                                                        .anyMatch(p -> DEVELOPMENT
+                                                                .matcher(p)
+                                                                .matches())));
     }
 
     private static boolean isOpen(AnnotationFact annotation) {
