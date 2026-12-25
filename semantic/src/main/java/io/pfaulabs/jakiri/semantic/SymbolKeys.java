@@ -607,9 +607,13 @@ final class SymbolKeys {
 
     private static List<String> settings(AnnotationTree at) {
         return at.getArguments().stream()
-                .filter(arg -> arg instanceof AssignmentTree assign && !(assign.getExpression() instanceof LiteralTree))
+                .filter(arg -> !(value(arg) instanceof LiteralTree literal && literal.getValue() instanceof String))
                 .map(Object::toString)
                 .toList();
+    }
+
+    private static ExpressionTree value(ExpressionTree argument) {
+        return argument instanceof AssignmentTree assign ? assign.getExpression() : argument;
     }
 
     static Map<String, List<String>> extractAnnotationAttrStrings(AnnotationTree at) {

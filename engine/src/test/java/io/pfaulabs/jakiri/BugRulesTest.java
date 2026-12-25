@@ -8,13 +8,17 @@ import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.tools.ToolProvider;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,15 +39,47 @@ final class BugRulesTest {
         }
     }
 
-    private static Finding.Report check(String rule, Path dir) throws IOException, URISyntaxException {
+    /// The classes of the frameworks that the samples use, as far as they use them.
+    @TempDir
+    private static Path libraries;
+
+    @BeforeAll
+    static void compileLibraries() throws IOException, URISyntaxException {
+        var sources = libraries.resolve("sources");
+        var arguments = new ArrayList<>(List.of("-d", libraries.toString()));
+        for (var part : filesIn(samples().resolveSibling("bug-libraries.txt")).entrySet()) {
+            if (!part.getValue().isBlank()) {
+                var file = sources.resolve(part.getKey());
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, part.getValue());
+                arguments.add(file.toString());
+            }
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(new String[0])))
+                .isZero();
+    }
+
+    private static Map<String, String> filesIn(Path sample) throws IOException {
         Map<String, String> sources = new TreeMap<>();
-        var parts = Files.readString(samples().resolve(rule + ".java")).split(NEXT_FILE, -1);
+        var parts = Files.readString(sample).split(NEXT_FILE, -1);
         sources.put("demo/Main.java", parts[0]);
         for (var i = 1; i < parts.length; i++) {
             var end = parts[i].indexOf('\n');
             sources.put(parts[i].substring(0, end), parts[i].substring(end + 1));
         }
-        return TestModels.analyzeSingleProject(dir, sources, Map.of(), false, rule);
+        return sources;
+    }
+
+    private static Finding.Report check(String rule, Path dir) throws IOException, URISyntaxException {
+        return TestModels.analyzeSingleProject(
+                dir,
+                filesIn(samples().resolve(rule + ".java")),
+                Map.of(),
+                false,
+                List.of(libraries),
+                List.of(),
+                21,
+                Set.of(rule));
     }
 
     @ParameterizedTest

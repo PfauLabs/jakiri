@@ -198,12 +198,18 @@ public final class CodeFlow {
 
     /// The lower case name of a property: `name` for `name`, `getName`, `isName`, `setName` and `withName`.
     public static String propertyOf(String member) {
+        return memberName(member).toLowerCase(Locale.ROOT);
+    }
+
+    /// `password` for `getPassword` and `password`.
+    public static String memberName(String member) {
         for (var prefix : List.of("get", "set", "with", "is")) {
             if (Program.hasBeanPrefix(member, prefix)) {
-                return member.substring(prefix.length()).toLowerCase(Locale.ROOT);
+                var start = prefix.length();
+                return Character.toLowerCase(member.charAt(start)) + member.substring(start + 1);
             }
         }
-        return member.toLowerCase(Locale.ROOT);
+        return member;
     }
 
     public String callName(Instruction call) {

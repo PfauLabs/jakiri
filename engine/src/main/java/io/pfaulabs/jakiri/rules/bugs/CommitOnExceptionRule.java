@@ -11,6 +11,8 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -23,7 +25,8 @@ public final class CommitOnExceptionRule {
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new CommitOnExceptionRule(program.flow(), rule);
-        var findings = new ArrayList<Finding.Item>();
+        // Transactions that call each other all end with the same exception.
+        Map<String, Finding.Item> byOrigin = new TreeMap<>();
         for (var method : check.flow.reportableMethods()) {
             if (method.isFunction() || method.name().startsWith("<")) {
                 continue;
@@ -37,12 +40,16 @@ public final class CommitOnExceptionRule {
             for (var escape : check.flow.exceptions().of(method)) {
                 var write = check.isChecked(escape.type()) ? check.writeBefore(method, escape) : null;
                 if (write != null) {
-                    findings.add(check.finding(method, escape, write));
+                    var path = check.flow.exceptions().path(method, escape);
+                    var origin = path.get(path.size() - 1);
+                    byOrigin.putIfAbsent(
+                            origin.method().key() + " " + origin.escape().at().start(),
+                            check.finding(method, escape, write));
                     break;
                 }
             }
         }
-        return findings;
+        return List.copyOf(byOrigin.values());
     }
 
     private boolean isChecked(String type) {

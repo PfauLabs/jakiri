@@ -11,6 +11,7 @@ import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /// What the frameworks make of the classes of the program: which ones exist once, and which methods run for each
@@ -50,6 +51,10 @@ public final class Components implements Remote.Types {
             "RequestMapping",
             "SqsListener",
             "StreamListener");
+
+    /// Events that come once, when the application starts or stops.
+    private static final Pattern STARTUP = Pattern.compile(
+            "Application(?:Ready|Started|Starting|Failed)Event|Context(?:Refreshed|Started|Closed)Event|StartupEvent");
 
     private static final Set<String> SINGLETONS = Set.of(
             "org.springframework.stereotype.Component",
@@ -143,7 +148,13 @@ public final class Components implements Remote.Types {
     }
 
     public static boolean isHandler(DeclFact method) {
-        return method.annotations().stream().anyMatch(a -> HANDLERS.contains(a.simpleName()));
+        return method.annotations().stream()
+                .anyMatch(a -> HANDLERS.contains(a.simpleName())
+                        && a.settings().stream()
+                                .noneMatch(s -> STARTUP.matcher(s).find())
+                        && method.params().stream()
+                                .noneMatch(
+                                        p -> STARTUP.matcher(p.type().fqName()).find()));
     }
 
     /// Whether the method runs for each request or message, itself or through others.
