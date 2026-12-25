@@ -135,6 +135,26 @@ public final class Facts {
         }
     }
 
+    /** The place of a part of a source file whose lines start at the given offsets. */
+    static Pos posOf(String file, List<Integer> lineStarts, int start, int end) {
+        var startLine = lineOf(lineStarts, start);
+        var endLine = lineOf(lineStarts, end);
+        return new Pos(
+                file,
+                start,
+                end,
+                startLine,
+                start - lineStarts.get(startLine - 1) + 1,
+                endLine,
+                end - lineStarts.get(endLine - 1) + 1);
+    }
+
+    /** The number of the line around an offset, starting from 1. */
+    static int lineOf(List<Integer> lineStarts, int offset) {
+        var found = Collections.binarySearch(lineStarts, offset);
+        return found >= 0 ? found + 1 : -found - 1;
+    }
+
     public record FileFact(
             String path,
             String packageName,
@@ -152,21 +172,7 @@ public final class Facts {
 
         /** The place of a part of the source that is given by its offsets. */
         public Pos posOf(int start, int end) {
-            var startLine = lineOf(start);
-            var endLine = lineOf(end);
-            return new Pos(
-                    path,
-                    start,
-                    end,
-                    startLine + 1,
-                    start - lineStarts.get(startLine) + 1,
-                    endLine + 1,
-                    end - lineStarts.get(endLine) + 1);
-        }
-
-        private int lineOf(int offset) {
-            var found = Collections.binarySearch(lineStarts, offset);
-            return found >= 0 ? found : -found - 2;
+            return Facts.posOf(path, lineStarts, start, end);
         }
     }
 

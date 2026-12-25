@@ -79,7 +79,7 @@ final class FlowExtractor {
 
     void extract(CompilationUnitTree cu, String file) {
         currentFile = file;
-        AstTrees.scan(new Walker(cu, file), new TreePath(cu));
+        AstTrees.scan(new Walker(cu), new TreePath(cu));
     }
 
     void add(Method method) {
@@ -203,7 +203,6 @@ final class FlowExtractor {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class Walker extends TreePathScanner<Void, Void> {
         private final CompilationUnitTree cu;
-        private final String file;
         /** The classes around the current node, the innermost first. */
         private final Deque<TypeElement> classes = new ArrayDeque<>();
         /** The method around the current node, for the classes declared in it. */
@@ -220,7 +219,7 @@ final class FlowExtractor {
             if (name.isEmpty()) {
                 name = anonymousTypeName(type, classes.getFirst(), span(cu, node));
             }
-            recordType(type, name, file);
+            recordType(type, name, currentFile);
             classes.push(type);
             initializer(node, name, true);
             hasFieldInitializer.push(initializer(node, name, false));
@@ -254,7 +253,7 @@ final class FlowExtractor {
                     .owner(name)
                     .name(isStatic ? STATIC_INITIALIZER : FIELD_INITIALIZER)
                     .enclosing(around.peek())
-                    .file(file)
+                    .file(currentFile)
                     .isStatic(isStatic)
                     .lock("")
                     .returnType("void")
@@ -279,7 +278,7 @@ final class FlowExtractor {
                     .owner(ownerName)
                     .name(method.getSimpleName().toString())
                     .enclosing(around.peek())
-                    .file(file)
+                    .file(currentFile)
                     .isStatic(modifiers.contains(Modifier.STATIC))
                     .isConstructor(isConstructor)
                     .isAbstract(node.getBody() == null)

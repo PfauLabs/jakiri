@@ -56,6 +56,9 @@ public final class IncompleteMappingRule {
         }
     }
 
+    /** A property that both have and the method leaves out. */
+    private record Missed(String property, Method getter, Method setter) {}
+
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new IncompleteMappingRule(program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
@@ -92,27 +95,26 @@ public final class IncompleteMappingRule {
             if (names.size() >= MIN_COPIED
                     && names.size() >= MIN_SHARE * (names.size() + missed.size())
                     && !missed.isEmpty()) {
-                missed.removeIf(property -> isSetByCaller(method, mapping.target(), property));
-                missed.forEach(property -> findings.add(finding(method, mapping, property, names.size())));
+                missed.removeIf(m -> isSetByCaller(method, m.setter()));
+                missed.forEach(m -> findings.add(finding(method, mapping, m, names.size())));
             }
         });
     }
 
     /** The class of the object that the register holds the property of, or null. */
     private @Nullable String sourceOf(Method method, int register, String property) {
-        var origins = flow.functions().origins(method, register);
-        if (origins.size() != 1 || !CodeFlow.propertyOf(origins.get(0).name()).equals(property)) {
+        var origin = flow.onlyOrigin(method, register);
+        if (origin == null || !CodeFlow.propertyOf(origin.name()).equals(property)) {
             return null;
         }
-        var origin = origins.get(0);
         var isRead =
                 origin.op() == Op.GET_FIELD || (origin.isCall() && origin.args().size() == 1);
         var owner = Keys.owner(origin.symbol());
         return isRead && getters.containsKey(owner) ? owner : null;
     }
 
-    private List<String> missed(Mapping mapping, Set<String> used) {
-        var result = new ArrayList<String>();
+    private List<Missed> missed(Mapping mapping, Set<String> used) {
+        var result = new ArrayList<Missed>();
         var readable = getters.getOrDefault(mapping.source(), Map.of());
         setters.getOrDefault(mapping.target(), Map.of()).forEach((property, setter) -> {
             var getter = readable.get(property);
@@ -121,20 +123,18 @@ public final class IncompleteMappingRule {
                     && !flow.isDeprecated(getter.key())
                     && !flow.isDeprecated(setter.key())
                     && getter.returnType().equals(parameterType(setter))) {
-                result.add(property);
+                result.add(new Missed(property, getter, setter));
             }
         });
         return result;
     }
 
     /** Whether a caller fills the property in itself once it has the result. */
-    private boolean isSetByCaller(Method method, String target, String property) {
-        var setter = setters.getOrDefault(target, Map.of()).get(property);
-        return setter != null
-                && flow.program().callers(method).stream()
-                        .anyMatch(c -> c.method().code().stream()
-                                .anyMatch(i -> i.symbol().equals(setter.key())
-                                        && i.end() > c.call().end()));
+    private boolean isSetByCaller(Method method, Method setter) {
+        return flow.program().callers(method).stream()
+                .anyMatch(c -> c.method().code().stream()
+                        .anyMatch(i -> i.symbol().equals(setter.key())
+                                && i.end() > c.call().end()));
     }
 
     private static boolean isSetter(Method method) {
@@ -164,17 +164,14 @@ public final class IncompleteMappingRule {
                 .orElse("");
     }
 
-    private Finding.Item finding(Method method, Mapping mapping, String property, int copied) {
-        var getter = getters.getOrDefault(mapping.source(), Map.of()).get(property);
-        var setter = setters.getOrDefault(mapping.target(), Map.of()).get(property);
-        var name = getter == null ? property : displayName(getter.name());
-        var evidence = Stream.concat(Stream.ofNullable(getter), Stream.ofNullable(setter))
-                .map(m -> "`" + flow.nameOf(m) + "` ("
-                        + flow.posOf(m, m.start(), m.end()).location() + ")")
+    private Finding.Item finding(Method method, Mapping mapping, Missed missed, int copied) {
+        var name = displayName(missed.getter().name());
+        var evidence = Stream.of(missed.getter(), missed.setter())
+                .map(m -> "`" + flow.nameOf(m) + "`" + flow.at(m))
                 .toList();
         return Finding.Item.builder()
                 .rule(rule)
-                .key(method.key() + "#" + mapping.target() + "#" + property)
+                .key(method.key() + "#" + mapping.target() + "#" + missed.property())
                 .message("`" + flow.nameOf(method) + "` copies " + copied + " properties of `"
                         + Program.simpleName(mapping.source()) + "` to `" + Program.simpleName(mapping.target())
                         + "` but not `" + name + "`, which both have")

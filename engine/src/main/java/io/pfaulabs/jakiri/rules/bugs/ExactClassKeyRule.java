@@ -43,8 +43,7 @@ public final class ExactClassKeyRule {
         for (var method : flow.program().methods()) {
             for (var i : method.code()) {
                 if (i.isCall() && i.symbol().startsWith("java.util.")) {
-                    var name = CodeFlow.shortName(i.symbol());
-                    name = name.substring(name.lastIndexOf('.') + 1);
+                    var name = i.name();
                     var field = i.args().isEmpty() ? null : fieldOf(method, i.arg(0));
                     if (field != null && READS.contains(name) && i.args().size() > 1 && isGetClass(method, i.arg(1))) {
                         lookups.add(new Lookup(method, i, field));
@@ -66,7 +65,7 @@ public final class ExactClassKeyRule {
         var occurrences = new OccurrenceCounter();
         for (var lookup : lookups) {
             var known = keys.getOrDefault(lookup.field(), Set.of());
-            if (!known.isEmpty() && flow.isReportable(lookup.method())) {
+            if (flow.isReportable(lookup.method())) {
                 var missing = missingSubclass(known);
                 if (missing != null) {
                     findings.add(finding(lookup, missing, known, occurrences));
@@ -77,10 +76,8 @@ public final class ExactClassKeyRule {
     }
 
     private @Nullable String fieldOf(Method method, int register) {
-        var origins = flow.functions().origins(method, register);
-        return origins.size() == 1 && origins.get(0).op() == Op.GET_FIELD
-                ? origins.get(0).symbol()
-                : null;
+        var origin = flow.onlyOrigin(method, register);
+        return origin != null && origin.op() == Op.GET_FIELD ? origin.symbol() : null;
     }
 
     /** The only field that an initializer fills, for maps written as one expression. */
@@ -107,7 +104,7 @@ public final class ExactClassKeyRule {
         return null;
     }
 
-    /** A subclass that the program creates and that has no entry of its own, with the class that has one. */
+    /** A class of the program without an entry, and its superclass that has one. */
     private @Nullable List<String> missingSubclass(Set<String> known) {
         for (var type : flow.program().types()) {
             if (isConcrete(type) && !known.contains(type.name())) {
@@ -139,7 +136,7 @@ public final class ExactClassKeyRule {
                 .pos(flow.posOf(lookup.method(), lookup.call()))
                 .evidence(List.of(
                         map + " has entries for " + known.size() + " classes, `" + parent
-                                + "` among them, and is asked for " + "exactly `getClass()`",
+                                + "` among them, and is asked for exactly `getClass()`",
                         "`" + missing.get(0) + "` extends `" + missing.get(1) + "` and has no entry"))
                 .fix("look the superclasses up as well, or add an entry for `" + subclass + "`")
                 .legitIf("objects of the subclass never get here — suppress with `" + rule.suppression() + "`")

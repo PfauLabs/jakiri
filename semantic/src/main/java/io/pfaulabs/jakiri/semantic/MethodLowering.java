@@ -38,6 +38,7 @@ import java.util.HashMap; // determinism: lookup only
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -270,7 +271,7 @@ final class MethodLowering {
             return out.put(Op.LENGTH, List.of(value(new TreePath(path, qualifier))), "", INT, "", false, span);
         }
         if (!(element instanceof VariableElement variable)) {
-            return out.put(Op.UNKNOWN, List.of(), "", "", "", false, span);
+            return out.unknown("", false, span);
         }
         return isLocal(variable)
                 ? local(variable)
@@ -404,7 +405,7 @@ final class MethodLowering {
                 statements.switchOver(path, it.getExpression(), it.getCases(), result);
                 yield result;
             }
-            default -> out.put(Op.UNKNOWN, List.of(), "", typeOf(path), "", false, span);
+            default -> out.unknown(typeOf(path), false, span);
         };
     }
 
@@ -557,10 +558,19 @@ final class MethodLowering {
     }
 
     /** Something that can be assigned. Its parts are computed once, however often it is read or written. */
-    private interface Place {
-        int get();
+    private record Place(IntSupplier getter, Setter setter) {
+        /** Writes the value in a register. */
+        interface Setter {
+            void set(int value, Span at);
+        }
 
-        void set(int value, Span span);
+        int get() {
+            return getter.getAsInt();
+        }
+
+        void set(int value, Span at) {
+            setter.set(value, at);
+        }
     }
 
     private Place place(TreePath path) {
@@ -573,55 +583,21 @@ final class MethodLowering {
             var array = value(path, it.getExpression());
             var index = value(path, it.getIndex());
             var type = typeOf(path);
-            return new Place() {
-                @Override
-                public int get() {
-                    return out.put(Op.GET_ELEMENT, List.of(array, index), "", type, "", false, span);
-                }
-
-                @Override
-                public void set(int value, Span at) {
-                    out.run(Op.SET_ELEMENT, List.of(array, index, value), "", type, at);
-                }
-            };
+            return new Place(
+                    () -> out.put(Op.GET_ELEMENT, List.of(array, index), "", type, "", false, span),
+                    (value, at) -> out.run(Op.SET_ELEMENT, List.of(array, index, value), "", type, at));
         }
         if (!(extractor.trees.getElement(path) instanceof VariableElement variable)) {
-            return new Place() {
-                @Override
-                public int get() {
-                    return out.put(Op.UNKNOWN, List.of(), "", "", "", false, span);
-                }
-
-                @Override
-                public void set(int value, Span at) {}
-            };
+            return new Place(() -> out.unknown("", false, span), (value, at) -> {});
         }
         if (isLocal(variable)) {
             var register = local(variable);
-            return new Place() {
-                @Override
-                public int get() {
-                    return register;
-                }
-
-                @Override
-                public void set(int value, Span at) {
-                    out.move(register, value, at);
-                }
-            };
+            return new Place(() -> register, (value, at) -> out.move(register, value, at));
         }
         var receiver = receiver(path, variable, tree instanceof MemberSelectTree ms ? ms.getExpression() : null);
-        return new Place() {
-            @Override
-            public int get() {
-                return getField(variable, receiver, typeOf(path), span);
-            }
-
-            @Override
-            public void set(int value, Span at) {
-                setField(variable, receiver, value, at);
-            }
-        };
+        return new Place(
+                () -> getField(variable, receiver, typeOf(path), span),
+                (value, at) -> setField(variable, receiver, value, at));
     }
 
     // --- calls
@@ -630,7 +606,7 @@ final class MethodLowering {
         var select = AstTrees.unwrapParensPath(new TreePath(path, tree.getMethodSelect()));
         if (!(extractor.trees.getElement(path) instanceof ExecutableElement method)) {
             tree.getArguments().forEach(argument -> value(path, argument));
-            return out.put(Op.UNKNOWN, List.of(), "", typeOf(path), "", false, span);
+            return out.unknown(typeOf(path), false, span);
         }
         var qualifier = select.getLeaf() instanceof MemberSelectTree ms ? ms.getExpression() : null;
         var isConstructorCall = method.getKind() == ElementKind.CONSTRUCTOR;
@@ -663,8 +639,8 @@ final class MethodLowering {
         for (var thrown : type.getThrownTypes()) {
             var name = extractor.typeName(thrown);
             var goesOn = new Label();
-            out.jumpIf(out.put(Op.UNKNOWN, List.of(), "", BOOLEAN, "", true, span), goesOn, true, span);
-            out.run(Op.THROW, List.of(out.put(Op.UNKNOWN, List.of(), "", name, "", true, span)), "", name, span);
+            out.jumpIf(out.unknown(BOOLEAN, true, span), goesOn, true, span);
+            out.run(Op.THROW, List.of(out.unknown(name, true, span)), "", name, span);
             out.bind(goesOn);
         }
     }
@@ -735,7 +711,7 @@ final class MethodLowering {
     private int newObject(TreePath path, NewClassTree tree, Span span) {
         if (!(extractor.trees.getElement(path) instanceof ExecutableElement constructor)) {
             tree.getArguments().forEach(argument -> value(path, argument));
-            return out.put(Op.UNKNOWN, List.of(), "", typeOf(path), "", false, span);
+            return out.unknown(typeOf(path), false, span);
         }
         if (tree.getEnclosingExpression() != null) {
             value(path, tree.getEnclosingExpression());
@@ -837,6 +813,6 @@ final class MethodLowering {
         var args = isBound ? List.of(value(qualifier)) : List.<Integer>of();
         return extractor.trees.getElement(path) instanceof ExecutableElement method
                 ? out.put(Op.METHOD_REFERENCE, args, extractor.callee(method), typeOf(path), "", false, span)
-                : out.put(Op.UNKNOWN, List.of(), "", typeOf(path), "", false, span);
+                : out.unknown(typeOf(path), false, span);
     }
 }

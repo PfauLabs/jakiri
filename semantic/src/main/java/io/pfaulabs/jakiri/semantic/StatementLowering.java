@@ -163,7 +163,7 @@ final class StatementLowering {
             }
             case TryTree it -> tryStatement(path, it);
             case AssertTree it -> {
-                var isOn = out.put(Op.UNKNOWN, List.of(), "", BOOLEAN, "", true, Span.NOWHERE);
+                var isOn = out.unknown(BOOLEAN, true, Span.NOWHERE);
                 var on = new Label();
                 var fails = new Label();
                 var end = new Label();
@@ -175,7 +175,7 @@ final class StatementLowering {
                 if (it.getDetail() != null) {
                     code.value(path, it.getDetail());
                 }
-                var error = out.put(Op.UNKNOWN, List.of(), "", "java.lang.AssertionError", "", true, code.span(tree));
+                var error = out.unknown("java.lang.AssertionError", true, code.span(tree));
                 out.run(Op.THROW, List.of(error), "assert", "java.lang.AssertionError", code.span(tree));
                 out.bind(end);
             }

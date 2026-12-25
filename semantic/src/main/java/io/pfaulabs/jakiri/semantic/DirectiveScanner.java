@@ -7,7 +7,6 @@ import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -48,54 +47,34 @@ final class DirectiveScanner {
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     static final class LineTable {
-        private final int[] lineStarts;
+        private final List<Integer> starts;
         private final int textLength;
 
         private static LineTable of(String[] lines, int textLength) {
-            var starts = new int[lines.length];
+            var starts = new ArrayList<Integer>(lines.length);
             var offset = 0;
-            for (var i = 0; i < lines.length; i++) {
-                starts[i] = offset;
-                offset += lines[i].length() + 1;
+            for (var line : lines) {
+                starts.add(offset);
+                offset += line.length() + 1;
             }
-            return new LineTable(starts, textLength);
+            return new LineTable(List.copyOf(starts), textLength);
         }
 
         List<Integer> starts() {
-            return Arrays.stream(lineStarts).boxed().toList();
+            return starts;
         }
 
         private int lineCount() {
-            return lineStarts.length;
+            return starts.size();
         }
 
         private int lineOf(int offset) {
-            var lo = 0;
-            var hi = lineStarts.length - 1;
-            while (lo < hi) {
-                var mid = (lo + hi + 1) >>> 1;
-                if (lineStarts[mid] <= offset) {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
-            }
-            return lo + 1;
+            return Facts.lineOf(starts, offset);
         }
 
         Pos posOf(String file, int startOffset, int endOffset) {
-            var s = Math.max(0, Math.min(startOffset, textLength));
-            var e = Math.max(s, Math.min(endOffset, textLength));
-            var startLine = lineOf(s);
-            var endLine = lineOf(e);
-            return new Pos(
-                    file,
-                    s,
-                    e,
-                    startLine,
-                    (s - lineStarts[startLine - 1]) + 1,
-                    endLine,
-                    (e - lineStarts[endLine - 1]) + 1);
+            var start = Math.clamp(startOffset, 0, textLength);
+            return Facts.posOf(file, starts, start, Math.clamp(endOffset, start, textLength));
         }
     }
 

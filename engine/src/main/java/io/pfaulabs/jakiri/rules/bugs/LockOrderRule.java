@@ -41,8 +41,8 @@ public final class LockOrderRule {
     private static String describe(CodeFlow flow, Step step) {
         var way = step.through().stream().map(m -> "`" + flow.nameOf(m) + "`").toList();
         return "`" + flow.nameOf(step.method()) + "` holds " + name(step.held()) + " and takes " + name(step.taken())
-                + (way.isEmpty() ? "" : " through " + String.join(", ", way)) + " ("
-                + flow.posOf(step.method(), step.instruction()).location() + ")";
+                + (way.isEmpty() ? "" : " through " + String.join(", ", way))
+                + flow.at(step.method(), step.instruction());
     }
 
     /** {@code Bank} for the lock of an object, and {@code Bank.guard} for a lock in a field. */

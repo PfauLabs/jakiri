@@ -125,10 +125,8 @@ public final class ModifiedWhileIteratingRule {
         var change = target.code().stream().filter(Effects::isCollectionChange).findFirst();
         var name = Keys.member(field);
         var evidence = new ArrayList<String>();
-        evidence.add(
-                "the loop goes over `" + name + "` (" + flow.posOf(method, loop).location() + ")");
-        change.ifPresent(c -> evidence.add("`" + flow.nameOf(target) + "` changes it ("
-                + flow.posOf(target, c).location() + ")"));
+        evidence.add("the loop goes over `" + name + "`" + flow.at(method, loop));
+        change.ifPresent(c -> evidence.add("`" + flow.nameOf(target) + "` changes it" + flow.at(target, c)));
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.symbol()))

@@ -36,13 +36,12 @@ public final class UnclosedResourceRule {
         var isPool = type.contains("Executor") || type.endsWith("Pool");
         var evidence = new ArrayList<String>();
         for (var opener : leak.through()) {
-            evidence.add("`" + flow.nameOf(opener) + "` opens it and returns it ("
-                    + flow.posOf(opener, opener.start(), opener.end()).location() + ")");
+            evidence.add("`" + flow.nameOf(opener) + "` opens it and returns it" + flow.at(opener));
         }
         var failure = leak.failure();
         if (failure != null) {
-            evidence.add("if " + flow.callName(failure) + " throws ("
-                    + flow.posOf(method, failure).location() + "), the `close()` after it does not run");
+            evidence.add("if " + flow.callName(failure) + " throws" + flow.at(method, failure)
+                    + ", the `close()` after it does not run");
         }
         evidence.add(
                 isPool

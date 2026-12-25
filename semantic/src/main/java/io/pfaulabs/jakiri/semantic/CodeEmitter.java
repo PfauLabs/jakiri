@@ -80,6 +80,11 @@ final class CodeEmitter {
         return to;
     }
 
+    /** A value that nothing is known about but its type. */
+    int unknown(String type, boolean isImplicit, Span span) {
+        return put(Op.UNKNOWN, List.of(), "", type, "", isImplicit, span);
+    }
+
     void run(Op op, List<Integer> args, String symbol, String type, Span span) {
         add(op, NONE, args, symbol, type, "", false, span, null);
     }

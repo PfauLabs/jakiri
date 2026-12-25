@@ -84,10 +84,8 @@ public final class WrongDelegateRule {
         if (!given.equals(method.parameters().subList(1, method.parameters().size()))) {
             return null;
         }
-        var receiver = flow.functions().origins(method, only.arg(0));
-        return receiver.size() == 1 && receiver.get(0).op() == Op.GET_FIELD
-                ? new Forward(method, receiver.get(0).symbol(), only)
-                : null;
+        var receiver = flow.onlyOrigin(method, only.arg(0));
+        return receiver != null && receiver.op() == Op.GET_FIELD ? new Forward(method, receiver.symbol(), only) : null;
     }
 
     /** The method of the wrapped object with the name and the parameters of the wrapper's, if there is one. */

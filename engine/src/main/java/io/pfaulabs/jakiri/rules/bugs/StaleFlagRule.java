@@ -108,9 +108,8 @@ public final class StaleFlagRule {
                 .message("this loop may never see that " + name + " has changed")
                 .pos(flow.posOf(method, read))
                 .evidence(List.of(
-                        "`" + flow.nameOf(writer.method()) + "` changes it in another thread ("
-                                + flow.posOf(writer.method(), writer.instruction())
-                                        .location() + ")",
+                        "`" + flow.nameOf(writer.method()) + "` changes it in another thread"
+                                + flow.at(writer.method(), writer.instruction()),
                         name + " is not `volatile`, so the compiled loop may read it only once"))
                 .fix("make " + name + " `volatile`")
                 .legitIf("the loop and the change run in the same thread — suppress with `" + rule.suppression() + "`")

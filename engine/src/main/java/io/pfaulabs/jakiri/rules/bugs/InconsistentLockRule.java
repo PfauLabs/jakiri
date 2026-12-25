@@ -82,8 +82,8 @@ public final class InconsistentLockRule {
         var write = guarded.stream().filter(Access::isWrite).findFirst().orElse(guarded.get(0));
         var evidence = new ArrayList<String>();
         evidence.add(guarded.size() + " other reads and writes hold " + lockName + ", such as in `"
-                + flow.nameOf(write.method()) + "` ("
-                + flow.posOf(write.method(), write.instruction()).location() + ")");
+                + flow.nameOf(write.method()) + "`"
+                + flow.at(write.method(), write.instruction()));
         // A private method depends on who calls it, and that may be far away.
         var way = bare.method();
         for (var steps = 0; steps < MAX_CALLERS; steps++) {
@@ -91,8 +91,8 @@ public final class InconsistentLockRule {
             if (caller == null) {
                 break;
             }
-            evidence.add("`" + flow.nameOf(caller.method()) + "` calls `" + flow.nameOf(way) + "` without it ("
-                    + flow.posOf(caller.method(), caller.call()).location() + ")");
+            evidence.add("`" + flow.nameOf(caller.method()) + "` calls `" + flow.nameOf(way) + "` without it"
+                    + flow.at(caller.method(), caller.call()));
             way = caller.method();
         }
         return Finding.Item.builder()

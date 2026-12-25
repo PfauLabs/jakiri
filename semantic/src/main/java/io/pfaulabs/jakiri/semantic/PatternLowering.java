@@ -31,7 +31,7 @@ final class PatternLowering {
                 var matches = new Label();
                 var type = binding.getVariable().getType();
                 var test = type == null
-                        ? out.put(Op.UNKNOWN, List.of(), "", "boolean", "", true, span)
+                        ? out.unknown("boolean", true, span)
                         : method.isInstance(value, new TreePath(variable, type), pattern.getLeaf());
                 out.jumpIf(test, matches, false, span);
                 out.jump(no);
@@ -49,7 +49,7 @@ final class PatternLowering {
                 for (var nested : record.getNestedPatterns()) {
                     out.bind(next);
                     next = new Label();
-                    var component = out.put(Op.UNKNOWN, List.of(), "", "", "", true, Span.NOWHERE);
+                    var component = out.unknown("", true, Span.NOWHERE);
                     match(new TreePath(pattern, nested), component, next, no, Span.NOWHERE);
                 }
                 out.bind(next);
@@ -97,7 +97,7 @@ final class PatternLowering {
         if (otherwise != null) {
             out.jump(otherwise);
         } else if (isExpression) {
-            var error = out.put(Op.UNKNOWN, List.of(), "", MATCH_EXCEPTION, "", true, Span.NOWHERE);
+            var error = out.unknown(MATCH_EXCEPTION, true, Span.NOWHERE);
             out.run(Op.THROW, List.of(error), "switch", MATCH_EXCEPTION, Span.NOWHERE);
         } else {
             out.jump(end);

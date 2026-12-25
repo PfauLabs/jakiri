@@ -70,11 +70,10 @@ public final class LogPlaceholderRule {
     }
 
     private @Nullable String constant(int register) {
-        var origins = flow.functions().origins(method, register);
-        if (origins.size() != 1) {
+        var origin = flow.onlyOrigin(method, register);
+        if (origin == null) {
             return null;
         }
-        var origin = origins.get(0);
         if (origin.op() == Op.CONSTANT && origin.type().equals("java.lang.String")) {
             return origin.symbol();
         }

@@ -80,7 +80,7 @@ public final class ImmutableModifiedRule {
     /** Where the changed collection comes from if that makes the call fail. */
     private @Nullable Origin immutableOrigin(Instruction call, Value collection) {
         var name = call.name();
-        var isMap = call.symbol().startsWith("java.util.Map#") || call.symbol().contains("Map#");
+        var isMap = CodeFlow.isMap(call.symbol());
         for (var origin : collection.origins()) {
             var isEmpty = origin.kind() == Origin.Kind.IMMUTABLE_EMPTY;
             if (!isEmpty && origin.kind() != Origin.Kind.IMMUTABLE) {
@@ -110,7 +110,7 @@ public final class ImmutableModifiedRule {
     }
 
     private static boolean isMap(Origin origin) {
-        return origin.what().startsWith("java.util.Map#") || origin.what().contains("Map(");
+        return CodeFlow.isMap(origin.what()) || origin.what().contains("Map(");
     }
 
     private Finding.Item finding(Instruction call, Origin origin, OccurrenceCounter occurrences) {
@@ -121,13 +121,14 @@ public final class ImmutableModifiedRule {
                 "a collection from " + maker + " throws `UnsupportedOperationException` when something changes it");
         if (from != null) {
             var made = from.code().get(origin.at());
-            evidence.add((from.key().equals(method.key()) ? "" : "`" + flow.nameOf(from) + "` returns one: ") + maker
-                    + " (" + flow.posOf(from, made).location() + ")");
+            evidence.add((from.key().equals(method.key()) ? "" : "`" + flow.nameOf(from) + "` returns one: ")
+                    + maker
+                    + flow.at(from, made));
         }
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.symbol()))
-                .message("`" + CodeFlow.shortName(call.symbol()) + "` fails here, because the collection is immutable")
+                .message(flow.callName(call) + " fails here, because the collection is immutable")
                 .pos(flow.posOf(method, call))
                 .evidence(evidence)
                 .fix(

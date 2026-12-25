@@ -71,7 +71,7 @@ public final class CodeFlow {
 
     public Exceptions exceptions() {
         if (exceptions == null) {
-            exceptions = new Exceptions(program);
+            exceptions = new Exceptions(program, functions);
         }
         return exceptions;
     }
@@ -109,6 +109,12 @@ public final class CodeFlow {
         return program.methods().stream()
                 .filter(m -> !m.code().isEmpty() && isReportable(m))
                 .toList();
+    }
+
+    /** The instruction that a register gets its value from, or null if it may come from several. */
+    public @Nullable Instruction onlyOrigin(Method method, int register) {
+        var origins = functions.origins(method, register);
+        return origins.size() == 1 ? origins.get(0) : null;
     }
 
     /** What the source calls the value in a register: a variable, a field or the method that returned it. */
@@ -165,7 +171,7 @@ public final class CodeFlow {
         return "`" + shortName(call.symbol()) + "`";
     }
 
-    /** Whether the program says that the method is not to be used anymore. */
+    /** Whether the program says that the method itself, not its class, is not to be used anymore. */
     public boolean isDeprecated(String key) {
         var method = declarations.get(key);
         return method != null
@@ -176,6 +182,16 @@ public final class CodeFlow {
     public boolean isReportable(Method method) {
         var file = files.get(method.file());
         return file != null && !file.file().isGenerated() && Program.isProductionFile(file);
+    }
+
+    /** The place of an instruction in parentheses, to go behind a sentence. */
+    public String at(Method method, Instruction instruction) {
+        return " (" + posOf(method, instruction).location() + ")";
+    }
+
+    /** The place of a method in parentheses. */
+    public String at(Method method) {
+        return " (" + posOf(method, method.start(), method.end()).location() + ")";
     }
 
     public Pos posOf(Method method, Instruction instruction) {

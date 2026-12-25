@@ -84,9 +84,8 @@ public final class ImpossibleConditionRule {
     /** Whether a loop repeats the condition, though it always ends in another way. */
     private boolean isOfLoop(Instruction jump, int index) {
         var code = method.code();
-        return code.stream()
-                .filter(i -> i.op() == Op.JUMP && i.target() != Instruction.NONE && i.target() <= index)
-                .filter(i -> code.indexOf(i) > index)
+        return code.subList(index + 1, code.size()).stream()
+                .filter(i -> i.op() == Op.JUMP && i.target() <= index)
                 .anyMatch(i -> code.subList(i.target(), index).stream()
                         .allMatch(c -> c.start() == Instruction.NONE || c.start() >= jump.start()));
     }
@@ -94,10 +93,11 @@ public final class ImpossibleConditionRule {
     /** Whether the condition is the needless half of a check such as {@code i < 0 || i >= size}. */
     private boolean isRangeCheck(Instruction jump) {
         var tested = comparedValue(jump);
-        var origins = flow.functions().origins(method, jump.arg(0));
+        var condition = flow.onlyOrigin(method, jump.arg(0));
         return tested != null
-                && origins.get(0).symbol().equals("<")
-                && Objects.equals(constantName(origins.get(0).arg(1)), "0")
+                && condition != null
+                && condition.symbol().equals("<")
+                && Objects.equals(constantName(condition.arg(1)), "0")
                 && method.code().stream()
                         .filter(i -> i.op() == Op.JUMP_IF && i.start() > jump.start())
                         .limit(1)
@@ -115,21 +115,20 @@ public final class ImpossibleConditionRule {
 
     /** The registers behind the left side of a comparison. */
     private @Nullable List<Instruction> comparedValue(Instruction jump) {
-        var origins = flow.functions().origins(method, jump.arg(0));
-        if (origins.size() != 1 || origins.get(0).op() != Op.BINARY) {
+        var condition = flow.onlyOrigin(method, jump.arg(0));
+        if (condition == null || condition.op() != Op.BINARY) {
             return null;
         }
-        var value = flow.functions().origins(method, origins.get(0).arg(0));
+        var value = flow.functions().origins(method, condition.arg(0));
         return value.isEmpty() ? null : value;
     }
 
     /** Why the condition is what it is, or null if saying so would help nobody. */
     private @Nullable List<String> reasons(Instruction jump, int index, State state) {
-        var origins = flow.functions().origins(method, jump.arg(0));
-        if (origins.size() != 1) {
+        var condition = flow.onlyOrigin(method, jump.arg(0));
+        if (condition == null) {
             return null;
         }
-        var condition = origins.get(0);
         return switch (condition.op()) {
             case IS_INSTANCE -> instance(condition, index, state);
             case BINARY -> comparison(condition, index, state);
@@ -196,9 +195,7 @@ public final class ImpossibleConditionRule {
             if (isSame.test(instruction)
                     && instruction.start() >= 0
                     && instruction.start() != method.code().get(before - 1).start()) {
-                return List.of(
-                        reason,
-                        "checked before (" + flow.posOf(method, instruction).location() + ")");
+                return List.of(reason, "checked before" + flow.at(method, instruction));
             }
         }
         return List.of(reason);
@@ -225,11 +222,10 @@ public final class ImpossibleConditionRule {
 
     /** The text of a literal, or the name of a constant, in a register that holds nothing else. */
     private @Nullable String constantName(int register) {
-        var origins = flow.functions().origins(method, register);
-        if (origins.size() != 1) {
+        var origin = flow.onlyOrigin(method, register);
+        if (origin == null) {
             return null;
         }
-        var origin = origins.get(0);
         if (origin.op() == Op.CONSTANT) {
             return origin.symbol();
         }

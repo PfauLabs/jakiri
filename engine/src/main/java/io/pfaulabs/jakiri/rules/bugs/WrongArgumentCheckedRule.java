@@ -70,13 +70,11 @@ public final class WrongArgumentCheckedRule {
 
     /** The parameter that a message starts with. */
     private @Nullable Local named(int register) {
-        var origins = flow.functions().origins(method, register);
-        if (origins.size() != 1
-                || origins.get(0).op() != Op.CONSTANT
-                || !origins.get(0).type().equals("java.lang.String")) {
+        var origin = flow.onlyOrigin(method, register);
+        if (origin == null || origin.op() != Op.CONSTANT || !origin.type().equals("java.lang.String")) {
             return null;
         }
-        var word = FIRST_WORD.matcher(origins.get(0).symbol());
+        var word = FIRST_WORD.matcher(origin.symbol());
         return word.find()
                 ? parameters.stream()
                         .filter(p -> p.name().equals(word.group(1)))

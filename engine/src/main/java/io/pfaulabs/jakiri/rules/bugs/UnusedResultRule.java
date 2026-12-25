@@ -20,11 +20,12 @@ public final class UnusedResultRule {
         var findings = new ArrayList<Finding.Item>();
         for (var method : flow.reportableMethods()) {
             var occurrences = new OccurrenceCounter();
-            for (var call : method.code()) {
+            for (var index = 0; index < method.code().size(); index++) {
+                var call = method.code().get(index);
                 if (call.isCall()
                         && !call.isImplicit()
                         && call.op() != Op.CALL_EXACT
-                        && !isTried(method, method.code().indexOf(call))
+                        && !isTried(method, index)
                         && !call.type().equals("void")
                         && method.code().stream().noneMatch(i -> i.args().contains(call.to()))) {
                     var targets = flow.program().allTargets(call);
@@ -64,15 +65,14 @@ public final class UnusedResultRule {
             Instruction call,
             List<Method> targets,
             OccurrenceCounter occurrences) {
-        var name = "`" + CodeFlow.shortName(call.symbol()) + "`";
+        var name = flow.callName(call);
         var target = targets.get(0);
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.symbol()))
                 .message("the result of " + name + " is lost, and the call does nothing else")
                 .pos(flow.posOf(method, call))
-                .evidence(List.of(name + " changes nothing, it only returns a value ("
-                        + flow.posOf(target, target.start(), target.end()).location() + ")"))
+                .evidence(List.of(name + " changes nothing, it only returns a value" + flow.at(target)))
                 .fix("use the result, or remove the call")
                 .legitIf(
                         "the call is there for something jakiri does not see, such as loading a class — suppress with `"

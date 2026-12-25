@@ -89,14 +89,14 @@ public final class LostUpdateRule {
     }
 
     private @Nullable String sharedField(int register) {
-        var origins = flow.functions().origins(method, register);
-        if (origins.size() != 1 || origins.get(0).op() != Op.GET_FIELD) {
+        var origin = flow.onlyOrigin(method, register);
+        if (origin == null || origin.op() != Op.GET_FIELD) {
             return null;
         }
-        var type = origins.get(0).type();
+        var type = origin.type();
         var isShared = (type.startsWith("java.util.concurrent.Concurrent") && type.contains("Map"))
                 || (type.startsWith("java.util.concurrent.atomic.Atomic") && !type.endsWith("Array"));
-        return isShared ? origins.get(0).symbol() : null;
+        return isShared ? origin.symbol() : null;
     }
 
     /** The read of the same field that the written value is computed from, or null if it is a new value or the old one. */
@@ -146,8 +146,7 @@ public final class LostUpdateRule {
                 .message("this overwrites what another thread has put into " + name + " since the value was read")
                 .pos(flow.posOf(method, write))
                 .evidence(List.of(
-                        "the new value comes from the one read before ("
-                                + flow.posOf(method, read).location() + ")",
+                        "the new value comes from the one read before" + flow.at(method, read),
                         name + " is thread-safe, but only within one call"))
                 .fix(isMap ? "use `compute` or `merge`" : "use `updateAndGet`, `incrementAndGet` or `compareAndSet`")
                 .legitIf("only one thread writes — suppress with `" + rule.suppression() + "`")
