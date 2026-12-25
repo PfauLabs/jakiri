@@ -38,6 +38,13 @@ public final class Main {
         }
     }
 
+    @GetMapping("/web")
+    public void web(@RequestParam String next, HttpServletResponse response) throws IOException {
+        if (next.startsWith("http")) {
+            response.sendRedirect(next); // bad
+        }
+    }
+
     @GetMapping("/known")
     public void known(@RequestParam String next, HttpServletResponse response) throws IOException {
         if ("example.com".equals(URI.create(next).getHost())) {
