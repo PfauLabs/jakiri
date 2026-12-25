@@ -42,7 +42,7 @@ Add the settings plugin to `settings.gradle.kts` (wires into `./gradlew check` a
 
 ```kotlin
 plugins {
-    id("io.pfaulabs.jakiri") version "0.9.0"
+    id("io.pfaulabs.jakiri") version "0.10.0"
 }
 ```
 
@@ -59,10 +59,10 @@ Run on any Maven reactor without editing `pom.xml` (no prior `mvn install` requi
 
 ```bash
 # Maven 3.9+
-mvn io.pfaulabs:jakiri-maven-plugin:0.9.0:check
+mvn io.pfaulabs:jakiri-maven-plugin:0.10.0:check
 
 # Maven 4.0+ (native Maven 4 API: <sources> multi-release targetVersion, processor dependency types)
-mvn io.pfaulabs:jakiri-maven4-plugin:0.9.0:check
+mvn io.pfaulabs:jakiri-maven4-plugin:0.10.0:check
 ```
 
 Or wire into `mvn verify` in your root `pom.xml` (`jakiri-maven-plugin` for Maven 3, `jakiri-maven4-plugin` for Maven 4):
@@ -71,7 +71,7 @@ Or wire into `mvn verify` in your root `pom.xml` (`jakiri-maven-plugin` for Mave
 <plugin>
   <groupId>io.pfaulabs</groupId>
   <artifactId>jakiri-maven-plugin</artifactId> <!-- or jakiri-maven4-plugin for Maven 4 -->
-  <version>0.9.0</version>
+  <version>0.10.0</version>
   <executions>
     <execution>
       <goals><goal>check</goal></goals>

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-25
+
 ### Added
 
 - The output ends with the five findings that matter most, such as holes in the security and lost data, before the number of findings. The JSON has an `impact` for each finding: `high`, `medium` or `low`.
