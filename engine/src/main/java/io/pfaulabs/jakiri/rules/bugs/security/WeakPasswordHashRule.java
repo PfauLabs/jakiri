@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs.security;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -34,6 +35,9 @@ public final class WeakPasswordHashRule {
             + "|org\\.springframework\\.util\\.DigestUtils#md5.*"
             + "|org\\.apache\\.commons\\.codec\\.digest\\.DigestUtils#(?:md5|sha).*"
             + "|java\\.security\\.MessageDigest#(?:digest|update)\\(byte\\[].*");
+
+    private static final Pattern KEEPS = Pattern.compile("(?i).*(?:passw|pwd|encrypt|encode|hash).*");
+    private static final Pattern QUERIES = Pattern.compile(".*(?:Mapper|Repository|Dao|Service|JdbcTemplate|Store)");
 
     private static final Set<String> ENCODERS = Set.of(
             "org.springframework.security.crypto.password.NoOpPasswordEncoder",
@@ -76,12 +80,41 @@ public final class WeakPasswordHashRule {
             return null;
         }
         for (var argument : i.args()) {
-            var name = isSignature(method, argument) ? null : passwordIn(method, argument);
+            var name = isSignature(method, argument) || !isKept(method, i) ? null : passwordIn(method, argument);
             if (name != null) {
                 return "`" + name + "` goes through `" + CodeFlow.shortName(i.symbol()) + "`";
             }
         }
         return null;
+    }
+
+    /// Whether the hash is stored or compared, rather than sent to another system that wants it like that.
+    private static boolean isKept(Method method, Instruction hash) {
+        if (KEEPS.matcher(method.name()).matches()) {
+            return true;
+        }
+        var registers = new TreeSet<Integer>(Set.of(hash.to()));
+        for (var steps = 0; steps < MAX_STEPS; steps++) {
+            var next = new TreeSet<>(registers);
+            for (var i : method.code()) {
+                if (i.args().stream().noneMatch(registers::contains)) {
+                    continue;
+                }
+                var isCompared = i.name().startsWith("equals") || i.name().equals("isEqual");
+                var isSet =
+                        i.name().startsWith("set") && PASSWORD.matcher(i.name()).matches();
+                var isQuery = i.op() == Op.CALL
+                        && QUERIES.matcher(Keys.owner(i.symbol())).matches();
+                if (i.isCall() && (isCompared || isSet || isQuery)) {
+                    return true;
+                }
+                if (i.to() != Instruction.NONE && (i.op() == Op.MOVE || i.type().equals("java.lang.String"))) {
+                    next.add(i.to());
+                }
+            }
+            registers = next;
+        }
+        return false;
     }
 
     /// Whether the text has more in it than a password and its salt, as in a cookie that must not be forged.

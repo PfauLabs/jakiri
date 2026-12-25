@@ -7,6 +7,7 @@ public final class Main {
     private static final String PASSWORD_KEY = "user.password";
     private static final String DEFAULT_PASSWORD = "[PROTECTED]";
     private static final String SECRET_NAME = "f7Kq93mZx81LpQw2";
+    private static final String VALID_PASSWORD = "^(?=.*[0-9])(?=.*[a-z]).{8,32}$";
     private static final String API_KEY = System.getenv("API_KEY");
 
     static final class Account {
@@ -38,7 +39,7 @@ public final class Main {
     }
 
     public static void main(String[] args) {
-        System.out.println(JWT_SECRET + PASSWORD_KEY + DEFAULT_PASSWORD + SECRET_NAME + API_KEY + cloudKey());
+        System.out.println(JWT_SECRET + PASSWORD_KEY + DEFAULT_PASSWORD + SECRET_NAME + VALID_PASSWORD + API_KEY + cloudKey());
         System.out.println(admin().text() + of(args[0]).text());
     }
 }

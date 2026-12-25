@@ -58,6 +58,9 @@ app:
     pause: 5s
     text: | # bad
       pause: this is only text
+    # jakiri-ignore[unknown-config-key]: read by the agent
+    agent:
+      port: 1
   other:
     nobody: knows
 // file: application-prod.properties

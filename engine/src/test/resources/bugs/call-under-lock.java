@@ -51,4 +51,14 @@ public class Main {
             return client.getForObject("https://example.com/users/{user}", String.class, user);
         }
     }
+
+    private final Object reloading = new Object();
+
+    /** Nobody but the next reload waits for it. */
+    @PostMapping("/reload")
+    public void reload() {
+        synchronized (reloading) {
+            rate = load();
+        }
+    }
 }

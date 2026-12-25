@@ -48,6 +48,9 @@ public final class LazyOutsideTransactionRule {
     private final Rules.Rule rule;
     private final Map<String, Finding.Item> findings = new TreeMap<>();
 
+    /// The call of a repository, and where it is.
+    private record Query(Method method, Instruction call) {}
+
     /// A method that runs without a session, and the calls that lead to it.
     private record Visit(Method method, List<Caller> way) {}
 
@@ -100,8 +103,8 @@ public final class LazyOutsideTransactionRule {
         for (var i : method.code()) {
             var relation = i.op() == Op.CALL && i.args().size() == 1 ? relation(i) : null;
             if (relation != null && isUsed(method, i, relation)) {
-                var query = queryFor(method, i.arg(0), 0);
-                if (query != null && !fetches(query, relation)) {
+                var query = queryFor(method, i.arg(0), relation, 0);
+                if (query != null && !fetches(query.call(), relation)) {
                     findings.putIfAbsent(
                             method.key() + "#" + relation.key(), finding(start, visit, i, relation, query));
                 }
@@ -143,13 +146,13 @@ public final class LazyOutsideTransactionRule {
     }
 
     /// The call of a repository that an entity comes from, or null.
-    private @Nullable Instruction queryFor(Method method, int register, int depth) {
+    private @Nullable Query queryFor(Method method, int register, DeclFact relation, int depth) {
         if (depth > 3) {
             return null;
         }
         for (var loop : Loop.in(method)) {
             if (Loop.isSame(method, register, loop.element())) {
-                return queryFor(method, loop.collection(), depth + 1);
+                return queryFor(method, loop.collection(), relation, depth + 1);
             }
         }
         var origin = flow.onlyOrigin(method, register);
@@ -158,12 +161,35 @@ public final class LazyOutsideTransactionRule {
         }
         var receiver = origin.detail().isEmpty() ? Keys.owner(origin.symbol()) : origin.detail();
         if (flow.program().supertypes(receiver).contains(SPRING_DATA)) {
-            return origin;
+            return new Query(method, origin);
+        }
+        var targets = flow.program().allTargets(origin);
+        if (targets.size() == 1) {
+            return returnedBy(targets.get(0), relation, depth);
         }
         return origin.symbol().startsWith("java.util.Optional#")
                         || origin.symbol().startsWith("org.springframework.data.domain.")
-                ? queryFor(method, origin.arg(0), depth + 1)
+                ? queryFor(method, origin.arg(0), relation, depth + 1)
                 : null;
+    }
+
+    /// The query whose result a method hands on without a look at the relation, or null. Its own transaction, if there
+    /// is one, ends when it returns.
+    private @Nullable Query returnedBy(Method called, DeclFact relation, int depth) {
+        Query found = null;
+        for (var i : called.code()) {
+            if (i.op() == Op.CALL
+                    && (relation.equals(relation(i)) || i.symbol().startsWith("org.hibernate.Hibernate#"))) {
+                return null;
+            }
+            if (i.op() == Op.RETURN && !i.args().isEmpty()) {
+                found = queryFor(called, i.arg(0), relation, depth + 1);
+                if (found == null) {
+                    return null;
+                }
+            }
+        }
+        return found;
     }
 
     /// Whether the query loads the relation right away.
@@ -178,12 +204,13 @@ public final class LazyOutsideTransactionRule {
                                                 && s.contains(relation.name().toLowerCase(Locale.ROOT))));
     }
 
-    private Finding.Item finding(Method start, Visit visit, Instruction getter, DeclFact relation, Instruction query) {
+    private Finding.Item finding(Method start, Visit visit, Instruction getter, DeclFact relation, Query query) {
         var method = visit.method();
         var evidence = new ArrayList<String>();
         evidence.add("`" + flow.nameOf(start) + "` starts without a transaction" + flow.at(start));
         evidence.addAll(flow.describeCalls(visit.way()));
-        evidence.add("the session of " + flow.callName(query) + " is closed when it returns" + flow.at(method, query));
+        evidence.add("the session of " + flow.callName(query.call()) + " is closed when it returns"
+                + flow.at(query.method(), query.call()));
         evidence.add("the relation is lazy (" + relation.pos().location() + ")");
         return Finding.Item.builder()
                 .rule(rule)

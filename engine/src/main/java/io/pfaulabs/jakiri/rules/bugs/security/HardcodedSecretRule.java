@@ -43,6 +43,7 @@ public final class HardcodedSecretRule {
     /// Texts that only stand for a secret: a name, a placeholder, a message, an address.
     private static final Pattern NO_SECRET = Pattern.compile(
             "(?i).*(?:\\s|\\$\\{|#\\{|://|<|\\{}|%s|password|passwd|secret|token|example|change_?me|xxx|\\*\\*|\\.\\.\\.|your).*"
+                    + "|\\^.*\\$|.*(?:\\(\\?|\\\\\\w).*" // a regular expression
                     + "|\\[.*]|\\$2[aby]?\\$.*" // a mark, a hash
                     + "|[a-z]+(?:[._:/-][a-z]+)+[._:/-]?|[A-Z]+(?:_[A-Z]+)*|[a-z]+(?:[A-Z][a-z]+)+");
 

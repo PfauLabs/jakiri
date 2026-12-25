@@ -41,7 +41,10 @@ public final class CallUnderLockRule {
                 continue;
             }
             flow.locks().heldAt(method, i).stream()
-                    .filter(lock -> flow.locks().takes(method, lock) && isShared(method, lock) && reported.add(lock))
+                    .filter(lock -> flow.locks().takes(method, lock)
+                            && isShared(method, lock)
+                            && isNeeded(method, lock)
+                            && reported.add(lock))
                     .findFirst()
                     .ifPresent(lock -> findings.add(finding(method, lock, way)));
         }
@@ -59,6 +62,17 @@ public final class CallUnderLockRule {
         return lock.equals("this")
                 ? flow.components().isSingleton(method.owner())
                 : flow.components().isShared(lock) || flow.program().type(lock) != null;
+    }
+
+    /// Whether somebody waits for more than the end of the same work: another method takes the lock, or this one
+    /// returns
+    /// something.
+    private boolean isNeeded(Method method, String lock) {
+        return !method.returnType().equals("void")
+                || flow.program().methods().stream()
+                        .anyMatch(m -> !m.key().equals(method.key())
+                                && (!lock.equals("this") || m.owner().equals(method.owner()))
+                                && flow.locks().takes(m, lock));
     }
 
     private Finding.Item finding(Method method, String lock, List<Caller> way) {

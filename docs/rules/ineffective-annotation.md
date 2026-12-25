@@ -2,7 +2,7 @@
 
 **Profile:** experimental · **Severity:** error · **Category:** Dead & hollow layers
 
-A Spring annotation that never takes effect. `@Transactional`, `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict` and `@Retryable` work in a proxy around the bean, so they do nothing on a method that production code only calls on `this`. `@Scheduled`, `@Async`, `@Cacheable` and `@Retryable` do nothing in an application where no class has the matching `@Enable...`.
+A Spring annotation that never takes effect. `@Transactional`, `@Async`, `@Cacheable`, `@CachePut`, `@CacheEvict`, `@Retryable`, `@PreAuthorize` and `@Secured` work in a proxy around the bean, so they do nothing on a method that production code only calls on `this`. `@Scheduled`, `@Async`, `@Cacheable`, `@Retryable` and `@PreAuthorize` do nothing in an application where no class has the matching `@Enable...`. For `@PreAuthorize` that means that everyone gets in.
 
 ```text
 error[ineffective-annotation]: `@Transactional` on `com.example.RecurringService.runDue` never takes effect: production code calls it only on `this`
@@ -18,7 +18,7 @@ error[ineffective-annotation]: `@Transactional` on `com.example.RecurringService
 
 ## Fix
 
-Move the method to another bean and call it there, or drop the annotation if it is not needed. For a missing enabler, add `@EnableScheduling`, `@EnableAsync`, `@EnableCaching` or `@EnableRetry` to a configuration class.
+Move the method to another bean and call it there, or drop the annotation if it is not needed. For a missing enabler, add `@EnableScheduling`, `@EnableAsync`, `@EnableCaching`, `@EnableRetry` or `@EnableMethodSecurity` to a configuration class.
 
 ## When it stays silent
 

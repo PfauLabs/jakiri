@@ -412,6 +412,13 @@ final class JavacOptions {
         }
 
         if (hasProcessorPath) {
+            if (!anyApDir && unit.classpath().containsAll(existingApPaths)) {
+                // Processors from the classpath find the classes that they need there.
+                unit.classpath().stream()
+                        .filter(p -> !existingApPaths.contains(p)
+                                && runCaches.stat(p).exists())
+                        .forEach(p -> existingApStrings.add(p.toString()));
+            }
             opts.add("-processorpath");
             opts.add(String.join(File.pathSeparator, existingApStrings));
             if (filteredProcessors != null) {

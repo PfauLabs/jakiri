@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /// Reports keys in `application.yml` that no property of the matching `@ConfigurationProperties` class takes.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UnknownConfigKeyRule {
-    private static final String PROPERTIES = "ConfigurationProperties";
+    private static final String PROPERTIES = "org.springframework.boot.context.properties.ConfigurationProperties";
 
     private final Program program;
     private final Rules.Rule rule;
@@ -70,7 +70,7 @@ public final class UnknownConfigKeyRule {
     private void collect() {
         for (var entry : program.prodDecls) {
             for (var annotation : entry.decl().annotations()) {
-                if (annotation.simpleName().equals(PROPERTIES)) {
+                if (annotation.fqName().equals(PROPERTIES)) {
                     var type = typeOf(entry.decl());
                     var prefix = prefix(annotation);
                     if (type != null && !prefix.isEmpty()) {
@@ -226,7 +226,8 @@ public final class UnknownConfigKeyRule {
                                 + unknown.type().pos().location() + ")",
                         "Spring Boot says nothing about a key that it does not know"))
                 .fix(correction(unknown))
-                .legitIf("another program reads the file — leave the rule out with `ignore`")
+                .legitIf("another program reads the key — suppress with `# jakiri-ignore[" + rule.name()
+                        + "]: <reason>`")
                 .build();
     }
 

@@ -5,7 +5,7 @@ import java.security.*;
 import java.util.*;
 
 public final class Main {
-    static String store(String password, String salt) throws NoSuchAlgorithmException {
+    static String hashPassword(String password, String salt) throws NoSuchAlgorithmException {
         var digest = MessageDigest.getInstance("SHA-256");
         return HexFormat.of().formatHex(digest.digest((salt + password).getBytes(StandardCharsets.UTF_8))); // bad
     }
@@ -23,6 +23,11 @@ public final class Main {
         return md5Hex(newPassword);
     }
 
+    /** The other server wants it like this. */
+    static Map<String, String> login(String password) throws NoSuchAlgorithmException {
+        return Map.of("password", md5Hex(password));
+    }
+
     static String fingerprint(String file) throws NoSuchAlgorithmException {
         return md5Hex(file);
     }
@@ -35,7 +40,8 @@ public final class Main {
     }
 
     public static void main(String[] args) throws NoSuchAlgorithmException {
-        System.out.println(store(args[0], args[1]) + isRight(args[0], args[1]) + change(args[0]));
+        System.out.println(hashPassword(args[0], args[1]) + isRight(args[0], args[1]) + change(args[0]));
+        System.out.println(login(args[0]));
         System.out.println(fingerprint(args[0]) + cookie("me", 1, args[0], args[1]));
     }
 }

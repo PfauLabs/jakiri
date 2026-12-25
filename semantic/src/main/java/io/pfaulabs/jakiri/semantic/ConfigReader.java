@@ -27,12 +27,16 @@ final class ConfigReader {
     private static final Pattern PROPERTY = Pattern.compile("\\s*([^\\s#!=:][^=:\\s]*)\\s*[=:\\s]\\s*(.*)");
     private static final Pattern BLOCK = Pattern.compile("(?:[&!]\\S+\\s+)*[|>][-+\\d]*\\s*(?:#.*)?");
 
+    /// `# jakiri-ignore[unknown-config-key]: read by the agent`, on the line of a key or on the one before it.
+    private static final Pattern IGNORED = Pattern.compile(".*#\\s*jakiri-ignore\\[unknown-config-key]:\\s*\\S.*");
+
     /// A key that the lines below may belong to.
     private record Level(int indent, String path) {}
 
     private final String file;
     private final String project;
     private final List<ConfigEntry> entries = new ArrayList<>();
+    private final List<String> ignored = new ArrayList<>();
 
     /// The entries of all configuration files right in a folder or in its `config` folder.
     static List<ConfigEntry> read(Path root, Path resources, String project) {
@@ -137,6 +141,15 @@ final class ConfigReader {
     }
 
     private void add(String key, String value, String[] lines, int number, int from, int to) {
+        if (IGNORED.matcher(lines[number]).matches()
+                || (number > 0
+                        && lines[number - 1].strip().startsWith("#")
+                        && IGNORED.matcher(lines[number - 1]).matches())) {
+            ignored.add(key);
+        }
+        if (ignored.stream().anyMatch(i -> key.equals(i) || key.startsWith(i + ".") || key.startsWith(i + "[]"))) {
+            return;
+        }
         var offset = 0;
         for (var i = 0; i < number; i++) {
             offset += lines[i].length() + 1;

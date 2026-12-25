@@ -76,4 +76,34 @@ public class Main {
             System.out.println(order.getLines().size());
         }
     }
+
+    @Service
+    static class OrderService {
+        private final Orders orders;
+
+        OrderService(Orders orders) {
+            this.orders = orders;
+        }
+
+        @Transactional
+        public Order load(long id) {
+            return orders.findById(id).orElseThrow();
+        }
+
+        @Transactional
+        public Order loadAll(long id) {
+            var order = orders.findById(id).orElseThrow();
+            System.out.println(order.getLines().size());
+            return order;
+        }
+    }
+
+    private final OrderService service = new OrderService(null);
+
+    /** The transaction is over when the service returns. */
+    @Scheduled(fixedDelay = 1000)
+    public void throughTheService() {
+        System.out.println(service.load(1).getLines().size()); // bad
+        System.out.println(service.loadAll(1).getLines().size());
+    }
 }
