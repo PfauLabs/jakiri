@@ -12,6 +12,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -31,7 +32,7 @@ public final class LockBeforeCommitRule {
         var check = new LockBeforeCommitRule(program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
         for (var method : check.flow.reportableMethods()) {
-            var held = held(method);
+            var held = check.held(method);
             var write = held == null ? List.<Caller>of() : check.writeIn(method, held);
             var transaction = write.isEmpty() ? null : Transactions.around(check.flow, method);
             if (held != null && transaction != null) {
@@ -41,12 +42,13 @@ public final class LockBeforeCommitRule {
         return findings;
     }
 
-    private static @Nullable Held held(Method method) {
+    private @Nullable Held held(Method method) {
         if (!method.lock().isEmpty()) {
             return new Held(0, method.code().size(), null);
         }
         for (var from = 0; from < method.code().size(); from++) {
-            if (isTaking(method.code().get(from))) {
+            if (isTaking(method.code().get(from))
+                    && !isForReading(method, method.code().get(from))) {
                 for (var to = method.code().size() - 1; to > from; to--) {
                     if (isRelease(method.code().get(to))) {
                         return new Held(from, to, method.code().get(to));
@@ -55,6 +57,18 @@ public final class LockBeforeCommitRule {
             }
         }
         return null;
+    }
+
+    /// Whether the lock lets others read at the same time, so that it does not protect a change.
+    private boolean isForReading(Method method, Instruction taking) {
+        return !taking.args().isEmpty()
+                && (flow.typeOf(method, taking.arg(0)).endsWith("ReadLock")
+                        || taking.receiverType().endsWith("ReadLock")
+                        || flow.functions().origins(method, taking.arg(0)).stream()
+                                .flatMap(o -> o.op() == Op.GET_FIELD
+                                        ? flow.functions().writtenTo(o.symbol()).stream()
+                                        : Stream.of(o))
+                                .anyMatch(o -> o.name().equals("readLock")));
     }
 
     private static boolean isTaking(Instruction i) {

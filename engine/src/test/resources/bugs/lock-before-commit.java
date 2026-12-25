@@ -1,6 +1,6 @@
 package demo;
 
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.concurrent.locks.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.*;
 public class Main {
     private final JdbcTemplate jdbc = new JdbcTemplate();
     private final ReentrantLock lock = new ReentrantLock();
+    private final Lock reading = new ReentrantReadWriteLock().readLock();
     private final Numbers numbers;
 
     Main(Numbers numbers) {
@@ -43,6 +44,17 @@ public class Main {
             numbers.save(id);
         } finally {
             lock.unlock();
+        }
+    }
+
+    /** Others may read the same thing meanwhile. */
+    @Transactional
+    public void importAll(long id) {
+        reading.lock();
+        try {
+            jdbc.update("insert into item values (?)", id);
+        } finally {
+            reading.unlock();
         }
     }
 

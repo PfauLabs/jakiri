@@ -19,6 +19,7 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RollbackDespiteCatchRule {
     private static final String UNCHECKED = "java.lang.RuntimeException";
+    private static final Set<String> BROAD = Set.of(UNCHECKED, "java.lang.Exception", "java.lang.Throwable");
     /// Methods of a repository that have a transaction of their own and can fail in the database.
     private static final Set<String> REPOSITORY_CHANGES =
             Set.of("save", "saveAll", "saveAndFlush", "saveAllAndFlush", "delete", "deleteAll", "deleteById");
@@ -49,7 +50,7 @@ public final class RollbackDespiteCatchRule {
                 continue;
             }
             for (var region : method.handlersAt(at)) {
-                var doom = goesOn(method, region) ? doom(call, region) : null;
+                var doom = goesOn(method, region) ? doom(method, call, region) : null;
                 var transaction = doom == null ? null : Transactions.around(flow, method);
                 if (doom != null && transaction != null) {
                     return finding(method, call, region, doom, transaction);
@@ -66,10 +67,13 @@ public final class RollbackDespiteCatchRule {
                 && method.code().stream().noneMatch(i -> i.name().equals("setRollbackOnly"));
     }
 
-    private @Nullable Doom doom(Instruction call, Region region) {
+    private @Nullable Doom doom(Method method, Instruction call, Region region) {
         if (REPOSITORY_CHANGES.contains(call.name()) && Transactions.isJpa(program, flow, call.receiverType())) {
+            // `catch (Exception e)` is often there for something else in the block.
+            var isAlone = method.code().subList(region.from(), region.to()).stream()
+                    .noneMatch(i -> i.isCall() && !i.equals(call) && !i.symbol().startsWith("java."));
             var caught = region.types().stream()
-                    .filter(RollbackDespiteCatchRule::isFromDatabase)
+                    .filter(t -> t.startsWith("org.springframework.dao.") || (isAlone && BROAD.contains(t)))
                     .findFirst();
             return caught.map(type ->
                             new Doom(CodeFlow.shortName(call.symbol()) + "` of Spring Data has `@Transactional", type))
@@ -97,13 +101,6 @@ public final class RollbackDespiteCatchRule {
 
     private static boolean hasOtherRules(List<String> settings) {
         return settings.stream().anyMatch(s -> s.startsWith("noRollbackFor") || s.startsWith("dontRollbackOn"));
-    }
-
-    private static boolean isFromDatabase(String caught) {
-        return caught.startsWith("org.springframework.dao.")
-                || caught.equals(UNCHECKED)
-                || caught.equals("java.lang.Exception")
-                || caught.equals("java.lang.Throwable");
     }
 
     private Finding.Item finding(Method method, Instruction call, Region region, Doom doom, Method transaction) {
