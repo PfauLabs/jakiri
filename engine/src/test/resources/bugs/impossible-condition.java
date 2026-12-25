@@ -27,6 +27,25 @@ public final class Main {
         return e instanceof IllegalStateException ? "state" : "other";
     }
 
+    static boolean isAscii(char c) {
+        return c >= 0 && c <= 127;
+    }
+
+    static boolean isLetter(char c) {
+        if (c >= 0 && c <= 127) {
+            return Character.isLetter(c);
+        }
+        return false;
+    }
+
+    static String count(int[] numbers) {
+        var n = numbers.length;
+        if (n >= 0) { // bad
+            return n == 1 ? "one" : "many";
+        }
+        return "none";
+    }
+
     static int nothing(int x) {
         return 0;
     }
@@ -55,6 +74,7 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        System.out.println(count(new int[1]) + isAscii('a') + isLetter('b'));
         var n = args.length;
         if (n < 0) { // bad
             System.out.println("negative");

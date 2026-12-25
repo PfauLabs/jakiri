@@ -25,6 +25,7 @@ record AccountView(long id, String name) {}
 
 ## When it stays silent
 
+- The class is there to show a new password once, such as `PasswordResetResult` or `UserWithPassword`.
 - The field has `@JsonIgnore`, `WRITE_ONLY` or the like.
 - The handler, or a method that it calls, sets the field to something else first.
 - The field is a token or a key, which clients often ask for.

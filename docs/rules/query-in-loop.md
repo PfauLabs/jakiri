@@ -1,6 +1,6 @@
 # query-in-loop
 
-**Profile:** experimental · **Severity:** warning · **Category:** Bugs
+**Profile:** slop · **Severity:** warning · **Category:** Bugs · **Precision:** 0.87 on unseen repositories (54/62, 95% CI [0.77, 0.93])
 
 A loop that sends one query to the database for each element, also known as N+1. With ten rows nobody notices, with ten thousand the page takes minutes.
 

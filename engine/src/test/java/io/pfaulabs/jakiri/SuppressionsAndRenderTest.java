@@ -36,6 +36,7 @@ final class SuppressionsAndRenderTest {
         var f0 = (Json.Obj) json.array("findings").items().get(0);
         assertThat(f0.requireString("rule")).isEqualTo("unwired-code");
         assertThat(f0.requireString("severity")).isEqualTo("error");
+        assertThat(f0.requireString("impact")).isEqualTo("low");
         assertThat(f0.requireString("fingerprint")).hasSize(32);
         assertThat(f0.requireString("docs_url")).contains("docs/rules/unwired-code.md");
         assertThat(f0.requireString("suppress")).isEqualTo("// jakiri-ignore[unwired-code]: <reason>");

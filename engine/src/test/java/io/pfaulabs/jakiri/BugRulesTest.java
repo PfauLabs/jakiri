@@ -154,6 +154,37 @@ final class BugRulesTest {
         assertThat(rules().toList()).containsExactlyElementsOf(expected);
     }
 
+    /// Each request builds a statement of its own, so each has to be changed. A parser is only set up once.
+    @ParameterizedTest
+    @CsvSource({
+        "sql-injection, new org.springframework.jdbc.core.JdbcTemplate().update(text), 2",
+        "xml-external-entities, javax.xml.stream.XMLInputFactory.newInstance().createXMLStreamReader(new java.io.StringReader(text)), 1"
+    })
+    void countsTheRequestsThatHaveToChange(String rule, String end, int findings, @TempDir Path dir)
+            throws IOException {
+        var main = """
+                package demo;
+                import org.springframework.web.bind.annotation.*;
+                @RestController
+                public final class Main {
+                    @GetMapping("/a")
+                    public String a(@RequestParam String name) throws Exception {
+                        return run("a" + name);
+                    }
+                    @GetMapping("/b")
+                    public String b(@RequestParam String name) throws Exception {
+                        return run("b" + name);
+                    }
+                    private static String run(String text) throws Exception {
+                        return "" + END;
+                    }
+                }
+                """.replace("END", end);
+        var report = TestModels.analyzeSingleProject(
+                dir, Map.of("demo/Main.java", main), Map.of(), false, List.of(libraries), List.of(), 21, Set.of(rule));
+        assertThat(report.findings()).hasSize(findings);
+    }
+
     /// Without cookies, the browser has nothing to send for the page of a stranger.
     @ParameterizedTest
     @CsvSource({

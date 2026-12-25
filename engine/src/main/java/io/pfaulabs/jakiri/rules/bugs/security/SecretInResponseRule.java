@@ -22,6 +22,9 @@ import org.jspecify.annotations.Nullable;
 public final class SecretInResponseRule {
     /// Secrets that a client asks for: a login returns a token.
     private static final Pattern HANDED_OUT = Pattern.compile("(?i).*(?:token|jwt|key)");
+    /// A class that is there to show a new password once, such as `PasswordResetResult`.
+    private static final Pattern SHOWS_SECRET =
+            Pattern.compile("(?i).*(?:(?:generated|initial|new|temporary|with)password|passwordreset).*");
 
     private final Program program;
     private final CodeFlow flow;
@@ -34,7 +37,8 @@ public final class SecretInResponseRule {
         // Many handlers return the same class, which is one thing to fix.
         Map<String, Finding.Item> byField = new TreeMap<>();
         for (var response : json.responses()) {
-            var secret = check.secretIn(response.type());
+            var isOnPurpose = SHOWS_SECRET.matcher(response.type().name()).matches();
+            var secret = isOnPurpose ? null : check.secretIn(response.type());
             if (secret != null && !check.isCleared(response.handler(), secret)) {
                 byField.putIfAbsent(secret.key(), check.finding(response.handler(), response.type(), secret));
             }
@@ -51,8 +55,7 @@ public final class SecretInResponseRule {
             }
             for (var member : program.declsByOwner.getOrDefault(name, List.of())) {
                 var field = member.decl();
-                if (field.kind() == DeclKind.FIELD
-                        && !field.isStatic()
+                if (field.isInstanceField()
                         && SecretNames.isSecret(field.name())
                         && !HANDED_OUT.matcher(field.name()).matches()
                         && field.fieldType() != null
@@ -103,10 +106,13 @@ public final class SecretInResponseRule {
                                 + handler.pos().location() + ")",
                         "every property with a getter ends up in the JSON"))
                 .fix("return a class without the secret, or put `@JsonProperty(access = WRITE_ONLY)` on the field")
-                .autofix(Finding.Rewrite.annotate(
-                        secret.declPos(),
-                        "@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)",
-                        "com.fasterxml.jackson.annotation.JsonProperty"))
+                .autofix(
+                        secret.kind() == DeclKind.FIELD
+                                ? Finding.Rewrite.annotate(
+                                        secret.declPos(),
+                                        "@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)",
+                                        "com.fasterxml.jackson.annotation.JsonProperty")
+                                : null)
                 .legitIf("the client has to get this secret — suppress with `" + rule.suppression() + "`")
                 .build();
     }

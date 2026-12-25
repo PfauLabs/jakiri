@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.core.Impact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import lombok.experimental.UtilityClass;
 
@@ -15,6 +16,7 @@ final class JsonRenderer {
             findingsArr.add(Json.obj()
                     .put("rule", f.rule().name())
                     .put("severity", f.rule().severity().id())
+                    .put("impact", Impact.of(f.rule()).id())
                     .put("profile", f.rule().profile().id())
                     .put("category", f.rule().category())
                     .put("fingerprint", f.fingerprint())

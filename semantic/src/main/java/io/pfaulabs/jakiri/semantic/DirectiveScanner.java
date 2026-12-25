@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -106,7 +107,8 @@ final class DirectiveScanner {
                 return true;
             }
         }
-        return false;
+        // The generator of MyBatis only says so in the comments, which many turn off.
+        return Arrays.stream(lines).anyMatch(l -> l.contains(" abstract static class GeneratedCriteria {"));
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
