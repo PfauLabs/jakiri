@@ -84,6 +84,7 @@ import io.pfaulabs.jakiri.rules.bugs.security.OpenCorsRule;
 import io.pfaulabs.jakiri.rules.bugs.security.SecretInResponseRule;
 import io.pfaulabs.jakiri.rules.bugs.security.ShadowedSecurityRule;
 import io.pfaulabs.jakiri.rules.bugs.security.UnguardedEndpointRule;
+import io.pfaulabs.jakiri.rules.bugs.security.UntrustedFormatRule;
 import io.pfaulabs.jakiri.rules.bugs.security.UntrustedInputRule;
 import io.pfaulabs.jakiri.rules.bugs.security.UnverifiedTokenRule;
 import io.pfaulabs.jakiri.rules.bugs.security.WeakPasswordHashRule;
@@ -246,6 +247,7 @@ final class Analyzer {
         checks.put("unchecked-status", UncheckedStatusRule::check);
         checks.put("early-exit-comparison", EarlyExitComparisonRule::check);
         checks.put("endless-token", EndlessTokenRule::check);
+        checks.put("untrusted-format", UntrustedFormatRule::check);
         checks.put("silent-exception", SilentExceptionRule::check);
         checks.put("exception-cause-erasure", ExceptionCauseErasureRule::check);
         checks.put("stringly-matched-exception", StringlyMatchedExceptionRule::check);

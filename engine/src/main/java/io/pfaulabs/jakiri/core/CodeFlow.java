@@ -19,11 +19,13 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -273,17 +275,65 @@ public final class CodeFlow {
     /// @param handsOn whether a call returns the object that it is called on, or one that stands for it
     public static Set<Integer> copiesOf(Method method, int register, Predicate<Instruction> handsOn) {
         var found = new TreeSet<Integer>(Set.of(register));
-        for (var isChanged = true; isChanged; ) {
-            isChanged = false;
+        spread(
+                method,
+                found,
+                i -> i.op() == Op.MOVE
+                        || i.op() == Op.CAST
+                        || (i.op() == Op.CALL && found.contains(i.arg(0)) && handsOn.test(i)));
+        return found;
+    }
+
+    /// The registers whose values something made of these, or that hold an object which the method has just made and
+    /// filled with them.
+    public static Set<Integer> madeOf(Method method, Collection<Integer> registers) {
+        return madeOf(method, registers, i -> true);
+    }
+
+    /// @param handsOn whether the result of an instruction still counts
+    public static Set<Integer> madeOf(Method method, Collection<Integer> registers, Predicate<Instruction> handsOn) {
+        var found = new TreeSet<Integer>(registers);
+        if (found.isEmpty()) {
+            return found;
+        }
+        var created = method.code().stream()
+                .filter(i -> i.op() == Op.NEW || i.op() == Op.NEW_ARRAY)
+                .map(Instruction::to)
+                .collect(Collectors.toCollection(TreeSet::new));
+        spread(method, created, i -> i.op() == Op.MOVE || i.op() == Op.CAST);
+        for (var size = 0; size < found.size(); ) {
+            size = found.size();
+            spread(method, found, i -> handsOn.test(i) && !(isCheck(i) && !found.contains(i.arg(0))));
             for (var i : method.code()) {
-                if ((i.op() == Op.MOVE || i.op() == Op.CAST || (i.op() == Op.CALL && handsOn.test(i)))
-                        && i.to() != Instruction.NONE
-                        && found.contains(i.arg(0))) {
-                    isChanged |= found.add(i.to());
+                if (Set.of(Op.CALL, Op.SET_FIELD, Op.SET_ELEMENT).contains(i.op())
+                        && created.contains(i.arg(0))
+                        && i.args().stream().anyMatch(found::contains)) {
+                    found.add(i.arg(0));
                 }
             }
         }
         return found;
+    }
+
+    /// Adds the results of the instructions that use one of the registers, until there are no more.
+    private static void spread(Method method, Set<Integer> registers, Predicate<Instruction> handsOn) {
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var i : method.code()) {
+                if (i.to() != Instruction.NONE
+                        && !registers.contains(i.to())
+                        && i.args().stream().anyMatch(registers::contains)
+                        && handsOn.test(i)) {
+                    isChanged |= registers.add(i.to());
+                }
+            }
+        }
+    }
+
+    /// Whether a call returns its first argument or fails with a message made of the others.
+    private static boolean isCheck(Instruction i) {
+        return i.isCall()
+                && Set.of("orElseThrow", "requireNonNull", "checkNotNull").contains(i.name());
     }
 
     /// The method, and those that lead to it in a few calls. A function counts as called where it is written.

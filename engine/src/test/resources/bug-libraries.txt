@@ -401,3 +401,17 @@ public @interface RequestMapping { String[] value() default {}; String[] path() 
 package org.springframework.messaging.handler.annotation;
 
 public @interface MessageMapping { String[] value() default {}; }
+// file: org/bukkit/event/player/AsyncPlayerChatEvent.java
+package org.bukkit.event.player;
+
+public class AsyncPlayerChatEvent {
+    public native String getMessage();
+    public native void setFormat(String format);
+    public native void setMessage(String message);
+    public native Player getPlayer();
+
+    public interface Player {
+        String getName();
+        void sendMessage(String message);
+    }
+}

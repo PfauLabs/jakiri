@@ -4,6 +4,7 @@ import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
@@ -47,7 +48,32 @@ public final class CacheKeyRule {
                         .ifPresent(p -> findings.add(check.finding(method, key, p)));
             }
         }
+        var occurrences = new OccurrenceCounter();
+        for (var missing : new ComputedCacheKeys(check.flow).find()) {
+            findings.add(check.computed(missing, occurrences));
+        }
         return findings;
+    }
+
+    private Finding.Item computed(ComputedCacheKeys.Missing missing, OccurrenceCounter occurrences) {
+        var method = missing.method();
+        var from = missing.from();
+        var name = flow.valueName(method, missing.value());
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(method.key() + "#" + name.replace("`", "")))
+                .message("the cache key leaves out " + name + ", so another value gets the cached result")
+                .pos(flow.posOf(method, missing.lookup()))
+                .evidence(List.of(
+                        "the key is " + flow.valueName(method, missing.lookup().arg(1))
+                                + ", but the result also depends on " + name,
+                        from == null
+                                ? "`" + flow.nameOf(method) + "` gets the two from outside" + flow.at(method)
+                                : "`" + flow.nameOf(from.method()) + "` passes a value that the key does not tell"
+                                        + flow.at(from.method(), from.call())))
+                .fix("make " + name + " a part of the key, for example with a record of both")
+                .legitIf(name + " is always the same for a key — suppress with `" + rule.suppression() + "`")
+                .build();
     }
 
     private static boolean isIn(String expression, ParamFact parameter) {
