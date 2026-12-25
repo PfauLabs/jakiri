@@ -90,8 +90,22 @@ public final class Main {
             return count;
         }
 
+        List<Order> all() {
+            return orders.findAll();
+        }
+
         int givenFetched() {
             return fetchedItemsOf(orders.withItems());
+        }
+
+        /** Replaces what it was given. */
+        int replaced(List<Order> all) {
+            all = orders.withItems();
+            var count = 0;
+            for (var order : all) {
+                count += order.getItems().size();
+            }
+            return count;
         }
 
         private static int fetchedItemsOf(List<Order> all) {
@@ -132,7 +146,7 @@ public final class Main {
     @GetMapping("/orders")
     public String orders() {
         var orders = new OrderService(null);
-        return orders.count() + "" + orders.names() + orders.fetched() + orders.ids() + orders.given() + orders.givenFetched();
+        return orders.count() + "" + orders.names() + orders.fetched() + orders.ids() + orders.given() + orders.givenFetched() + orders.replaced(orders.all());
     }
 
     @PostMapping("/loop")

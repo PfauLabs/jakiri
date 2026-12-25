@@ -54,19 +54,34 @@ public final class OpenCorsRule {
     }
 
     /// Whether each request brings its token in a header, so that the browser has nothing to send by itself. It does
-    /// send
-    /// cookies and the password of `httpBasic`.
+    /// send cookies and the password of `httpBasic`.
     private boolean hasNoCookies(Program program) {
-        var symbols = flow.program().methods().stream()
-                .flatMap(m -> m.code().stream())
-                .map(Instruction::symbol)
-                .toList();
-        return symbols.stream().anyMatch(s -> s.endsWith("SessionCreationPolicy#STATELESS"))
-                && symbols.stream().noneMatch(s -> s.contains("Cookie") || s.contains("#httpBasic("))
+        var isStateless = false;
+        for (var method : flow.program().methods()) {
+            for (var i : method.code()) {
+                isStateless |= i.symbol().endsWith("SessionCreationPolicy#STATELESS");
+                if (i.symbol().contains("Cookie")
+                        || (i.isCall() && i.name().equals("httpBasic") && !isTurnedOff(method, i))) {
+                    return false;
+                }
+            }
+        }
+        return isStateless
                 && program.prodDecls.stream()
                         .flatMap(d -> d.decl().params().stream())
                         .flatMap(p -> p.annotationFqNames().stream())
                         .noneMatch(a -> a.contains("Cookie"));
+    }
+
+    /// `httpBasic().disable()`, `httpBasic(b -> b.disable())` and `httpBasic(AbstractHttpConfigurer::disable)`.
+    private boolean isTurnedOff(Method method, Instruction call) {
+        var functions = flow.functions();
+        return Stream.concat(
+                        functions.givenTo(method, call).stream().flatMap(m -> m.code().stream()),
+                        Stream.concat(
+                                method.code().stream().filter(i -> i.op() == Op.CALL && i.arg(0) == call.to()),
+                                call.args().stream().flatMap(a -> functions.origins(method, a).stream())))
+                .anyMatch(i -> i.name().equals("disable"));
     }
 
     /// Whether the method asks for a mode of development, or only runs in such a profile.

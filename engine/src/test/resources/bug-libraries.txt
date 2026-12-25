@@ -160,7 +160,7 @@ public class AuthorizeRegistry {
 // file: org/springframework/security/config/annotation/web/HttpSecurity.java
 package org.springframework.security.config.annotation.web;
 
-public class HttpSecurity { public HttpSecurity authorizeHttpRequests(java.util.function.Consumer<AuthorizeRegistry> rules) { rules.accept(new AuthorizeRegistry()); return this; } }
+public class HttpSecurity { public HttpSecurity authorizeHttpRequests(java.util.function.Consumer<AuthorizeRegistry> rules) { rules.accept(new AuthorizeRegistry()); return this; } public HttpSecurity httpBasic(java.util.function.Consumer<HttpSecurity> basic) { return this; } public void disable() {} }
 // file: jakarta/servlet/http/HttpServletResponse.java
 package jakarta.servlet.http;
 

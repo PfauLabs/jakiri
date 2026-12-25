@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -113,7 +114,7 @@ public final class EndlessRelationRule {
     private boolean isWritten(Circle circle) {
         return json.isWritten(circle.one(), circle.toOther())
                 && json.isWritten(circle.other(), circle.back())
-                && List.of(circle.one(), circle.toOther(), circle.other(), circle.back()).stream()
+                && Stream.of(circle.one(), circle.toOther(), circle.other(), circle.back())
                         .noneMatch(EndlessRelationRule::stops);
     }
 

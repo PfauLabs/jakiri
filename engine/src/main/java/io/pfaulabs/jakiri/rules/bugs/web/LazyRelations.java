@@ -80,15 +80,17 @@ final class LazyRelations {
                 return queryFor(method, loop.collection(), relation, depth + 1);
             }
         }
-        var parameter = method.parameters().indexOf(register);
-        if (parameter >= 0) {
-            return givenBy(method, parameter, relation, depth);
-        }
         var origins = flow.functions().origins(method, register).stream()
                 .filter(o -> o.op() != Op.CONSTANT)
                 .toList();
+        if (origins.isEmpty()) {
+            var parameter = method.parameters().indexOf(register);
+            return parameter >= 0
+                    ? givenBy(method, parameter, relation, depth)
+                    : copiedParameter(method, register, relation, depth);
+        }
         if (origins.size() != 1 || origins.get(0).op() != Op.CALL) {
-            return origins.isEmpty() ? copiedParameter(method, register, relation, depth) : null;
+            return null;
         }
         var origin = origins.get(0);
         if (flow.program()

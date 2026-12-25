@@ -156,26 +156,34 @@ final class BugRulesTest {
 
     /// Without cookies, the browser has nothing to send for the page of a stranger.
     @ParameterizedTest
-    @CsvSource({"RequestHeader, 0", "CookieValue, 1"})
-    void openCorsNeedsSomethingThatTheBrowserSends(String source, int findings, @TempDir Path dir) throws IOException {
+    @CsvSource({
+        "RequestHeader, HttpSecurity::disable, 0",
+        "CookieValue, HttpSecurity::disable, 1",
+        "RequestHeader, h -> h.disable(), 0",
+        "RequestHeader, h -> {}, 1"
+    })
+    void openCorsNeedsSomethingThatTheBrowserSends(String source, String basic, int findings, @TempDir Path dir)
+            throws IOException {
         var main = """
                 package demo;
+                import org.springframework.security.config.annotation.web.HttpSecurity;
                 import org.springframework.security.config.http.SessionCreationPolicy;
                 import org.springframework.web.bind.annotation.*;
                 import org.springframework.web.servlet.config.annotation.CorsRegistration;
                 @RestController
                 public final class Main {
-                    static String register(CorsRegistration cors) {
+                    static String register(CorsRegistration cors, HttpSecurity http) {
+                        http.httpBasic(%s);
                         cors.allowedOriginPatterns("*").allowCredentials(true);
                         return SessionCreationPolicy.STATELESS.name();
                     }
                     @GetMapping("/me")
                     public String me(@%s("token") String token) { return token; }
                     public static void main(String[] args) {
-                        System.out.println(register(new CorsRegistration()) + new Main().me("a"));
+                        System.out.println(register(new CorsRegistration(), new HttpSecurity()) + new Main().me("a"));
                     }
                 }
-                """.formatted(source);
+                """.formatted(basic, source);
 
         assertThat(TestModels.analyzeSingleProject(
                                 dir,
