@@ -15,6 +15,7 @@ import io.pfaulabs.jakiri.maven.TestSelectionReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -279,8 +280,8 @@ final class Maven3ModelCollector {
             Map<Path, Boolean> apCache,
             Set<String> outProjectDeps)
             throws MojoExecutionException {
-        var cp = new TreeSet<Path>();
-        var ap = new TreeSet<Path>();
+        var artifacts = new ArrayList<Artifact>();
+        var ap = new LinkedHashSet<Path>();
         var reactorDeps = new TreeSet<String>();
         var variantKeys = new TreeMap<String, ProjectVariant>();
         var externalArtifacts = new TreeSet<String>();
@@ -314,11 +315,9 @@ final class Maven3ModelCollector {
             }
 
             externalArtifacts.add(art.getGroupId() + ":" + art.getArtifactId() + ":" + art.getVersion());
-            var file = art.getFile();
-            if (file != null && file.isFile() && isJarLike(art)) {
-                cp.add(file.toPath().toAbsolutePath().normalize());
-            }
+            artifacts.add(art);
         }
+        var cp = jars(artifacts);
 
         if (!"none".equalsIgnoreCase(procMode)) {
             if (!explicitApCoords.isEmpty()) {
@@ -337,6 +336,19 @@ final class Maven3ModelCollector {
                 List.copyOf(reactorDeps),
                 List.copyOf(variantKeys.values()),
                 List.copyOf(externalArtifacts));
+    }
+
+    /// The files of the artifacts in the order that Maven has them in, which decides which processor runs first and
+    /// which of two classes with the same name counts.
+    static Set<Path> jars(List<Artifact> artifacts) {
+        var jars = new LinkedHashSet<Path>();
+        for (var artifact : artifacts) {
+            var file = artifact.getFile();
+            if (file != null && file.isFile() && isJarLike(artifact)) {
+                jars.add(file.toPath().toAbsolutePath().normalize());
+            }
+        }
+        return jars;
     }
 
     private static void collectGraphDependencies(DependencyNode node, List<org.eclipse.aether.graph.Dependency> out) {
@@ -369,14 +381,8 @@ final class Maven3ModelCollector {
         });
         try {
             var res = repoSystem.resolveDependencies(repoSession, depReq);
-            var paths = new TreeSet<Path>();
-            for (var artRes : res.getArtifactResults()) {
-                var file = artRes.getArtifact().getFile();
-                if (file != null && file.isFile() && isJarLike(artRes.getArtifact())) {
-                    paths.add(file.toPath().toAbsolutePath().normalize());
-                }
-            }
-            return List.copyOf(paths);
+            return List.copyOf(jars(
+                    res.getArtifactResults().stream().map(r -> r.getArtifact()).toList()));
         } catch (org.eclipse.aether.resolution.DependencyResolutionException e) {
             throw new MojoExecutionException("failed to resolve annotationProcessorPaths: " + e.getMessage(), e);
         }

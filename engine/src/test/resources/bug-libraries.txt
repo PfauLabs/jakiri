@@ -316,3 +316,7 @@ public @interface CookieValue { String value() default ""; }
 package org.springframework.web.bind.annotation;
 
 public @interface RequestHeader { String value() default ""; }
+// file: org/springframework/security/crypto/password/PasswordEncoder.java
+package org.springframework.security.crypto.password;
+
+public interface PasswordEncoder { String encode(CharSequence password); }

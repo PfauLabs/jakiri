@@ -35,6 +35,14 @@ public final class Main {
         void setDays(int days) { this.days = days; }
     }
 
+    /** Spring Boot reads the other settings. */
+    @ConfigurationProperties("spring.mail")
+    static final class SenderProperties {
+        private String nickname = "";
+
+        void setNickname(String nickname) { this.nickname = nickname; }
+    }
+
     @ConfigurationProperties("app.jobs")
     record JobProperties(Duration pause, List<String> names) {}
 
@@ -50,6 +58,10 @@ public final class Main {
     }
 }
 // file: application.yml
+spring:
+  mail:
+    nickname: Demo
+    host: smtp.example.com
 server:
   port: 8080
 app:

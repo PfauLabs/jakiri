@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Maven plugins keep the classpath and the annotation processors in the order of Maven. Until now they were sorted by name, so MapStruct ran before Lombok in some projects, and jakiri ended with errors such as `Unknown property` that the build itself does not have.
 - Projects that take an annotation processor from the classpath, such as Hibernate's, no longer end with a `NoClassDefFoundError`, and a processor that asks for a file of an earlier run gets told that there is none.
 - `request-forgery` and `path-traversal` no longer report an address or path that starts with fixed text and only gets longer in a variable, and `request-forgery` understands a comparison of the host.
 - `inconsistent-lock` no longer takes the locks of a map, one for each key, for a single lock.

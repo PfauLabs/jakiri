@@ -17,6 +17,7 @@ import io.pfaulabs.jakiri.maven.TestSelectionReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -287,8 +288,9 @@ final class Maven4ModelCollector {
         var rootNode = session.collectDependencies(proj, pathScope);
         var nodes = session.flattenDependencies(rootNode, pathScope);
 
-        var cp = new TreeSet<Path>();
-        var ap = new TreeSet<Path>();
+        // The order of Maven decides which processor runs first and which of two classes with the same name counts.
+        var cp = new LinkedHashSet<Path>();
+        var ap = new LinkedHashSet<Path>();
         var reactorDeps = new TreeSet<String>();
         var variantKeys = new TreeMap<String, ProjectVariant>();
         var externalArtifacts = new TreeSet<String>();

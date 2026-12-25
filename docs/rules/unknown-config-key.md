@@ -23,6 +23,7 @@ Write the key as the class has it. To hear about the next one at startup, let th
 
 ## When it stays silent
 
+- The key is one of Spring Boot itself (`spring`, `server`, `management`, `logging`), even if a class of yours reads some of them.
 - No class of the program takes the prefix, as with `spring` or `server`.
 - The code mentions the whole key, as in `@Value("${gateway.name}")`.
 - The key belongs to a map, a list or a class of a library.

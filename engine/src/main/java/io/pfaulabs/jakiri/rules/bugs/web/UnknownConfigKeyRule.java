@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -22,6 +23,9 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UnknownConfigKeyRule {
     private static final String PROPERTIES = "org.springframework.boot.context.properties.ConfigurationProperties";
+
+    /// Settings that Spring Boot reads as well, so that a class of the program does not know all of them.
+    private static final Pattern OF_SPRING = Pattern.compile("(?:spring|server|management|logging)(?:\\..*)?");
 
     private final Program program;
     private final Rules.Rule rule;
@@ -77,7 +81,9 @@ public final class UnknownConfigKeyRule {
                 if (annotation.fqName().equals(PROPERTIES)) {
                     var type = typeOf(entry.decl());
                     var prefix = prefix(annotation);
-                    if (type != null && !prefix.isEmpty()) {
+                    if (type != null
+                            && !prefix.isEmpty()
+                            && !OF_SPRING.matcher(prefix).matches()) {
                         byPrefix.computeIfAbsent(prefix, k -> new ArrayList<>()).add(type);
                     }
                 }
