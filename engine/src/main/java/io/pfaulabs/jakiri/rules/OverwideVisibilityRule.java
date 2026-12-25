@@ -423,9 +423,7 @@ public final class OverwideVisibilityRule {
             for (var member : program.declsByOwner.getOrDefault(fq, List.of())) {
                 var md = member.decl();
                 var fieldType = md.fieldType();
-                if ((md.kind() == DeclKind.FIELD || md.kind() == DeclKind.RECORD_COMPONENT)
-                        && !md.isStatic()
-                        && fieldType != null) {
+                if (md.isInstanceField() && fieldType != null) {
                     collectKnownTypes(program, fieldType, serialized, queue);
                 } else {
                     var getterRet = md.returnType();

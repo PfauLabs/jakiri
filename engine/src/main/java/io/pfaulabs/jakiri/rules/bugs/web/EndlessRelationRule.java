@@ -75,7 +75,9 @@ public final class EndlessRelationRule {
                 var type = pending.remove();
                 if (result.putIfAbsent(type.key(), response.handler()) == null) {
                     for (var member : program.declsByOwner.getOrDefault(type.key(), List.of())) {
-                        if (isField(member.decl()) && json.isWritten(type, member.decl()) && !stops(member.decl())) {
+                        if (member.decl().isInstanceField()
+                                && json.isWritten(type, member.decl())
+                                && !stops(member.decl())) {
                             pending.addAll(json.typesIn(member.decl().fieldType()));
                         }
                     }
@@ -83,10 +85,6 @@ public final class EndlessRelationRule {
             }
         }
         return result;
-    }
-
-    private static boolean isField(DeclFact member) {
-        return (member.kind() == DeclKind.FIELD || member.kind() == DeclKind.RECORD_COMPONENT) && !member.isStatic();
     }
 
     /// The two sides of a relation with `mappedBy`, or null.

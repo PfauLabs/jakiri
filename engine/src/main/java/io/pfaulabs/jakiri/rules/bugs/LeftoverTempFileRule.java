@@ -25,8 +25,18 @@ public final class LeftoverTempFileRule {
             "java.io.File#createTempFile(");
     private static final Pattern DELETES = Pattern.compile("(?i).*(?:delete|clean|remove|move|renameTo).*");
     /// Calls that return the same file in another form.
-    private static final Set<String> SAME =
-            Set.of("toFile", "toPath", "toAbsolutePath", "getAbsoluteFile", "toString", "getAbsolutePath", "getPath");
+    private static final Set<String> SAME = Set.of(
+            "getAbsoluteFile",
+            "getAbsolutePath",
+            "getCanonicalFile",
+            "getCanonicalPath",
+            "getPath",
+            "normalize",
+            "toAbsolutePath",
+            "toFile",
+            "toPath",
+            "toRealPath",
+            "toString");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
