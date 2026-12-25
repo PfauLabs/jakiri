@@ -33,7 +33,7 @@ public final class OpenCorsRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new OpenCorsRule(program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
-        if (check.hasNoCookies()) {
+        if (check.hasNoCookies(program)) {
             return findings;
         }
         for (var method : check.flow.reportableMethods()) {
@@ -53,14 +53,20 @@ public final class OpenCorsRule {
         return findings;
     }
 
-    /// Whether each request brings its token in a header, so that the browser has nothing to send by itself.
-    private boolean hasNoCookies() {
+    /// Whether each request brings its token in a header, so that the browser has nothing to send by itself. It does
+    /// send
+    /// cookies and the password of `httpBasic`.
+    private boolean hasNoCookies(Program program) {
         var symbols = flow.program().methods().stream()
                 .flatMap(m -> m.code().stream())
                 .map(Instruction::symbol)
-                .filter(s -> s.contains("Cookie") || s.endsWith("SessionCreationPolicy#STATELESS"))
                 .toList();
-        return !symbols.isEmpty() && symbols.stream().noneMatch(s -> s.contains("Cookie"));
+        return symbols.stream().anyMatch(s -> s.endsWith("SessionCreationPolicy#STATELESS"))
+                && symbols.stream().noneMatch(s -> s.contains("Cookie") || s.contains("#httpBasic("))
+                && program.prodDecls.stream()
+                        .flatMap(d -> d.decl().params().stream())
+                        .flatMap(p -> p.annotationFqNames().stream())
+                        .noneMatch(a -> a.contains("Cookie"));
     }
 
     /// Whether the method asks for a mode of development, or only runs in such a profile.

@@ -74,7 +74,6 @@ public final class UnroundedDivisionRule {
                 return BigDecimal.ONE;
             }
             var written = flow.functions().writtenTo(origin.symbol());
-            // The arguments belong to the method that writes the field, so only a literal can be read here.
             if (written.size() != 1) {
                 return null;
             }

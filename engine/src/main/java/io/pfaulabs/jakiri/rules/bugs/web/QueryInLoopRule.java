@@ -13,6 +13,7 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -67,7 +68,7 @@ public final class QueryInLoopRule {
         for (var loop : Loop.in(method)) {
             if (!isShort(loop.collection()) && !isOfComponents(method, loop.element())) {
                 checkCalls(method, loop.element(), loop.from(), loop.to(), findings);
-                checkRelations(method, loop.element(), loop.from(), loop.to(), loop.collection(), findings);
+                checkRelations(method, loop.element(), loop.from(), loop.to(), loop.collection(), null, findings);
             }
         }
         for (var i : method.code()) {
@@ -80,6 +81,7 @@ public final class QueryInLoopRule {
                                 0,
                                 function.code().size(),
                                 i.arg(0),
+                                i,
                                 findings);
                     }
                     if (function.parameters().size() == 1
@@ -138,7 +140,14 @@ public final class QueryInLoopRule {
     private record Loaded(DeclFact relation, List<Caller> way) {}
 
     /// Reports the first relation that is loaded once for each entity of a list.
-    private void checkRelations(Method in, int element, int from, int to, int collection, List<Finding.Item> findings) {
+    private void checkRelations(
+            Method in,
+            int element,
+            int from,
+            int to,
+            int collection,
+            @Nullable Instruction stream,
+            List<Finding.Item> findings) {
         if (relations == null) {
             return;
         }
@@ -151,7 +160,11 @@ public final class QueryInLoopRule {
                         .noneMatch(a -> a.simpleName().equals("BatchSize")
                                 || a.simpleName().equals("Fetch"))
                 && reported.add(loaded.way().get(0).call().start())) {
-            findings.add(relationFinding(in, loaded, query));
+            // Nobody can change what a tool like MapStruct wrote, so show the place that runs it.
+            var pos = stream == null || flow.isReportable(in)
+                    ? flow.posOf(in, loaded.way().get(0).call())
+                    : flow.posOf(method, stream);
+            findings.add(relationFinding(pos, loaded, query));
         }
     }
 
@@ -180,9 +193,8 @@ public final class QueryInLoopRule {
         return null;
     }
 
-    private Finding.Item relationFinding(Method in, Loaded loaded, Caller query) {
+    private Finding.Item relationFinding(Pos pos, Loaded loaded, Caller query) {
         var relation = loaded.relation();
-        var call = loaded.way().get(0).call();
         var evidence = new ArrayList<>(flow.describeCalls(loaded.way()));
         evidence.add("the entities come from " + flow.callName(query.call()) + flow.at(query.method(), query.call()));
         evidence.add("`" + relation.name() + "` is lazy (" + relation.pos().location()
@@ -191,7 +203,7 @@ public final class QueryInLoopRule {
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + relation.key()))
                 .message("this loop loads `" + relation.name() + "` with one query for each entity")
-                .pos(flow.posOf(in, call))
+                .pos(pos)
                 .evidence(evidence)
                 .fix("load it with the entities (`join fetch` or `@EntityGraph`), or put `@BatchSize` on it")
                 .legitIf("there are never more than a few entities — suppress with `" + rule.suppression() + "`")

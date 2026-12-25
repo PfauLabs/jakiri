@@ -80,10 +80,17 @@ final class LazyRelations {
                 return queryFor(method, loop.collection(), relation, depth + 1);
             }
         }
-        var origin = flow.onlyOrigin(method, register);
-        if (origin == null || origin.op() != Op.CALL) {
-            return null;
+        var parameter = method.parameters().indexOf(register);
+        if (parameter >= 0) {
+            return givenBy(method, parameter, relation, depth);
         }
+        var origins = flow.functions().origins(method, register).stream()
+                .filter(o -> o.op() != Op.CONSTANT)
+                .toList();
+        if (origins.size() != 1 || origins.get(0).op() != Op.CALL) {
+            return origins.isEmpty() ? copiedParameter(method, register, relation, depth) : null;
+        }
+        var origin = origins.get(0);
         if (flow.program()
                 .supertypes(origin.receiverType())
                 .contains("org.springframework.data.repository.Repository")) {
@@ -93,7 +100,30 @@ final class LazyRelations {
         if (targets.size() == 1) {
             return returnedBy(targets.get(0), relation, depth);
         }
-        return handsOn(origin) ? queryFor(method, origin.arg(0), relation, depth + 1) : null;
+        // The query for an order may also have loaded what the items of the order need.
+        return handsOn(origin) || of(origin) != null ? queryFor(method, origin.arg(0), relation, depth + 1) : null;
+    }
+
+    /// The query for an argument, if there is one for all callers.
+    private @Nullable Caller givenBy(Method method, int parameter, DeclFact relation, int depth) {
+        Caller found = null;
+        for (var caller : flow.program().callers(method)) {
+            var argument = caller.call().argumentFor(parameter);
+            found = argument == Instruction.NONE ? null : queryFor(caller.method(), argument, relation, depth + 1);
+            if (found == null || fetches(found.call(), relation)) {
+                return found;
+            }
+        }
+        return found;
+    }
+
+    private @Nullable Caller copiedParameter(Method method, int register, DeclFact relation, int depth) {
+        for (var i : method.code()) {
+            if (i.to() == register && (i.op() == Op.MOVE || i.op() == Op.CAST)) {
+                return queryFor(method, i.arg(0), relation, depth + 1);
+            }
+        }
+        return null;
     }
 
     /// Whether the call returns the same entities that it was called on.
@@ -102,6 +132,7 @@ final class LazyRelations {
         return symbol.startsWith("java.util.Optional#")
                 || symbol.startsWith("org.springframework.data.domain.")
                 || symbol.startsWith("java.util.Collection#stream(")
+                || symbol.startsWith("org.springframework.data.util.Streamable#")
                 || (symbol.startsWith("java.util.stream.Stream#")
                         && Set.of("filter", "sorted", "limit", "skip", "distinct", "peek")
                                 .contains(call.name()));

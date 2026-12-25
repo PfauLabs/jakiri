@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /// Each file in `bugs/` is a program for the rule it is named after, which must report the lines with `// bad`, or
@@ -151,6 +152,42 @@ final class BugRulesTest {
                 .filter(r -> r.category().equals("Bugs") && !r.name().equals("unprotected-schedule"))
                 .forEach(r -> expected.add(r.name()));
         assertThat(rules().toList()).containsExactlyElementsOf(expected);
+    }
+
+    /// Without cookies, the browser has nothing to send for the page of a stranger.
+    @ParameterizedTest
+    @CsvSource({"RequestHeader, 0", "CookieValue, 1"})
+    void openCorsNeedsSomethingThatTheBrowserSends(String source, int findings, @TempDir Path dir) throws IOException {
+        var main = """
+                package demo;
+                import org.springframework.security.config.http.SessionCreationPolicy;
+                import org.springframework.web.bind.annotation.*;
+                import org.springframework.web.servlet.config.annotation.CorsRegistration;
+                @RestController
+                public final class Main {
+                    static String register(CorsRegistration cors) {
+                        cors.allowedOriginPatterns("*").allowCredentials(true);
+                        return SessionCreationPolicy.STATELESS.name();
+                    }
+                    @GetMapping("/me")
+                    public String me(@%s("token") String token) { return token; }
+                    public static void main(String[] args) {
+                        System.out.println(register(new CorsRegistration()) + new Main().me("a"));
+                    }
+                }
+                """.formatted(source);
+
+        assertThat(TestModels.analyzeSingleProject(
+                                dir,
+                                Map.of("demo/Main.java", main),
+                                Map.of(),
+                                false,
+                                List.of(libraries),
+                                List.of(),
+                                21,
+                                Set.of("open-cors"))
+                        .findings())
+                .hasSize(findings);
     }
 
     /// The names of such classes contain the parameters of the method around them.

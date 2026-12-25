@@ -76,6 +76,32 @@ public final class Main {
             return count;
         }
 
+        int given() {
+            List<Order> all = null;
+            all = orders.findAll();
+            return itemsOf(all);
+        }
+
+        private static int itemsOf(List<Order> all) {
+            var count = 0;
+            for (var order : all) {
+                count += order.getItems().size(); // bad
+            }
+            return count;
+        }
+
+        int givenFetched() {
+            return fetchedItemsOf(orders.withItems());
+        }
+
+        private static int fetchedItemsOf(List<Order> all) {
+            var count = 0;
+            for (var order : all) {
+                count += order.getItems().size();
+            }
+            return count;
+        }
+
         /** The proxy knows the id. */
         List<Long> ids() {
             return orders.findAll().stream().map(o -> o.getCustomer().getId()).toList();
@@ -106,7 +132,7 @@ public final class Main {
     @GetMapping("/orders")
     public String orders() {
         var orders = new OrderService(null);
-        return orders.count() + "" + orders.names() + orders.fetched() + orders.ids();
+        return orders.count() + "" + orders.names() + orders.fetched() + orders.ids() + orders.given() + orders.givenFetched();
     }
 
     @PostMapping("/loop")

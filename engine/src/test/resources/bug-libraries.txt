@@ -304,3 +304,15 @@ public @interface Data {}
 package lombok;
 
 public @interface ToString { @interface Exclude {} }
+// file: org/springframework/security/config/http/SessionCreationPolicy.java
+package org.springframework.security.config.http;
+
+public enum SessionCreationPolicy { STATELESS }
+// file: org/springframework/web/bind/annotation/CookieValue.java
+package org.springframework.web.bind.annotation;
+
+public @interface CookieValue { String value() default ""; }
+// file: org/springframework/web/bind/annotation/RequestHeader.java
+package org.springframework.web.bind.annotation;
+
+public @interface RequestHeader { String value() default ""; }
