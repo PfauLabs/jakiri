@@ -1,10 +1,14 @@
 package demo;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.function.Supplier;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Service;
 
 public final class Main {
@@ -45,6 +49,7 @@ public final class Main {
 
         interface Client {
             String load(String name);
+            default Optional<String> find(String name) { return Optional.of(name); }
             default Locale locale() { return Locale.ROOT; }
         }
 
@@ -202,6 +207,74 @@ public final class Main {
             return cache.computeIfAbsent(id, k -> client.load(url));
         }
 
+        Object withDefault(String product, String currency) {
+            var wanted = currency == null ? "EUR" : currency;
+            return cache.computeIfAbsent(product, p -> client.load(p + wanted)); // bad
+        }
+
+        /** The price is made of more than the key, although it is a new object. */
+        Object priced(String product, String currency) {
+            return cache.computeIfAbsent(product, p -> new Pair(product, client.load(p + currency))); // bad
+        }
+
+        /** The number of the request is only in the message. */
+        Object found(String id, String requestId) {
+            return cache.computeIfAbsent(
+                    id, k -> client.find(id).orElseThrow(() -> new IllegalStateException(requestId + ": no " + k)));
+        }
+
+        Object pool(String name, int size) {
+            return cache.computeIfAbsent(name, n -> Executors.newFixedThreadPool(size));
+        }
+
+        Object room(String name, String owner) {
+            return cache.computeIfAbsent(name, n -> List.of(n, owner));
+        }
+
+        private String header = "a";
+        private String footer = "b";
+
+        /** Two fields, each with a text of its own. */
+        Object part(String text, String kind) {
+            return cache.computeIfAbsent(text, t -> client.load(t + kind));
+        }
+
+        Object head() {
+            return part(header, "header");
+        }
+
+        Object foot() {
+            return part(footer, "footer");
+        }
+
+        private static final String EURO = "EUR";
+
+        /** The same currency, once with a name. */
+        Object inEuro(String product, String currency) {
+            return cache.computeIfAbsent(product, p -> client.load(p + currency));
+        }
+
+        Object euroHere(String product) {
+            return inEuro(product, "EUR");
+        }
+
+        Object euroThere(String product) {
+            return inEuro(product, EURO);
+        }
+
+        /** Two methods that call each other and hand on what the first call said. */
+        Object visit(int node, String mode) {
+            return cache.computeIfAbsent(node, n -> client.load(mode + children(node, mode)));
+        }
+
+        private Object children(int node, String mode) {
+            return node > 9 ? "" : visit(node + 1, mode);
+        }
+
+        Object visitAll(int node) {
+            return visit(node, "fast");
+        }
+
         interface Request {
             String product();
             Account payer();
@@ -243,6 +316,19 @@ public final class Main {
         String count(int at, String text) {
             return known.computeIfAbsent(at, a -> text.substring(at));
         }
+    }
+
+    static class Kept {
+        private final Map<String, String> known = new ConcurrentHashMap<>();
+
+        String load(String product, String currency) {
+            return known.computeIfAbsent(product, p -> p.concat(currency)); // bad
+        }
+    }
+
+    @Bean
+    Kept kept() {
+        return new Kept();
     }
 
     static String solve(String text) {

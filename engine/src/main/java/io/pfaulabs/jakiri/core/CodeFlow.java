@@ -296,26 +296,48 @@ public final class CodeFlow {
 
     /// @param handsOn whether the result of an instruction still counts
     public static Set<Integer> madeOf(Method method, Collection<Integer> registers, Predicate<Instruction> handsOn) {
+        var found = new TreeSet<Integer>(registers);
+        if (found.isEmpty()) {
+            return found;
+        }
         var created = method.code().stream()
                 .filter(i -> i.op() == Op.NEW || i.op() == Op.NEW_ARRAY)
-                .flatMap(i -> copiesOf(method, i.to()).stream())
+                .map(Instruction::to)
                 .collect(Collectors.toCollection(TreeSet::new));
-        var found = new TreeSet<Integer>(registers);
-        for (var isChanged = true; isChanged; ) {
-            isChanged = false;
+        spread(method, created, i -> i.op() == Op.MOVE || i.op() == Op.CAST);
+        for (var size = 0; size < found.size(); ) {
+            size = found.size();
+            spread(method, found, i -> handsOn.test(i) && !(isCheck(i) && !found.contains(i.arg(0))));
             for (var i : method.code()) {
-                if (i.args().stream().noneMatch(found::contains)) {
-                    continue;
-                }
-                if (i.to() != Instruction.NONE && handsOn.test(i)) {
-                    isChanged |= found.add(i.to());
-                }
-                if (Set.of(Op.CALL, Op.SET_FIELD, Op.SET_ELEMENT).contains(i.op()) && created.contains(i.arg(0))) {
-                    isChanged |= found.add(i.arg(0));
+                if (Set.of(Op.CALL, Op.SET_FIELD, Op.SET_ELEMENT).contains(i.op())
+                        && created.contains(i.arg(0))
+                        && i.args().stream().anyMatch(found::contains)) {
+                    found.add(i.arg(0));
                 }
             }
         }
         return found;
+    }
+
+    /// Adds the results of the instructions that use one of the registers, until there are no more.
+    private static void spread(Method method, Set<Integer> registers, Predicate<Instruction> handsOn) {
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var i : method.code()) {
+                if (i.to() != Instruction.NONE
+                        && !registers.contains(i.to())
+                        && i.args().stream().anyMatch(registers::contains)
+                        && handsOn.test(i)) {
+                    isChanged |= registers.add(i.to());
+                }
+            }
+        }
+    }
+
+    /// Whether a call returns its first argument or fails with a message made of the others.
+    private static boolean isCheck(Instruction i) {
+        return i.isCall()
+                && Set.of("orElseThrow", "requireNonNull", "checkNotNull").contains(i.name());
     }
 
     /// The method, and those that lead to it in a few calls. A function counts as called where it is written.

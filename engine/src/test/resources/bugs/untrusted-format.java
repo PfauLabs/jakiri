@@ -96,12 +96,34 @@ public final class Main {
             event.getPlayer().sendMessage("you said " + event.getMessage());
         }
 
+        /** The signs of the placeholders are not on their own. */
+        void onPlaceholders(AsyncPlayerChatEvent event) {
+            String text = "%player%: %message%".replace("%player%", event.getPlayer().getName());
+            event.setFormat(text.replace("%message%", event.getMessage())); // bad
+        }
+
+        void onHalf(AsyncPlayerChatEvent event) {
+            event.setFormat(event.getPlayer().getName().replace("%", "%%") + ": " + event.getMessage()); // bad
+        }
+
+        /** The message only says which channel it is. */
+        void onChannel(AsyncPlayerChatEvent event) {
+            Channel channel = Channel.byText(event.getMessage());
+            event.setFormat(channel.format());
+        }
+
         void onPlain(AsyncPlayerChatEvent event) {
             event.setFormat("[game] %s: %s");
         }
 
         void onEscaped(AsyncPlayerChatEvent event) {
             event.setFormat("[game] %s: " + event.getMessage().replace("%", "%%"));
+        }
+    }
+
+    record Channel(String format) {
+        static Channel byText(String text) {
+            return new Channel(text.startsWith("!") ? "%s shouts: %s" : "%s: %s");
         }
     }
 

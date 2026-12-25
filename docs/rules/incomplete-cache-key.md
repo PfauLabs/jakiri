@@ -42,8 +42,8 @@ record Key(MethodKey method, int organizer) {}
 - The annotation mentions it in `condition` or `unless`.
 - All callers pass the same value, or something of a field, such as a client or the settings.
 - The value follows from the key, as in `ofAccount(account.getId(), account.getCurrency())`.
-- The map is not a field, or it belongs to an object that is made for one call.
-- The function only makes a new object for the key, such as a counter.
+- The map is not a field, or it belongs to an object that the program makes somewhere and does not keep.
+- The function only makes a new object for the key, such as a counter or a pool, without loading anything.
 - The value is a whole object that comes from outside, since it may be a service.
 - The method compares the parameter with a value first, as in `if (currency.equals("EUR"))`.
 - The key is a parameter such as `cacheKey` that the caller has put together.

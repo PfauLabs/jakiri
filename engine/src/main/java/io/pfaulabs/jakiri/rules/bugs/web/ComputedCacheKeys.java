@@ -28,10 +28,13 @@ final class ComputedCacheKeys {
             + "|Character|Boolean|Double|Float|Class)|java\\.(?:time|math)\\..*|java\\.util\\.(?:UUID|Locale)");
 
     private static final Set<Op> CREATIONS = Set.of(Op.NEW, Op.NEW_ARRAY);
+    private static final Pattern FACTORY = Pattern.compile("of|copyOf|builder|(?:create|new)(?:[A-Z]\\w*)?");
+    private static final Set<String> PROVIDERS = Set.of("Bean", "Produces", "Provides");
     private static final int MAX_CALLS = 4;
     private static final int MAX_WAYS = 64;
 
     private final CodeFlow flow;
+    private @Nullable Set<String> shortLived;
 
     /// @param value the register of what the key leaves out
     /// @param from a call that passes any value, or null if the method itself gets it from outside
@@ -62,6 +65,8 @@ final class ComputedCacheKeys {
     private static final class Origin {
         private final Map<String, Input> inputs = new TreeMap<>();
         private final Set<String> constants = new TreeSet<>();
+        /// The fields of the object itself that are in it.
+        private final Set<String> fields = new TreeSet<>();
         /// Whether nobody knows about something else in it.
         private boolean isUnknown;
 
@@ -89,16 +94,37 @@ final class ComputedCacheKeys {
                 && origins.stream()
                         .allMatch(o -> o.op() == Op.GET_FIELD
                                 && (o.args().isEmpty()
-                                        || (o.arg(0) == method.self() && !isShortLived(method.owner()))));
+                                        || (o.arg(0) == method.self()
+                                                && !shortLived().contains(method.owner()))));
     }
 
-    private boolean isShortLived(String type) {
-        return flow.reportableMethods().stream()
-                .anyMatch(m -> m.code().stream()
-                        .filter(i -> i.op() == Op.NEW && i.type().equals(type))
-                        .map(i -> CodeFlow.copiesOf(m, i.to()))
-                        .anyMatch(copies -> m.code().stream()
-                                .noneMatch(i -> i.op() == Op.SET_FIELD && copies.contains(CodeFlow.written(i)))));
+    /// The classes that the program makes objects of, without giving them to a field, to another new object or to
+    /// the container.
+    private Set<String> shortLived() {
+        if (shortLived == null) {
+            shortLived = new TreeSet<>();
+            for (var method : flow.reportableMethods()) {
+                for (var i : method.code()) {
+                    if (i.op() == Op.NEW && !shortLived.contains(i.type()) && !isKept(method, i.to())) {
+                        shortLived.add(i.type());
+                    }
+                }
+            }
+        }
+        return shortLived;
+    }
+
+    private boolean isKept(Method method, int created) {
+        var copies = CodeFlow.copiesOf(method, created);
+        var declaration = flow.components().declaration(method.key());
+        var isProvider = declaration != null
+                && declaration.annotations().stream().anyMatch(a -> PROVIDERS.contains(a.simpleName()));
+        return method.code().stream()
+                .anyMatch(i -> (i.op() == Op.SET_FIELD && copies.contains(CodeFlow.written(i)))
+                        || (i.op() == Op.NEW && i.args().stream().anyMatch(copies::contains))
+                        || (isProvider
+                                && i.op() == Op.RETURN
+                                && i.args().stream().anyMatch(copies::contains)));
     }
 
     private void addMissing(Method method, Instruction lookup, List<Missing> result) {
@@ -125,12 +151,34 @@ final class ComputedCacheKeys {
         }
     }
 
-    /// Whether the function makes an object of its own for the key, such as a counter. That is no cache.
+    /// Whether the function makes an object of its own for the key, such as a counter or a pool. That is no cache.
     private boolean isNewObject(Method function) {
-        return returned(function).allMatch(r -> {
-            var origins = flow.functions().origins(function, r);
-            return !origins.isEmpty() && origins.stream().allMatch(o -> CREATIONS.contains(o.op()));
-        });
+        return returned(function).allMatch(r -> isCreation(function, r, 0));
+    }
+
+    /// `new Room(id, owner)` or `Room.builder().owner(owner).build()`, but not `new Price(load(id))`.
+    private boolean isCreation(Method function, int register, int depth) {
+        var origins = flow.functions().origins(function, register);
+        return !origins.isEmpty()
+                && depth < MAX_CALLS * 2
+                && origins.stream().allMatch(o -> {
+                    var isOnCreation = o.op() == Op.CALL && isCreation(function, o.arg(0), depth + 1);
+                    var isFactory = o.op() == Op.CALL_STATIC
+                            && FACTORY.matcher(o.name()).matches();
+                    return (CREATIONS.contains(o.op()) || isFactory || isOnCreation)
+                            && Stream.concat(
+                                            o.args().stream().skip(isOnCreation ? 1 : 0),
+                                            o.op() == Op.NEW_ARRAY
+                                                    ? filledWith(function, o.to()).stream()
+                                                    : Stream.of())
+                                    .allMatch(a -> isPlain(function, a) || isCreation(function, a, depth + 1));
+                });
+    }
+
+    /// Whether a value is a parameter, a constant or a field, without any work.
+    private boolean isPlain(Method function, int register) {
+        return flow.functions().origins(function, register).stream()
+                .allMatch(o -> o.op() == Op.CONSTANT || o.op() == Op.GET_FIELD);
     }
 
     private static Stream<Integer> returned(Method method) {
@@ -173,12 +221,13 @@ final class ComputedCacheKeys {
                 return way;
             }
             // `rate(product, "EUR")` here and `rate(product, "USD")` there
-            var isAnyKey = !keyOrigin.inputs.isEmpty() && keyOrigin.constants.isEmpty();
+            var isAnyKey = !keyOrigin.inputs.isEmpty() && keyOrigin.constants.isEmpty() && keyOrigin.fields.isEmpty();
             if (valueOrigin.isFixed()
+                    && valueOrigin.fields.isEmpty()
                     && !valueOrigin.constants.isEmpty()
                     && !keyOrigin.isUnknown
                     && (isAnyKey || keyOrigin.isFixed())) {
-                var others = fixed.putIfAbsent(keyOrigin.constants.toString(), valueOrigin.constants);
+                var others = fixed.putIfAbsent(keyOrigin.constants + " " + keyOrigin.fields, valueOrigin.constants);
                 if (others != null && !others.equals(valueOrigin.constants)) {
                     return way;
                 }
@@ -243,6 +292,9 @@ final class ComputedCacheKeys {
         var passed = passed(method, register, way, calls);
         if (passed != Instruction.NONE) {
             return place(way.calls().get(calls).method(), passed, way, calls + 1);
+        }
+        if (method.code().stream().filter(i -> i.to() == register).count() > 1) {
+            return null;
         }
         var index = CodeFlow.parameterIn(method, register);
         if (index >= 0) {
@@ -311,12 +363,17 @@ final class ComputedCacheKeys {
             collect(way.calls().get(calls).method(), passed, way, calls + 1, result, seen);
             return;
         }
-        var origins = flow.functions().origins(method, register);
+        var written = method.code().stream().filter(i -> i.to() == register).toList();
         // Which one of several it is depends on something that nobody follows here.
-        result.isUnknown |= origins.size() != 1;
-        for (var i : origins) {
-            if (i.op() == Op.CONSTANT || (i.op() == Op.GET_FIELD && i.args().isEmpty())) {
+        result.isUnknown |= written.size() != 1;
+        for (var i : written) {
+            if (i.op() == Op.CONSTANT) {
                 result.constants.add(i.symbol());
+            } else if (i.op() == Op.GET_FIELD && i.args().isEmpty()) {
+                var texts = flow.strings(method, i.to());
+                result.constants.addAll(texts == null ? List.of(i.symbol()) : texts);
+            } else if (i.op() == Op.GET_FIELD && i.arg(0) == method.self()) {
+                result.fields.add(i.symbol());
             } else if (i.args().isEmpty() && !CREATIONS.contains(i.op()) && i.op() != Op.LAMBDA) {
                 result.isUnknown = true;
             }
@@ -348,9 +405,13 @@ final class ComputedCacheKeys {
                     .filter(i -> i.op() == Op.LAMBDA && i.symbol().equals(method.key()))
                     .forEach(i -> callers.add(new Caller(outer, i)));
         }
-        // What a method passes to itself came from another call.
+        // What methods pass to themselves or to each other came from another call.
+        var isCalled = !callers.isEmpty();
         callers.removeIf(c -> c.method().key().equals(method.key())
                 || way.stream().anyMatch(w -> w.method().key().equals(c.method().key())));
+        if (isCalled && callers.isEmpty()) {
+            return;
+        }
         var isCut = way.size() == MAX_CALLS && !callers.isEmpty();
         if ((callers.isEmpty() || isCut) && result.size() < MAX_WAYS) {
             result.add(new Way(way, isCut));

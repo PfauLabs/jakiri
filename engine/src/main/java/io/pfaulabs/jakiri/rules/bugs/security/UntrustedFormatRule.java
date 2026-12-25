@@ -8,9 +8,11 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -33,10 +35,8 @@ public final class UntrustedFormatRule {
 
     private static final Pattern NUMBER =
             Pattern.compile("[a-z]+|java\\.lang\\.(?:Integer|Long|Short|Byte|Boolean|Double|Float)");
-    /// A `%` that `replace` looks for, but neither `%20` nor `%s`.
-    private static final Pattern PERCENT = Pattern.compile("(?s).*%(?![\\w$]).*");
-
-    private static final int MAX_CALLS = 4;
+    /// A `%` on its own that `replace` looks for, or a pattern of it, but no `%20` and no `%player%`.
+    private static final Pattern PERCENT = Pattern.compile("[\\[\\\\(]*%[\\])+*]*");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
@@ -60,12 +60,12 @@ public final class UntrustedFormatRule {
     /// What the text has to do with someone else, to go behind its name, or an empty string.
     private String originOf(Method method, int format) {
         if (isMadeBy(CHAT_MESSAGE, method, format)) {
-            return isEscaped(method, format) ? "" : "contains the message of the player";
+            return "contains the message of the player";
         }
         if (isMadeBy(ENCODER, method, format)) {
-            return isEscaped(method, format) ? "" : "contains the `%` of an encoded text";
+            return "contains the `%` of an encoded text";
         }
-        return comesFromOutside(method, format, 0) ? "comes from a request" : "";
+        return comesFromOutside(method, format) ? "comes from a request" : "";
     }
 
     /// The register that a call reads as a format string.
@@ -86,33 +86,81 @@ public final class UntrustedFormatRule {
                 : Instruction.NONE;
     }
 
+    private record Place(Method method, int register) {}
+
     /// Whether a request gets here with a `%` in it. If all callers have doubled it, it does not.
-    private boolean comesFromOutside(Method method, int register, int depth) {
-        if (!flow.taint().holds(method, register) || isEscaped(method, register)) {
-            return false;
-        }
-        var ways = new ArrayList<Boolean>();
-        for (var index = 0; index < method.parameters().size(); index++) {
-            if (madeOf(method, List.of(method.parameters().get(index))).contains(register)) {
+    private boolean comesFromOutside(Method format, int register) {
+        var seen = new TreeSet<String>();
+        var pending = new ArrayDeque<Place>(List.of(new Place(format, register)));
+        while (!pending.isEmpty()) {
+            var place = pending.remove();
+            var method = place.method();
+            var wanted = place.register();
+            if (!flow.taint().holds(method, wanted) || !seen.add(method.key() + " " + wanted)) {
+                continue;
+            }
+            if (madeOf(method, sourcesIn(method)).contains(wanted)) {
+                return true;
+            }
+            for (var index = 0; index < method.parameters().size(); index++) {
+                if (!madeOf(method, List.of(method.parameters().get(index))).contains(wanted)) {
+                    continue;
+                }
+                var isPassed = false;
                 for (var caller : flow.program().callers(method)) {
                     var argument = caller.call().argumentFor(index);
                     if (argument != Instruction.NONE && flow.taint().holds(caller.method(), argument)) {
-                        ways.add(depth == MAX_CALLS || comesFromOutside(caller.method(), argument, depth + 1));
+                        pending.add(new Place(caller.method(), argument));
+                        isPassed = true;
                     }
+                }
+                if (!isPassed && flow.taint().holds(method, method.parameters().get(index))) {
+                    return true;
                 }
             }
         }
-        return ways.isEmpty() || ways.contains(true);
+        return false;
     }
 
-    /// Whether the text went through a method that doubles each `%` or takes it out.
-    private boolean isEscaped(Method method, int register) {
+    /// The registers that hold a text of the request which the method has not made of another one.
+    private List<Integer> sourcesIn(Method method) {
         return method.code().stream()
-                .filter(i -> i.to() != Instruction.NONE)
-                .filter(i -> isEscape(method, i)
-                        || flow.functions().startedBy(method, i).stream()
-                                .anyMatch(m -> m.code().stream().anyMatch(c -> isEscape(m, c))))
-                .anyMatch(i -> madeOf(method, List.of(i.to())).contains(register));
+                .filter(i -> i.to() != Instruction.NONE && flow.taint().holds(method, i.to()))
+                .filter(i -> i.args().stream().noneMatch(a -> flow.taint().holds(method, a)))
+                .map(Instruction::to)
+                .toList();
+    }
+
+    /// Whether the text is made of the result of a call, also by a library that puts it into a template.
+    private boolean isMadeBy(Pattern source, Method method, int format) {
+        var results = method.code().stream()
+                .filter(i -> i.isCall() && source.matcher(i.symbol()).matches())
+                .map(Instruction::to)
+                .toList();
+        return madeOf(method, results).contains(format);
+    }
+
+    /// Where the texts get to without losing their `%`. A number made of a text has none, and what a call finds with
+    /// one is something else.
+    private Set<Integer> madeOf(Method method, List<Integer> registers) {
+        return CodeFlow.madeOf(
+                method,
+                registers,
+                i -> !NUMBER.matcher(i.type()).matches()
+                        && !isLookup(i)
+                        && !isEscape(method, i)
+                        && !callsEscape(method, i));
+    }
+
+    private static boolean isLookup(Instruction i) {
+        return i.isCall()
+                && i.args().size() == (i.op() == Op.CALL_STATIC ? 1 : 2)
+                && !i.type().startsWith("java.lang.");
+    }
+
+    private boolean callsEscape(Method method, Instruction i) {
+        return flow.functions().startedBy(method, i).stream()
+                .anyMatch(m -> m.code().stream().anyMatch(c -> isEscape(m, c)));
     }
 
     private boolean isEscape(Method method, Instruction i) {
@@ -122,20 +170,6 @@ public final class UntrustedFormatRule {
         return wanted.stream()
                 .anyMatch(o ->
                         o.op() == Op.CONSTANT && PERCENT.matcher(o.symbol()).matches());
-    }
-
-    /// Whether the text is made of the result of a call, also by a library that puts it into a template.
-    private static boolean isMadeBy(Pattern source, Method method, int format) {
-        var results = method.code().stream()
-                .filter(i -> i.isCall() && source.matcher(i.symbol()).matches())
-                .map(Instruction::to)
-                .toList();
-        return madeOf(method, results).contains(format);
-    }
-
-    /// Without what only counts or compares the text.
-    private static Set<Integer> madeOf(Method method, List<Integer> registers) {
-        return CodeFlow.madeOf(method, registers, i -> !NUMBER.matcher(i.type()).matches());
     }
 
     private Finding.Item finding(Method method, Instruction call, String origin, OccurrenceCounter occurrences) {
