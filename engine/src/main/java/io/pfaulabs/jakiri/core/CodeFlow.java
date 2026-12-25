@@ -177,16 +177,25 @@ public final class CodeFlow {
             if (info != null
                     && info.isFinal()
                     && functions.writtenTo(origin.symbol()).size() == 1) {
-                for (var writer : program.methods()) {
-                    for (var i : writer.code()) {
-                        if (i.op() == Op.SET_FIELD && i.symbol().equals(origin.symbol())) {
-                            return strings(writer, i.arg(i.args().size() - 1));
-                        }
-                    }
-                }
+                var writer = writersOf(origin.symbol()).get(0);
+                return strings(writer.method(), written(writer.call()));
             }
         }
         return null;
+    }
+
+    /// The instructions that write a field, and the methods that they are in.
+    public List<FlowProgram.Caller> writersOf(String field) {
+        return program.methods().stream()
+                .flatMap(m -> m.code().stream()
+                        .filter(i -> i.op() == Op.SET_FIELD && i.symbol().equals(field))
+                        .map(i -> new FlowProgram.Caller(m, i)))
+                .toList();
+    }
+
+    /// The register whose value a [Op#SET_FIELD] writes.
+    public static int written(Instruction write) {
+        return write.arg(write.args().size() - 1);
     }
 
     private @Nullable List<String> stringsOf(Method method, List<Integer> registers) {

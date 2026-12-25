@@ -1,8 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs.web;
 
-import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Keys;
-import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -21,9 +20,6 @@ public final class LeftoverThreadLocalRule {
     private final CodeFlow flow;
     private final Rules.Rule rule;
 
-    /// A call on a thread local.
-    private record Use(Method method, Instruction call) {}
-
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new LeftoverThreadLocalRule(program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
@@ -40,15 +36,15 @@ public final class LeftoverThreadLocalRule {
     }
 
     /// The calls on each field with a thread local.
-    private Map<String, List<Use>> uses() {
-        var result = new TreeMap<String, List<Use>>();
+    private Map<String, List<Caller>> uses() {
+        var result = new TreeMap<String, List<Caller>>();
         for (var method : flow.program().methods()) {
             for (var i : method.code()) {
                 if (i.op() == Op.CALL && isThreadLocal(Keys.owner(i.symbol()))) {
                     flow.functions().origins(method, i.arg(0)).stream()
                             .filter(o -> o.op() == Op.GET_FIELD)
                             .forEach(o -> result.computeIfAbsent(o.symbol(), k -> new ArrayList<>())
-                                    .add(new Use(method, i)));
+                                    .add(new Caller(method, i)));
                 }
             }
         }
@@ -60,7 +56,7 @@ public final class LeftoverThreadLocalRule {
     }
 
     /// Whether the call takes the value away, or puts back what was there before.
-    private boolean clears(Use use) {
+    private boolean clears(Caller use) {
         if (use.call().name().equals("remove")) {
             return true;
         }
@@ -71,7 +67,7 @@ public final class LeftoverThreadLocalRule {
     }
 
     /// Whether each thread keeps an object for itself on purpose: made here, and only if there is none yet.
-    private boolean isCache(List<Use> sets, List<Use> uses) {
+    private boolean isCache(List<Caller> sets, List<Caller> uses) {
         return sets.stream()
                 .allMatch(set -> uses.stream()
                                 .anyMatch(u -> u.method().equals(set.method())
@@ -81,7 +77,7 @@ public final class LeftoverThreadLocalRule {
                                 .allMatch(o -> o.op() == Op.NEW || o.isCall()));
     }
 
-    private Finding.Item finding(String field, Use set) {
+    private Finding.Item finding(String field, Caller set) {
         var name = "`" + Keys.member(field) + "`";
         return Finding.Item.builder()
                 .rule(rule)

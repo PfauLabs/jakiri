@@ -96,13 +96,12 @@ public final class UpdateQueryRule {
             return false;
         }
         var declared = flow.components().declaration(call.symbol());
-        var isQuery = declared != null
-                && declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Query"));
-        var isUpdate = declared != null
-                && declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Modifying"));
-        var isDelete = declared != null
-                && !isQuery
-                && DERIVED_DELETE.matcher(call.name()).matches();
+        if (declared == null) {
+            return false;
+        }
+        var isQuery = declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Query"));
+        var isUpdate = declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Modifying"));
+        var isDelete = !isQuery && DERIVED_DELETE.matcher(call.name()).matches();
         return (isUpdate || isDelete)
                 && !hasTransaction(call.symbol())
                 && flow.program().supertypes(call.receiverType()).stream().noneMatch(this::hasTransaction);

@@ -129,11 +129,8 @@ public final class EndlessRelationRule {
                 && field.annotations().stream().noneMatch(EndlessRelationRule::isExclude)
                 && program.declsByOwner.getOrDefault(type.key(), List.of()).stream()
                         .noneMatch(m -> !m.decl().isSynthetic()
-                                && !m.decl().isGenerated()
-                                && m.decl().body() != null
                                 && Set.of("toString", "hashCode")
-                                        .contains(m.decl().name())
-                                && m.decl().pos().startOffset() != type.pos().startOffset());
+                                        .contains(m.decl().name()));
     }
 
     private static boolean isExclude(AnnotationFact annotation) {

@@ -127,12 +127,8 @@ public final class DatePatternRule {
                         flow.callName(taker) + " gets it" + (depth == 0 ? "" : " through " + flow.callName(user)),
                         isDirect);
             } else if (origin.op() == Op.GET_FIELD) {
-                for (var writer : flow.program().methods()) {
-                    for (var i : writer.code()) {
-                        if (i.op() == Op.SET_FIELD && i.symbol().equals(origin.symbol())) {
-                            follow(writer, i.arg(i.args().size() - 1), taker, user, depth + 1, seen);
-                        }
-                    }
+                for (var writer : flow.writersOf(origin.symbol())) {
+                    follow(writer.method(), CodeFlow.written(writer.call()), taker, user, depth + 1, seen);
                 }
             }
         }

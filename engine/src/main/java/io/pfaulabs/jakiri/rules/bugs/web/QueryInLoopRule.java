@@ -180,7 +180,7 @@ public final class QueryInLoopRule {
         return null;
     }
 
-    private Finding.Item relationFinding(Method in, Loaded loaded, LazyRelations.Query query) {
+    private Finding.Item relationFinding(Method in, Loaded loaded, Caller query) {
         var relation = loaded.relation();
         var call = loaded.way().get(0).call();
         var evidence = new ArrayList<>(flow.describeCalls(loaded.way()));

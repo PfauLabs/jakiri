@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs.web;
 
+import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -59,7 +60,7 @@ public final class LazyOutsideTransactionRule {
     }
 
     private Finding.Item finding(
-            Method start, Transactions.Visit visit, Instruction getter, DeclFact relation, LazyRelations.Query query) {
+            Method start, Transactions.Visit visit, Instruction getter, DeclFact relation, Caller query) {
         var method = visit.method();
         var evidence = new ArrayList<String>();
         evidence.add("`" + flow.nameOf(start) + "` starts without a transaction" + flow.at(start));

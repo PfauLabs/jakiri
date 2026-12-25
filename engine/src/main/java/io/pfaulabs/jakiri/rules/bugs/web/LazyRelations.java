@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs.web;
 
+import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Loop;
@@ -27,9 +28,6 @@ final class LazyRelations {
 
     private final Program program;
     private final CodeFlow flow;
-
-    /// The call of a repository, and where it is.
-    record Query(Method method, Instruction call) {}
 
     /// The lazy relation of an entity that a getter returns, or null.
     @Nullable DeclFact of(Instruction getter) {
@@ -69,11 +67,11 @@ final class LazyRelations {
     }
 
     /// The call of a repository that an entity or a list of them comes from, or null.
-    @Nullable Query queryFor(Method method, int register, DeclFact relation) {
+    @Nullable Caller queryFor(Method method, int register, DeclFact relation) {
         return queryFor(method, register, relation, 0);
     }
 
-    private @Nullable Query queryFor(Method method, int register, DeclFact relation, int depth) {
+    private @Nullable Caller queryFor(Method method, int register, DeclFact relation, int depth) {
         if (depth > MAX_DEPTH) {
             return null;
         }
@@ -89,7 +87,7 @@ final class LazyRelations {
         if (flow.program()
                 .supertypes(origin.receiverType())
                 .contains("org.springframework.data.repository.Repository")) {
-            return new Query(method, origin);
+            return new Caller(method, origin);
         }
         var targets = flow.program().allTargets(origin);
         if (targets.size() == 1) {
@@ -111,8 +109,8 @@ final class LazyRelations {
 
     /// The query whose result a method hands on without a look at the relation, or null. Its own transaction, if there
     /// is one, ends when it returns.
-    private @Nullable Query returnedBy(Method called, DeclFact relation, int depth) {
-        Query found = null;
+    private @Nullable Caller returnedBy(Method called, DeclFact relation, int depth) {
+        Caller found = null;
         for (var i : called.code()) {
             if (i.op() == Op.CALL && (relation.equals(of(i)) || i.symbol().startsWith("org.hibernate.Hibernate#"))) {
                 return null;

@@ -5,6 +5,7 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
+import io.pfaulabs.jakiri.semantic.Facts.TypeFact;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -61,25 +62,13 @@ public final class InMemoryPagingRule {
                 }
             }
             if (annotation.fqName().equals("org.springframework.data.jpa.repository.EntityGraph")) {
-                var entity = returned(method);
+                var entity = entityIn(method.returnType());
                 for (var path : annotation.attrStrings().getOrDefault("attributePaths", List.of())) {
                     var found = entity == null ? null : collectionAt(entity, path);
                     if (found != null) {
                         return found;
                     }
                 }
-            }
-        }
-        return null;
-    }
-
-    private @Nullable DeclFact returned(DeclFact method) {
-        var words = WORD.matcher(
-                method.returnType() == null ? "" : method.returnType().rawText());
-        while (words.find()) {
-            var entity = entities.get(words.group());
-            if (entity != null) {
-                return entity;
             }
         }
         return null;
@@ -123,7 +112,7 @@ public final class InMemoryPagingRule {
             if (field.annotations().stream().anyMatch(a -> LazyRelations.TO_MANY.contains(a.simpleName()))) {
                 return field;
             }
-            type = typeOf(field);
+            type = entityIn(field.fieldType());
         }
         return null;
     }
@@ -132,14 +121,14 @@ public final class InMemoryPagingRule {
         DeclFact type = entity;
         for (var name : path.split("\\.", -1)) {
             var field = type == null ? null : field(type, name);
-            type = field == null ? null : typeOf(field);
+            type = field == null ? null : entityIn(field.fieldType());
         }
         return type;
     }
 
-    private @Nullable DeclFact typeOf(DeclFact field) {
-        var words =
-                WORD.matcher(field.fieldType() == null ? "" : field.fieldType().rawText());
+    /// The entity that a type is or contains: `Order` in `Page<Order>`.
+    private @Nullable DeclFact entityIn(@Nullable TypeFact type) {
+        var words = WORD.matcher(type == null ? "" : type.rawText());
         DeclFact found = null;
         while (words.find()) {
             found = entities.getOrDefault(words.group(), found);

@@ -54,6 +54,44 @@ public final class Main {
         public Order getOrder() { return order; }
     }
 
+    @Entity
+    @lombok.Data
+    static class Team {
+        @OneToMany(mappedBy = "team")
+        private List<Player> players = new ArrayList<>(); // bad
+
+        @OneToMany(mappedBy = "team")
+        private List<Coach> coaches = new ArrayList<>();
+
+        @OneToMany(mappedBy = "team")
+        private List<Fan> fans = new ArrayList<>();
+    }
+
+    @Entity
+    @lombok.Data
+    static class Player {
+        @ManyToOne
+        private Team team;
+    }
+
+    @Entity
+    @lombok.Data
+    static class Coach {
+        @ManyToOne
+        @lombok.ToString.Exclude
+        private Team team;
+    }
+
+    @Entity
+    @lombok.Data
+    static class Fan {
+        @ManyToOne
+        private Team team;
+
+        @Override
+        public String toString() { return "Fan"; }
+    }
+
     record PostList(List<Post> posts) {}
 
     @GetMapping("/posts")
