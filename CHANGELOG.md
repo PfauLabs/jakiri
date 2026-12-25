@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `hardcoded-secret`: a password or key that is written into the code.
   - `weak-password-hash`: a password behind MD5, SHA-1 or SHA-256.
   - `disabled-certificate-check`: code that accepts any TLS certificate.
-- 15 more rules (experimental):
+- 17 more rules (experimental):
   - `lock-before-commit`: a lock or a `synchronized` method that ends before the transaction with its change commits.
   - `rollback-despite-catch`: an exception that the code catches after it has doomed the transaction, so that the commit throws `UnexpectedRollbackException`.
   - `missing-modifying`: an `update` or `delete` in a `@Query` without `@Modifying`. `jakiri fix` adds it.
@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `leftover-thread-local`: a `ThreadLocal` that keeps the data of one request for the next one.
   - `shared-request-state`: a field of a controller or service that carries the data of a request.
   - `wrong-date-pattern`: `hh` for `HH`, `mm` for `MM` and the like, also through helpers and in `@JsonFormat`. `jakiri fix` corrects them.
+  - `blocked-scheduler`: a `@Scheduled` method that waits for another server on the one thread that all of them share.
+  - `leftover-temp-file`: a temporary file that nothing deletes.
   - `open-cors`: every origin is allowed, along with cookies.
   - `unverified-token`: a JWT from a request that is decoded and never verified.
   - `xml-external-entities` and `unsafe-deserialization`: XML and serialized objects from outside.

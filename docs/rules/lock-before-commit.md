@@ -2,7 +2,7 @@
 
 **Profile:** experimental · **Severity:** warning · **Category:** Bugs
 
-A lock around a change of the database, inside of a transaction. The lock is given back when the block or the method ends, but the transaction only commits after that. In between, the next thread takes the lock, reads the old data and overwrites the change. `@Transactional` on a `synchronized` method has the same problem.
+A lock around code that reads the database and then changes it, inside of a transaction. The lock is given back when the block or the method ends, but the transaction only commits after that. In between, the next thread takes the lock, reads the old data and overwrites the change. `@Transactional` on a `synchronized` method has the same problem.
 
 ```text
 warning[lock-before-commit]: `Stock.take` gives the lock back before its change is committed
@@ -32,7 +32,8 @@ A lock in the database (`select ... for update`) also works, since it lasts unti
 ## When it stays silent
 
 - The change runs in a transaction of its own (`REQUIRES_NEW`), which commits under the lock.
-- Nothing under the lock changes the database.
+- The code under the lock does not read the database first, or changes it in one step (`set stock = stock - 1`).
+- The code under the lock also changes a field, such as a cache, which the lock is then for.
 - No method that leads there has `@Transactional`.
 
 ## Suppression

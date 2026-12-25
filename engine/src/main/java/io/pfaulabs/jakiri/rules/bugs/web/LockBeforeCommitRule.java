@@ -1,10 +1,12 @@
 package io.pfaulabs.jakiri.rules.bugs.web;
 
+import io.pfaulabs.deslop.jvm.flow.Effects;
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
+import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
@@ -84,16 +86,32 @@ public final class LockBeforeCommitRule {
         return Keys.owner(call.symbol()).endsWith("Lock");
     }
 
-    /// The way to a change of the database that is made under the lock and not in a transaction of its own.
+    /// The way to a change of the database that depends on what was read under the lock, and that is not in a
+    /// transaction
+    /// of its own.
     private List<Caller> writeIn(Method method, Held held) {
-        for (var i : method.code().subList(held.from(), held.to())) {
+        var region = method.code().subList(held.from(), held.to());
+        if (region.stream().anyMatch(i -> isInMemory(method, i))) {
+            return List.of();
+        }
+        var hasRead = false;
+        for (var i : region) {
             var way = flow.remote().wayToChange(method, i);
-            if (!way.isEmpty()
+            if (hasRead
+                    && !way.isEmpty()
                     && way.stream().skip(1).noneMatch(step -> AfterCommitWriteRule.leaves(flow, step.method()))) {
                 return way;
             }
+            hasRead |= !flow.remote().way(method, Kind.DATABASE, i).isEmpty();
         }
         return List.of();
+    }
+
+    /// Whether the lock protects something that the object keeps in memory, such as a cache.
+    private boolean isInMemory(Method method, Instruction i) {
+        return i.op() == Op.SET_FIELD
+                || (Effects.isCollectionChange(i)
+                        && flow.functions().origins(method, i.arg(0)).stream().anyMatch(o -> o.op() == Op.GET_FIELD));
     }
 
     private Finding.Item finding(Method method, Held held, List<Caller> write, Method transaction) {

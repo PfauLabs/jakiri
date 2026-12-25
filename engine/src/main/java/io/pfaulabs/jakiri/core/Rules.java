@@ -617,6 +617,18 @@ public final class Rules {
                     "Bugs",
                     "A cache that nothing empties keeps old data, although the program changes it"),
             new Rule(
+                    "blocked-scheduler",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A scheduled method waits for another server on the one thread that all of them share"),
+            new Rule(
+                    "leftover-temp-file",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A temporary file that nothing deletes"),
+            new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,
