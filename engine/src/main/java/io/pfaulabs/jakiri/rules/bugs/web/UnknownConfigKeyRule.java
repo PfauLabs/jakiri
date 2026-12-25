@@ -133,7 +133,7 @@ public final class UnknownConfigKeyRule {
 
     /// `my-app.retryCount` and `my-app.retry-count` are the same key.
     private static String normalized(String key) {
-        return key.toLowerCase(Locale.ROOT).replaceAll("[-_]|\\[[^\\]]*]", "");
+        return key.toLowerCase(Locale.ROOT).replaceAll("[-_]|\\[[^]]*]", "");
     }
 
     /// The first part of the key that no class with a fitting prefix knows, or null.
