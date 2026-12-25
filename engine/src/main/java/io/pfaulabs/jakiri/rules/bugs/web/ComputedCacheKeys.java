@@ -7,7 +7,6 @@ import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -55,15 +54,11 @@ final class ComputedCacheKeys {
     /// @param getter the key of the getter, or an empty string
     /// @param isOfFunction whether a library passes it to a function, such as an element of a list
     /// @param isRequest whether each request has another one, whose parts have nothing to do with each other
-    private record Input(String base, String getter, boolean isSimple, boolean isOfFunction, boolean isRequest) {
-        String name() {
-            return base + " " + getter;
-        }
-    }
+    private record Input(String base, String getter, boolean isSimple, boolean isOfFunction, boolean isRequest) {}
 
     /// What a value is made of.
     private static final class Origin {
-        private final Map<String, Input> inputs = new TreeMap<>();
+        private final List<Input> inputs = new ArrayList<>();
         private final Set<String> constants = new TreeSet<>();
         /// The fields of the object itself that are in it.
         private final Set<String> fields = new TreeSet<>();
@@ -116,9 +111,7 @@ final class ComputedCacheKeys {
 
     private boolean isKept(Method method, int created) {
         var copies = CodeFlow.copiesOf(method, created);
-        var declaration = flow.components().declaration(method.key());
-        var isProvider = declaration != null
-                && declaration.annotations().stream().anyMatch(a -> PROVIDERS.contains(a.simpleName()));
+        var isProvider = flow.components().has(method.key(), a -> PROVIDERS.contains(a.simpleName()));
         return method.code().stream()
                 .anyMatch(i -> (i.op() == Op.SET_FIELD && copies.contains(CodeFlow.written(i)))
                         || (i.op() == Op.NEW && i.args().stream().anyMatch(copies::contains))
@@ -241,16 +234,14 @@ final class ComputedCacheKeys {
             return false;
         }
         if (key.inputs.isEmpty()) {
-            return !key.constants.isEmpty()
-                    && value.inputs.values().stream().anyMatch(i -> i.isSimple() || i.isOfFunction());
+            return !key.constants.isEmpty() && value.inputs.stream().anyMatch(i -> i.isSimple() || i.isOfFunction());
         }
-        return key.inputs.values().stream().allMatch(k -> k.isSimple() && !k.isOfFunction())
-                && value.inputs.values().stream()
+        return key.inputs.stream().allMatch(k -> k.isSimple() && !k.isOfFunction())
+                && value.inputs.stream()
                         .anyMatch(v -> v.isSimple()
                                 && !v.isOfFunction()
-                                && key.inputs.values().stream()
-                                        .noneMatch(k -> k.name().equals(v.name())
-                                                || (k.base().equals(v.base()) && !k.isRequest())));
+                                && key.inputs.stream()
+                                        .noneMatch(k -> k.equals(v) || (k.base().equals(v.base()) && !k.isRequest())));
     }
 
     /// Whether the key is an object of the program that only got something made of the value, as in
@@ -355,7 +346,7 @@ final class ComputedCacheKeys {
         }
         var input = input(method, register, way, calls);
         if (input != null) {
-            result.inputs.put(input.name(), input);
+            result.inputs.add(input);
             return;
         }
         var passed = passed(method, register, way, calls);
@@ -413,7 +404,7 @@ final class ComputedCacheKeys {
             return;
         }
         var isCut = way.size() == MAX_CALLS && !callers.isEmpty();
-        if ((callers.isEmpty() || isCut) && result.size() < MAX_WAYS) {
+        if (callers.isEmpty() || isCut) {
             result.add(new Way(way, isCut));
         }
         for (var caller : isCut ? List.<Caller>of() : callers) {

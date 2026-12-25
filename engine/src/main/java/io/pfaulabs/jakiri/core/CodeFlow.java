@@ -275,16 +275,12 @@ public final class CodeFlow {
     /// @param handsOn whether a call returns the object that it is called on, or one that stands for it
     public static Set<Integer> copiesOf(Method method, int register, Predicate<Instruction> handsOn) {
         var found = new TreeSet<Integer>(Set.of(register));
-        for (var isChanged = true; isChanged; ) {
-            isChanged = false;
-            for (var i : method.code()) {
-                if ((i.op() == Op.MOVE || i.op() == Op.CAST || (i.op() == Op.CALL && handsOn.test(i)))
-                        && i.to() != Instruction.NONE
-                        && found.contains(i.arg(0))) {
-                    isChanged |= found.add(i.to());
-                }
-            }
-        }
+        spread(
+                method,
+                found,
+                i -> i.op() == Op.MOVE
+                        || i.op() == Op.CAST
+                        || (i.op() == Op.CALL && found.contains(i.arg(0)) && handsOn.test(i)));
         return found;
     }
 

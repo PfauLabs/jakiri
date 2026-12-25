@@ -50,7 +50,8 @@ public final class UntrustedFormatRule {
                 var format = formatOf(i);
                 var origin = format == Instruction.NONE ? "" : check.originOf(method, format);
                 if (!origin.isEmpty()) {
-                    findings.add(check.finding(method, i, origin, occurrences));
+                    findings.add(
+                            check.finding(method, i, check.flow.valueName(method, format) + " " + origin, occurrences));
                 }
             }
         }
@@ -173,14 +174,12 @@ public final class UntrustedFormatRule {
     }
 
     private Finding.Item finding(Method method, Instruction call, String origin, OccurrenceCounter occurrences) {
-        var name = flow.valueName(method, formatOf(call));
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.symbol()))
                 .message("a `%` in what someone else wrote breaks this call, since it is a part of the format string")
                 .pos(flow.posOf(method, call))
-                .evidence(List.of(
-                        name + " " + origin, flow.callName(call) + " reads it as a format string, so `100%` throws"))
+                .evidence(List.of(origin, flow.callName(call) + " reads it as a format string, so `100%` throws"))
                 .fix("pass the text as a value for a `%s`, or double each `%` in it")
                 .legitIf("something has doubled each `%` before — suppress with `" + rule.suppression() + "`")
                 .build();

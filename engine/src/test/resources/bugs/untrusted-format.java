@@ -112,10 +112,6 @@ public final class Main {
             event.setFormat(channel.format());
         }
 
-        void onPlain(AsyncPlayerChatEvent event) {
-            event.setFormat("[game] %s: %s");
-        }
-
         void onEscaped(AsyncPlayerChatEvent event) {
             event.setFormat("[game] %s: " + event.getMessage().replace("%", "%%"));
         }
