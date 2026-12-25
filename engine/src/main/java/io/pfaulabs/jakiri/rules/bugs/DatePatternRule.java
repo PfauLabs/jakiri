@@ -1,9 +1,5 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
-import io.pfaulabs.deslop.jvm.flow.Instruction;
-import io.pfaulabs.deslop.jvm.flow.Method;
-import io.pfaulabs.deslop.jvm.flow.Op;
-import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
@@ -12,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +16,6 @@ import org.jspecify.annotations.Nullable;
 /// Reports patterns of dates and times with a letter that means something else: `hh` for `HH`, `mm` for `MM`.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DatePatternRule {
-    private static final int MAX_CALLS = 3;
-
     /// Calls that take a pattern, by the start of their keys, with the number of the argument.
     private static final Map<String, Integer> TAKES = Map.of(
             "java.text.SimpleDateFormat#<init>(java.lang.String", 0,
@@ -75,18 +68,27 @@ public final class DatePatternRule {
     /// Error Prone knows these two when the pattern stands right in the call.
     private static final Set<String> KNOWN_IN_JAVA = Set.of("YYYY", "DD");
 
-    private final CodeFlow flow;
     private final Rules.Rule rule;
     private final Map<String, Finding.Item> findings = new TreeMap<>();
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
-        var check = new DatePatternRule(program.flow(), rule);
-        for (var method : check.flow.reportableMethods()) {
+        var check = new DatePatternRule(rule);
+        var flow = program.flow();
+        for (var method : flow.reportableMethods()) {
             for (var i : method.code()) {
                 for (var taker : TAKES.entrySet()) {
                     if (i.symbol().startsWith(taker.getKey())
                             && taker.getValue() < i.args().size()) {
-                        check.follow(method, i.arg(taker.getValue()), i, i, 0, new TreeSet<>());
+                        for (var text : flow.textsFor(method, i, i.arg(taker.getValue()))) {
+                            var pos = flow.posOf(text.method(), text.at());
+                            check.checkPattern(
+                                    text.value(),
+                                    text.method().key(),
+                                    pos,
+                                    pos,
+                                    flow.callName(i) + " gets it" + flow.through(text),
+                                    text.depth() == 0 && i.symbol().startsWith("java."));
+                        }
                     }
                 }
             }
@@ -108,50 +110,6 @@ public final class DatePatternRule {
             }
         }
         return List.copyOf(check.findings.values());
-    }
-
-    /// Goes back from the call that takes a pattern to the places where it is written out.
-    private void follow(Method method, int register, Instruction taker, Instruction user, int depth, Set<String> seen) {
-        if (depth > MAX_CALLS || !seen.add(method.key() + " " + register)) {
-            return;
-        }
-        var isDirect = depth == 0 && user.symbol().startsWith("java.");
-        for (var origin : flow.functions().origins(method, register)) {
-            if (origin.op() == Op.CONSTANT && origin.type().equals("java.lang.String")) {
-                var pos = flow.posOf(method, origin);
-                checkPattern(
-                        origin.symbol(),
-                        method.key(),
-                        pos,
-                        pos,
-                        flow.callName(taker) + " gets it" + (depth == 0 ? "" : " through " + flow.callName(user)),
-                        isDirect);
-            } else if (origin.op() == Op.GET_FIELD) {
-                for (var writer : flow.writersOf(origin.symbol())) {
-                    follow(writer.method(), CodeFlow.written(writer.call()), taker, user, depth + 1, seen);
-                }
-            }
-        }
-        var parameter = parameter(method, register);
-        if (parameter >= 0) {
-            for (var caller : flow.program().callers(method)) {
-                var argument = caller.call().argumentFor(parameter);
-                if (argument != Instruction.NONE && flow.isReportable(caller.method())) {
-                    follow(caller.method(), argument, taker, caller.call(), depth + 1, seen);
-                }
-            }
-        }
-    }
-
-    private static int parameter(Method method, int register) {
-        var at = method.parameters().indexOf(register);
-        return at >= 0
-                ? at
-                : method.code().stream()
-                        .filter(i -> i.to() == register && i.op() == Op.MOVE)
-                        .mapToInt(i -> method.parameters().indexOf(i.arg(0)))
-                        .max()
-                        .orElse(-1);
     }
 
     private void checkPattern(String pattern, String key, Pos pos, Pos whole, String user, boolean isKnown) {

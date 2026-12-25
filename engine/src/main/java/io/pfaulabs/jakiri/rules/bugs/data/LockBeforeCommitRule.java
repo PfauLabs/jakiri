@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.Effects;
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;

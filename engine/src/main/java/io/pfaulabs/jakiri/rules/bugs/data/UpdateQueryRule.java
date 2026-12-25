@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Keys;
@@ -64,11 +64,7 @@ public final class UpdateQueryRule {
                         "Spring Data runs a `@Query` as a `select` unless `@Modifying` says otherwise",
                         "nothing checks that before the first call"))
                 .fix("put `@Modifying` on the method, and call it in a transaction")
-                .autofix(new Finding.Rewrite(
-                        method.declPos(),
-                        "\\A",
-                        "@Modifying\n" + " ".repeat(method.declPos().column() - 1),
-                        PACKAGE + "Modifying"))
+                .autofix(Finding.Rewrite.annotate(method.declPos(), "@Modifying", PACKAGE + "Modifying"))
                 .legitIf("nothing calls the method — suppress with `" + rule.suppression() + "`")
                 .build();
     }

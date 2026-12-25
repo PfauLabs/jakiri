@@ -8,6 +8,7 @@ import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.bugs.data.Transactions;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;

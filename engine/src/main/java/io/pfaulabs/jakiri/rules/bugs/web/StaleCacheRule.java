@@ -9,14 +9,12 @@ import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -74,14 +72,7 @@ public final class StaleCacheRule {
                 result.addAll(namesIn(entry.decl(), annotation));
             }
         }
-        for (var method : flow.program().methods()) {
-            for (var i : method.code()) {
-                if (i.op() == Op.CALL && i.name().equals("getCache") && i.args().size() == 2) {
-                    var names = flow.strings(method, i.arg(1));
-                    result.addAll(names == null ? List.of() : names);
-                }
-            }
-        }
+        result.addAll(CacheNames.inCode(flow));
         return result;
     }
 
@@ -89,15 +80,11 @@ public final class StaleCacheRule {
         var result = new TreeSet<String>();
         for (var found : declaration.annotations()) {
             if (found.fqName().equals(PACKAGE + annotation)) {
-                (annotation.equals("Caching") ? found.stringArgs().stream() : names(found)).forEach(result::add);
+                (annotation.equals("Caching") ? found.stringArgs().stream() : CacheNames.in(found))
+                        .forEach(result::add);
             }
         }
         return result;
-    }
-
-    private static Stream<String> names(AnnotationFact annotation) {
-        return Stream.of("value", "cacheNames")
-                .flatMap(n -> annotation.attrStrings().getOrDefault(n, List.of()).stream());
     }
 
     /// A request that changes what the call reads: the same repository, asked to write. Null if there is none.

@@ -16,6 +16,7 @@ import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
 import io.pfaulabs.jakiri.semantic.Facts.FileFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.ProgramFacts;
+import io.pfaulabs.jakiri.semantic.Facts.ResourceFacts;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.io.IOException;
@@ -582,6 +583,7 @@ final class MavenAuditEngineFixesTest {
                         List.of(),
                         ExternalRefs.builder().build(),
                         List.of(),
+                        ResourceFacts.EMPTY,
                         List.of()),
                 Config.resolveModels(null, Configuration.EMPTY));
         var rule = Objects.requireNonNull(Rules.BY_NAME.get("fake-implementation"));

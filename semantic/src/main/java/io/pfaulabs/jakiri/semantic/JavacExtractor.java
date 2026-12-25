@@ -514,6 +514,7 @@ public final class JavacExtractor {
                 model.manifestClasses(),
                 externalRefs,
                 readConfig(model),
+                ResourceReader.read(model),
                 allNotes);
     }
 

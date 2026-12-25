@@ -21,7 +21,7 @@ public @interface RequestParam { String value() default ""; }
 // file: org/springframework/web/bind/annotation/PathVariable.java
 package org.springframework.web.bind.annotation;
 
-public @interface PathVariable { String value() default ""; }
+public @interface PathVariable { String value() default ""; boolean required() default true; }
 // file: org/springframework/web/bind/annotation/RequestBody.java
 package org.springframework.web.bind.annotation;
 
@@ -291,11 +291,14 @@ public interface JWTVerifier { com.auth0.jwt.interfaces.DecodedJWT verify(String
 // file: com/auth0/jwt/JWT.java
 package com.auth0.jwt;
 
-public class JWT { public static com.auth0.jwt.interfaces.DecodedJWT decode(String token) { throw new UnsupportedOperationException(); } }
+public class JWT {
+    public static com.auth0.jwt.interfaces.DecodedJWT decode(String token) { throw new UnsupportedOperationException(); }
+    public static JWTCreator.Builder create() { return new JWTCreator.Builder(); }
+}
 // file: org/springframework/cache/annotation/CacheEvict.java
 package org.springframework.cache.annotation;
 
-public @interface CacheEvict { String[] value() default {}; boolean allEntries() default false; }
+public @interface CacheEvict { String[] value() default {}; String key() default ""; boolean allEntries() default false; }
 // file: lombok/Data.java
 package lombok;
 
@@ -320,3 +323,81 @@ public @interface RequestHeader { String value() default ""; }
 package org.springframework.security.crypto.password;
 
 public interface PasswordEncoder { String encode(CharSequence password); }
+// file: com/auth0/jwt/JWTCreator.java
+package com.auth0.jwt;
+
+public class JWTCreator {
+    public static class Builder {
+        public Builder withSubject(String subject) { return this; }
+        public Builder withPayload(java.util.Map<String, ?> payload) { return this; }
+        public Builder withExpiresAt(java.time.Instant end) { return this; }
+        public String sign(String algorithm) { return algorithm; }
+    }
+}
+// file: org/springframework/context/event/EventListener.java
+package org.springframework.context.event;
+
+public @interface EventListener { Class<?>[] value() default {}; }
+// file: org/springframework/context/ApplicationListener.java
+package org.springframework.context;
+
+public interface ApplicationListener<E> { void onApplicationEvent(E event); }
+// file: org/springframework/context/ApplicationEventPublisher.java
+package org.springframework.context;
+
+public interface ApplicationEventPublisher { void publishEvent(Object event); }
+// file: org/springframework/context/MessageSource.java
+package org.springframework.context;
+
+public interface MessageSource {
+    String getMessage(String code, Object[] args, java.util.Locale locale);
+    String getMessage(String code, Object[] args, String defaultMessage, java.util.Locale locale);
+}
+// file: org/springframework/stereotype/Controller.java
+package org.springframework.stereotype;
+
+public @interface Controller {}
+// file: org/springframework/web/bind/annotation/ResponseBody.java
+package org.springframework.web.bind.annotation;
+
+public @interface ResponseBody {}
+// file: org/springframework/web/servlet/ModelAndView.java
+package org.springframework.web.servlet;
+
+public class ModelAndView { public ModelAndView(String viewName) {} }
+// file: jakarta/persistence/Column.java
+package jakarta.persistence;
+
+public @interface Column { String name() default ""; boolean unique() default false; }
+// file: jakarta/persistence/Id.java
+package jakarta.persistence;
+
+public @interface Id {}
+// file: jakarta/persistence/Table.java
+package jakarta.persistence;
+
+public @interface Table { String name() default ""; }
+// file: org/springframework/data/mongodb/core/mapping/Document.java
+package org.springframework.data.mongodb.core.mapping;
+
+public @interface Document {}
+// file: org/springframework/data/mongodb/core/index/Indexed.java
+package org.springframework.data.mongodb.core.index;
+
+public @interface Indexed { boolean unique() default false; }
+// file: org/springframework/transaction/support/TransactionTemplate.java
+package org.springframework.transaction.support;
+
+public class TransactionTemplate { public void executeWithoutResult(java.util.function.Consumer<Object> action) { action.accept(this); } }
+// file: org/springframework/context/PayloadApplicationEvent.java
+package org.springframework.context;
+
+public class PayloadApplicationEvent<T> {}
+// file: org/springframework/web/bind/annotation/RequestMapping.java
+package org.springframework.web.bind.annotation;
+
+public @interface RequestMapping { String[] value() default {}; String[] path() default {}; }
+// file: org/springframework/messaging/handler/annotation/MessageMapping.java
+package org.springframework.messaging.handler.annotation;
+
+public @interface MessageMapping { String[] value() default {}; }

@@ -94,7 +94,7 @@ public final class UnknownConfigKeyRule {
                 }
             }
             for (var parameter : entry.decl().params()) {
-                parameter.annotationTexts().forEach(this::mention);
+                parameter.annotations().forEach(a -> a.stringArgs().forEach(this::mention));
             }
         }
         for (var method : program.flow().program().methods()) {

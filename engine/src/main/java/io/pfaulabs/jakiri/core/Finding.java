@@ -33,6 +33,11 @@ public final class Finding {
             String find,
             String replacement,
             @Nullable String newImport) implements Autofix {
+        /// Puts an annotation on a line of its own above a declaration.
+        public static Rewrite annotate(Pos declaration, String annotation, String newImport) {
+            return new Rewrite(declaration, "\\A", annotation + "\n" + " ".repeat(declaration.column() - 1), newImport);
+        }
+
         /// A change that needs no import.
         public static Rewrite of(Pos at, String find, String replacement) {
             return new Rewrite(at, find, replacement, null);
