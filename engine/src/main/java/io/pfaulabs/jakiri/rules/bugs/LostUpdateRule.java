@@ -150,6 +150,16 @@ public final class LostUpdateRule {
                         "the new value comes from the one read before" + flow.at(method, read),
                         name + " is thread-safe, but only within one call"))
                 .fix(isMap ? "use `compute` or `merge`" : "use `updateAndGet`, `incrementAndGet` or `compareAndSet`")
+                .autofix(
+                        isMap
+                                ? Finding.Rewrite.of(
+                                        flow.posOf(method, write),
+                                        "\\A(\\w+)\\.put\\((\\w+), \\1\\.getOrDefault\\(\\2, 0\\) \\+ (\\w+)\\)\\z",
+                                        "$1.merge($2, $3, Integer::sum)")
+                                : Finding.Rewrite.of(
+                                        flow.posOf(method, write),
+                                        "\\A(\\w+)\\.set\\(\\1\\.get\\(\\) \\+ ([\\w.]+)\\)\\z",
+                                        "$1.addAndGet($2)"))
                 .legitIf("only one thread writes — suppress with `" + rule.suppression() + "`")
                 .build();
     }

@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Resources.Leak;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -24,16 +25,39 @@ public final class UnclosedResourceRule {
             }
             var occurrences = new OccurrenceCounter();
             for (var leak : flow.resources().leaks(method)) {
+                if (isPool(leak) && runsOnce(flow, method)) {
+                    continue;
+                }
                 findings.add(finding(flow, rule, method, leak, occurrences));
             }
         }
         return findings;
     }
 
+    private static boolean isPool(Leak leak) {
+        return leak.type().contains("Executor") || leak.type().endsWith("Pool");
+    }
+
+    /// Whether the framework calls the method at the start, so that its threads live as long as the program.
+    private static boolean runsOnce(CodeFlow flow, Method method) {
+        return flow.components()
+                .has(
+                        method.key(),
+                        a -> a.simpleName().equals("PostConstruct")
+                                || a.simpleName().equals("Bean"));
+    }
+
+    private static boolean isInVariable(Method method, Leak leak) {
+        return method.code().stream()
+                .anyMatch(i -> i.op() == Op.MOVE
+                        && i.arg(0) == leak.opened().to()
+                        && method.locals().stream().anyMatch(l -> l.register() == i.to()));
+    }
+
     private static Finding.Item finding(
             CodeFlow flow, Rules.Rule rule, Method method, Leak leak, OccurrenceCounter occurrences) {
         var type = Program.simpleName(leak.type());
-        var isPool = type.contains("Executor") || type.endsWith("Pool");
+        var isPool = isPool(leak);
         var evidence = new ArrayList<String>();
         for (var opener : leak.through()) {
             evidence.add("`" + flow.nameOf(opener) + "` opens it and returns it" + flow.at(opener));
@@ -60,6 +84,10 @@ public final class UnclosedResourceRule {
                         isPool
                                 ? "keep one pool in a field and shut it down with the application, or close this one after use"
                                 : "open it in a `try (...)` statement")
+                .autofix(
+                        !isPool && isInVariable(method, leak)
+                                ? new Finding.WrapInTry(flow.posOf(method, leak.opened()))
+                                : null)
                 .legitIf("it has to stay open as long as the program runs — suppress with `" + rule.suppression() + "`")
                 .build();
     }

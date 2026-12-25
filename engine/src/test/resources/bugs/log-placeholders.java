@@ -20,6 +20,10 @@ public final class Main {
         log.info("the set is \\{}");
         log.info("got " + n + " {}", n);
     }
+
+    static void handle(Logger log, java.sql.SQLException e) {
+        log.info("failed", e);
+    }
 }
 // file: org/slf4j/Logger.java
 package org.slf4j;

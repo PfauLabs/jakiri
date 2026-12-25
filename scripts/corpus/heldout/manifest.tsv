@@ -44,3 +44,10 @@ springwolf-core	https://github.com/springwolf/springwolf-core.git	96d970ef11343b
 loki-logback-appender	https://github.com/loki4j/loki-logback-appender.git	1c15b8b9fcafe3f3adf36b5f112dfc613a6fa975	reference-library	gradle				yes	Logback appender for Grafana Loki
 philadelphia	https://github.com/paritytrading/philadelphia.git	db1523238630d8735a0bce76bb280031cde1af26	reference-library	maven				yes	FIX protocol library
 java-dataloader	https://github.com/graphql-java/java-dataloader.git	9a28f7d9caeba36580f25c0c6f84fe1e6441a6fb	reference-library	gradle		21		yes	Batching and caching loader library for GraphQL; toolchain pins 21
+xxl-job	https://github.com/xuxueli/xxl-job.git	693d27640be76d02ed7214ede57ce75f7f9ebb71	reference-app	maven				yes	Spring Boot job scheduler
+litemall	https://github.com/linlinjava/litemall.git	a1ef964a718b7277925b19ea26afe78ea3a1d325	reference-app	maven				yes	Spring Boot shop with admin and WeChat API
+newbee-mall	https://github.com/newbee-ltd/newbee-mall.git	a069069b07027613bf0e7f571736be86f431faee	reference-app	maven				yes	Spring Boot shop
+vhr	https://github.com/lenve/vhr.git	28a9f8a5b5619234b9d6d99389f9046dd79c99d5	reference-app	maven				yes	Spring Boot HR system
+petclinic-rest	https://github.com/spring-petclinic/spring-petclinic-rest.git	226abcdc12baa65f2f1cf4f49f2733d4319b7324	reference-app	maven			$MVN -B generate-test-sources -DskipTests	yes	Spring REST sample
+stirling-pdf	https://github.com/Stirling-Tools/Stirling-PDF.git	8e6dbb291d4a9665b7dc9fe690578067b6e54180	reference-app	gradle				yes	Spring Boot PDF tools
+spring-boot-admin	https://github.com/codecentric/spring-boot-admin.git	8de46b268f50269060a0ae672a7874687ebd8417	reference-app	maven				yes	admin UI for Spring Boot

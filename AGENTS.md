@@ -3,7 +3,7 @@
 ## Concept & Design Bar
 
 - **Whole-program only:** Every rule should require cross-file/cross-module semantic information or whole-program liveness. Leave single-file style and local bugs to `javac -Xlint`, Error Prone, and Checkstyle.
-- **Bugs:** Rules of the category `Bugs` build on `io.pfaulabs.deslop.jvm.flow` in `deslop-jvm-core`, which follows values, exceptions, locks and resources between methods. Some of what they find is within one method, which is fine as long as Error Prone and NullAway do not find it. Each has a sample program in `engine/src/test/resources/bugs/`.
+- **Bugs:** Rules of the category `Bugs` build on `io.pfaulabs.deslop.jvm.flow` in `deslop-jvm-core`, which follows values, exceptions, locks and resources between methods. Some of what they find is within one method, which is fine as long as Error Prone and NullAway do not find it. Each has a sample program in `engine/src/test/resources/bugs/`. Classes of frameworks that the samples need go into `bug-libraries.txt`. A rule with a fix has a program in `bug-fixes/`, before and after. Only offer a fix if there is one clear way to correct the bug.
 - **Precision over recall:** New behavioral rules start in `experimental` and graduate to `slop` only after achieving `>= 0.80` precision over `>= 30` hand-labeled corpus findings (`scripts/corpus/precision.py`).
 - **No partial results:** Compiler errors or stale Gradle models abort immediately with exit code `2`.
 - **Actionable diagnostics:** Every finding includes location, `= evidence:`, concrete `= fix:`, `= legit if:`, stable line-free `fingerprint`, and `docs_url`.

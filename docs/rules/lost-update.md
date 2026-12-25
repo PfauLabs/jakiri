@@ -19,6 +19,8 @@ warning[lost-update]: this overwrites what another thread has put into `counts` 
 counts.merge(word, 1, Integer::sum);
 ```
 
+**Autofix:** `jakiri fix` turns `counts.put(word, counts.getOrDefault(word, 0) + n)` into `merge`, and `total.set(total.get() + n)` into `addAndGet`. Other shapes stay as they are.
+
 ## When it stays silent
 
 - The new value does not depend on the old one, as when a cache is filled.

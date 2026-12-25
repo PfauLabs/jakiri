@@ -2,19 +2,25 @@ package io.pfaulabs.jakiri;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.tools.ToolProvider;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,20 +36,56 @@ final class BugRulesTest {
     }
 
     static Stream<String> rules() throws IOException, URISyntaxException {
-        try (var files = Files.list(samples())) {
+        return namesIn(samples());
+    }
+
+    private static Stream<String> namesIn(Path folder) throws IOException {
+        try (var files = Files.list(folder)) {
             return files.map(f -> f.getFileName().toString().replace(".java", "")).sorted().toList().stream();
         }
     }
 
-    private static Finding.Report check(String rule, Path dir) throws IOException, URISyntaxException {
+    /// The classes of the frameworks that the samples use, as far as they use them.
+    @TempDir
+    private static Path libraries;
+
+    @BeforeAll
+    static void compileLibraries() throws IOException, URISyntaxException {
+        var sources = libraries.resolve("sources");
+        var arguments = new ArrayList<>(List.of("-d", libraries.toString()));
+        for (var part : filesIn(samples().resolveSibling("bug-libraries.txt")).entrySet()) {
+            if (!part.getValue().isBlank()) {
+                var file = sources.resolve(part.getKey());
+                Files.createDirectories(file.getParent());
+                Files.writeString(file, part.getValue());
+                arguments.add(file.toString());
+            }
+        }
+        assertThat(ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(new String[0])))
+                .isZero();
+    }
+
+    private static Map<String, String> filesIn(Path sample) throws IOException {
         Map<String, String> sources = new TreeMap<>();
-        var parts = Files.readString(samples().resolve(rule + ".java")).split(NEXT_FILE, -1);
+        var parts = Files.readString(sample).split(NEXT_FILE, -1);
         sources.put("demo/Main.java", parts[0]);
         for (var i = 1; i < parts.length; i++) {
             var end = parts[i].indexOf('\n');
             sources.put(parts[i].substring(0, end), parts[i].substring(end + 1));
         }
-        return TestModels.analyzeSingleProject(dir, sources, Map.of(), false, rule);
+        return sources;
+    }
+
+    private static Finding.Report check(String rule, Path dir) throws IOException, URISyntaxException {
+        return TestModels.analyzeSingleProject(
+                dir,
+                filesIn(samples().resolve(rule + ".java")),
+                Map.of(),
+                false,
+                List.of(libraries),
+                List.of(),
+                21,
+                Set.of(rule));
     }
 
     @ParameterizedTest
@@ -62,6 +104,33 @@ final class BugRulesTest {
             assertThat(f.evidence()).isNotEmpty();
             assertThat(f.message()).doesNotContain("null");
         });
+    }
+
+    static Stream<String> fixes() throws IOException, URISyntaxException {
+        return namesIn(samples().resolveSibling("bug-fixes"));
+    }
+
+    /// Each file in `bug-fixes/` has a program and, behind the line `// fixed:`, what `jakiri fix` makes of it.
+    @ParameterizedTest
+    @MethodSource("fixes")
+    void fixesTheProgram(String rule, @TempDir Path dir) throws IOException, URISyntaxException {
+        var parts = Files.readString(samples().resolveSibling("bug-fixes").resolve(rule + ".java"))
+                .split("// fixed:\n", -1);
+        var main = dir.resolve("src/main/java/demo/Main.java");
+        Files.createDirectories(main.getParent());
+        Files.writeString(main, parts[0]);
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(dir.resolve("src/main/java")))
+                .classpath(List.of(libraries))
+                .release(21)
+                .build();
+        var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
+
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(rule), null, false, true);
+
+        assertThat(summary.broken()).isEmpty();
+        assertThat(Files.readString(main)).isEqualTo(parts[1]);
+        assertThat(summary.fixedFindings()).isPositive();
     }
 
     @Test

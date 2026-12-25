@@ -156,7 +156,7 @@ public final class ImpossibleConditionRule {
     private @Nullable List<String> comparison(Instruction comparison, int index, Registers state) {
         var left = comparison.arg(0);
         var right = comparison.arg(1);
-        if (isNull(left) || isNull(right)) {
+        if (flow.isNull(method, left) || flow.isNull(method, right)) {
             return null;
         }
         var constant = constantName(right);
@@ -213,11 +213,6 @@ public final class ImpossibleConditionRule {
             return "always from " + range.min() + " to " + range.max();
         }
         return range.min() > Integer.MIN_VALUE ? "never less than " + range.min() : "never more than " + range.max();
-    }
-
-    private boolean isNull(int register) {
-        return flow.functions().origins(method, register).stream()
-                .anyMatch(i -> i.op() == Op.CONSTANT && i.type().equals("null"));
     }
 
     /// The text of a literal, or the name of a constant, in a register that holds nothing else.

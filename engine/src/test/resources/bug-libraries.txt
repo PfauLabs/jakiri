@@ -1,0 +1,137 @@
+// file: org/springframework/web/bind/annotation/GetMapping.java
+package org.springframework.web.bind.annotation;
+
+public @interface GetMapping { String[] value() default {}; }
+// file: org/springframework/web/bind/annotation/PostMapping.java
+package org.springframework.web.bind.annotation;
+
+public @interface PostMapping { String[] value() default {}; }
+// file: org/springframework/web/bind/annotation/PutMapping.java
+package org.springframework.web.bind.annotation;
+
+public @interface PutMapping { String[] value() default {}; }
+// file: org/springframework/web/bind/annotation/DeleteMapping.java
+package org.springframework.web.bind.annotation;
+
+public @interface DeleteMapping { String[] value() default {}; }
+// file: org/springframework/web/bind/annotation/RequestParam.java
+package org.springframework.web.bind.annotation;
+
+public @interface RequestParam { String value() default ""; }
+// file: org/springframework/web/bind/annotation/PathVariable.java
+package org.springframework.web.bind.annotation;
+
+public @interface PathVariable { String value() default ""; }
+// file: org/springframework/web/bind/annotation/RequestBody.java
+package org.springframework.web.bind.annotation;
+
+public @interface RequestBody {}
+// file: org/springframework/web/bind/annotation/RestController.java
+package org.springframework.web.bind.annotation;
+
+public @interface RestController {}
+// file: org/springframework/stereotype/Service.java
+package org.springframework.stereotype;
+
+public @interface Service {}
+// file: org/springframework/beans/factory/annotation/Autowired.java
+package org.springframework.beans.factory.annotation;
+
+public @interface Autowired {}
+// file: org/springframework/context/annotation/Bean.java
+package org.springframework.context.annotation;
+
+public @interface Bean {}
+// file: org/springframework/transaction/annotation/Transactional.java
+package org.springframework.transaction.annotation;
+
+public @interface Transactional { boolean readOnly() default false; Class<? extends Throwable>[] rollbackFor() default {}; }
+// file: org/springframework/cache/annotation/Cacheable.java
+package org.springframework.cache.annotation;
+
+public @interface Cacheable { String[] value() default {}; String key() default ""; }
+// file: org/springframework/security/access/prepost/PreAuthorize.java
+package org.springframework.security.access.prepost;
+
+public @interface PreAuthorize { String value(); }
+// file: jakarta/validation/Valid.java
+package jakarta.validation;
+
+public @interface Valid {}
+// file: jakarta/validation/constraints/NotNull.java
+package jakarta.validation.constraints;
+
+public @interface NotNull {}
+// file: com/fasterxml/jackson/annotation/JsonIgnore.java
+package com.fasterxml.jackson.annotation;
+
+public @interface JsonIgnore {}
+// file: org/springframework/data/repository/Repository.java
+package org.springframework.data.repository;
+
+public interface Repository<T, ID> {}
+// file: org/springframework/data/repository/CrudRepository.java
+package org.springframework.data.repository;
+
+public interface CrudRepository<T, ID> extends Repository<T, ID> {
+    java.util.List<T> findAll();
+    java.util.Optional<T> findById(ID id);
+    java.util.List<T> findAllById(Iterable<ID> ids);
+    long count();
+    <S extends T> S save(S entity);
+}
+// file: org/springframework/jdbc/core/JdbcTemplate.java
+package org.springframework.jdbc.core;
+
+public class JdbcTemplate {
+    public <T> T queryForObject(String sql, Class<T> type, Object... args) { throw new UnsupportedOperationException(); }
+    public int update(String sql, Object... args) { throw new UnsupportedOperationException(); }
+}
+// file: org/springframework/web/client/RestTemplate.java
+package org.springframework.web.client;
+
+public class RestTemplate {
+    public <T> T getForObject(String url, Class<T> type, Object... variables) { throw new UnsupportedOperationException(); }
+    public void setRequestFactory(Object factory) {}
+}
+// file: org/springframework/web/multipart/MultipartFile.java
+package org.springframework.web.multipart;
+
+public interface MultipartFile {
+    String getOriginalFilename();
+    void transferTo(java.nio.file.Path target) throws java.io.IOException;
+}
+// file: org/springframework/security/core/context/SecurityContextHolder.java
+package org.springframework.security.core.context;
+
+public class SecurityContextHolder {
+    public static Object getContext() { throw new UnsupportedOperationException(); }
+}
+// file: reactor/core/publisher/Mono.java
+package reactor.core.publisher;
+
+public abstract class Mono<T> {
+    public abstract <R> Mono<R> map(java.util.function.Function<T, R> function);
+    public abstract Mono<T> then(Mono<?> other);
+    public abstract void subscribe();
+}
+// file: org/slf4j/Logger.java
+package org.slf4j;
+
+public interface Logger {
+    void info(String message, Object... values);
+}
+// file: org/slf4j/LoggerFactory.java
+package org.slf4j;
+
+public final class LoggerFactory {
+    public static Logger getLogger(Class<?> type) { throw new UnsupportedOperationException(); }
+}
+// file: com/fasterxml/jackson/annotation/JsonProperty.java
+package com.fasterxml.jackson.annotation;
+
+public @interface JsonProperty {
+    Access access() default Access.AUTO;
+
+    enum Access { AUTO, WRITE_ONLY }
+}

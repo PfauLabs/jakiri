@@ -11,6 +11,7 @@ import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /// Reports calls of methods that only compute a result, where nothing uses it.
 @UtilityClass
@@ -58,6 +59,18 @@ public final class UnusedResultRule {
                                         .anyMatch(o -> o.op() != Op.CONSTANT));
     }
 
+    /// `price = price.plus(tax)` for a variable of the type that the call returns, or null.
+    private static Finding.@Nullable Autofix assignment(Method method, Instruction call, CodeFlow flow) {
+        return call.op() != Op.CALL
+                ? null
+                : method.locals().stream()
+                        .filter(l -> l.register() == call.arg(0) && l.type().equals(call.type()))
+                        .findFirst()
+                        .map(l -> Finding.Rewrite.of(
+                                flow.posOf(method, call), "\\A(?=" + l.name() + "\\b)", l.name() + " = "))
+                        .orElse(null);
+    }
+
     private static Finding.Item finding(
             CodeFlow flow,
             Rules.Rule rule,
@@ -74,6 +87,7 @@ public final class UnusedResultRule {
                 .pos(flow.posOf(method, call))
                 .evidence(List.of(name + " changes nothing, it only returns a value" + flow.at(target)))
                 .fix("use the result, or remove the call")
+                .autofix(assignment(method, call, flow))
                 .legitIf(
                         "the call is there for something jakiri does not see, such as loading a class — suppress with `"
                                 + rule.suppression() + "`")

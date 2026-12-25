@@ -399,6 +399,7 @@ final class UnitFactsCodec {
             w.str(e.getKey());
             w.list(e.getValue(), BodyWriter::str);
         }
+        w.list(a.settings(), BodyWriter::str);
     }
 
     private static Facts.AnnotationFact readAnnotationFact(BodyReader r) throws IOException {
@@ -410,7 +411,7 @@ final class UnitFactsCodec {
         for (int i = 0; i < attrCount; i++) {
             attrs.put(r.reqStr(), r.list(BodyReader::reqStr));
         }
-        return new Facts.AnnotationFact(fq, simple, meta, attrs);
+        return new Facts.AnnotationFact(fq, simple, meta, attrs, r.list(BodyReader::reqStr));
     }
 
     private static void writeParamFact(BodyWriter w, Facts.ParamFact p) throws IOException {

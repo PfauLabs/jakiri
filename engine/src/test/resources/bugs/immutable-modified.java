@@ -26,8 +26,22 @@ public final class Main {
         return Collections.emptyList();
     }
 
+    static List<String> partsOf(String text) {
+        if (text == null) {
+            return List.of();
+        }
+        return new ArrayList<>(List.of(text.split(",")));
+    }
+
+    static List<String> partsAndMore(String text) {
+        var parts = partsOf(text);
+        parts.add("more");
+        return parts;
+    }
+
     @SuppressWarnings("unchecked")
     public static void main(String[] args) {
+        System.out.println(partsAndMore("a,b"));
         names().add("c"); // bad
         copy().add("c");
         settings().put("c", "d"); // bad

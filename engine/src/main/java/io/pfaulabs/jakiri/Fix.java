@@ -399,8 +399,32 @@ final class Fix {
                 var sp = FixEdits.narrowVisibility(p.file(), sf.lfText(), p, nv.targetVisibility());
                 yield sp != null ? List.of(sp) : List.of();
             }
+            case Finding.Rewrite rewrite -> buildRewriteSpans(sourceCache, rewrite);
+            case Finding.WrapInTry wrap -> {
+                var rel = wrap.opened().file();
+                var sp = TryWrapper.wrap(rel, sourceCache.load(rel).lfText(), wrap.opened());
+                yield sp != null ? List.of(sp) : List.of();
+            }
             case null -> List.of();
         };
+    }
+
+    /// The spans of the change and its import, or none if one of them does not fit the source.
+    private static List<Span> buildRewriteSpans(SourceCache sourceCache, Finding.Rewrite rewrite) throws IOException {
+        var rel = rewrite.at().file();
+        var text = sourceCache.load(rel).lfText();
+        var changed = FixEdits.rewrite(rel, text, rewrite.at(), rewrite.find(), rewrite.replacement());
+        var type = rewrite.newImport();
+        if (changed.isEmpty() || type == null || ImportAdder.isKnown(text, type)) {
+            return changed;
+        }
+        var added = ImportAdder.add(rel, text, type);
+        if (added == null) {
+            return List.of();
+        }
+        var spans = new ArrayList<>(changed);
+        spans.add(added);
+        return List.copyOf(spans);
     }
 
     private static Conflict checkConflict(List<Span> candidateSpans, Map<String, List<Span>> takenByFile) {

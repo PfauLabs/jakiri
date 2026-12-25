@@ -20,6 +20,8 @@ warning[unused-result]: the result of `Price.plus` is lost, and the call does no
 price = price.plus(tax);
 ```
 
+**Autofix:** `jakiri fix` writes `price = price.plus(tax)` if the call is made on a variable of the type that it returns.
+
 ## When it stays silent
 
 - The method, or one that it calls, may throw an exception on purpose, change a field, or call a library that jakiri does not know to be harmless.

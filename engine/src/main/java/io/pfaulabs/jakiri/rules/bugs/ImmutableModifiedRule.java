@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Origin;
 import io.pfaulabs.deslop.jvm.flow.Value;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -92,11 +93,30 @@ public final class ImmutableModifiedRule {
             }
             // Next to other origins in the same method, the code may well know which one it has.
             var isSure = collection.origins().size() == 1 || !origin.method().equals(method.key());
-            if (isChange && isSure && isMap == isMap(origin)) {
+            if (isChange && isSure && isMap == isMap(origin) && !isForNull(origin)) {
                 return origin;
             }
         }
         return null;
+    }
+
+    /// Whether the collection is what another method returns for a parameter that is null, which it rarely is.
+    private boolean isForNull(Origin origin) {
+        var from = flow.program().method(origin.method());
+        if (from == null || from.key().equals(method.key())) {
+            return false;
+        }
+        for (var at = origin.at(); at >= 0; at--) {
+            var i = from.code().get(at);
+            if (i.op() == Op.JUMP_IF) {
+                var condition = flow.onlyOrigin(from, i.arg(0));
+                return condition != null
+                        && condition.op() == Op.BINARY
+                        && flow.functions().origins(from, condition.arg(0)).isEmpty()
+                        && flow.isNull(from, condition.arg(1));
+            }
+        }
+        return false;
     }
 
     /// Whether the method goes through the collection before the change, which it would not get to if that were
@@ -112,6 +132,18 @@ public final class ImmutableModifiedRule {
 
     private static boolean isMap(Origin origin) {
         return CodeFlow.isMap(origin.what()) || origin.what().contains("Map(");
+    }
+
+    /// Makes the variable start with a copy, or null if the collection is in no variable of the method.
+    private Finding.@Nullable Autofix copy(Instruction call) {
+        var made = flow.onlyOrigin(method, call.arg(0));
+        if (made == null || !made.isCall() || method.locals().stream().noneMatch(l -> l.register() == call.arg(0))) {
+            return null;
+        }
+        var type = CodeFlow.isMap(call.symbol())
+                ? "LinkedHashMap"
+                : made.type().equals("java.util.Set") ? "LinkedHashSet" : "ArrayList";
+        return new Finding.Rewrite(flow.posOf(method, made), "\\A.+\\z", "new " + type + "<>($0)", "java.util." + type);
     }
 
     private Finding.Item finding(Instruction call, Origin origin, OccurrenceCounter occurrences) {
@@ -134,6 +166,7 @@ public final class ImmutableModifiedRule {
                 .evidence(evidence)
                 .fix(
                         "copy the collection before changing it, as in `new ArrayList<>(items)`, or return one that can change")
+                .autofix(copy(call))
                 .legitIf("the immutable collection never gets here — suppress with `" + rule.suppression() + "`")
                 .build();
     }

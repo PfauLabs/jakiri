@@ -22,6 +22,8 @@ var orders = new ArrayList<>(open());
 orders.add(draft);
 ```
 
+**Autofix:** `jakiri fix` makes the variable start with a copy if the collection is in one.
+
 ## When it stays silent
 
 - The collection is a copy, or may also come from a place that makes a mutable one, in the same method.

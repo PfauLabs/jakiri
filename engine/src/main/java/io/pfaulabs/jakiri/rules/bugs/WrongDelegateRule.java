@@ -133,6 +133,10 @@ public final class WrongDelegateRule {
                                 + "` with their own name",
                         "`" + CodeFlow.shortName(expected) + "` takes the same parameters"))
                 .fix("call `" + field + "." + forward.method().name() + "`")
+                .autofix(Finding.Rewrite.of(
+                        flow.posOf(forward.method(), forward.call()),
+                        "\\b" + forward.calledName() + "(?=\\s*\\()",
+                        forward.method().name()))
                 .legitIf("the other method is meant — suppress with `" + rule.suppression() + "`")
                 .build();
     }

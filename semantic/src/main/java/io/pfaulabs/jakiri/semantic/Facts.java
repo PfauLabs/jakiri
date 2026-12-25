@@ -222,12 +222,17 @@ public final class Facts {
         PRIVATE
     }
 
+    /// An annotation of a declaration.
+    ///
+    /// @param settings the arguments that are not strings, in source form: `rollbackFor = IOException.class`
     public record AnnotationFact(
             String fqName,
             String simpleName,
             List<String> metaAnnotationFqNames,
-            Map<String, List<String>> attrStrings) {
+            Map<String, List<String>> attrStrings,
+            List<String> settings) {
         public AnnotationFact {
+            settings = immutableList(settings);
             metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);
             if (attrStrings.isEmpty()) {
                 attrStrings = Map.of();

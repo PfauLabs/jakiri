@@ -97,6 +97,8 @@ public final class WrongArgumentCheckedRule {
                 .pos(flow.posOf(method, call))
                 .evidence(List.of("no " + flow.callName(call) + " of this method gets `" + named.name() + "`"))
                 .fix("pass `" + named.name() + "`")
+                .autofix(Finding.Rewrite.of(
+                        flow.posOf(method, call), "(\\(\\s*)" + checked.name() + "(?=\\s*[,)])", "$1" + named.name()))
                 .legitIf("the message is right as it is — suppress with `" + rule.suppression() + "`")
                 .build();
     }
