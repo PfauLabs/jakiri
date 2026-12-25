@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
@@ -68,15 +69,26 @@ public final class CrossedMappingRule {
 
     /// Whether the source has the property that the target asks for, and the method never reads it.
     private boolean isMissed(Method method, Copy copy) {
-        var owner = Keys.owner(copy.read().symbol());
+        var getter = getter(copy);
+        return !getter.isEmpty()
+                && method.code().stream().noneMatch(i -> i.symbol().equals(keyOf(copy, getter)));
+    }
+
+    /// The method of the source that returns the property with the name of the target's, or an empty string.
+    private String getter(Copy copy) {
         var capital = Character.toUpperCase(copy.to().charAt(0)) + copy.to().substring(1);
-        for (var name : List.of("get" + capital, "is" + capital, copy.to())) {
-            var getter = flow.program().method(owner + "#" + name + "()");
-            if (getter != null && getter.returnType().equals(copy.read().type())) {
-                return method.code().stream().noneMatch(i -> i.symbol().equals(getter.key()));
-            }
-        }
-        return false;
+        return Stream.of("get" + capital, "is" + capital, copy.to())
+                .filter(name -> {
+                    var getter = flow.program().method(keyOf(copy, name));
+                    return getter != null
+                            && getter.returnType().equals(copy.read().type());
+                })
+                .findFirst()
+                .orElse("");
+    }
+
+    private static String keyOf(Copy copy, String getter) {
+        return Keys.owner(copy.read().symbol()) + "#" + getter + "()";
     }
 
     private Finding.Item finding(Method method, Copy copy) {
@@ -91,6 +103,8 @@ public final class CrossedMappingRule {
                         "`" + Program.simpleName(Keys.owner(copy.read().symbol())) + "` has a `" + copy.to()
                                 + "` of the same type"))
                 .fix("copy `" + copy.to() + "`")
+                .autofix(Finding.Rewrite.of(
+                        flow.posOf(method, copy.read()), "\\b" + copy.read().name() + "(?=\\s*\\()", getter(copy)))
                 .legitIf("both are meant to be the same — suppress with `" + rule.suppression() + "`")
                 .build();
     }

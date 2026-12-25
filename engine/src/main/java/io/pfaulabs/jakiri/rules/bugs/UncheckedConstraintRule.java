@@ -94,6 +94,13 @@ public final class UncheckedConstraintRule {
                                 + constrained.pos().location() + ")",
                         "a request that breaks it gets through to the code"))
                 .fix("write `@Valid` before the parameter")
+                .autofix(new Finding.Rewrite(
+                        List.of(new Finding.Change(parameter.pos(), "\\A", "@Valid ")),
+                        List.of(
+                                constrained.annotations().stream()
+                                                .anyMatch(a -> a.fqName().startsWith("javax."))
+                                        ? "javax.validation.Valid"
+                                        : "jakarta.validation.Valid")))
                 .legitIf("something else checks the object — suppress with `" + rule.suppression() + "`")
                 .build();
     }

@@ -114,6 +114,20 @@ public final class ImmutableModifiedRule {
         return CodeFlow.isMap(origin.what()) || origin.what().contains("Map(");
     }
 
+    /// Makes the variable start with a copy, or null if the collection is in no variable of the method.
+    private Finding.@Nullable Autofix copy(Instruction call) {
+        var made = flow.onlyOrigin(method, call.arg(0));
+        if (made == null || !made.isCall() || method.locals().stream().noneMatch(l -> l.register() == call.arg(0))) {
+            return null;
+        }
+        var type = CodeFlow.isMap(call.symbol())
+                ? "LinkedHashMap"
+                : made.type().equals("java.util.Set") ? "LinkedHashSet" : "ArrayList";
+        return new Finding.Rewrite(
+                List.of(new Finding.Change(flow.posOf(method, made), "\\A.+\\z", "new " + type + "<>($0)")),
+                List.of("java.util." + type));
+    }
+
     private Finding.Item finding(Instruction call, Origin origin, OccurrenceCounter occurrences) {
         var maker = "`" + CodeFlow.shortName(origin.what()) + "`";
         var from = flow.program().method(origin.method());
@@ -134,6 +148,7 @@ public final class ImmutableModifiedRule {
                 .evidence(evidence)
                 .fix(
                         "copy the collection before changing it, as in `new ArrayList<>(items)`, or return one that can change")
+                .autofix(copy(call))
                 .legitIf("the immutable collection never gets here — suppress with `" + rule.suppression() + "`")
                 .build();
     }

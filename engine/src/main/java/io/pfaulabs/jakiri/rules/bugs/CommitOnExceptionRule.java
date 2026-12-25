@@ -71,6 +71,15 @@ public final class CommitOnExceptionRule {
         return null;
     }
 
+    private boolean isOnMethod(Method method) {
+        var declaration = flow.components().declaration(method.key());
+        return declaration != null
+                && declaration.annotations().stream()
+                        .anyMatch(a -> a.fqName().equals("org.springframework.transaction.annotation.Transactional")
+                                && a.settings().isEmpty()
+                                && a.attrStrings().isEmpty());
+    }
+
     private Finding.Item finding(Method method, Escape escape, List<Caller> write) {
         var type = Program.simpleName(escape.type());
         var evidence = new ArrayList<>(flow.describeCalls(write));
@@ -84,6 +93,13 @@ public final class CommitOnExceptionRule {
                 .pos(flow.posOf(method, escape.at()))
                 .evidence(evidence)
                 .fix("add `rollbackFor = " + type + ".class`, or throw an unchecked exception")
+                .autofix(
+                        isOnMethod(method)
+                                ? Finding.Rewrite.of(
+                                        flow.posOf(method, method.start(), method.end()),
+                                        "@Transactional(?![\\w.(])",
+                                        "@Transactional(rollbackFor = Exception.class)")
+                                : null)
                 .legitIf("what was written before has to stay — suppress with `" + rule.suppression() + "`")
                 .build();
     }

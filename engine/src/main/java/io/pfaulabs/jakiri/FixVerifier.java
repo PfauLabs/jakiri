@@ -150,6 +150,8 @@ final class FixVerifier {
             case Finding.DeleteWriteOnly dwo -> dwo.fieldKey();
             case Finding.StripNullable ignored -> stripContractSuffix(f.key());
             case Finding.NarrowVisibility ignored -> f.key();
+            case Finding.Rewrite ignored -> null;
+            case Finding.WrapInTry ignored -> null;
             case null -> null;
         };
         var affectsConstructor = f.autofix() instanceof Finding.DeleteWriteOnly;

@@ -64,7 +64,7 @@ public final class JavaLex {
         return n;
     }
 
-    static int skipSpacesAndComments(String text, int i, int n) {
+    public static int skipSpacesAndComments(String text, int i, int n) {
         while (i < n) {
             var c = text.charAt(i);
             if (Character.isWhitespace(c)) {

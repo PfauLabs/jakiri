@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
 @UtilityClass
 public final class Finding {
 
-    public sealed interface Autofix permits DeleteDecl, DeleteWriteOnly, StripNullable, NarrowVisibility {}
+    public sealed interface Autofix
+            permits DeleteDecl, DeleteWriteOnly, StripNullable, NarrowVisibility, Rewrite, WrapInTry {}
 
     public record DeleteDecl(String declKey) implements Autofix {}
 
@@ -24,6 +25,25 @@ public final class Finding {
     public record StripNullable(Pos nullableAnnotationPos) implements Autofix {}
 
     public record NarrowVisibility(Pos declPos, Visibility targetVisibility) implements Autofix {}
+
+    /// Replaces parts of the source, and imports what the new text needs.
+    public record Rewrite(List<Change> changes, List<String> imports) implements Autofix {
+        public Rewrite {
+            changes = List.copyOf(changes);
+            imports = List.copyOf(imports);
+        }
+
+        /// One change without a new import.
+        public static Rewrite of(Pos at, String find, String replacement) {
+            return new Rewrite(List.of(new Change(at, find, replacement)), List.of());
+        }
+    }
+
+    /// Replaces each match of a regular expression at a place, where `$1` stands for its first group.
+    public record Change(Pos at, String find, String replacement) {}
+
+    /// Moves what opens a resource, and all that comes after it in the block, into a `try (...)` statement.
+    public record WrapInTry(Pos opened) implements Autofix {}
 
     public record UnusedSuppression(boolean isAnnotation) {}
 

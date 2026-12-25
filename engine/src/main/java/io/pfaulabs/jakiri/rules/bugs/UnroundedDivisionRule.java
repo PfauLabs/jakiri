@@ -116,7 +116,11 @@ public final class UnroundedDivisionRule {
                         divisor == null
                                 ? "the divisor can be any number"
                                 : "the divisor is " + divisor.toPlainString()))
-                .fix("say how to round: `divide(divisor, 2, RoundingMode.HALF_UP)`")
+                .fix(
+                        "say how to round: `divide(divisor, 2, RoundingMode.HALF_UP)`, or `MathContext.DECIMAL128` to keep 34 digits")
+                .autofix(new Finding.Rewrite(
+                        List.of(new Finding.Change(flow.posOf(method, call), "\\)\\z", ", MathContext.DECIMAL128)")),
+                        List.of("java.math.MathContext")))
                 .legitIf("the result always has an end — suppress with `" + rule.suppression() + "`")
                 .build();
     }

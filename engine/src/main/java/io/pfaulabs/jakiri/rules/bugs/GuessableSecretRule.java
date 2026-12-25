@@ -78,6 +78,8 @@ public final class GuessableSecretRule {
     }
 
     private Finding.Item finding(Method method, Instruction call, String secret) {
+        var receiver = call.op() == Op.CALL ? flow.onlyOrigin(method, call.arg(0)) : null;
+        var maker = receiver != null && receiver.op() == Op.NEW ? receiver : null;
         return Finding.Item.builder()
                 .rule(rule)
                 .key(method.key())
@@ -85,6 +87,15 @@ public final class GuessableSecretRule {
                 .pos(flow.posOf(method, call))
                 .evidence(List.of("someone who has seen a few values can work out the next ones"))
                 .fix("use `java.security.SecureRandom`")
+                .autofix(
+                        maker == null
+                                        || !maker.type().equals("java.util.Random")
+                                        || !maker.args().isEmpty()
+                                ? null
+                                : new Finding.Rewrite(
+                                        List.of(new Finding.Change(
+                                                flow.posOf(method, maker), "\\bRandom(?=\\s*\\()", "SecureRandom")),
+                                        List.of("java.security.SecureRandom")))
                 .legitIf("nothing is protected by the value — suppress with `" + rule.suppression() + "`")
                 .build();
     }

@@ -2,8 +2,10 @@ package io.pfaulabs.jakiri;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -34,7 +36,11 @@ final class BugRulesTest {
     }
 
     static Stream<String> rules() throws IOException, URISyntaxException {
-        try (var files = Files.list(samples())) {
+        return namesIn(samples());
+    }
+
+    private static Stream<String> namesIn(Path folder) throws IOException {
+        try (var files = Files.list(folder)) {
             return files.map(f -> f.getFileName().toString().replace(".java", "")).sorted().toList().stream();
         }
     }
@@ -98,6 +104,33 @@ final class BugRulesTest {
             assertThat(f.evidence()).isNotEmpty();
             assertThat(f.message()).doesNotContain("null");
         });
+    }
+
+    static Stream<String> fixes() throws IOException, URISyntaxException {
+        return namesIn(samples().resolveSibling("bug-fixes"));
+    }
+
+    /// Each file in `bug-fixes/` has a program and, behind the line `// fixed:`, what `jakiri fix` makes of it.
+    @ParameterizedTest
+    @MethodSource("fixes")
+    void fixesTheProgram(String rule, @TempDir Path dir) throws IOException, URISyntaxException {
+        var parts = Files.readString(samples().resolveSibling("bug-fixes").resolve(rule + ".java"))
+                .split("// fixed:\n", -1);
+        var main = dir.resolve("src/main/java/demo/Main.java");
+        Files.createDirectories(main.getParent());
+        Files.writeString(main, parts[0]);
+        var unit = TestModels.unitBuilder(":", "main")
+                .javaDirs(List.of(dir.resolve("src/main/java")))
+                .classpath(List.of(libraries))
+                .release(21)
+                .build();
+        var model = new BuildModel(dir, List.of(unit), new TreeSet<>(), List.of("demo.Main"), List.of());
+
+        var summary = Fix.run(dir, model, Configuration.EMPTY, Set.of(rule), null, false, true);
+
+        assertThat(summary.broken()).isEmpty();
+        assertThat(Files.readString(main)).isEqualTo(parts[1]);
+        assertThat(summary.fixedFindings()).isPositive();
     }
 
     @Test

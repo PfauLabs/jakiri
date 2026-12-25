@@ -102,6 +102,7 @@ public final class StaleFlagRule {
 
     private Finding.Item finding(Instruction read, Access writer, OccurrenceCounter occurrences) {
         var name = "`" + Keys.member(read.symbol()) + "`";
+        var declaration = flow.components().declaration(read.symbol());
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + read.symbol()))
@@ -112,6 +113,13 @@ public final class StaleFlagRule {
                                 + flow.at(writer.method(), writer.instruction()),
                         name + " is not `volatile`, so the compiled loop may read it only once"))
                 .fix("make " + name + " `volatile`")
+                .autofix(
+                        declaration == null
+                                ? null
+                                : Finding.Rewrite.of(
+                                        declaration.declPos(),
+                                        "\\A((?:@\\w+\\s+|(?:public|protected|private|static|transient)\\s+)*)",
+                                        "$1volatile "))
                 .legitIf("the loop and the change run in the same thread — suppress with `" + rule.suppression() + "`")
                 .build();
     }

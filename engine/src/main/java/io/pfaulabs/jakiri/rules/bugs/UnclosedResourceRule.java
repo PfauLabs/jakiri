@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Resources.Leak;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -28,6 +29,13 @@ public final class UnclosedResourceRule {
             }
         }
         return findings;
+    }
+
+    private static boolean isInVariable(Method method, Leak leak) {
+        return method.code().stream()
+                .anyMatch(i -> i.op() == Op.MOVE
+                        && i.arg(0) == leak.opened().to()
+                        && method.locals().stream().anyMatch(l -> l.register() == i.to()));
     }
 
     private static Finding.Item finding(
@@ -60,6 +68,10 @@ public final class UnclosedResourceRule {
                         isPool
                                 ? "keep one pool in a field and shut it down with the application, or close this one after use"
                                 : "open it in a `try (...)` statement")
+                .autofix(
+                        !isPool && isInVariable(method, leak)
+                                ? new Finding.WrapInTry(flow.posOf(method, leak.opened()))
+                                : null)
                 .legitIf("it has to stay open as long as the program runs — suppress with `" + rule.suppression() + "`")
                 .build();
     }

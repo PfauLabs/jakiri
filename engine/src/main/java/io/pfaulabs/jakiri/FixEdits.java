@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
@@ -270,6 +271,23 @@ final class FixEdits {
         return text.substring(blockStart, prevEnd).toLowerCase(Locale.ROOT).contains("jakiri-ignore-file");
     }
 
+    /// Replaces each match of a regular expression between the two ends of a place.
+    static List<Span> rewrite(String relPath, String lfText, Pos pos, String find, String replacement) {
+        var start = Math.clamp(pos.startOffset(), 0, lfText.length());
+        var end = Math.clamp(pos.endOffset(), start, lfText.length());
+        var matcher = Pattern.compile(find, Pattern.DOTALL).matcher(lfText).region(start, end);
+        var spans = new ArrayList<Span>();
+        while (matcher.find()) {
+            // `appendReplacement` is the only way to have the groups filled in; it also copies the text before the
+            // match.
+            var text = new StringBuilder();
+            matcher.appendReplacement(text, replacement);
+            var from = spans.isEmpty() ? 0 : spans.getLast().end();
+            spans.add(new Span(relPath, matcher.start(), matcher.end(), text.substring(matcher.start() - from)));
+        }
+        return spans;
+    }
+
     static DraftResult applyEdits(SourceCache sourceCache, List<Span> spans) throws IOException {
         var byFile = new TreeMap<String, List<Span>>();
         for (var s : spans) {
@@ -315,7 +333,8 @@ final class FixEdits {
 
     private static List<Span> mergeSpans(List<Span> raw) {
         var sorted = new ArrayList<>(raw);
-        sorted.sort(Comparator.comparingInt(Span::start).thenComparingInt(Span::end));
+        sorted.sort(
+                Comparator.comparingInt(Span::start).thenComparingInt(Span::end).thenComparing(Span::replacement));
         var out = new ArrayList<Span>();
         for (var s : sorted) {
             if (out.isEmpty()) {
@@ -323,6 +342,10 @@ final class FixEdits {
                 continue;
             }
             var prev = out.getLast();
+            if (s.equals(prev)) {
+                // Two fixes that need the same import.
+                continue;
+            }
             if (s.start() <= prev.end() && prev.isDelete() && s.isDelete()) {
                 out.set(out.size() - 1, new Span(prev.relPath(), prev.start(), Math.max(prev.end(), s.end()), ""));
             } else if (s.start() >= prev.end()) {

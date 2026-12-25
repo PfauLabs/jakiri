@@ -82,6 +82,13 @@ public final class LoadAllRule {
                         flow.callName(query) + " returns every row" + flow.at(method, query),
                         "`" + use.name() + "` throws them away again" + flow.at(method, use)))
                 .fix(isCount ? "let the database count" : "put the condition into the query")
+                .autofix(
+                        use.name().equals("size") && query.symbol().startsWith("org.springframework.data.repository.")
+                                ? Finding.Rewrite.of(
+                                        flow.posOf(method, use),
+                                        "\\A(.+)\\.\\s*findAll\\s*\\(\\s*\\)\\s*\\.\\s*size\\s*\\(\\s*\\)\\z",
+                                        "(int) $1.count()")
+                                : null)
                 .legitIf("the table always stays small — suppress with `" + rule.suppression() + "`")
                 .build();
     }

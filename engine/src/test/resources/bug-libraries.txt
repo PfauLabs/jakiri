@@ -149,3 +149,12 @@ package org.slf4j;
 public final class LoggerFactory {
     public static Logger getLogger(Class<?> type) { throw new UnsupportedOperationException(); }
 }
+// file: com/fasterxml/jackson/annotation/JsonProperty.java
+package com.fasterxml.jackson.annotation;
+
+@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+public @interface JsonProperty {
+    Access access() default Access.AUTO;
+
+    enum Access { AUTO, WRITE_ONLY }
+}

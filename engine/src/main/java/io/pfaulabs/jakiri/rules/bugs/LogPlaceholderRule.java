@@ -8,9 +8,11 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
+import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +22,9 @@ import org.jspecify.annotations.Nullable;
 public final class LogPlaceholderRule {
     /// Values that a JSON log gets as fields of their own, without a place in the message.
     private static final String STRUCTURED = "net.logstash.logback.";
+
+    /// Placeholders of other formatters.
+    private static final Pattern FOREIGN = Pattern.compile("\\{:[^{}]*}|%[-.\\d]*[sdf]|\\{\\d}");
 
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal");
 
@@ -57,7 +62,12 @@ public final class LogPlaceholderRule {
             var hasException = !values.isEmpty() && isException(values.get(values.size() - 1));
             var isRight = placeholders == values.size() || (hasException && placeholders == values.size() - 1);
             if (!isRight) {
-                findings.add(finding(call, placeholders, values.size() - (hasException ? 1 : 0), occurrences));
+                findings.add(finding(
+                        call,
+                        flow.onlyOrigin(method, call.arg(first)),
+                        placeholders,
+                        values.size() - (hasException ? 1 : 0),
+                        occurrences));
             }
         }
     }
@@ -119,7 +129,23 @@ public final class LogPlaceholderRule {
         return flow.program().isSubtype(flow.typeOf(method, register), "java.lang.Throwable");
     }
 
-    private Finding.Item finding(Instruction call, int placeholders, int values, OccurrenceCounter occurrences) {
+    /// Turns `{:.2f}` and `%s` into `{}`, or adds the missing `{}` at the end.
+    private static Finding.Autofix correction(Pos literal, String message, int missing) {
+        var others = FOREIGN.matcher(message).results().count();
+        return others == missing
+                ? Finding.Rewrite.of(literal, FOREIGN.pattern(), "{}")
+                : Finding.Rewrite.of(literal, "\"\\z", " {}".repeat(missing) + "\"");
+    }
+
+    private Finding.Item finding(
+            Instruction call,
+            @Nullable Instruction origin,
+            int placeholders,
+            int values,
+            OccurrenceCounter occurrences) {
+        var isLiteral = origin != null && origin.op() == Op.CONSTANT && origin.start() >= 0;
+        var text = origin == null ? flow.posOf(method, call) : flow.posOf(method, origin);
+        var message = origin == null ? "" : origin.symbol();
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.name()))
@@ -131,6 +157,7 @@ public final class LogPlaceholderRule {
                 .evidence(List.of("the message has " + placeholders + " `{}` and gets " + values
                         + (values == 1 ? " value" : " values")))
                 .fix(placeholders > values ? "pass the missing value" : "add a `{}` for each value")
+                .autofix(isLiteral && placeholders < values ? correction(text, message, values - placeholders) : null)
                 .legitIf("the braces are part of the text — suppress with `" + rule.suppression() + "`")
                 .build();
     }

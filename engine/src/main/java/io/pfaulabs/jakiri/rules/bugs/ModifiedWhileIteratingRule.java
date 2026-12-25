@@ -136,6 +136,9 @@ public final class ModifiedWhileIteratingRule {
                 .evidence(evidence)
                 .fix("go over a copy, as in `new ArrayList<>(" + name
                         + ")`, or collect the changes and make them after the loop")
+                .autofix(new Finding.Rewrite(
+                        List.of(new Finding.Change(flow.posOf(method, loop), "\\A.+\\z", "new ArrayList<>($0)")),
+                        List.of("java.util.ArrayList")))
                 .legitIf("the loop always ends after the change — suppress with `" + rule.suppression() + "`")
                 .build();
     }
