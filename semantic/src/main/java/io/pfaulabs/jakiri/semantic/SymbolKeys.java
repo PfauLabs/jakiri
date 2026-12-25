@@ -544,7 +544,7 @@ final class SymbolKeys {
                 meta = extractMetaAnnotations(te);
             }
             var attrStrings = extractAnnotationAttrStrings(at);
-            result.add(new AnnotationFact(fq, simple, meta, attrStrings));
+            result.add(new AnnotationFact(fq, simple, meta, attrStrings, settings(at)));
         }
         return result;
     }
@@ -603,6 +603,13 @@ final class SymbolKeys {
             found.add(fq);
             collectMetaAnnotations(metaTe, visited, found, depth + 1);
         }
+    }
+
+    private static List<String> settings(AnnotationTree at) {
+        return at.getArguments().stream()
+                .filter(arg -> arg instanceof AssignmentTree assign && !(assign.getExpression() instanceof LiteralTree))
+                .map(Object::toString)
+                .toList();
     }
 
     static Map<String, List<String>> extractAnnotationAttrStrings(AnnotationTree at) {

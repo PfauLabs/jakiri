@@ -9,14 +9,18 @@ import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Locks;
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Recursion;
+import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.deslop.jvm.flow.Resources;
 import io.pfaulabs.deslop.jvm.flow.Summaries;
+import io.pfaulabs.deslop.jvm.flow.Taint;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
@@ -41,8 +45,14 @@ public final class CodeFlow {
     private @Nullable Effects effects;
     private @Nullable Resources resources;
     private @Nullable Locks locks;
+    private Taint.@Nullable Result taint;
+    private @Nullable Recursion recursion;
+    private @Nullable Components components;
+    private @Nullable Remote remote;
+    private final Program whole;
 
     CodeFlow(Program program) {
+        this.whole = program;
         this.files = program.filesByPath;
         this.declarations = program.declsByKey;
         this.program = FlowProgram.of(
@@ -88,6 +98,35 @@ public final class CodeFlow {
             resources = new Resources(program, functions, exceptions());
         }
         return resources;
+    }
+
+    /// Where untrusted text ends up. The sources are the same for all rules that ask.
+    public Taint.Result taint(Supplier<List<Taint.Source>> sources) {
+        if (taint == null) {
+            taint = new Taint(program, functions).follow(sources.get());
+        }
+        return taint;
+    }
+
+    public Recursion recursion() {
+        if (recursion == null) {
+            recursion = new Recursion(program);
+        }
+        return recursion;
+    }
+
+    public Components components() {
+        if (components == null) {
+            components = new Components(whole, program, functions);
+        }
+        return components;
+    }
+
+    public Remote remote() {
+        if (remote == null) {
+            remote = new Remote(program, functions, components());
+        }
+        return remote;
     }
 
     public Effects effects() {
@@ -182,6 +221,14 @@ public final class CodeFlow {
     public boolean isReportable(Method method) {
         var file = files.get(method.file());
         return file != null && !file.file().isGenerated() && Program.isProductionFile(file);
+    }
+
+    /// One line for each call on a way through the program.
+    public List<String> describeCalls(List<FlowProgram.Caller> way) {
+        return way.stream()
+                .map(step -> "`" + nameOf(step.method()) + "` calls " + callName(step.call())
+                        + at(step.method(), step.call()))
+                .toList();
     }
 
     /// The place of an instruction in parentheses, to go behind a sentence.
