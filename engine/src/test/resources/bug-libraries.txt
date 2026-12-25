@@ -99,6 +99,7 @@ package org.springframework.web.multipart;
 
 public interface MultipartFile {
     String getOriginalFilename();
+    java.io.InputStream getInputStream() throws java.io.IOException;
     void transferTo(java.nio.file.Path target) throws java.io.IOException;
 }
 // file: org/springframework/security/core/context/SecurityContextHolder.java
@@ -163,7 +164,7 @@ public class HttpSecurity { public HttpSecurity authorizeHttpRequests(java.util.
 // file: jakarta/servlet/http/HttpServletResponse.java
 package jakarta.servlet.http;
 
-public interface HttpServletResponse { void sendRedirect(String url) throws java.io.IOException; }
+public interface HttpServletResponse { void sendRedirect(String url) throws java.io.IOException; void setHeader(String name, String value); }
 // file: org/springframework/transaction/event/TransactionPhase.java
 package org.springframework.transaction.event;
 
@@ -211,7 +212,7 @@ public @interface ManyToMany { CascadeType[] cascade() default {}; FetchType fet
 // file: jakarta/persistence/OneToMany.java
 package jakarta.persistence;
 
-public @interface OneToMany { CascadeType[] cascade() default {}; FetchType fetch() default FetchType.LAZY; }
+public @interface OneToMany { CascadeType[] cascade() default {}; FetchType fetch() default FetchType.LAZY; String mappedBy() default ""; }
 // file: jakarta/persistence/ManyToOne.java
 package jakarta.persistence;
 
@@ -220,3 +221,74 @@ public @interface ManyToOne { FetchType fetch() default FetchType.EAGER; }
 package org.springframework.transaction.annotation;
 
 public enum Propagation { REQUIRED, REQUIRES_NEW }
+// file: org/springframework/data/jpa/repository/Query.java
+package org.springframework.data.jpa.repository;
+
+public @interface Query { String value(); String countQuery() default ""; boolean nativeQuery() default false; }
+// file: org/springframework/data/jpa/repository/Modifying.java
+package org.springframework.data.jpa.repository;
+
+public @interface Modifying {}
+// file: org/springframework/data/jpa/repository/JpaRepository.java
+package org.springframework.data.jpa.repository;
+
+public interface JpaRepository<T, ID> extends org.springframework.data.repository.CrudRepository<T, ID> {}
+// file: org/springframework/data/domain/Pageable.java
+package org.springframework.data.domain;
+
+public interface Pageable {}
+// file: org/springframework/data/domain/Page.java
+package org.springframework.data.domain;
+
+public interface Page<T> { java.util.List<T> getContent(); }
+// file: org/springframework/dao/DataIntegrityViolationException.java
+package org.springframework.dao;
+
+public class DataIntegrityViolationException extends RuntimeException {}
+// file: jakarta/persistence/OneToOne.java
+package jakarta.persistence;
+
+public @interface OneToOne { FetchType fetch() default FetchType.EAGER; String mappedBy() default ""; }
+// file: com/fasterxml/jackson/annotation/JsonFormat.java
+package com.fasterxml.jackson.annotation;
+
+public @interface JsonFormat { String pattern() default ""; }
+// file: org/springframework/web/cors/CorsConfiguration.java
+package org.springframework.web.cors;
+
+public class CorsConfiguration {
+    public void setAllowedOriginPatterns(java.util.List<String> patterns) {}
+    public void addAllowedOriginPattern(String pattern) {}
+    public void setAllowCredentials(Boolean allowed) {}
+}
+// file: org/springframework/web/servlet/config/annotation/CorsRegistration.java
+package org.springframework.web.servlet.config.annotation;
+
+public class CorsRegistration {
+    public CorsRegistration allowedOriginPatterns(String... patterns) { return this; }
+    public CorsRegistration allowCredentials(boolean allowed) { return this; }
+}
+// file: org/springframework/web/bind/annotation/CrossOrigin.java
+package org.springframework.web.bind.annotation;
+
+public @interface CrossOrigin { String[] originPatterns() default {}; String allowCredentials() default ""; }
+// file: jakarta/servlet/ServletRequest.java
+package jakarta.servlet;
+
+public interface ServletRequest { java.io.InputStream getInputStream() throws java.io.IOException; }
+// file: jakarta/servlet/http/HttpServletRequest.java
+package jakarta.servlet.http;
+
+public interface HttpServletRequest extends jakarta.servlet.ServletRequest { String getHeader(String name); }
+// file: com/auth0/jwt/interfaces/DecodedJWT.java
+package com.auth0.jwt.interfaces;
+
+public interface DecodedJWT { String getSubject(); }
+// file: com/auth0/jwt/JWTVerifier.java
+package com.auth0.jwt;
+
+public interface JWTVerifier { com.auth0.jwt.interfaces.DecodedJWT verify(String token); }
+// file: com/auth0/jwt/JWT.java
+package com.auth0.jwt;
+
+public class JWT { public static com.auth0.jwt.interfaces.DecodedJWT decode(String token) { throw new UnsupportedOperationException(); } }

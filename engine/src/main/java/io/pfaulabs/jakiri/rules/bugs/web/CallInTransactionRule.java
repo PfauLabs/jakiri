@@ -48,7 +48,7 @@ public final class CallInTransactionRule {
                 .toList();
     }
 
-    private static boolean isNoTransaction(String propagation) {
+    static boolean isNoTransaction(String propagation) {
         return propagation.contains("NOT_SUPPORTED")
                 || propagation.contains("NEVER")
                 || propagation.contains("SUPPORTS");

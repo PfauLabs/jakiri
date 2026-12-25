@@ -1,7 +1,9 @@
 package demo;
 
+import jakarta.persistence.*;
 import java.util.*;
 import java.util.stream.*;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +14,72 @@ public final class Main {
 
     interface Users extends CrudRepository<User, Long> {
         User findByName(String name);
+    }
+
+    @Entity
+    static class Order {
+        @OneToMany
+        private List<String> items = new ArrayList<>();
+
+        @ManyToOne(fetch = FetchType.LAZY)
+        private Customer customer = new Customer();
+
+        List<String> getItems() { return items; }
+
+        Customer getCustomer() { return customer; }
+    }
+
+    @Entity
+    static class Customer {
+        private String name = "";
+        private long id;
+
+        String getName() { return name; }
+
+        long getId() { return id; }
+    }
+
+    interface Orders extends CrudRepository<Order, Long> {
+        @Query("select o from Order o join fetch o.items")
+        List<Order> withItems();
+    }
+
+    @Service
+    static class OrderService {
+        private final Orders orders;
+
+        OrderService(Orders orders) {
+            this.orders = orders;
+        }
+
+        int count() {
+            var count = 0;
+            for (var order : orders.findAll()) {
+                count += order.getItems().size(); // bad
+            }
+            return count;
+        }
+
+        List<String> names() {
+            return orders.findAll().stream().map(this::nameOf).toList();
+        }
+
+        private String nameOf(Order order) {
+            return order.getCustomer().getName(); // bad
+        }
+
+        int fetched() {
+            var count = 0;
+            for (var order : orders.withItems()) {
+                count += order.getItems().size();
+            }
+            return count;
+        }
+
+        /** The proxy knows the id. */
+        List<Long> ids() {
+            return orders.findAll().stream().map(o -> o.getCustomer().getId()).toList();
+        }
     }
 
     @Service
@@ -33,6 +101,12 @@ public final class Main {
     Main(Users users, UserService service) {
         this.users = users;
         this.service = service;
+    }
+
+    @GetMapping("/orders")
+    public String orders() {
+        var orders = new OrderService(null);
+        return orders.count() + "" + orders.names() + orders.fetched() + orders.ids();
     }
 
     @PostMapping("/loop")
