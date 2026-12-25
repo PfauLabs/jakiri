@@ -5,7 +5,7 @@ import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Range;
-import io.pfaulabs.deslop.jvm.flow.State;
+import io.pfaulabs.deslop.jvm.flow.Registers;
 import io.pfaulabs.deslop.jvm.flow.Truth;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -124,7 +124,7 @@ public final class ImpossibleConditionRule {
     }
 
     /** Why the condition is what it is, or null if saying so would help nobody. */
-    private @Nullable List<String> reasons(Instruction jump, int index, State state) {
+    private @Nullable List<String> reasons(Instruction jump, int index, Registers state) {
         var condition = flow.onlyOrigin(method, jump.arg(0));
         if (condition == null) {
             return null;
@@ -136,7 +136,7 @@ public final class ImpossibleConditionRule {
         };
     }
 
-    private @Nullable List<String> instance(Instruction test, int index, State state) {
+    private @Nullable List<String> instance(Instruction test, int index, Registers state) {
         var value = state.get(test.arg(0));
         var name = flow.valueName(method, test.arg(0));
         var type = "`" + Program.simpleName(test.type()) + "`";
@@ -153,7 +153,7 @@ public final class ImpossibleConditionRule {
         return null;
     }
 
-    private @Nullable List<String> comparison(Instruction comparison, int index, State state) {
+    private @Nullable List<String> comparison(Instruction comparison, int index, Registers state) {
         var left = comparison.arg(0);
         var right = comparison.arg(1);
         if (isNull(left) || isNull(right)) {

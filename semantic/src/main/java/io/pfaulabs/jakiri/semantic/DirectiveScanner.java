@@ -45,11 +45,7 @@ final class DirectiveScanner {
         record Invalid(String message) implements ParsedRules {}
     }
 
-    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    static final class LineTable {
-        private final List<Integer> starts;
-        private final int textLength;
-
+    record LineTable(List<Integer> starts, int textLength) {
         private static LineTable of(String[] lines, int textLength) {
             var starts = new ArrayList<Integer>(lines.length);
             var offset = 0;
@@ -58,10 +54,6 @@ final class DirectiveScanner {
                 offset += line.length() + 1;
             }
             return new LineTable(List.copyOf(starts), textLength);
-        }
-
-        List<Integer> starts() {
-            return starts;
         }
 
         private int lineCount() {

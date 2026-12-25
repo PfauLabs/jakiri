@@ -210,7 +210,6 @@ public final class CodeFlow {
         var lines = new ArrayList<String>();
         for (var step : path) {
             var escape = step.escape();
-            var at = posOf(step.method(), escape.at());
             var what = switch (escape.reason()) {
                 case CALLED ->
                     "`" + nameOf(step.method()) + "` calls `"
@@ -222,7 +221,7 @@ public final class CodeFlow {
                 case THROWN, TRANSLATED ->
                     "`" + nameOf(step.method()) + "` throws `" + Program.simpleName(escape.type()) + "`";
             };
-            lines.add(what + " (" + at.location() + ")");
+            lines.add(what + at(step.method(), escape.at()));
         }
         if (lines.size() <= MAX_LINES) {
             return lines;
