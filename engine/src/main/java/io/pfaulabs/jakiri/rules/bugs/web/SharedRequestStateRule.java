@@ -8,7 +8,9 @@ import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -52,10 +54,39 @@ public final class SharedRequestStateRule {
                 continue;
             }
             var read = readAfter(method, at, write.symbol());
-            if (read != null && reported.add(write.symbol())) {
+            if (read != null && !isSetting(write.symbol()) && reported.add(write.symbol())) {
                 findings.add(finding(new Place(method, write), read));
             }
         }
+    }
+
+    /// Whether some request reads the field and does not write it, so that it is meant to be shared.
+    private boolean isSetting(String field) {
+        return flow.program().methods().stream()
+                .filter(m -> Transactions.isHandler(flow, m) || Transactions.isBackground(flow, m))
+                .anyMatch(handler -> {
+                    var used = usedBy(handler, field);
+                    return used.contains(Op.GET_FIELD) && !used.contains(Op.SET_FIELD);
+                });
+    }
+
+    /// Whether a request reads the field, writes it, or both.
+    private Set<Op> usedBy(Method handler, String field) {
+        var used = EnumSet.noneOf(Op.class);
+        var seen = new TreeSet<>(Set.of(handler.key()));
+        var pending = new ArrayDeque<>(List.of(handler));
+        while (!pending.isEmpty()) {
+            var method = pending.remove();
+            for (var i : method.code()) {
+                if (i.symbol().equals(field)) {
+                    used.add(i.op());
+                }
+                flow.functions().startedBy(method, i).stream()
+                        .filter(m -> seen.add(m.key()))
+                        .forEach(pending::add);
+            }
+        }
+        return used;
     }
 
     /// Whether the value is a parameter, or something that was looked up or made with one.

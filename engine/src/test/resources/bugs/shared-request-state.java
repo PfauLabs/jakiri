@@ -29,6 +29,7 @@ public class Main {
     @PostMapping("/motto")
     public void setMotto(@RequestParam String text) {
         motto = text;
+        System.out.println("now " + motto);
     }
 
     @GetMapping("/motto")

@@ -33,6 +33,9 @@ public final class OpenCorsRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new OpenCorsRule(program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
+        if (check.hasNoCookies()) {
+            return findings;
+        }
         for (var method : check.flow.reportableMethods()) {
             var open = check.openedBySpring(method);
             if (open == null) {
@@ -48,6 +51,16 @@ public final class OpenCorsRule {
             }
         }
         return findings;
+    }
+
+    /// Whether each request brings its token in a header, so that the browser has nothing to send by itself.
+    private boolean hasNoCookies() {
+        var symbols = flow.program().methods().stream()
+                .flatMap(m -> m.code().stream())
+                .map(Instruction::symbol)
+                .filter(s -> s.contains("Cookie") || s.endsWith("SessionCreationPolicy#STATELESS"))
+                .toList();
+        return !symbols.isEmpty() && symbols.stream().noneMatch(s -> s.contains("Cookie"));
     }
 
     /// Whether the method asks for a mode of development, or only runs in such a profile.

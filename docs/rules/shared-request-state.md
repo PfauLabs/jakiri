@@ -24,7 +24,8 @@ public String hello(@RequestParam String name) {
 
 ## When it stays silent
 
-- The request that writes the field does not read it again, as with a setting that everyone is meant to see.
+- The request that writes the field does not read it again.
+- Another request reads the field without writing it, as with a setting that everyone is meant to see.
 - The write holds a lock.
 - The class has a scope of its own, such as `@RequestScope`.
 
