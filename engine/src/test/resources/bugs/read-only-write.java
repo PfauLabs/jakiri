@@ -2,7 +2,7 @@ package demo;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.*;
 
 public final class Main {
     @Service
@@ -24,9 +24,25 @@ public final class Main {
         }
     }
 
+    /** A call on `this` does not start a transaction of its own. */
+    @Service
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+    static class Reports {
+        private final JdbcTemplate jdbc = new JdbcTemplate();
+
+        public void refresh() {
+            store(); // bad
+        }
+
+        private void store() {
+            jdbc.update("update reports set fresh = true");
+        }
+    }
+
     public static void main(String[] args) {
         var users = new Users();
         users.rename(users.count(), "a");
         users.remove(1);
+        new Reports().refresh();
     }
 }

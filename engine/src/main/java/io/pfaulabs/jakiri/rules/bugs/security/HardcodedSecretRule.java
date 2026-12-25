@@ -47,7 +47,7 @@ public final class HardcodedSecretRule {
                     + "|\\[.*]|\\$2[aby]?\\$.*" // a mark, a hash
                     + "|[a-z]+(?:[._:/-][a-z]+)+[._:/-]?|[A-Z]+(?:_[A-Z]+)*|[a-z]+(?:[A-Z][a-z]+)+");
 
-    private static final Pattern NEXT_WORD = Pattern.compile("(?<=.)_+([a-z0-9])");
+    private static final Pattern NEXT_WORD = Pattern.compile("_+([a-z0-9]?)");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;

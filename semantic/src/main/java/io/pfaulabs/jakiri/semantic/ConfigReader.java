@@ -153,7 +153,7 @@ final class ConfigReader {
         if (ignored.stream().anyMatch(i -> key.equals(i) || key.startsWith(i + ".") || key.startsWith(i + "[]"))) {
             return;
         }
-        var start = table.starts().get(number);
+        int start = table.starts().get(number);
         entries.add(new ConfigEntry(project, key, value, table.posOf(file, start + from, start + to)));
     }
 }

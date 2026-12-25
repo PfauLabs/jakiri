@@ -44,7 +44,12 @@ public final class ReadOnlyWriteRule {
     }
 
     private static boolean hasOwnTransaction(CodeFlow flow, List<Caller> way) {
-        return way.stream().skip(1).anyMatch(step -> AfterCommitWriteRule.leaves(flow, step.method()));
+        // A call on `this` does not pass the proxy, so the annotations of the same class change nothing.
+        var owner = way.get(0).method().owner();
+        return way.stream()
+                .skip(1)
+                .anyMatch(step ->
+                        !step.method().owner().equals(owner) && AfterCommitWriteRule.leaves(flow, step.method()));
     }
 
     private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, Method method, List<Caller> way) {
