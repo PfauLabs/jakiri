@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri;
 
 import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.core.Impact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,7 @@ final class TextRenderer {
         if (!report.findings().isEmpty() || !report.notes().isEmpty()) {
             sb.append('\n');
         }
+        appendFirst(report);
         appendSummaryLine(report);
         appendAutofixHint(report);
         return sb.toString();
@@ -124,6 +126,27 @@ final class TextRenderer {
         }
     }
 
+    /// The end of the output is what people see in a terminal, so what matters most is there once more.
+    private void appendFirst(Finding.Report report) {
+        var first = FirstFindings.in(report.findings());
+        if (first.isEmpty()) {
+            return;
+        }
+        sb.append(paint(BOLD, "look at these first:")).append('\n');
+        for (var f : first) {
+            sb.append("  ")
+                    .append(paint(BOLD_RED, f.rule().name()))
+                    .append(": ")
+                    .append(f.message())
+                    .append("\n    ")
+                    .append(paint(BOLD_CYAN, "-->"))
+                    .append(' ')
+                    .append(f.pos().location())
+                    .append('\n');
+        }
+        sb.append('\n');
+    }
+
     private void appendSummaryLine(Finding.Report report) {
         var tail = formatCountsTail(report.suppressed(), report.baselined());
         if (report.findings().isEmpty()) {
@@ -140,8 +163,16 @@ final class TextRenderer {
                 + " in "
                 + files.size()
                 + (files.size() == 1 ? " file" : " files")
+                + formatBugs(report)
                 + tail;
         sb.append(paint(BOLD, summary)).append('\n');
+    }
+
+    private static String formatBugs(Finding.Report report) {
+        var bugs = report.findings().stream()
+                .filter(f -> Impact.of(f.rule()) != Impact.LOW)
+                .count();
+        return bugs == 0 || bugs == report.findings().size() ? "" : ", " + bugs + (bugs == 1 ? " bug" : " bugs");
     }
 
     private void appendAutofixHint(Finding.Report report) {

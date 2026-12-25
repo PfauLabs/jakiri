@@ -91,9 +91,18 @@ public final class UntrustedInputRule {
                 .check(Danger.OBJECT);
     }
 
-    /// Settings that keep an XML parser from loading what the document names, or limit the classes of objects.
-    private static final Pattern HARDENING =
-            Pattern.compile("(?i).*(?:dtd|entit|doctype|secure-processing|objectinputfilter|allowtypes).*");
+    /// The names of settings that keep an XML parser from loading what the document names, wherever they are written.
+    private static final Pattern SAFE_SETTING =
+            Pattern.compile("(?i).*(?:disallow-doctype|external-(?:general|parameter)"
+                    + "|load-external|secure-processing|supportdtd|supportingexternalentities|accessexternal).*");
+
+    /// Constants, methods of the program and setters of the parsers that say the same, and limits for the classes of
+    /// objects. A `UserEntity` nearby says nothing about the parser.
+    private static final Pattern SAFE_NAME =
+            Pattern.compile(".*[#.](?:[A-Z_]*(?:ENTIT|DTD|DOCTYPE|SECURE_PROCESSING)[A-Z_]*|resolveEntity"
+                    + "|\\w*(?:[eE]xternal|[eE]xpand)\\w*(?:Entit|D[tT][dD]|Doctype)\\w*)(?:\\(.*)?"
+                    + "|(?:javax\\.xml|org\\.(?:dom4j|jdom2?|xml))\\..*#set\\w*(?:Entit|DTD)\\w*\\(.*"
+                    + "|(?i:.*(?:objectinputfilter|allowtypes).*)");
 
     /// Whether the parser at the end of the way was set up to be safe, here or where it comes from.
     private boolean isHardened(Taint.Flow found) {
@@ -111,9 +120,18 @@ public final class UntrustedInputRule {
             }
             near = new ArrayList<>(new LinkedHashSet<>(near));
         }
-        return near.stream()
-                .flatMap(m -> m.code().stream())
-                .anyMatch(i -> HARDENING.matcher(i.symbol()).matches());
+        return near.stream().anyMatch(m -> m.code().stream().anyMatch(i -> isSafeSetting(m, i)));
+    }
+
+    private boolean isSafeSetting(Method method, Instruction i) {
+        if (SAFE_SETTING.matcher(i.symbol()).matches()
+                || SAFE_NAME.matcher(i.symbol()).matches()) {
+            return true;
+        }
+        // The name of the setting may be in a constant of the program.
+        var texts = i.op() == Op.GET_FIELD && i.args().isEmpty() ? flow.strings(method, i.to()) : null;
+        return texts != null
+                && texts.stream().anyMatch(t -> SAFE_SETTING.matcher(t).matches());
     }
 
     private List<Finding.Item> check(Danger danger) {
@@ -123,10 +141,16 @@ public final class UntrustedInputRule {
         for (var found : flow.taint().flows()) {
             // One check where the text comes in is enough for all the places that it gets to.
             var place = found.source().method().key() + " " + found.source().register();
+            var isParser = danger == Danger.XML || danger == Danger.OBJECT;
+            // A safe parser helps all requests that lead to it, but each SQL statement has to be changed on its own.
+            var end = isParser ? found.method().key() + " at " + found.sink().start() : place;
             if (found.danger() == danger
                     && flow.isReportable(found.method())
-                    && !((danger == Danger.XML || danger == Danger.OBJECT) && isHardened(found))
-                    && places.add(place)) {
+                    && !(isParser && isHardened(found))
+                    && !places.contains(end)
+                    && !places.contains(place)) {
+                places.add(place);
+                places.add(end);
                 findings.add(finding(found, occurrences));
             }
         }

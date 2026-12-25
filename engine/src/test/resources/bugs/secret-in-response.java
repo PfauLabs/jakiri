@@ -62,6 +62,21 @@ public final class Main {
         return result;
     }
 
+    record UserCredentials(String name, String password) {} // bad
+
+    @GetMapping("/credentials")
+    public UserCredentials credentials() {
+        return new UserCredentials("a", "b");
+    }
+
+    /// Shows the new password once.
+    record PasswordReset(String name, String password) {}
+
+    @PostMapping("/reset")
+    public PasswordReset reset() {
+        return new PasswordReset("a", "b");
+    }
+
     @PostMapping("/login")
     public String login(@RequestBody Login login) {
         return login.name() + login.password().length();

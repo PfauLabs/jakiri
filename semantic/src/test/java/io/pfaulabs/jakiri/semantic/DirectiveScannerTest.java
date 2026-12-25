@@ -109,6 +109,22 @@ final class DirectiveScannerTest {
                     .isFalse();
         }
 
+        /// The generator of MyBatis writes no comment if the project has turned that off.
+        @Test
+        void detectsWhatTheGeneratorOfMyBatisWrites() {
+            var example = """
+                    public class UserExample {
+                        protected List<Criteria> oredCriteria;
+
+                        protected abstract static class GeneratedCriteria {
+                        }
+                    }
+                    """;
+
+            assertThat(DirectiveScanner.scan("src/UserExample.java", example).isGenerated())
+                    .isTrue();
+        }
+
         @Test
         void findsAdjacentReasonCommentAboveOrTrailing() {
             var lines = List.of(

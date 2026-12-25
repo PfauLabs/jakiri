@@ -13,9 +13,12 @@ import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -49,7 +52,7 @@ public final class ImpossibleConditionRule {
         flow.summaries().valuesOf(method).forEach((index, jump, state) -> {
             if (jump.op() == Op.JUMP_IF && !jump.isImplicit()) {
                 var truth = state.get(jump.arg(0)).truth();
-                if (truth == Truth.YES ? isLastOfSeveral(jump) || isOfLoop(jump, index) : isRangeCheck(jump)) {
+                if (isRangeCheck(jump) || (truth == Truth.YES && (isLastOfSeveral(jump) || isOfLoop(jump, index)))) {
                     truth = Truth.UNKNOWN;
                 }
                 var reasons = truth == Truth.UNKNOWN ? null : reasons(jump, index, state);
@@ -90,18 +93,54 @@ public final class ImpossibleConditionRule {
                         .allMatch(c -> c.start() == Instruction.NONE || c.start() >= jump.start()));
     }
 
-    /// Whether the condition is the needless half of a check such as `i < 0 || i >= size`.
+    /// Whether the condition is the needless half of a check such as `i < 0 || i >= size` or `c >= 0 && c < 128`.
     private boolean isRangeCheck(Instruction jump) {
-        var tested = comparedValue(jump);
         var condition = flow.onlyOrigin(method, jump.arg(0));
-        return tested != null
-                && condition != null
-                && condition.symbol().equals("<")
+        return condition != null
+                && Set.of("<", ">=").contains(condition.symbol())
                 && Objects.equals(constantName(condition.arg(1)), "0")
-                && method.code().stream()
-                        .filter(i -> i.op() == Op.JUMP_IF && i.start() > jump.start())
-                        .limit(1)
-                        .anyMatch(i -> tested.equals(comparedValue(i)));
+                && isHalfWithNext(jump);
+    }
+
+    /// Whether the next condition tests the same value, and both lead to the same place, as the halves of `||` do.
+    private boolean isHalfWithNext(Instruction jump) {
+        var code = method.code();
+        var at = code.indexOf(jump);
+        for (var next = at + 1; next < code.size(); next++) {
+            if (code.get(next).op() == Op.JUMP_IF) {
+                return comparesSame(jump, code.get(next)) && !Collections.disjoint(successors(at), successors(next));
+            }
+        }
+        return false;
+    }
+
+    private Set<Integer> successors(int jump) {
+        var result = new TreeSet<Integer>();
+        for (var at : List.of(jump + 1, method.code().get(jump).target())) {
+            int place = at;
+            for (var steps = 0; steps < method.code().size() && isJump(place); steps++) {
+                place = method.code().get(place).target();
+            }
+            result.add(place);
+        }
+        return result;
+    }
+
+    private boolean isJump(int at) {
+        return at < method.code().size() && method.code().get(at).op() == Op.JUMP;
+    }
+
+    private boolean comparesSame(Instruction jump, Instruction other) {
+        var tested = comparedValue(jump);
+        var parameter = comparedParameter(jump);
+        return (tested != null && tested.equals(comparedValue(other)))
+                || (parameter >= 0 && parameter == comparedParameter(other));
+    }
+
+    /// The number of the parameter on the left side of a comparison, or -1.
+    private int comparedParameter(Instruction jump) {
+        var condition = flow.onlyOrigin(method, jump.arg(0));
+        return condition == null || condition.op() != Op.BINARY ? -1 : CodeFlow.parameterIn(method, condition.arg(0));
     }
 
     /// Whether the code has compared the same value before: spelling out the last case that is left is good style.

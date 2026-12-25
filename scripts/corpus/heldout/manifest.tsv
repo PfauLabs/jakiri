@@ -77,3 +77,4 @@ alovoa	https://github.com/Alovoa/alovoa.git	7c171427f93760d9b5f44b8fe91e73f6cfc1
 playedu	https://github.com/PlayEdu/PlayEdu.git	1d4b22dc1a9e43424ab86fe1871f5a04a9b2bfd0	reference-app	maven		21		yes	unseen for the rules on transactions and shared state, in playedu-api
 bankforge	https://github.com/Harry-Zhao-AU/BankForge.git	07738388c1ae48929de6707ea9144d86e62ce9bc	agent	maven				yes	unseen for the rules on keys, templates and caches
 jwt-auth	https://github.com/bezkoder/spring-boot-spring-security-jwt-authentication.git	096e106a6d807129e49b8b80af1ffc389b0fe3da	reference-app	maven				yes	unseen for the rules on keys, templates and caches
+mall	https://github.com/macrozheng/mall.git	dcaa93b3150352e5044708d7211b5bed0af4509f	reference-app	maven				yes	only the labels of missing-timeout

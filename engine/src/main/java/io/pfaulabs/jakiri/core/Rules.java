@@ -331,7 +331,7 @@ public final class Rules {
                     "text from a request decides which server the program asks"),
             new Rule(
                     "query-in-loop",
-                    Profile.EXPERIMENTAL,
+                    Profile.SLOP,
                     Severity.WARNING,
                     "Bugs",
                     "a loop sends a query or a request for each element"),
@@ -343,7 +343,7 @@ public final class Rules {
                     "a transaction waits for another server"),
             new Rule(
                     "missing-timeout",
-                    Profile.EXPERIMENTAL,
+                    Profile.SLOP,
                     Severity.WARNING,
                     "Bugs",
                     "a request to another server may wait forever"),

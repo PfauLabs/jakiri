@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The output ends with the five findings that matter most, such as holes in the security and lost data, before the number of findings. The JSON has an `impact` for each finding: `high`, `medium` or `low`.
 - 11 rules for mistakes that nobody notices until it is too late, for Spring, JPA and reactive applications (experimental):
   - `unknown-config-key`: a key in `application.yml` or `application.properties` that your `@ConfigurationProperties` class does not have. It names the right key or the right place if there is one. A comment `# jakiri-ignore[unknown-config-key]: <reason>` above the key keeps it quiet.
   - `shadowed-security-rule`: a path in the Spring Security configuration whose rule never applies, since a wider path comes first.
@@ -53,8 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `query-in-loop` finds lazy JPA relations that a loop loads one by one, be it in a method that it calls.
 - `ineffective-annotation` also looks at `@PreAuthorize`, `@Secured` and the like: rights that nothing checks because `@EnableMethodSecurity` is missing, or because the method is only called on `this`.
 
+### Changed
+
+- `query-in-loop` and `missing-timeout` are no longer experimental. On repositories that they had not seen, 87% and 98% of their findings are right, so they are a part of `--profile slop` now.
+
 ### Fixed
 
+- Classes that the generator of MyBatis has written (`UserExample`) count as generated even without a comment that says so. In one shop they made up 9,500 of 9,800 findings.
+- `xml-external-entities` and `unsafe-deserialization` no longer stay silent because a class nearby has `Entity` in its name, and report each parser once.
+- `leftover-thread-local` finds a map that is filled with the data of a request.
+- `secret-in-response` looks at records as well. It leaves out classes that are there to show a new password, such as `PasswordResetResult`, and `impossible-condition` the first half of `c >= 0 && c <= 127`.
 - The Maven plugins keep the classpath and the annotation processors in the order of Maven. Until now they were sorted by name, so MapStruct ran before Lombok in some projects, and jakiri ended with errors such as `Unknown property` that the build itself does not have.
 - Projects that take an annotation processor from the classpath, such as Hibernate's, no longer end with a `NoClassDefFoundError`, and a processor that asks for a file of an earlier run gets told that there is none.
 - The rules on transactions, caches and access rights also see an annotation such as `@Transactional` on the method of an interface.
