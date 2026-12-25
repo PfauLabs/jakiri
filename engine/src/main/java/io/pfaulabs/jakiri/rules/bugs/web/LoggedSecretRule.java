@@ -54,7 +54,7 @@ public final class LoggedSecretRule {
         var pending = new ArrayDeque<>(call.args().subList(1, call.args().size()));
         var seen = new TreeSet<Integer>();
         while (!pending.isEmpty()) {
-            var register = pending.remove();
+            int register = pending.remove();
             if (!seen.add(register)) {
                 continue;
             }
