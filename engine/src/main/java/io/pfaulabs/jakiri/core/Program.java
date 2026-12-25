@@ -563,7 +563,7 @@ public final class Program {
                 && hasBeanPrefix(d.name(), "set");
     }
 
-    private static boolean hasBeanPrefix(String name, String prefix) {
+    public static boolean hasBeanPrefix(String name, String prefix) {
         return name.length() > prefix.length()
                 && name.startsWith(prefix)
                 && Character.isUpperCase(name.charAt(prefix.length()));

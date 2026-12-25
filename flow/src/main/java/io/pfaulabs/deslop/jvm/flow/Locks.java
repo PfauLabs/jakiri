@@ -3,6 +3,7 @@ package io.pfaulabs.deslop.jvm.flow;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap; // determinism: lookup only
+import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +30,8 @@ public final class Locks {
     private final Map<String, List<Access>> accesses = new TreeMap<>();
     /** The locks that all callers of a private method hold. */
     private final Map<String, Set<String>> heldByCallers = new HashMap<>();
+
+    private final Set<String> construction = new HashSet<>();
     /** The locks that at least one caller of a method holds. */
     private final Map<String, Set<String>> heldBySomeCaller = new HashMap<>();
 
@@ -84,8 +87,10 @@ public final class Locks {
                 var isFunction = i.op() == Op.LAMBDA || i.op() == Op.METHOD_REFERENCE;
                 if (i.isCall() || isFunction) {
                     for (var target : isFunction ? functions.targets(i) : program.targets(i)) {
-                        // A function may run at any time, and a call on another object says nothing about its locks.
-                        var isSame = !isFunction && (i.op() == Op.CALL_STATIC || i.arg(0) == method.self());
+                        // A call on another object says nothing about the locks of that one.
+                        var isSame = isFunction
+                                ? runsHere(method, i.to())
+                                : i.op() == Op.CALL_STATIC || i.arg(0) == method.self();
                         calls.add(new Call(method, index, target, isSame));
                     }
                 }
@@ -94,9 +99,10 @@ public final class Locks {
         var byCaller = new TreeMap<String, List<Call>>();
         calls.forEach(c ->
                 byCaller.computeIfAbsent(c.from().key(), k -> new ArrayList<>()).add(c));
+        findConstruction(calls);
         var called = new TreeSet<String>();
         calls.stream()
-                .filter(c -> !c.from().isConstructor())
+                .filter(c -> !isConstruction(c.from()))
                 .forEach(c -> called.add(c.target().key()));
         var pending = new TreeSet<String>();
         for (var method : program.methods()) {
@@ -109,7 +115,7 @@ public final class Locks {
             var key = pending.first();
             pending.remove(key);
             var caller = program.method(key);
-            if (caller == null || caller.isConstructor()) {
+            if (caller == null || isConstruction(caller)) {
                 // Nobody else has the object while its constructor runs.
                 continue;
             }
@@ -133,7 +139,45 @@ public final class Locks {
         }
     }
 
+    /** A call of the method by code that does not hold the lock, or null if there is none. */
+    public FlowProgram.@Nullable Caller callerWithout(Method method, String lock) {
+        for (var caller : program.callers(method)) {
+            var held = heldIn(caller.method()).get(caller.method().code().indexOf(caller.call()));
+            if (held != null && !held.contains(lock) && !isConstruction(caller.method())) {
+                return caller;
+            }
+        }
+        return null;
+    }
+
+    /** Finds the methods that only constructors call, directly or through each other. */
+    private void findConstruction(List<Call> calls) {
+        var callers = new TreeMap<String, Set<Method>>();
+        calls.forEach(c ->
+                callers.computeIfAbsent(c.target().key(), k -> new HashSet<>()).add(c.from()));
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var entry : callers.entrySet()) {
+                if (entry.getValue().stream().allMatch(this::isConstruction)) {
+                    isChanged |= construction.add(entry.getKey());
+                }
+            }
+        }
+    }
+
+    /** Whether the method only runs while its object is made, so that no other thread can have the object yet. */
+    public boolean isConstruction(Method method) {
+        return method.isConstructor() || method.name().startsWith("<") || construction.contains(method.key());
+    }
+
     private record Call(Method from, int index, Method target, boolean isOnSameObject) {}
+
+    /** Whether the method runs the function in a register itself, as in {@code items.forEach(...)}. */
+    private boolean runsHere(Method method, int function) {
+        var users =
+                method.code().stream().filter(i -> i.args().contains(function)).toList();
+        return !users.isEmpty() && users.stream().allMatch(i -> i.isCall() && functions.runsItsArguments(i));
+    }
 
     private static Set<String> common(Set<String> a, Set<String> b) {
         var both = new TreeSet<>(a);

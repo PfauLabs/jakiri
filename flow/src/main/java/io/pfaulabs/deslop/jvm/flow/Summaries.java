@@ -16,7 +16,7 @@ public final class Summaries {
      *
      * @param returned what the method returns, or null if it never does
      * @param writes the fields that it may write, itself or through others
-     * @param writesAnything whether it runs code that is not known, so that any field may change
+     * @param writesAnything whether any field may change, because it runs code that is not known or waits for other threads
      */
     record Summary(@Nullable Value returned, Set<String> writes, boolean writesAnything) {}
 
@@ -76,8 +76,9 @@ public final class Summaries {
             return new Summary(Value.UNKNOWN, Set.of(), true);
         }
         var writes = new TreeSet<String>();
-        var writesAnything = false;
+        var writesAnything = !method.lock().isEmpty();
         for (var instruction : method.code()) {
+            writesAnything |= Library.waitsForOthers(instruction);
             if (instruction.op() == Op.SET_FIELD) {
                 writes.add(instruction.symbol());
             } else if (instruction.isCall() || instruction.op() == Op.NEW) {

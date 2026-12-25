@@ -42,6 +42,11 @@ public final class Main {
         sum = sum.plus(new Price(3));
         new Counter().next();
         new Hook() {}.touch();
+        try {
+            sum.plus(sum);
+        } catch (ArithmeticException e) {
+            System.err.println(e);
+        }
         System.out.println(sum);
     }
 }

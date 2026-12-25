@@ -42,6 +42,8 @@ public final class Resources {
             "java.util.zip.ZipFile");
 
     /** Methods of libraries that open something, by the start of their keys. */
+    private static final String CONNECTION = "java.sql.Connection#";
+
     private static final List<String> OPENERS = List.of(
             "java.nio.file.Files#newInputStream(",
             "java.nio.file.Files#newOutputStream(",
@@ -81,6 +83,9 @@ public final class Resources {
     private static final List<String> USERS =
             List.of("java.io.", "java.lang.", "java.nio.", "java.security.", "java.util.Properties#", "javax.imageio.");
 
+    /** Owns the thread pool that it gets. */
+    private static final String CHANNEL_GROUP = "java.nio.channels.AsynchronousChannelGroup#";
+
     private static final Set<String> CLOSERS = Set.of("close", "shutdown", "shutdownNow", "closeQuietly");
     private static final int MAX_DEPTH = 4;
 
@@ -97,7 +102,7 @@ public final class Resources {
         var leaks = new ArrayList<Leak>();
         for (var index = 0; index < method.code().size(); index++) {
             var i = method.code().get(index);
-            var through = i.to() == Instruction.NONE ? null : openedBy(i, 0);
+            var through = i.to() == Instruction.NONE ? null : openedBy(method, i, 0);
             if (through == null) {
                 continue;
             }
@@ -147,7 +152,9 @@ public final class Resources {
             if (isClose) {
                 continue;
             }
-            if (mayFail(i)) {
+            // A wrapper such as `JarInputStream` that fails at its first byte is not worth a second `try`.
+            var isWrapper = isWrapping(i) && i.args().stream().anyMatch(aliases::contains);
+            if (!isWrapper && mayFail(i)) {
                 var handlers = method.handlersAt(index);
                 if (handlers.isEmpty()) {
                     return i;
@@ -206,7 +213,7 @@ public final class Resources {
     }
 
     /** The methods between a call and what opens a resource, or null if the call opens none. */
-    private @Nullable List<Method> openedBy(Instruction i, int depth) {
+    private @Nullable List<Method> openedBy(Method in, Instruction i, int depth) {
         if (i.op() == Op.NEW) {
             return TYPES.contains(i.type()) ? List.of() : null;
         }
@@ -214,7 +221,7 @@ public final class Resources {
             return null;
         }
         if (OPENERS.stream().anyMatch(i.symbol()::startsWith)) {
-            return List.of();
+            return i.symbol().startsWith(CONNECTION) && isConnectionClosed(in, i) ? null : List.of();
         }
         var targets = program.allTargets(i);
         if (targets.size() != 1 || depth > MAX_DEPTH) {
@@ -231,6 +238,16 @@ public final class Resources {
         return found.isEmpty() ? null : found;
     }
 
+    /**
+     * Whether the statement goes with its connection: one that the method opens itself, or one that a library gives to a
+     * function and takes back after it.
+     */
+    private boolean isConnectionClosed(Method method, Instruction statement) {
+        var connection = statement.arg(0);
+        return (method.isFunction() && method.parameters().contains(connection))
+                || functions.origins(method, connection).stream().anyMatch(o -> openedBy(method, o, 1) != null);
+    }
+
     /** The way to the resource that a method opens and returns, or an empty list. */
     private List<Method> openedAndReturned(Method method, int depth) {
         for (var i : method.code()) {
@@ -238,7 +255,7 @@ public final class Resources {
                 continue;
             }
             for (var origin : unwrapped(method, i.arg(0))) {
-                var further = openedBy(origin, depth + 1);
+                var further = openedBy(method, origin, depth + 1);
                 if (further != null) {
                     var way = new ArrayList<Method>();
                     way.add(method);
@@ -326,7 +343,8 @@ public final class Resources {
             if (targets.isEmpty()) {
                 // A superclass keeps what its constructor gets, and libraries differ in whether they close an argument.
                 var isUser = USERS.stream().anyMatch(call.symbol()::startsWith)
-                        && !call.symbol().contains("#<init>");
+                        && !call.symbol().contains("#<init>")
+                        && !call.symbol().startsWith(CHANNEL_GROUP);
                 if (!isReceiver && !isUser) {
                     return true;
                 }

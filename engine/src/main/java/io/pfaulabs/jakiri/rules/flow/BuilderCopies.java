@@ -133,9 +133,7 @@ final class BuilderCopies {
     /** {@code name} for {@code name}, {@code getName}, {@code isName}, {@code setName} and {@code withName}. */
     private static String propertyOf(String member) {
         for (var prefix : List.of("get", "set", "with", "is")) {
-            if (member.length() > prefix.length()
-                    && member.startsWith(prefix)
-                    && Character.isUpperCase(member.charAt(prefix.length()))) {
+            if (Program.hasBeanPrefix(member, prefix)) {
                 return member.substring(prefix.length()).toLowerCase(Locale.ROOT);
             }
         }

@@ -31,6 +31,23 @@ public final class Main {
         return 0;
     }
 
+    static final class Consent {
+        private Kind kind = Kind.A;
+
+        void ask() {
+            synchronized (this) {
+                if (kind != Kind.A) {
+                    return;
+                }
+            }
+            synchronized (this) {
+                if (kind == Kind.A) {
+                    kind = Kind.B;
+                }
+            }
+        }
+    }
+
     static int count;
 
     static void work() {
@@ -42,6 +59,10 @@ public final class Main {
         if (n < 0) { // bad
             System.out.println("negative");
         }
+        var letters = "abc".length();
+        if (letters < 0 || letters >= args.length) {
+            return;
+        }
         var delta = nothing(n);
         if (delta != 0) { // bad
             System.out.println(delta);
@@ -51,6 +72,13 @@ public final class Main {
         if (count == 0) {
             System.out.println("nothing done");
         }
+        for (var i = 1; i <= 3; i++) {
+            if (i == 3) {
+                break;
+            }
+        }
+        var consent = new Consent();
+        consent.ask();
         assert n >= 0;
         while (true) {
             if (n > 3) {

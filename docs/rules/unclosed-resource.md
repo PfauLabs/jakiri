@@ -27,6 +27,7 @@ try (var in = Files2.open(path)) {
 
 - The object goes to a field, a collection, a function or a library other than the JDK, which may close it later.
 - `main` opens it, since the end of the program closes everything.
+- A `Statement` goes with its connection: the method opens and closes that itself, or a library such as `JdbcTemplate` passes it to a function.
 - Closing it does nothing, as for `StringReader` or `ByteArrayInputStream`.
 
 ## Suppression

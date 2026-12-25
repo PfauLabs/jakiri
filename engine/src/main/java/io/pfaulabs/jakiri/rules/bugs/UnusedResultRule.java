@@ -24,6 +24,7 @@ public final class UnusedResultRule {
                 if (call.isCall()
                         && !call.isImplicit()
                         && call.op() != Op.CALL_EXACT
+                        && !isTried(method, method.code().indexOf(call))
                         && !call.type().equals("void")
                         && method.code().stream().noneMatch(i -> i.args().contains(call.to()))) {
                     var targets = flow.program().allTargets(call);
@@ -34,6 +35,12 @@ public final class UnusedResultRule {
             }
         }
         return findings;
+    }
+
+    /** Whether something catches what the call throws, which may be all that the call is for. */
+    private static boolean isTried(Method method, int index) {
+        return method.regions().stream()
+                .anyMatch(r -> r.from() <= index && index < r.to() && !r.types().isEmpty());
     }
 
     /** Whether the method makes a new value. One that hands back {@code this} or null does nothing yet, on purpose. */

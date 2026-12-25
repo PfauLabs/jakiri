@@ -32,6 +32,7 @@ scheduler.scheduleAtFixedRate(() -> {
 
 - The task catches the exception, or everything that can throw it does.
 - The exception tells of a mistake in the code, such as `IllegalArgumentException`, or is not declared by the library that throws it.
+- The exception is called after an end, such as `ShutdownException`, or comes from more than six calls away.
 - Another scheduler runs the task. Those of Spring, Quartz and Vert.x go on after a failure.
 - A call may run one of more than four implementations, so that there is no telling which one it is.
 

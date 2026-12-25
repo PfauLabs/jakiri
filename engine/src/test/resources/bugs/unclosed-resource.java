@@ -38,6 +38,23 @@ public final class Main {
         pool.submit(() -> System.out.println("x"));
     }
 
+    static java.nio.channels.AsynchronousChannelGroup group() throws IOException {
+        return java.nio.channels.AsynchronousChannelGroup.withThreadPool(Executors.newCachedThreadPool());
+    }
+
+    interface Work {
+        void on(java.sql.Connection connection) throws java.sql.SQLException;
+    }
+
+    static void query(javax.sql.DataSource source, java.sql.Connection shared) throws java.sql.SQLException {
+        Work work = c -> c.createStatement().execute("a");
+        work.on(shared);
+        try (var connection = source.getConnection()) {
+            connection.createStatement().execute("b");
+        }
+        shared.createStatement().execute("c"); // bad
+    }
+
     static void write(Path path) throws IOException {
         var out = Files.newOutputStream(path); // bad
         out.write(1);
@@ -57,9 +74,11 @@ public final class Main {
         }
     }
 
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws Exception {
         var path = Path.of(args[0]);
         run();
+        group().shutdown();
+        query(null, null);
         write(path);
         writeWell(path);
         System.out.println(load(path));

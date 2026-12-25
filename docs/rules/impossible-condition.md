@@ -22,6 +22,7 @@ In this example `slowDelta()` still had the body `return 0;`, so the breaker nev
 
 - The condition is a constant, a flag in a local variable such as `var isDebug = true`, or that of an `assert`.
 - The condition is always true and spells out the last case that is left: `if (n > 0) … else if (n == 0) …`.
+- The condition is the needless half of `i < 0 || i >= size`, a loop condition where the loop always ends in another way, or an `instanceof` that always holds.
 - Another thread or code outside of the project may change what the condition tests.
 
 ## Suppression

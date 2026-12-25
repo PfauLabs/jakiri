@@ -53,7 +53,8 @@ public final class Exceptions {
 
     private static final String RETHROW = "rethrow";
     /** Exceptions of these packages mostly tell of mistakes in the code. */
-    private static final List<String> INSIDE_PACKAGES = List.of("java.lang.", "java.util.", "java.security.");
+    private static final List<String> INSIDE_PACKAGES =
+            List.of("java.lang.", "java.util.", "java.security.", "org.springframework.beans.");
 
     private static final String THROWABLE = "java.lang.Throwable";
     private static final String EXCEPTION = "java.lang.Exception";

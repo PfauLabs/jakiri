@@ -22,6 +22,10 @@ public final class Main {
         return value instanceof List<?> list ? list.stream().toList() : new HashMap<>((Map<?, ?>) value);
     }
 
+    static List<String> none() {
+        return Collections.emptyList();
+    }
+
     @SuppressWarnings("unchecked")
     public static void main(String[] args) {
         names().add("c"); // bad
@@ -30,6 +34,10 @@ public final class Main {
         var here = args.length > 0 ? List.of("x") : new ArrayList<String>();
         here.add("y");
         Collections.<String>emptyList().clear();
+        var none = none();
+        for (var i = 0; i < none.size(); i++) {
+            none.add("z");
+        }
         ((Map<String, Object>) mask(new HashMap<>())).put("a", 1);
         System.out.println(names().contains("c"));
     }

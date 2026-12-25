@@ -377,7 +377,8 @@ public final class Values {
             case RETURN, THROW -> {
                 return false;
             }
-            case SET_ELEMENT, JUMP, JUMP_IF, LOCK, UNLOCK -> {
+            case LOCK -> state.forgetFields();
+            case SET_ELEMENT, JUMP, JUMP_IF, UNLOCK -> {
                 // Nothing that is kept track of.
             }
         }
@@ -543,7 +544,7 @@ public final class Values {
         }
         if (program.targets(i).isEmpty()) {
             // A library may call back, but only code that it is given.
-            if (i.args().stream().anyMatch(a -> isOfProgram(state.get(a)))) {
+            if (Library.waitsForOthers(i) || i.args().stream().anyMatch(a -> isOfProgram(state.get(a)))) {
                 state.forgetFields();
             }
             return unknownResult(i, index);

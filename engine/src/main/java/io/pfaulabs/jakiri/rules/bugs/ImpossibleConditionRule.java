@@ -13,6 +13,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 import lombok.AccessLevel;
@@ -47,7 +48,7 @@ public final class ImpossibleConditionRule {
         flow.summaries().valuesOf(method).forEach((index, jump, state) -> {
             if (jump.op() == Op.JUMP_IF && !jump.isImplicit()) {
                 var truth = state.get(jump.arg(0)).truth();
-                if (truth == Truth.YES && isLastOfSeveral(jump)) {
+                if (truth == Truth.YES ? isLastOfSeveral(jump) || isOfLoop(jump, index) : isRangeCheck(jump)) {
                     truth = Truth.UNKNOWN;
                 }
                 var reasons = truth == Truth.UNKNOWN ? null : reasons(jump, index, state);
@@ -77,6 +78,29 @@ public final class ImpossibleConditionRule {
                 .legitIf("the condition guards against a later change of the code — suppress with `"
                         + rule.suppression() + "`")
                 .build();
+    }
+
+    /** Whether a loop repeats the condition, though it always ends in another way. */
+    private boolean isOfLoop(Instruction jump, int index) {
+        var code = method.code();
+        return code.stream()
+                .filter(i -> i.op() == Op.JUMP && i.target() != Instruction.NONE && i.target() <= index)
+                .filter(i -> code.indexOf(i) > index)
+                .anyMatch(i -> code.subList(i.target(), index).stream()
+                        .allMatch(c -> c.start() == Instruction.NONE || c.start() >= jump.start()));
+    }
+
+    /** Whether the condition is the needless half of a check such as {@code i < 0 || i >= size}. */
+    private boolean isRangeCheck(Instruction jump) {
+        var tested = comparedValue(jump);
+        var origins = flow.functions().origins(method, jump.arg(0));
+        return tested != null
+                && origins.get(0).symbol().equals("<")
+                && Objects.equals(constantName(origins.get(0).arg(1)), "0")
+                && method.code().stream()
+                        .filter(i -> i.op() == Op.JUMP_IF && i.start() > jump.start())
+                        .limit(1)
+                        .anyMatch(i -> tested.equals(comparedValue(i)));
     }
 
     /** Whether the code has compared the same value before: spelling out the last case that is left is good style. */
@@ -112,7 +136,7 @@ public final class ImpossibleConditionRule {
         };
     }
 
-    private List<String> instance(Instruction test, int index, State state) {
+    private @Nullable List<String> instance(Instruction test, int index, State state) {
         var value = state.get(test.arg(0));
         var name = flow.valueName(method, test.arg(0));
         var type = "`" + Program.simpleName(test.type()) + "`";
@@ -125,7 +149,8 @@ public final class ImpossibleConditionRule {
                         reason, index, i -> i.op() == Op.IS_INSTANCE && i.type().equals(known));
             }
         }
-        return List.of(name + " is always a " + type + " here");
+        // The test is mostly there to name the value by its own type.
+        return null;
     }
 
     private @Nullable List<String> comparison(Instruction comparison, int index, State state) {

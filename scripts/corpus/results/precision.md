@@ -11,7 +11,7 @@
 | `inert-config-field` | 3 | 0 | 0 | 0 | 1.00 | [0.44, 1.00] | 1 | no |
 | `log-placeholders` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `long-file` | 0 | 0 | 0 | 59 | 0.00 | [0.00, 0.00] | 0 | no |
-| `lossy-copy` | 6 | 2 | 0 | 0 | 0.75 | [0.41, 0.93] | 2 | no |
+| `lossy-copy` | 13 | 3 | 1 | 0 | 0.81 | [0.57, 0.93] | 2 | no |
 | `lost-update` | 2 | 0 | 0 | 0 | 1.00 | [0.34, 1.00] | 1 | no |
 | `never-assigned-field` | 1 | 0 | 0 | 0 | 1.00 | [0.21, 1.00] | 1 | no |
 | `overwide-contract` | 6 | 0 | 0 | 0 | 1.00 | [0.61, 1.00] | 2 | no |
@@ -44,11 +44,17 @@ Never seen before the build was frozen; labels are for what that build reported.
 | Rule | TP | FP | Unsure | Unlabeled | Precision | 95% Wilson CI | Repos | Slop-ready? |
 |---|---:|---:|---:|---:|---:|---|---:|---|
 | `constant-parameter` | 16 | 1 | 0 | 0 | 0.94 | [0.73, 0.99] | 10 | no |
+| `immutable-modified` | 1 | 1 | 0 | 0 | 0.50 | [0.09, 0.91] | 2 | no |
+| `impossible-condition` | 4 | 5 | 0 | 0 | 0.44 | [0.19, 0.73] | 8 | no |
+| `inconsistent-lock` | 2 | 4 | 0 | 0 | 0.33 | [0.10, 0.70] | 4 | no |
 | `never-assigned-field` | 4 | 0 | 0 | 0 | 1.00 | [0.51, 1.00] | 2 | no |
 | `repeated-logic` | 18 | 0 | 0 | 0 | 1.00 | [0.82, 1.00] | 9 | no |
 | `semantic-clone` | 16 | 0 | 0 | 0 | 1.00 | [0.81, 1.00] | 8 | no |
 | `skipped-test` | 1 | 3 | 0 | 0 | 0.25 | [0.05, 0.70] | 3 | no |
 | `test-only-code` | 50 | 10 | 0 | 0 | 0.83 | [0.72, 0.91] | 29 | yes |
 | `test-without-subject` | 6 | 1 | 0 | 0 | 0.86 | [0.49, 0.97] | 4 | no |
+| `unclosed-resource` | 9 | 128 | 0 | 0 | 0.07 | [0.03, 0.12] | 9 | no |
 | `unproduced-variant` | 10 | 1 | 0 | 0 | 0.91 | [0.62, 0.98] | 5 | no |
+| `unprotected-schedule` | 0 | 3 | 0 | 0 | 0.00 | [0.00, 0.56] | 1 | no |
 | `unread-property` | 50 | 10 | 0 | 0 | 0.83 | [0.72, 0.91] | 17 | yes |
+| `unused-result` | 0 | 1 | 0 | 0 | 0.00 | [0.00, 0.79] | 1 | no |

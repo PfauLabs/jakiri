@@ -23,6 +23,7 @@ price = price.plus(tax);
 ## When it stays silent
 
 - The method, or one that it calls, may throw an exception on purpose, change a field, or call a library that jakiri does not know to be harmless.
+- The call is in a `try` with a `catch`, so it may be there for the exception.
 - The method returns `this`, a parameter or a constant, as a default implementation does.
 - A library asks for the method, such as `Iterator.next`.
 

@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class InconsistentLockRule {
     private static final int MIN_GUARDED = 3;
+    private static final int MAX_CALLERS = 3;
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
@@ -41,8 +42,7 @@ public final class InconsistentLockRule {
         var owner = field.substring(0, field.indexOf('#'));
         // Nobody else has the object yet while its constructor runs.
         var shared = all.stream()
-                .filter(a -> !a.method().isConstructor()
-                        && !a.method().name().startsWith("<")
+                .filter(a -> !flow.locks().isConstruction(a.method())
                         && a.method().owner().equals(owner))
                 .toList();
         Map<String, Integer> guards = new TreeMap<>();
@@ -80,14 +80,27 @@ public final class InconsistentLockRule {
         var lockName =
                 "`" + (lock.contains("#") ? lock.substring(lock.indexOf('#') + 1) : Program.simpleName(lock)) + "`";
         var write = guarded.stream().filter(Access::isWrite).findFirst().orElse(guarded.get(0));
+        var evidence = new ArrayList<String>();
+        evidence.add(guarded.size() + " other reads and writes hold " + lockName + ", such as in `"
+                + flow.nameOf(write.method()) + "` ("
+                + flow.posOf(write.method(), write.instruction()).location() + ")");
+        // A private method depends on who calls it, and that may be far away.
+        var way = bare.method();
+        for (var steps = 0; steps < MAX_CALLERS; steps++) {
+            var caller = flow.locks().callerWithout(way, lock);
+            if (caller == null) {
+                break;
+            }
+            evidence.add("`" + flow.nameOf(caller.method()) + "` calls `" + flow.nameOf(way) + "` without it ("
+                    + flow.posOf(caller.method(), caller.call()).location() + ")");
+            way = caller.method();
+        }
         return Finding.Item.builder()
                 .rule(rule)
                 .key(field)
                 .message(name + " is changed here without the lock that the other code holds for it")
                 .pos(flow.posOf(bare.method(), bare.instruction()))
-                .evidence(List.of(guarded.size() + " other reads and writes hold " + lockName + ", such as in `"
-                        + flow.nameOf(write.method()) + "` ("
-                        + flow.posOf(write.method(), write.instruction()).location() + ")"))
+                .evidence(evidence)
                 .fix("take " + lockName + " here as well, or make the field `volatile` if each access stands alone")
                 .legitIf("only one thread can get here — suppress with `" + rule.suppression() + "`")
                 .build();

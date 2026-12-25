@@ -47,6 +47,8 @@ public final class ImmutableModifiedRule {
             "retainAll",
             "sort");
 
+    private static final Set<String> LOOKS = Set.of("entrySet", "get", "iterator", "keySet", "size", "values");
+
     private final CodeFlow flow;
     private final Rules.Rule rule;
     private final Method method;
@@ -86,6 +88,9 @@ public final class ImmutableModifiedRule {
                 continue;
             }
             var isChange = ADDS.contains(name) || (!isEmpty && REMOVES.contains(name));
+            if (isEmpty && looksInside(call)) {
+                continue;
+            }
             // Next to other origins in the same method, the code may well know which one it has.
             var isSure = collection.origins().size() == 1 || !origin.method().equals(method.key());
             if (isChange && isSure && isMap == isMap(origin)) {
@@ -93,6 +98,16 @@ public final class ImmutableModifiedRule {
             }
         }
         return null;
+    }
+
+    /** Whether the method goes through the collection before the change, which it would not get to if that were empty. */
+    private boolean looksInside(Instruction change) {
+        return method.code().stream()
+                .anyMatch(i -> i.isCall()
+                        && !i.args().isEmpty()
+                        && i.arg(0) == change.arg(0)
+                        && i.start() < change.start()
+                        && LOOKS.contains(i.name()));
     }
 
     private static boolean isMap(Origin origin) {

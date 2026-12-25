@@ -62,4 +62,17 @@ final class Library {
                 ? Origin.Kind.IMMUTABLE
                 : null;
     }
+
+    /** Whether another thread may change fields while the instruction runs, since it waits for a lock or a result. */
+    static boolean waitsForOthers(Instruction i) {
+        if (i.op() == Op.LOCK) {
+            return true;
+        }
+        return i.isCall()
+                && (i.symbol().startsWith("java.lang.Object#wait(")
+                        || i.symbol().startsWith("java.lang.Thread#")
+                        || (i.symbol().startsWith("java.util.concurrent.")
+                                && !i.symbol().startsWith("java.util.concurrent.atomic.")
+                                && !i.symbol().startsWith("java.util.concurrent.Concurrent")));
+    }
 }

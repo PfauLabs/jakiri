@@ -15,12 +15,19 @@ import java.util.Comparator;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 /** Reports periodic tasks that an exception stops for good, because the scheduler drops a task that fails. */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UnprotectedScheduleRule {
+    /** On a longer way than this, something tends to keep the exception from ever coming up. */
+    private static final int MAX_STEPS = 6;
+
+    /** Exceptions that tell a task to stop. */
+    private static final Pattern END = Pattern.compile("Shutdown|Cancel|Interrupt|Closed|Stop");
+
     private static final String RUN = "java.lang.Runnable#run()";
 
     /** What the scheduler does after a task has thrown, by the method that takes the task. */
@@ -98,6 +105,11 @@ public final class UnprotectedScheduleRule {
 
     /** Whether the world outside of the program can cause the exception: a broken connection, a full disk. */
     private static boolean isLikely(List<Step> path) {
+        if (path.size() > MAX_STEPS
+                || END.matcher(Program.simpleName(path.getFirst().escape().type()))
+                        .find()) {
+            return false;
+        }
         var origin = path.getLast().escape();
         return switch (origin.reason()) {
             case LIBRARY -> Exceptions.isFromOutside(origin.type());
