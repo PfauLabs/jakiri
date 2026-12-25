@@ -5,10 +5,8 @@ import java.util.function.Consumer;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Extracts fully qualified type names referenced inside erased and generic {@link TypeFact}
- * signatures (skipping embedded {@code TYPE_USE} annotations and wildcard keywords).
- */
+/// Extracts fully qualified type names referenced inside erased and generic [TypeFact]
+/// signatures (skipping embedded `TYPE_USE` annotations and wildcard keywords).
 @UtilityClass
 public final class TypeNames {
 

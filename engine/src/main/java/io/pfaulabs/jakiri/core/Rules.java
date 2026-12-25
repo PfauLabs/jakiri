@@ -11,10 +11,8 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
- * and documentation URLs.
- */
+/// Single source of truth for all jakiri rules, driving CLI help, config validation, JSON, SARIF,
+/// and documentation URLs.
 @UtilityClass
 public final class Rules {
     public static final String DOCS_BASE = "https://github.com/PfauLabs/jakiri/blob/main";
@@ -439,9 +437,7 @@ public final class Rules {
         return r;
     }
 
-    /**
-     * Stable, line-number-independent 32-hex-char fingerprint: first 16 bytes of SHA-256(rule + NUL + key).
-     */
+    /// Stable, line-number-independent 32-hex-char fingerprint: first 16 bytes of SHA-256(rule + NUL + key).
     public static String fingerprint(String rule, String key) {
         try {
             var md = MessageDigest.getInstance("SHA-256");

@@ -13,10 +13,8 @@ import java.util.Locale;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports declarations and dead clusters unreachable from any entry point, test, framework root,
- * reflection/resource reference, or published API.
- */
+/// Reports declarations and dead clusters unreachable from any entry point, test, framework root,
+/// reflection/resource reference, or published API.
 @UtilityClass
 public final class UnwiredCodeRule {
 

@@ -9,14 +9,14 @@ import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** Collects the instructions of one method: registers, jump labels and the regions that handlers cover. */
+/// Collects the instructions of one method: registers, jump labels and the regions that handlers cover.
 final class CodeEmitter {
-    /** A place in the code that jumps can go to before it is known. */
+    /// A place in the code that jumps can go to before it is known.
     static final class Label {
         private int at = NONE;
     }
 
-    /** The part of the source that instructions stand for. */
+    /// The part of the source that instructions stand for.
     record Span(int start, int end) {
         static final Span NOWHERE = new Span(NONE, NONE);
     }
@@ -27,7 +27,7 @@ final class CodeEmitter {
 
     private record Interval(int from, int to) {}
 
-    /** The code that some handlers cover. It has gaps where a jump out of it runs the {@code finally} of a try. */
+    /// The code that some handlers cover. It has gaps where a jump out of it runs the `finally` of a try.
     final class Coverage {
         private final List<Interval> intervals = new ArrayList<>();
         private final List<Handler> handlers = new ArrayList<>();
@@ -47,7 +47,7 @@ final class CodeEmitter {
             handlers.add(new Handler(label, types));
         }
 
-        /** Ends the coverage. Inner ones have to be closed before those around them. */
+        /// Ends the coverage. Inner ones have to be closed before those around them.
         void close() {
             suspend();
             covered.add(this);
@@ -57,7 +57,7 @@ final class CodeEmitter {
     private final List<Draft> code = new ArrayList<>();
     private final List<Coverage> covered = new ArrayList<>();
     private int registers;
-    /** Whether a label points to the instruction that comes next. */
+    /// Whether a label points to the instruction that comes next.
     private boolean endIsBound;
 
     int newRegister() {
@@ -73,14 +73,14 @@ final class CodeEmitter {
         endIsBound = true;
     }
 
-    /** Starts a piece of code and returns the register it writes. */
+    /// Starts a piece of code and returns the register it writes.
     int put(Op op, List<Integer> args, String symbol, String type, String detail, boolean isImplicit, Span span) {
         var to = newRegister();
         add(op, to, args, symbol, type, detail, isImplicit, span, null);
         return to;
     }
 
-    /** A value that nothing is known about but its type. */
+    /// A value that nothing is known about but its type.
     int unknown(String type, boolean isImplicit, Span span) {
         return put(Op.UNKNOWN, List.of(), "", type, "", isImplicit, span);
     }

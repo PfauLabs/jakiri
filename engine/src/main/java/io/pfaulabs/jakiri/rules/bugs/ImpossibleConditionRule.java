@@ -21,10 +21,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports conditions that come out the same way each time, so that a branch never runs. */
+/// Reports conditions that come out the same way each time, so that a branch never runs.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ImpossibleConditionRule {
-    /** What a condition comes to, and why, in all the copies that the code of a {@code finally} has. */
+    /// What a condition comes to, and why, in all the copies that the code of a `finally` has.
     private record Outcome(Instruction jump, Truth truth, List<String> reasons) {
         Outcome and(Outcome other) {
             return truth == other.truth ? this : new Outcome(jump, Truth.UNKNOWN, List.of());
@@ -81,7 +81,7 @@ public final class ImpossibleConditionRule {
                 .build();
     }
 
-    /** Whether a loop repeats the condition, though it always ends in another way. */
+    /// Whether a loop repeats the condition, though it always ends in another way.
     private boolean isOfLoop(Instruction jump, int index) {
         var code = method.code();
         return code.subList(index + 1, code.size()).stream()
@@ -90,7 +90,7 @@ public final class ImpossibleConditionRule {
                         .allMatch(c -> c.start() == Instruction.NONE || c.start() >= jump.start()));
     }
 
-    /** Whether the condition is the needless half of a check such as {@code i < 0 || i >= size}. */
+    /// Whether the condition is the needless half of a check such as `i < 0 || i >= size`.
     private boolean isRangeCheck(Instruction jump) {
         var tested = comparedValue(jump);
         var condition = flow.onlyOrigin(method, jump.arg(0));
@@ -104,7 +104,7 @@ public final class ImpossibleConditionRule {
                         .anyMatch(i -> tested.equals(comparedValue(i)));
     }
 
-    /** Whether the code has compared the same value before: spelling out the last case that is left is good style. */
+    /// Whether the code has compared the same value before: spelling out the last case that is left is good style.
     private boolean isLastOfSeveral(Instruction jump) {
         var tested = comparedValue(jump);
         return tested != null
@@ -113,7 +113,7 @@ public final class ImpossibleConditionRule {
                                 i.op() == Op.JUMP_IF && i.start() < jump.start() && tested.equals(comparedValue(i)));
     }
 
-    /** The registers behind the left side of a comparison. */
+    /// The registers behind the left side of a comparison.
     private @Nullable List<Instruction> comparedValue(Instruction jump) {
         var condition = flow.onlyOrigin(method, jump.arg(0));
         if (condition == null || condition.op() != Op.BINARY) {
@@ -123,7 +123,7 @@ public final class ImpossibleConditionRule {
         return value.isEmpty() ? null : value;
     }
 
-    /** Why the condition is what it is, or null if saying so would help nobody. */
+    /// Why the condition is what it is, or null if saying so would help nobody.
     private @Nullable List<String> reasons(Instruction jump, int index, Registers state) {
         var condition = flow.onlyOrigin(method, jump.arg(0));
         if (condition == null) {
@@ -220,7 +220,7 @@ public final class ImpossibleConditionRule {
                 .anyMatch(i -> i.op() == Op.CONSTANT && i.type().equals("null"));
     }
 
-    /** The text of a literal, or the name of a constant, in a register that holds nothing else. */
+    /// The text of a literal, or the name of a constant, in a register that holds nothing else.
     private @Nullable String constantName(int register) {
         var origin = flow.onlyOrigin(method, register);
         if (origin == null) {

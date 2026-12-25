@@ -20,7 +20,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports maps that are asked for {@code x.getClass()} while a class with an entry has a subclass without one. */
+/// Reports maps that are asked for `x.getClass()` while a class with an entry has a subclass without one.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ExactClassKeyRule {
     private static final Set<String> READS = Set.of("get", "getOrDefault", "containsKey", "contains");
@@ -80,7 +80,7 @@ public final class ExactClassKeyRule {
         return origin != null && origin.op() == Op.GET_FIELD ? origin.symbol() : null;
     }
 
-    /** The only field that an initializer fills, for maps written as one expression. */
+    /// The only field that an initializer fills, for maps written as one expression.
     private static @Nullable String fieldBeingSet(Method method) {
         var fields = method.code().stream()
                 .filter(i -> i.op() == Op.SET_FIELD)
@@ -104,7 +104,7 @@ public final class ExactClassKeyRule {
         return null;
     }
 
-    /** A class of the program without an entry, and its superclass that has one. */
+    /// A class of the program without an entry, and its superclass that has one.
     private @Nullable List<String> missingSubclass(Set<String> known) {
         for (var type : flow.program().types()) {
             if (isConcrete(type) && !known.contains(type.name())) {

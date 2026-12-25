@@ -17,10 +17,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports hand-written trivial boilerplate getters and setters in Lombok-enabled modules
- * (grouped per class) that can be replaced with {@code @Getter}/{@code @Setter}.
- */
+/// Reports hand-written trivial boilerplate getters and setters in Lombok-enabled modules
+/// (grouped per class) that can be replaced with `@Getter`/`@Setter`.
 @UtilityClass
 public final class LombokAccessorRule {
     private static final Set<String> CLASS_GETTER_ANNOS = Set.of("Getter", "Data", "Value");

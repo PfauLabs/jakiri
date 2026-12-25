@@ -18,10 +18,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Shared atomic file write, path canonicalization, and bundled-engine runtime unpacking helpers
- * used by the engine, Gradle plugin, and Maven plugins.
- */
+/// Shared atomic file write, path canonicalization, and bundled-engine runtime unpacking helpers
+/// used by the engine, Gradle plugin, and Maven plugins.
 @UtilityClass
 public final class RuntimeFiles {
     private static final String ENGINE_PREFIX = "/io/pfaulabs/jakiri/engine/";

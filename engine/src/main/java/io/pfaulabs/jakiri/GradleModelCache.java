@@ -26,10 +26,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Fingerprints Gradle build definitions and manages the external disk cache and cross-process
- * lock for {@link GradleModelLoader}.
- */
+/// Fingerprints Gradle build definitions and manages the external disk cache and cross-process
+/// lock for [GradleModelLoader].
 @UtilityClass
 final class GradleModelCache {
     private static final Set<String> SKIPPED_FINGERPRINT_DIRS =

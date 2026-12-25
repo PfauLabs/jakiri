@@ -47,11 +47,9 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.Types;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Extracts pointer-free structural facts about concrete classes (fields, constructors, trivial
- * accessors, loggers, boilerplate Object methods, and hand-written Builder classes) while strictly
- * filtering out javac-synthesized and Lombok-generated AST nodes even without {@code lombok.config}.
- */
+/// Extracts pointer-free structural facts about concrete classes (fields, constructors, trivial
+/// accessors, loggers, boilerplate Object methods, and hand-written Builder classes) while strictly
+/// filtering out javac-synthesized and Lombok-generated AST nodes even without `lombok.config`.
 final class ClassBoilerplateAnalyzer {
     private static final Set<String> SERIALIZATION_METHODS =
             Set.of("readObject", "writeObject", "readResolve", "writeReplace", "readObjectNoData");

@@ -20,9 +20,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Regression tests for GitHub issues #28, #36, #37, and #38.
- */
+/// Regression tests for GitHub issues #28, #36, #37, and #38.
 final class RulesIssuesTest {
 
     // -------------------------------------------------------------------------

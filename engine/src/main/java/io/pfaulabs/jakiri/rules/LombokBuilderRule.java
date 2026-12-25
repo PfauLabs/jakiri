@@ -8,10 +8,8 @@ import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports hand-written nested {@code static} {@code *Builder} classes in Lombok-enabled modules
- * that can be replaced with {@code @Builder}.
- */
+/// Reports hand-written nested `static` `*Builder` classes in Lombok-enabled modules
+/// that can be replaced with `@Builder`.
 @UtilityClass
 public final class LombokBuilderRule {
     private static final Set<String> BUILDER_ANNOS = Set.of("Builder", "SuperBuilder");

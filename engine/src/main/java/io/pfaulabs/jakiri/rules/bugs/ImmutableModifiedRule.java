@@ -17,10 +17,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports changes of collections that a library or another method returned as immutable. */
+/// Reports changes of collections that a library or another method returned as immutable.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ImmutableModifiedRule {
-    /** These fail on any immutable collection. */
+    /// These fail on any immutable collection.
     private static final Set<String> ADDS = Set.of(
             "add",
             "addAll",
@@ -34,7 +34,7 @@ public final class ImmutableModifiedRule {
             "putIfAbsent",
             "set");
 
-    /** These do nothing to an empty collection, not even fail. */
+    /// These do nothing to an empty collection, not even fail.
     private static final Set<String> REMOVES = Set.of(
             "clear",
             "computeIfPresent",
@@ -77,7 +77,7 @@ public final class ImmutableModifiedRule {
         findings.addAll(byPlace.values());
     }
 
-    /** Where the changed collection comes from if that makes the call fail. */
+    /// Where the changed collection comes from if that makes the call fail.
     private @Nullable Origin immutableOrigin(Instruction call, Value collection) {
         var name = call.name();
         var isMap = CodeFlow.isMap(call.symbol());
@@ -99,7 +99,8 @@ public final class ImmutableModifiedRule {
         return null;
     }
 
-    /** Whether the method goes through the collection before the change, which it would not get to if that were empty. */
+    /// Whether the method goes through the collection before the change, which it would not get to if that were
+    /// empty.
     private boolean looksInside(Instruction change) {
         return method.code().stream()
                 .anyMatch(i -> i.isCall()

@@ -73,10 +73,8 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Orchestrates semantic extraction, whole-program indexing, rule evaluation, path exclusions,
- * suppressions, and baseline filtering into a deterministic {@link Finding.Report}.
- */
+/// Orchestrates semantic extraction, whole-program indexing, rule evaluation, path exclusions,
+/// suppressions, and baseline filtering into a deterministic [Finding.Report].
 @UtilityClass
 final class Analyzer {
     record AnalysisResult(Program program, Finding.Report report, long extractMs, long analyzeMs) {}

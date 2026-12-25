@@ -8,12 +8,12 @@ import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/** What the rules about tests share: which classes and methods are meant to run at all. */
+/// What the rules about tests share: which classes and methods are meant to run at all.
 @UtilityClass
 final class TestClasses {
     private static final Set<String> SWITCHES = Set.of("Disabled", "Ignore");
 
-    /** Neither the test nor its class is switched off, and the class can be instantiated. */
+    /// Neither the test nor its class is switched off, and the class can be instantiated.
     static boolean isRun(Program program, DeclFact test) {
         for (var cur = test; ; ) {
             if (cur.annotations().stream()
@@ -30,7 +30,7 @@ final class TestClasses {
         }
     }
 
-    /** A test class that other test code names is input for a runner under test, not a test of its own. */
+    /// A test class that other test code names is input for a runner under test, not a test of its own.
     static boolean isInputOfAnotherTest(Program program, String classKey) {
         for (var ref : program.refsByTarget.getOrDefault(classKey, List.of())) {
             var from = ref.fromDeclKey();

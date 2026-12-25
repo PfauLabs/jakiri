@@ -10,11 +10,9 @@ import java.util.List;
 import java.util.Locale;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports synchronous blocking I/O or sleep calls inside non-blocking async pipelines
- * (Reactor, RxJava, Mutiny, Netty, Vert.x, default-pool CompletableFuture), staying silent
- * on blocking schedulers ({@code Schedulers.boundedElastic}/{@code io}) and Java 21+ Virtual Threads.
- */
+/// Reports synchronous blocking I/O or sleep calls inside non-blocking async pipelines
+/// (Reactor, RxJava, Mutiny, Netty, Vert.x, default-pool CompletableFuture), staying silent
+/// on blocking schedulers (`Schedulers.boundedElastic`/`io`) and Java 21+ Virtual Threads.
 @UtilityClass
 public final class BlockingInAsyncRule {
 

@@ -3,10 +3,8 @@ package io.pfaulabs.jakiri.semantic;
 import java.util.Locale;
 import lombok.experimental.UtilityClass;
 
-/**
- * Authoritative Java lexical scanning primitives shared by {@link SourceLocator},
- * {@link DirectiveScanner}, {@link MethodBodyAnalyzer}, and {@link CatchAnalyzer}.
- */
+/// Authoritative Java lexical scanning primitives shared by [SourceLocator],
+/// [DirectiveScanner], [MethodBodyAnalyzer], and [CatchAnalyzer].
 @UtilityClass
 public final class JavaLex {
 

@@ -23,10 +23,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Extracts {@link ThrowFact}s and {@link MessageMatchFact}s from {@code throw} statements and
- * {@code try}/{@code catch} blocks for the {@code stringly-matched-exception} rule.
- */
+/// Extracts [ThrowFact]s and [MessageMatchFact]s from `throw` statements and
+/// `try`/`catch` blocks for the `stringly-matched-exception` rule.
 @RequiredArgsConstructor
 final class ExceptionMessageMatchAnalyzer {
     private static final Set<String> MESSAGE_MATCH_METHODS = Set.of(

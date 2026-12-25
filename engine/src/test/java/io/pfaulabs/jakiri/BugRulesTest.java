@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Each file in {@code bugs/} is a program for the rule it is named after, which must report the lines with {@code // bad}. */
+/// Each file in `bugs/` is a program for the rule it is named after, which must report the lines with `// bad`.
 final class BugRulesTest {
     private static final String NEXT_FILE = "// file: ";
 
@@ -73,7 +73,7 @@ final class BugRulesTest {
         assertThat(rules().toList()).containsExactlyElementsOf(expected);
     }
 
-    /** The names of such classes contain the parameters of the method around them. */
+    /// The names of such classes contain the parameters of the method around them.
     @Test
     void allRulesTakeClassesInsideOfMethods(@TempDir Path dir) throws IOException {
         var main = """

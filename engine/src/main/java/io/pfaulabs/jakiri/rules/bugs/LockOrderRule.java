@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** Reports two locks that the program takes in both orders. */
+/// Reports two locks that the program takes in both orders.
 @UtilityClass
 public final class LockOrderRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -45,7 +45,7 @@ public final class LockOrderRule {
                 + flow.at(step.method(), step.instruction());
     }
 
-    /** {@code Bank} for the lock of an object, and {@code Bank.guard} for a lock in a field. */
+    /// `Bank` for the lock of an object, and `Bank.guard` for a lock in a field.
     private static String name(String lock) {
         var owner = Keys.owner(lock);
         return "`" + (owner.isEmpty() ? Program.simpleName(lock) : Program.simpleName(owner) + "." + Keys.member(lock))

@@ -14,7 +14,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports fields that most of the code guards with a lock and some of it does not. */
+/// Reports fields that most of the code guards with a lock and some of it does not.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class InconsistentLockRule {
     private static final int MIN_GUARDED = 3;

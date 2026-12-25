@@ -7,15 +7,11 @@ import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Shared immutable data models bridged between Maven 3 / Maven 4 adapters and the jakiri engine.
- */
+/// Shared immutable data models bridged between Maven 3 / Maven 4 adapters and the jakiri engine.
 @UtilityClass
 public final class MavenPluginModels {
-    /**
-     * Minimal XML tree representation decoupling shared plugin-configuration extraction from
-     * Plexus {@code Xpp3Dom} (Maven 3) and {@code org.apache.maven.api.xml.XmlNode} (Maven 4).
-     */
+    /// Minimal XML tree representation decoupling shared plugin-configuration extraction from
+    /// Plexus `Xpp3Dom` (Maven 3) and `org.apache.maven.api.xml.XmlNode` (Maven 4).
     public record XmlElement(String name, @Nullable String value, List<XmlElement> children) {
         @Nullable XmlElement child(String tag) {
             for (var c : children) {

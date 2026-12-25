@@ -13,10 +13,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Renders rustc-style OneMoreLint text output with ANSI colors, tab-safe snippet windowing,
- * {@code = evidence:}, {@code = fix:}, {@code = legit if:}, notes, and summary hints.
- */
+/// Renders rustc-style OneMoreLint text output with ANSI colors, tab-safe snippet windowing,
+/// `= evidence:`, `= fix:`, `= legit if:`, notes, and summary hints.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class TextRenderer {
     private static final int TAB_WIDTH = 4;

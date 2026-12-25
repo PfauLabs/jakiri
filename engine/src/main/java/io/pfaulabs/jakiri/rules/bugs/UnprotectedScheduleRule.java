@@ -20,18 +20,18 @@ import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
-/** Reports periodic tasks that an exception stops for good, because the scheduler drops a task that fails. */
+/// Reports periodic tasks that an exception stops for good, because the scheduler drops a task that fails.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UnprotectedScheduleRule {
-    /** On a longer way than this, something tends to keep the exception from ever coming up. */
+    /// On a longer way than this, something tends to keep the exception from ever coming up.
     private static final int MAX_STEPS = 6;
 
-    /** Exceptions that tell a task to stop. */
+    /// Exceptions that tell a task to stop.
     private static final Pattern END = Pattern.compile("Shutdown|Cancel|Interrupt|Closed|Stop");
 
     private static final String RUN = "java.lang.Runnable#run()";
 
-    /** What the scheduler does after a task has thrown, by the method that takes the task. */
+    /// What the scheduler does after a task has thrown, by the method that takes the task.
     private static final Map<String, String> SCHEDULERS = Map.of(
             "scheduleAtFixedRate(java.lang.Runnable,long,long,java.util.concurrent.TimeUnit)",
             "`scheduleAtFixedRate` never runs a task again once it has thrown, and says nothing",
@@ -42,7 +42,7 @@ public final class UnprotectedScheduleRule {
             "scheduleAtFixedRate(java.util.TimerTask,long,long)",
             "a `Timer` stops with all its tasks once one of them has thrown");
 
-    /** A parameter that a method hands to a scheduler. */
+    /// A parameter that a method hands to a scheduler.
     private record Handover(Method method, int parameter, String effect) {}
 
     private final CodeFlow flow;
@@ -102,7 +102,7 @@ public final class UnprotectedScheduleRule {
         }
     }
 
-    /** Whether the world outside of the program can cause the exception: a broken connection, a full disk. */
+    /// Whether the world outside of the program can cause the exception: a broken connection, a full disk.
     private static boolean isLikely(List<Step> path) {
         if (path.size() > MAX_STEPS
                 || END.matcher(Program.simpleName(path.getFirst().escape().type()))

@@ -11,9 +11,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
-/**
- * Strict subset TOML parser for {@code jakiri.toml} (rejects unknown keys and tables).
- */
+/// Strict subset TOML parser for `jakiri.toml` (rejects unknown keys and tables).
 @UtilityClass
 final class TomlParser {
     Configuration parse(String text, String source) {

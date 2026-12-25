@@ -13,9 +13,7 @@ import org.apache.maven.project.ProjectDependenciesResolver;
 import org.eclipse.aether.RepositorySystem;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Base Mojo shared by Maven 3 {@code check}, {@code fix}, and {@code baseline} goals.
- */
+/// Base Mojo shared by Maven 3 `check`, `fix`, and `baseline` goals.
 public abstract class BaseJakiriMojo extends AbstractMojo {
     @Parameter(defaultValue = "${session}", readonly = true, required = true)
     protected @Nullable MavenSession session;

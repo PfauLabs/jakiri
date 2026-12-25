@@ -18,10 +18,8 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Verifies candidate autofix batches against an incremental {@link JavacExtractor.Session} using
- * error-guided suspect peeling followed by recursive bisection and a relevance-filtered retry pass.
- */
+/// Verifies candidate autofix batches against an incremental [JavacExtractor.Session] using
+/// error-guided suspect peeling followed by recursive bisection and a relevance-filtered retry pass.
 @RequiredArgsConstructor
 final class FixVerifier {
     private static final int MAX_PEEL_ROUNDS = 6;

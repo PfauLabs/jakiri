@@ -36,20 +36,20 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Rewrites statements: which code runs after which, and what each way out of them has to run. */
+/// Rewrites statements: which code runs after which, and what each way out of them has to run.
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class StatementLowering {
     private static final String BOOLEAN = "boolean";
     private static final String INT = "int";
     private static final String THROWABLE = "java.lang.Throwable";
 
-    /** What a jump out of a statement passes, the innermost last. */
+    /// What a jump out of a statement passes, the innermost last.
     private sealed interface Scope permits Exit, Target {}
 
-    /** Code that every way out has to run, such as a {@code finally}, and the handlers that do not cover it. */
+    /// Code that every way out has to run, such as a `finally`, and the handlers that do not cover it.
     private record Exit(Coverage coverage, Runnable code) implements Scope {}
 
-    /** Where {@code break} and {@code continue} go; {@code result} is the register of a switch expression. */
+    /// Where `break` and `continue` go; `result` is the register of a switch expression.
     private record Target(
             @Nullable String name, Label onBreak, @Nullable Label onContinue, int result) implements Scope {}
 
@@ -58,7 +58,7 @@ final class StatementLowering {
     private final CodeEmitter out;
     private final PatternLowering patterns;
     private final List<Scope> scopes = new ArrayList<>();
-    /** The name that the statement about to be lowered has. */
+    /// The name that the statement about to be lowered has.
     private @Nullable String pendingLabel;
 
     private void statements(TreePath parent, List<? extends Tree> statements) {
@@ -289,7 +289,7 @@ final class StatementLowering {
         }
     }
 
-    /** Whether a jump with this label, or without any, may leave the statement. */
+    /// Whether a jump with this label, or without any, may leave the statement.
     private static boolean isMeant(Target target, @Nullable CharSequence name) {
         if (target.result() != Instruction.NONE) {
             return false;
@@ -309,7 +309,7 @@ final class StatementLowering {
         }
     }
 
-    /** Runs what the scopes above {@code depth} have to run on the way out, and then {@code last}. */
+    /// Runs what the scopes above `depth` have to run on the way out, and then `last`.
     private void leaveTo(int depth, Runnable last) {
         var left = new ArrayList<Scope>();
         while (scopes.size() > depth) {
@@ -329,7 +329,7 @@ final class StatementLowering {
         scopes.addAll(left);
     }
 
-    /** Runs {@code exit} after {@code body}, however the body ends. */
+    /// Runs `exit` after `body`, however the body ends.
     private void withExit(Runnable body, Runnable exit) {
         var coverage = out.new Coverage();
         scopes.add(new Exit(coverage, exit));

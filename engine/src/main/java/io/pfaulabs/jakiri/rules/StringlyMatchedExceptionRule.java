@@ -21,11 +21,9 @@ import java.util.regex.PatternSyntaxException;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports production {@code catch} branches that distinguish project exceptions by matching
- * {@code getMessage()} prose when a reachable project {@code throw} (within 6 call hops) produces
- * a matching message literal.
- */
+/// Reports production `catch` branches that distinguish project exceptions by matching
+/// `getMessage()` prose when a reachable project `throw` (within 6 call hops) produces
+/// a matching message literal.
 @UtilityClass
 public final class StringlyMatchedExceptionRule {
     private static final int MAX_HOPS = 6;

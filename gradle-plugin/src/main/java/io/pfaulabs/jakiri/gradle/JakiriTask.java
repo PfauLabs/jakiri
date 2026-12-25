@@ -37,9 +37,7 @@ import org.gradle.work.DisableCachingByDefault;
 import org.gradle.workers.WorkerExecutor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Shared base task for {@code jakiriCheck} and {@code jakiriFix}.
- */
+/// Shared base task for `jakiriCheck` and `jakiriFix`.
 @DisableCachingByDefault(because = "Whole-program jakiri analysis runs fresh over the full build")
 public abstract class JakiriTask extends DefaultTask {
     private @Nullable String ruleProfile;

@@ -6,7 +6,7 @@ import com.sun.source.tree.OpensTree;
 import com.sun.source.tree.ProvidesTree;
 import lombok.experimental.UtilityClass;
 
-/** Reads what {@code module-info.java} exports, opens and provides. */
+/// Reads what `module-info.java` exports, opens and provides.
 @UtilityClass
 final class ModuleInfoReader {
     static void read(ModuleTree module, AstExtractor.Collector out) {

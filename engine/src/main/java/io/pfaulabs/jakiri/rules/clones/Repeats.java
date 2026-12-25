@@ -13,17 +13,15 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/** Finds code that writes out the body of a method which could be called instead. */
+/// Finds code that writes out the body of a method which could be called instead.
 @UtilityClass
 final class Repeats {
     private static final int MIN_WEIGHT = 14;
     private static final int MIN_LOGIC = 5;
 
-    /**
-     * @param first the first node that the call would replace
-     * @param last the last statement that the call would replace, or the expression itself
-     * @param arguments the node of the host for each parameter of the helper, by the number of the parameter
-     */
+    /// @param first the first node that the call would replace
+    /// @param last the last statement that the call would replace, or the expression itself
+    /// @param arguments the node of the host for each parameter of the helper, by the number of the parameter
     record Repeat(Code helper, Code host, int first, int last, Map<Integer, Integer> arguments) {}
 
     static boolean isWorthCalling(Code helper) {
@@ -118,7 +116,7 @@ final class Repeats {
                 && !needsLocals(host, theirs.getFirst(), value, NONE);
     }
 
-    /** The value that a statement returns, declares or assigns. */
+    /// The value that a statement returns, declares or assigns.
     private static int result(Code code, int statement) {
         var kids = code.kids(statement);
         if (kids.isEmpty()) {
@@ -135,7 +133,7 @@ final class Repeats {
         };
     }
 
-    /** The code around the nodes from {@code first} to {@code last} uses a local that they declare or change. */
+    /// The code around the nodes from `first` to `last` uses a local that they declare or change.
     private static boolean needsLocals(Code host, int first, int last, int except) {
         var end = host.end(last);
         for (var at = first; at < end; at++) {
@@ -150,20 +148,20 @@ final class Repeats {
         return false;
     }
 
-    /** The statement assigns the value to something that needs the local. */
+    /// The statement assigns the value to something that needs the local.
     private static boolean isTarget(Code host, int value, int local) {
         var above = host.parent(value);
         return host.kind(above).equals("ASSIGNMENT") && Blocks.isUsed(host, above, value, local);
     }
 
-    /** Compares the code of the helper with that of the host, which may have any fixed value for a parameter. */
+    /// Compares the code of the helper with that of the host, which may have any fixed value for a parameter.
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Match {
-        /** Of these only the first part surely runs, and once. */
+        /// Of these only the first part surely runs, and once.
         private static final Set<String> MAY_STOP = Set.of(
                 "IF", "SWITCH", "SWITCH_EXPRESSION", "CONDITIONAL_EXPRESSION", "CONDITIONAL_AND", "CONDITIONAL_OR");
 
-        /** Code in these runs never, often, or under a lock or a handler. */
+        /// Code in these runs never, often, or under a lock or a handler.
         private static final Set<String> RUNS_APART = Set.of(
                 "LAMBDA_EXPRESSION",
                 "CLASS",
@@ -181,12 +179,12 @@ final class Repeats {
         private final Map<Integer, Integer> hostLocals = new HashMap<>();
         private final Map<Integer, Integer> arguments = new TreeMap<>();
 
-        /** The code says what to pass for every parameter. */
+        /// The code says what to pass for every parameter.
         boolean isComplete() {
             return arguments.size() == helper.decl().params().size();
         }
 
-        /** The local of the host for that of the helper, after the last statements are compared too. */
+        /// The local of the host for that of the helper, after the last statements are compared too.
         int hostLocal(int local, int ourLast, int theirLast) {
             return matches(ourLast, theirLast) && !helper.isParameter(local) ? locals.getOrDefault(local, NONE) : NONE;
         }
@@ -238,7 +236,7 @@ final class Repeats {
             return known == null || host.tokens(known).equals(host.tokens(theirs));
         }
 
-        /** The host has the value before the code, and the code does not change it. */
+        /// The host has the value before the code, and the code does not change it.
         private boolean isSteady(int at) {
             return host.isFixed(at)
                     || (host.isLocal(at)
@@ -246,7 +244,7 @@ final class Repeats {
                             && !host.writes(host.node(at).local()));
         }
 
-        /** The expression needs a local that the call would take away. */
+        /// The expression needs a local that the call would take away.
         private boolean usesCopiedLocal(int at) {
             for (var i = at; i < host.end(at); i++) {
                 if (host.isLocal(i) && hostLocals.containsKey(host.node(i).local())) {
@@ -256,7 +254,7 @@ final class Repeats {
             return false;
         }
 
-        /** The helper starts with the parameter and needs it once, so any expression has the same time to run. */
+        /// The helper starts with the parameter and needs it once, so any expression has the same time to run.
         private boolean isFirstAndOnlyUse(int use) {
             var isAbove = new TreeSet<Integer>();
             for (var at = use; at != helper.body(); at = helper.parent(at)) {

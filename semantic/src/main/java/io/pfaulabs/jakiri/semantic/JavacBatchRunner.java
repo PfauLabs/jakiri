@@ -44,10 +44,8 @@ import javax.tools.StandardLocation;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Bounded-parallel DAG compiler executing {@link JavacTask} across a {@link UnitGraph.Subgraph}
- * with in-memory bytecode handoff and async disk cache writes.
- */
+/// Bounded-parallel DAG compiler executing [JavacTask] across a [UnitGraph.Subgraph]
+/// with in-memory bytecode handoff and async disk cache writes.
 final class JavacBatchRunner {
     private static final int CACHE_WRITER_QUEUE_CAPACITY = 32;
 

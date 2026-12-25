@@ -75,7 +75,10 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          # 25 writes the javadoc of the Maven plugins, the last one is the default
+          java-version: |
+            25
+            21
       - uses: gradle/actions/setup-gradle@v6
 
       - name: Build, test, dogfood & package
@@ -349,7 +352,10 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          # 25 writes the javadoc of the Maven plugins, the last one is the default
+          java-version: |
+            25
+            21
       - uses: gradle/actions/setup-gradle@v6
       - name: Publish Maven 3 & 4 plugins to Maven Central
         env:

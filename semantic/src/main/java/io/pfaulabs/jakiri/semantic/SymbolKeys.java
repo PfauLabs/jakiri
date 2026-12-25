@@ -46,10 +46,8 @@ import javax.lang.model.util.Types;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Resolves canonical cross-unit symbol keys, erased type names, supertype/override chains,
- * annotations, and subtype queries against {@code javax.lang.model}.
- */
+/// Resolves canonical cross-unit symbol keys, erased type names, supertype/override chains,
+/// annotations, and subtype queries against `javax.lang.model`.
 @RequiredArgsConstructor
 final class SymbolKeys {
     static final Set<String> NULLABLE_SIMPLE_NAMES = Set.of("Nullable", "CheckForNull");
@@ -752,11 +750,9 @@ final class SymbolKeys {
         return idx >= 0 ? fq.substring(idx + 1) : fq;
     }
 
-    /**
-     * Heuristic package extraction from a dot-separated qualified type name without symbol lookup:
-     * treats leading lowercase-initial segments as the package and stops at the first uppercase-initial
-     * type name (so nested types like {@code com.acme.Outer.Inner} yield {@code com.acme}).
-     */
+    /// Heuristic package extraction from a dot-separated qualified type name without symbol lookup:
+    /// treats leading lowercase-initial segments as the package and stops at the first uppercase-initial
+    /// type name (so nested types like `com.acme.Outer.Inner` yield `com.acme`).
     static String packageFromFqName(String fq) {
         var len = fq.length();
         var start = 0;

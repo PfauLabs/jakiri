@@ -18,7 +18,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports loops over a collection that call a method which changes the same collection. */
+/// Reports loops over a collection that call a method which changes the same collection.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ModifiedWhileIteratingRule {
     private static final String ITERATOR = "java.lang.Iterable#iterator()";
@@ -66,7 +66,7 @@ public final class ModifiedWhileIteratingRule {
         }
     }
 
-    /** The key of the field of {@code this} that a register was read from, or null. */
+    /// The key of the field of `this` that a register was read from, or null.
     private @Nullable String fieldOf(int register) {
         for (var origin : flow.functions().origins(method, register)) {
             if (origin.op() == Op.GET_FIELD
@@ -79,13 +79,13 @@ public final class ModifiedWhileIteratingRule {
         return null;
     }
 
-    /** Whether the collection allows changes during a loop, by its declared type or by what the field really holds. */
+    /// Whether the collection allows changes during a loop, by its declared type or by what the field really holds.
     private boolean isConcurrent(Instruction field) {
         return Stream.concat(Stream.of(field), flow.functions().writtenTo(field.symbol()).stream())
                 .anyMatch(i -> i.type().startsWith("java.util.concurrent."));
     }
 
-    /** Whether the loop goes on after the call: the iterator is asked for another element. */
+    /// Whether the loop goes on after the call: the iterator is asked for another element.
     private boolean isFollowedByNext(int loop, int from) {
         var code = method.code();
         var seen = new boolean[code.size()];

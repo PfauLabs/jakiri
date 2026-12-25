@@ -19,10 +19,8 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports fields (and internal collections/atomics) that are written to or mutated across the
- * build but never read anywhere.
- */
+/// Reports fields (and internal collections/atomics) that are written to or mutated across the
+/// build but never read anywhere.
 @UtilityClass
 public final class WriteOnlyStateRule {
     private static final Set<String> FIELD_UNUSED_SUPPRESS_VALUES =

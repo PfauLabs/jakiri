@@ -17,13 +17,13 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/** Reports methods that fill one object from another property by property and miss one that both have. */
+/// Reports methods that fill one object from another property by property and miss one that both have.
 public final class IncompleteMappingRule {
     private static final int MIN_COPIED = 5;
     private static final double MIN_SHARE = 0.8;
     private static final String TO_BUILDER = "tobuilder";
 
-    /** What a method copies from objects of one type to those of another. */
+    /// What a method copies from objects of one type to those of another.
     private record Mapping(String source, String target) implements Comparable<Mapping> {
         @Override
         public int compareTo(Mapping other) {
@@ -34,7 +34,7 @@ public final class IncompleteMappingRule {
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
-    /** The methods that set and get a property, by the class and the name of the property. */
+    /// The methods that set and get a property, by the class and the name of the property.
     private final Map<String, Map<String, Method>> setters = new HashMap<>();
 
     private final Map<String, Map<String, Method>> getters = new HashMap<>();
@@ -56,7 +56,7 @@ public final class IncompleteMappingRule {
         }
     }
 
-    /** A property that both have and the method leaves out. */
+    /// A property that both have and the method leaves out.
     private record Missed(String property, Method getter, Method setter) {}
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -101,7 +101,7 @@ public final class IncompleteMappingRule {
         });
     }
 
-    /** The class of the object that the register holds the property of, or null. */
+    /// The class of the object that the register holds the property of, or null.
     private @Nullable String sourceOf(Method method, int register, String property) {
         var origin = flow.onlyOrigin(method, register);
         if (origin == null || !CodeFlow.propertyOf(origin.name()).equals(property)) {
@@ -129,7 +129,7 @@ public final class IncompleteMappingRule {
         return result;
     }
 
-    /** Whether a caller fills the property in itself once it has the result. */
+    /// Whether a caller fills the property in itself once it has the result.
     private boolean isSetByCaller(Method method, Method setter) {
         return flow.program().callers(method).stream()
                 .anyMatch(c -> c.method().code().stream()
@@ -141,7 +141,7 @@ public final class IncompleteMappingRule {
         return method.returnType().equals("void") || method.returnType().equals(method.owner());
     }
 
-    /** Whether the method hands out the field of its name, rather than something that it works out. */
+    /// Whether the method hands out the field of its name, rather than something that it works out.
     private static boolean isGetter(Method method) {
         return !method.returnType().equals("void")
                 && method.code().size() <= 3
@@ -150,7 +150,7 @@ public final class IncompleteMappingRule {
                                 && CodeFlow.propertyOf(i.name()).equals(CodeFlow.propertyOf(method.name())));
     }
 
-    /** {@code maxSize} for {@code getMaxSize}. */
+    /// `maxSize` for `getMaxSize`.
     private static String displayName(String getter) {
         var start = getter.length() - CodeFlow.propertyOf(getter).length();
         return Character.toLowerCase(getter.charAt(start)) + getter.substring(start + 1);

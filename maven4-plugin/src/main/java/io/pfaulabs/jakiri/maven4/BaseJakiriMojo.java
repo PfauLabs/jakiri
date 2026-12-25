@@ -11,9 +11,7 @@ import org.apache.maven.api.plugin.MojoException;
 import org.apache.maven.api.plugin.annotations.Parameter;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Base Mojo shared by native Maven 4 {@code check}, {@code fix}, and {@code baseline} goals.
- */
+/// Base Mojo shared by native Maven 4 `check`, `fix`, and `baseline` goals.
 public abstract class BaseJakiriMojo implements Mojo {
     @Inject
     protected @Nullable Session session;

@@ -16,12 +16,12 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports a method of a wrapper that calls another method of the wrapped object than its neighbors do. */
+/// Reports a method of a wrapper that calls another method of the wrapped object than its neighbors do.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WrongDelegateRule {
     private static final int MIN_NEIGHBORS = 3;
 
-    /** A method that does nothing but call a method of a field with its own parameters. */
+    /// A method that does nothing but call a method of a field with its own parameters.
     private record Forward(Method method, String field, Instruction call) {
         String calledName() {
             return call.name();
@@ -88,7 +88,7 @@ public final class WrongDelegateRule {
         return receiver != null && receiver.op() == Op.GET_FIELD ? new Forward(method, receiver.symbol(), only) : null;
     }
 
-    /** The method of the wrapped object with the name and the parameters of the wrapper's, if there is one. */
+    /// The method of the wrapped object with the name and the parameters of the wrapper's, if there is one.
     private @Nullable String expected(Forward forward) {
         var called = forward.call().symbol();
         var owner = Keys.owner(called);
@@ -106,7 +106,7 @@ public final class WrongDelegateRule {
         return null;
     }
 
-    /** Whether the two names mean the same, also for a getter with and without its prefix or an old name. */
+    /// Whether the two names mean the same, also for a getter with and without its prefix or an old name.
     private boolean isRight(Forward forward) {
         return bare(forward.method().name()).equals(bare(forward.calledName()))
                 || flow.isDeprecated(forward.method().key())

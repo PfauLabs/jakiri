@@ -35,11 +35,9 @@ import lombok.experimental.Accessors;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Runs javac across every unit of a {@link BuildModel} in topological order using an in-memory
- * file manager, extracting deterministic {@link ProgramFacts} without writing into the analyzed
- * project.
- */
+/// Runs javac across every unit of a [BuildModel] in topological order using an in-memory
+/// file manager, extracting deterministic [ProgramFacts] without writing into the analyzed
+/// project.
 @UtilityClass
 public final class JavacExtractor {
 
@@ -65,12 +63,10 @@ public final class JavacExtractor {
                 model, graph.ordered(), batch.unitFacts(), batch.stringLiteralsByFile(), batch.notes());
     }
 
-    /**
-     * Opens a reusable incremental extraction session over {@code model}. The initial whole-program
-     * extraction retains baseline per-unit sources, facts, and non-leaf bytecode indices so
-     * subsequent {@link Session#diagnoseAndCommit} and {@link Session#reextract} calls only
-     * recompile the affected unit subgraph.
-     */
+    /// Opens a reusable incremental extraction session over `model`. The initial whole-program
+    /// extraction retains baseline per-unit sources, facts, and non-leaf bytecode indices so
+    /// subsequent [Session#diagnoseAndCommit] and [Session#reextract] calls only
+    /// recompile the affected unit subgraph.
     public static Session openSession(BuildModel model, SemanticModels semanticModels) {
         return openSessionWithCache(model, UnitCache.defaultInstance(), semanticModels);
     }
@@ -87,10 +83,8 @@ public final class JavacExtractor {
         return new Session(model, env.withoutCache(), initial, graph, batch);
     }
 
-    /**
-     * Stateful single-threaded incremental compilation session supporting fast affected-subgraph
-     * diagnostics with bytecode checkpointing and incremental fact re-extraction over in-memory overlays.
-     */
+    /// Stateful single-threaded incremental compilation session supporting fast affected-subgraph
+    /// diagnostics with bytecode checkpointing and incremental fact re-extraction over in-memory overlays.
     public static final class Session {
         private final BuildModel model;
         private final ExecutionEnv env;
@@ -159,10 +153,8 @@ public final class JavacExtractor {
             this.normalizedSourceDirs = indexNormalizedSourceDirs(graph.ordered());
         }
 
-        /**
-         * Disables file-level incremental compilation for subsequent verify rounds and resets the
-         * checkpoint to the baseline snapshot so fallback verification runs full-unit compiles.
-         */
+        /// Disables file-level incremental compilation for subsequent verify rounds and resets the
+        /// checkpoint to the baseline snapshot so fallback verification runs full-unit compiles.
         public void disableIncrementalVerify() {
             this.incrementalVerifyEnabled = false;
             this.checkpointIndices.clear();
@@ -182,11 +174,9 @@ public final class JavacExtractor {
             return diagnoseInternal(fileOverrides, deletedFiles, false);
         }
 
-        /**
-         * Verifies the candidate overlay against the current committed checkpoint; when units compile
-         * successfully, advances their per-unit checkpoints so subsequent rounds only recompile the
-         * delta relative to the latest verified state.
-         */
+        /// Verifies the candidate overlay against the current committed checkpoint; when units compile
+        /// successfully, advances their per-unit checkpoints so subsequent rounds only recompile the
+        /// delta relative to the latest verified state.
         public List<String> diagnoseAndCommit(Map<Path, String> fileOverrides, Set<Path> deletedFiles) {
             return diagnoseInternal(fileOverrides, deletedFiles, true);
         }

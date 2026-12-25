@@ -5,9 +5,7 @@ import org.apache.maven.api.plugin.annotations.Mojo;
 import org.apache.maven.api.plugin.annotations.Parameter;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Analyzes the Maven 4 reactor with jakiri and fails the build when findings are reported.
- */
+/// Analyzes the Maven 4 reactor with jakiri and fails the build when findings are reported.
 @Mojo(name = "check", defaultPhase = "verify", aggregator = true)
 public class JakiriCheckMojo extends BaseJakiriMojo {
     @Parameter(property = "jakiri.format", defaultValue = "text")

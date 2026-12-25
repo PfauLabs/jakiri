@@ -10,10 +10,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports reachable production methods whose body is a placeholder stub
- * ({@code throw new UnsupportedOperationException("TODO...")}, empty TODO body, or stub return with TODO).
- */
+/// Reports reachable production methods whose body is a placeholder stub
+/// (`throw new UnsupportedOperationException("TODO...")`, empty TODO body, or stub return with TODO).
 @UtilityClass
 public final class FakeImplementationRule {
     private static final String BARE_UOE_REASON = "throws UnsupportedOperationException placeholder";

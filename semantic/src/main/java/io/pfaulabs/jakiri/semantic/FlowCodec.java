@@ -14,7 +14,7 @@ import java.io.IOException;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** The part of {@link UnitFactsCodec} for the code of the methods. */
+/// The part of [UnitFactsCodec] for the code of the methods.
 @UtilityClass
 final class FlowCodec {
     static void write(BodyWriter w, CodeUnit unit) throws IOException {

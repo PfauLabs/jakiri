@@ -20,13 +20,11 @@ import javax.lang.model.type.TypeMirror;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Finds the types whose values an expression uses as a whole, so that any of their properties may matter without being
- * read by name: printed, compared, hashed, or handed to code that takes an {@code Object} or any {@code T}.
- */
+/// Finds the types whose values an expression uses as a whole, so that any of their properties may matter without
+/// being read by name: printed, compared, hashed, or handed to code that takes an `Object` or any `T`.
 @RequiredArgsConstructor
 final class WholeValueAnalyzer {
-    /** JDK types that hold or pass their elements on and never look into them. */
+    /// JDK types that hold or pass their elements on and never look into them.
     private static final Set<String> PLAIN_HOLDERS = Set.of(
             "java.lang.Iterable",
             "java.lang.ScopedValue",
@@ -95,14 +93,14 @@ final class WholeValueAnalyzer {
         }
     }
 
-    /** The value assigned to, or returned as, an {@code Object}. */
+    /// The value assigned to, or returned as, an `Object`.
     void collectAssigned(@Nullable TypeMirror target, TreePath value, Set<String> used) {
         if (target != null && takesAnything(target)) {
             collectFrom(value, used);
         }
     }
 
-    /** {@code cond ? a : b} given to an {@code Object} is an {@code Object} itself, so each arm tells its own type. */
+    /// `cond ? a : b` given to an `Object` is an `Object` itself, so each arm tells its own type.
     private void collectFrom(TreePath rawPath, Set<String> used) {
         var path = AstTrees.unwrapParensPath(rawPath);
         if (path.getLeaf() instanceof ConditionalExpressionTree choice) {
@@ -113,7 +111,7 @@ final class WholeValueAnalyzer {
         }
     }
 
-    /** The operands of a string concatenation. */
+    /// The operands of a string concatenation.
     void collectConcatenated(BinaryTree node, TreePath path, Set<String> used) {
         if (node.getKind() != Tree.Kind.PLUS || !isString(trees.getTypeMirror(path))) {
             return;
@@ -129,7 +127,7 @@ final class WholeValueAnalyzer {
         collectTypes(trees.getTypeMirror(new TreePath(path, node.getExpression())), used);
     }
 
-    /** Elements of a {@code Set} and keys of a {@code Map} are hashed or compared as a whole. */
+    /// Elements of a `Set` and keys of a `Map` are hashed or compared as a whole.
     void collectHashed(@Nullable TypeMirror type, Set<String> used) {
         if (!(type instanceof DeclaredType declared)
                 || declared.getTypeArguments().isEmpty()) {
@@ -143,7 +141,7 @@ final class WholeValueAnalyzer {
         }
     }
 
-    /** The call fills a {@code List<Object>} or a {@code Map<String, Object>}, whose readers are unknown. */
+    /// The call fills a `List<Object>` or a `Map<String, Object>`, whose readers are unknown.
     private boolean holdsAnything(TreePath callPath, @Nullable Tree select) {
         var receiver = select instanceof MemberSelectTree ms
                 ? trees.getTypeMirror(new TreePath(new TreePath(callPath, ms), ms.getExpression()))

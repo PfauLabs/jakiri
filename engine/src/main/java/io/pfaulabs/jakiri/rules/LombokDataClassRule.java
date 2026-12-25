@@ -8,10 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports boilerplate immutable or mutable data-carrier classes in Lombok-enabled modules
- * (not eligible for {@code class-could-be-record}) that can be replaced with {@code @Value} or {@code @Data}.
- */
+/// Reports boilerplate immutable or mutable data-carrier classes in Lombok-enabled modules
+/// (not eligible for `class-could-be-record`) that can be replaced with `@Value` or `@Data`.
 @UtilityClass
 public final class LombokDataClassRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

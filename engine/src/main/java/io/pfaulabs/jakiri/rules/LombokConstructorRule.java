@@ -15,11 +15,9 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports hand-written pure field-assignment or empty constructors in Lombok-enabled modules
- * that can be replaced with {@code @RequiredArgsConstructor}, {@code @AllArgsConstructor}, or
- * {@code @NoArgsConstructor}.
- */
+/// Reports hand-written pure field-assignment or empty constructors in Lombok-enabled modules
+/// that can be replaced with `@RequiredArgsConstructor`, `@AllArgsConstructor`, or
+/// `@NoArgsConstructor`.
 @UtilityClass
 public final class LombokConstructorRule {
     private static final Set<String> OTHER_LOMBOK_CTORS =

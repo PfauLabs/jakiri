@@ -11,11 +11,9 @@ import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports catch blocks that throw a new exception without chaining the caught cause
- * ({@code throw new ServiceException(e.getMessage())}), or pointlessly re-wrap an already-unchecked
- * exception in {@code new RuntimeException(e)}.
- */
+/// Reports catch blocks that throw a new exception without chaining the caught cause
+/// (`throw new ServiceException(e.getMessage())`), or pointlessly re-wrap an already-unchecked
+/// exception in `new RuntimeException(e)`.
 @UtilityClass
 public final class ExceptionCauseErasureRule {
     private static final Set<String> INFRA_OR_BROAD_EXCEPTIONS = Set.of(

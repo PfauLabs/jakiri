@@ -22,15 +22,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports tests that reach no production code: they check a copy of the logic kept in the test, a constant or nothing,
- * so they stay green whatever happens to the code they are named after.
- */
+/// Reports tests that reach no production code: they check a copy of the logic kept in the test, a constant or
+/// nothing, so they stay green whatever happens to the code they are named after.
 @UtilityClass
 public final class TestWithoutSubjectRule {
     private static final int MAX_SHOWN_TESTS = 5;
 
-    /** What a test uses to check something else; a call to any other library may be what the test is about. */
+    /// What a test uses to check something else; a call to any other library may be what the test is about.
     private static final FqMatcher TOOLING = FqMatcher.compile(Set.of(
             "com.google.common.truth.*",
             "java.lang.*",
@@ -46,7 +44,7 @@ public final class TestWithoutSubjectRule {
             "org.slf4j.*",
             "org.testng.*"));
 
-    /** Ways to reach files, classes or processes by name: the test may check a manifest, a schema or a binary. */
+    /// Ways to reach files, classes or processes by name: the test may check a manifest, a schema or a binary.
     private static final Set<String> INDIRECT = Set.of(
             "java.lang.Class",
             "java.lang.ClassLoader",
@@ -68,14 +66,14 @@ public final class TestWithoutSubjectRule {
             "java.util.jar.",
             "java.util.zip.");
 
-    /** Annotations through which a runner, an extension or a container brings production code into the test. */
+    /// Annotations through which a runner, an extension or a container brings production code into the test.
     private static final Set<String> WIRING_ANNOTATIONS = Set.of(
             "org.junit.runner.RunWith",
             "org.junit.jupiter.api.extension.ExtendWith",
             "org.junit.jupiter.api.extension.RegisterExtension",
             "org.junit.platform.suite.api.Suite");
 
-    /** An extension that only creates mocks brings in nothing. */
+    /// An extension that only creates mocks brings in nothing.
     private static final Set<String> INERT_EXTENSIONS = Set.of("org.mockito.junit.jupiter.MockitoExtension");
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -134,7 +132,7 @@ public final class TestWithoutSubjectRule {
         return d.body() != null && d.body().isTestMethod();
     }
 
-    /** {@code LaneSourceTest} checks {@code LaneSource}, which is a helper in the test tree. */
+    /// `LaneSourceTest` checks `LaneSource`, which is a helper in the test tree.
     private static boolean isTestOfTestCode(Program program, String classKey) {
         if (!classKey.endsWith("Test") && !classKey.endsWith("Tests")) {
             return false;
@@ -154,7 +152,7 @@ public final class TestWithoutSubjectRule {
         return false;
     }
 
-    /** What a test runs: whether that includes production code, and the methods of test code among it. */
+    /// What a test runs: whether that includes production code, and the methods of test code among it.
     private record Walk(boolean reachesProduction, Set<String> helpers) {}
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -199,7 +197,7 @@ public final class TestWithoutSubjectRule {
             return new Walk(reachesProduction, helpers);
         }
 
-        /** A compiled pattern kept in a constant is a helper like a method is; a plain value is not. */
+        /// A compiled pattern kept in a constant is a helper like a method is; a plain value is not.
         private static boolean isSharedMachinery(DeclFact d) {
             return d.kind() == DeclKind.FIELD
                     && d.isStatic()
@@ -214,7 +212,7 @@ public final class TestWithoutSubjectRule {
             }
         }
 
-        /** A class runs its initializers and overrides, and JUnit its lifecycle methods, around every test. */
+        /// A class runs its initializers and overrides, and JUnit its lifecycle methods, around every test.
         private void enqueueMembersRunWithClass(
                 DeclFact type, DeclFact test, Set<String> seen, ArrayDeque<String> queue) {
             for (var member : program.declsByOwner.getOrDefault(type.key(), List.of())) {
@@ -231,7 +229,7 @@ public final class TestWithoutSubjectRule {
             }
         }
 
-        /** {@code @MethodSource("cases")}, or without a name the method of the same name. */
+        /// `@MethodSource("cases")`, or without a name the method of the same name.
         private void enqueueNamedSources(DeclFact test, Set<String> seen, ArrayDeque<String> queue) {
             for (var annotation : test.annotations()) {
                 if (!annotation.simpleName().endsWith("Source") || test.ownerKey() == null) {
@@ -246,7 +244,7 @@ public final class TestWithoutSubjectRule {
             }
         }
 
-        /** Wired by a framework, or uses a library that is not a testing tool. */
+        /// Wired by a framework, or uses a library that is not a testing tool.
         private boolean mayReachOutside(DeclFact d) {
             for (var annotation : d.annotations()) {
                 if (program.declsByKey.containsKey(annotation.fqName())) {

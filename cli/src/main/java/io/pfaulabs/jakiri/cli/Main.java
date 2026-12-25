@@ -14,10 +14,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Thin CLI entry point for {@code jakiri} (邪切り) — parses flags and delegates execution to
- * {@link EngineRunner}. Exit codes: 0 clean, 1 findings reported or left after fix, 2 error.
- */
+/// Thin CLI entry point for `jakiri` (邪切り) — parses flags and delegates execution to
+/// [EngineRunner]. Exit codes: 0 clean, 1 findings reported or left after fix, 2 error.
 public final class Main {
     static final int EXIT_CLEAN = EngineRunner.EXIT_CLEAN;
     static final int EXIT_FINDINGS = EngineRunner.EXIT_FINDINGS;

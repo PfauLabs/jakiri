@@ -9,9 +9,7 @@ import java.util.List;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports package directories containing more than 30 production Java source files directly.
- */
+/// Reports package directories containing more than 30 production Java source files directly.
 @UtilityClass
 public final class WideDirectoryRule {
     private static final int LIMIT = 30;

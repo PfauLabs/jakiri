@@ -4,9 +4,7 @@ import io.pfaulabs.jakiri.maven.JakiriMavenRunner;
 import org.apache.maven.api.plugin.annotations.Mojo;
 import org.apache.maven.api.plugin.annotations.Parameter;
 
-/**
- * Applies verified mechanical jakiri fixes across the Maven 4 reactor.
- */
+/// Applies verified mechanical jakiri fixes across the Maven 4 reactor.
 @Mojo(name = "fix", aggregator = true)
 public class JakiriFixMojo extends BaseJakiriMojo {
     @Parameter(property = "jakiri.preview", defaultValue = "false")

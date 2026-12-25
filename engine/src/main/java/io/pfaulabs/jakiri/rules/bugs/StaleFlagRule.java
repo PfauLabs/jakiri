@@ -18,7 +18,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports loops of a thread that wait for a plain field to change, which the thread may never see. */
+/// Reports loops of a thread that wait for a plain field to change, which the thread may never see.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StaleFlagRule {
     private final CodeFlow flow;
@@ -60,7 +60,7 @@ public final class StaleFlagRule {
         }
     }
 
-    /** Whether the loop itself changes the field or takes a lock, after which it sees the changes of others. */
+    /// Whether the loop itself changes the field or takes a lock, after which it sees the changes of others.
     private boolean changes(List<Instruction> loop, String field) {
         return loop.stream()
                 .anyMatch(i -> i.op() == Op.LOCK
@@ -78,7 +78,7 @@ public final class StaleFlagRule {
                                         && flow.program().targets(i).stream().anyMatch(t -> writes(t, field, seen))));
     }
 
-    /** A write of the field in a method that no thread starts with, without a lock that both would have to hold. */
+    /// A write of the field in a method that no thread starts with, without a lock that both would have to hold.
     private @Nullable Access writerElsewhere(Instruction read) {
         var field = flow.program().field(read.symbol());
         if (field == null || field.isVolatile() || field.isFinal()) {

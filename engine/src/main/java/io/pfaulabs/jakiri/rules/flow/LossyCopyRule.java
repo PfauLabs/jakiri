@@ -17,11 +17,9 @@ import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports copy constructors, {@code copy()} methods and {@code Builder(T from)} constructors that carry over most
- * properties one by one and miss one that production code sets and reads: whoever works on the copy silently gets the
- * default instead.
- */
+/// Reports copy constructors, `copy()` methods and `Builder(T from)` constructors that carry over most
+/// properties one by one and miss one that production code sets and reads: whoever works on the copy silently gets
+/// the default instead.
 @UtilityClass
 public final class LossyCopyRule {
     private static final int MIN_COPIED = 3;
@@ -29,7 +27,7 @@ public final class LossyCopyRule {
     private static final int MAX_SHOWN = 3;
     private static final List<String> COPY_NAMES = List.of("copy", "clone", "duplicate");
 
-    /** Identity and bookkeeping of the original that a copy is right to start afresh. */
+    /// Identity and bookkeeping of the original that a copy is right to start afresh.
     private static final Set<String> FRESH_NAMES = Set.of(
             "created",
             "createdat",
@@ -44,7 +42,7 @@ public final class LossyCopyRule {
             "uuid",
             "version");
 
-    /** A copying member of {@code target} and the class it copies from, which differs for a builder. */
+    /// A copying member of `target` and the class it copies from, which differs for a builder.
     private record Copy(DeclFact member, DeclFact target, DeclFact source) {}
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -130,10 +128,8 @@ public final class LossyCopyRule {
                 && !lower.contains("partial");
     }
 
-    /**
-     * Everything the copying member mentions, directly or through methods of the two classes, or nothing if it hands
-     * the original as a whole to somebody who may copy the rest ({@code super.clone()}, a mapper).
-     */
+    /// Everything the copying member mentions, directly or through methods of the two classes, or nothing if it hands
+    /// the original as a whole to somebody who may copy the rest (`super.clone()`, a mapper).
     private static @Nullable Set<String> touchedKeys(Program program, Copy copy) {
         var touched = new TreeSet<String>();
         var queue = new ArrayDeque<String>();
@@ -156,7 +152,7 @@ public final class LossyCopyRule {
         return touched;
     }
 
-    /** The fields the copy could carry over: all of the class, or for a builder those the built class has too. */
+    /// The fields the copy could carry over: all of the class, or for a builder those the built class has too.
     private static List<DeclFact> properties(Program program, Copy copy) {
         var sourceNames = new TreeSet<String>();
         for (var member : program.declsByOwner.getOrDefault(copy.source().key(), List.of())) {
@@ -206,7 +202,7 @@ public final class LossyCopyRule {
                 || FRESH_NAMES.contains(property.name().toLowerCase(Locale.ROOT));
     }
 
-    /** Live production writes or reads of the property, or of the one it stands for in the built class. */
+    /// Live production writes or reads of the property, or of the one it stands for in the built class.
     private static List<RefFact> usesOutside(Program program, Copy copy, DeclFact property, boolean writes) {
         var uses = new ArrayList<RefFact>();
         for (var owner :
@@ -223,7 +219,7 @@ public final class LossyCopyRule {
         return uses;
     }
 
-    /** A setter or another class writes it; what the class works out for itself, a copy works out again. */
+    /// A setter or another class writes it; what the class works out for itself, a copy works out again.
     private static boolean isSetFromOutside(Program program, Copy copy, DeclFact property, RefFact write) {
         var writer = write.fromDeclKey() == null ? null : program.declsByKey.get(write.fromDeclKey());
         if (writer == null) {
@@ -239,7 +235,7 @@ public final class LossyCopyRule {
                 && (name.equals(bare) || name.equals("set" + bare) || name.equals("with" + bare));
     }
 
-    /** Every production caller sets the property itself once it has the copy. */
+    /// Every production caller sets the property itself once it has the copy.
     private static boolean isSetByEveryCaller(Program program, Copy copy, DeclFact property) {
         var calls = program.refsByTarget.getOrDefault(copy.member().key(), List.of()).stream()
                 .filter(program::isLiveProduction)

@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The cache of analyzed sources is about a quarter larger. The first run after the upgrade fills it again.
 
+### Fixed
+
+- `jakiri fix` no longer removes an import that only a Markdown doc comment (`///`) links to.
+- A Markdown doc comment above `@SuppressWarnings("jakiri:...")` no longer counts as the reason for it.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

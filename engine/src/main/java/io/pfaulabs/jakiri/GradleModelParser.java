@@ -20,10 +20,8 @@ import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Parses Gradle model JSON files written by {@code jakiri-model.init.gradle} into a normalized
- * {@link BuildModel}, resolving project exclusions and cross-project consumable variants.
- */
+/// Parses Gradle model JSON files written by `jakiri-model.init.gradle` into a normalized
+/// [BuildModel], resolving project exclusions and cross-project consumable variants.
 @UtilityClass
 final class GradleModelParser {
     private static final int MODEL_FORMAT_VERSION = 2;
@@ -232,7 +230,7 @@ final class GradleModelParser {
         return usedByExcluded;
     }
 
-    /** Projects whose public API code outside the build can use: the published ones, and those they expose. */
+    /// Projects whose public API code outside the build can use: the published ones, and those they expose.
     private static Set<String> computePublishedProjects(Map<String, RawProject> projects) {
         var published = new TreeSet<String>();
         var pending = new ArrayDeque<RawProject>();
@@ -331,11 +329,9 @@ final class GradleModelParser {
                 .build();
     }
 
-    /**
-     * For dependencies on excluded projects, adds their consumable variant jars; for analyzed
-     * projects, also resolves custom source-set variants (e.g. {@code testArtifacts -> test},
-     * {@code processStarterApiElements -> processStarter}).
-     */
+    /// For dependencies on excluded projects, adds their consumable variant jars; for analyzed
+    /// projects, also resolves custom source-set variants (e.g. `testArtifacts -> test`,
+    /// `processStarterApiElements -> processStarter`).
     private static void resolveProjectVariants(
             Json.Obj uo,
             Map<String, RawProject> projects,

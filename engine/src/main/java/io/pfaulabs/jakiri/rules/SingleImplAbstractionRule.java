@@ -12,11 +12,9 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports internal interfaces and abstract classes with only a single implementation across the
- * entire build (including tests). Stays silent on published APIs, mocked types, proxy interfaces,
- * sealed hierarchies, and framework-annotated abstractions.
- */
+/// Reports internal interfaces and abstract classes with only a single implementation across the
+/// entire build (including tests). Stays silent on published APIs, mocked types, proxy interfaces,
+/// sealed hierarchies, and framework-annotated abstractions.
 @UtilityClass
 public final class SingleImplAbstractionRule {
 

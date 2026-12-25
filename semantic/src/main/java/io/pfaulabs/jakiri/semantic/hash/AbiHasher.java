@@ -11,19 +11,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Zero-dependency JVM {@code .class} compile-ABI hasher.
- *
- * <p>Canonicalizes classfiles by resolving constant-pool indices and stripping implementation-only
- * attributes ({@code Code}, debug tables, {@code BootstrapMethods}, {@code SourceFile},
- * {@code SourceDebugExtension}) as well as {@code private synthetic} implementation members so
- * method-body edits keep an identical ABI hash while any compile-visible surface change
- * (signatures, annotations, {@code ConstantValue}, modifiers, generics, records, sealed types,
- * JPMS descriptors, etc.) produces a different SHA-256 digest.
- *
- * <p>If any classfile uses an unknown future format or fails parsing, safely falls back to hashing
- * its raw bytes so analysis never fails.
- */
+/// Zero-dependency JVM `.class` compile-ABI hasher.
+///
+/// Canonicalizes classfiles by resolving constant-pool indices and stripping implementation-only
+/// attributes (`Code`, debug tables, `BootstrapMethods`, `SourceFile`,
+/// `SourceDebugExtension`) as well as `private synthetic` implementation members so
+/// method-body edits keep an identical ABI hash while any compile-visible surface change
+/// (signatures, annotations, `ConstantValue`, modifiers, generics, records, sealed types,
+/// JPMS descriptors, etc.) produces a different SHA-256 digest.
+///
+/// If any classfile uses an unknown future format or fails parsing, safely falls back to hashing
+/// its raw bytes so analysis never fails.
 @UtilityClass
 public final class AbiHasher {
     private static final int CLASSFILE_MAGIC = 0xCAFEBABE;

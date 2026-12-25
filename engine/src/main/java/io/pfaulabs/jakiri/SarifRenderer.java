@@ -7,9 +7,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
-/**
- * Renders SARIF 2.1.0 output with {@code utf16CodeUnits} columns and {@code jakiri/v1} fingerprints.
- */
+/// Renders SARIF 2.1.0 output with `utf16CodeUnits` columns and `jakiri/v1` fingerprints.
 @UtilityClass
 final class SarifRenderer {
     private static final String REPO_URL = "https://github.com/PfauLabs/jakiri";

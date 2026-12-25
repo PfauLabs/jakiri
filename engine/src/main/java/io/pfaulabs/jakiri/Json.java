@@ -13,9 +13,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Minimal, strict, dependency-free RFC 8259 JSON parser and deterministic serializer.
- */
+/// Minimal, strict, dependency-free RFC 8259 JSON parser and deterministic serializer.
 @UtilityClass
 final class Json {
     private static final int MAX_DEPTH = 256;

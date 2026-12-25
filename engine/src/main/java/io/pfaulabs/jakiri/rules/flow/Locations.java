@@ -6,7 +6,7 @@ import java.util.Collection;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/** Lists source positions for evidence lines, sorted and cut to a readable number. */
+/// Lists source positions for evidence lines, sorted and cut to a readable number.
 @UtilityClass
 final class Locations {
     static String of(Collection<RefFact> refs, int max) {

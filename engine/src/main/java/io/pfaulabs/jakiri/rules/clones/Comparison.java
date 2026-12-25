@@ -17,7 +17,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.Accessors;
 
-/** Lines up two pieces of code in the order they are written, and collects what they share and where they differ. */
+/// Lines up two pieces of code in the order they are written, and collects what they share and where they differ.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 @Accessors(fluent = true)
 final class Comparison {
@@ -31,7 +31,7 @@ final class Comparison {
     private final Map<Long, Integer> estimates;
     private final Set<List<String>> known = new HashSet<>();
     private final List<Difference> differences = new ArrayList<>();
-    /** How many nodes the pieces have in common. */
+    /// How many nodes the pieces have in common.
     @Getter(AccessLevel.PACKAGE)
     private int weight;
 
@@ -40,7 +40,7 @@ final class Comparison {
     @Getter(AccessLevel.PACKAGE)
     private int logic;
 
-    /** Each difference once, however often the code repeats it. */
+    /// Each difference once, however often the code repeats it.
     List<Difference> differences() {
         return List.copyOf(differences);
     }
@@ -49,7 +49,7 @@ final class Comparison {
         this(a, b, new HashMap<>());
     }
 
-    /** Compares whole methods. Parameters belong together that the code uses in the same places. */
+    /// Compares whole methods. Parameters belong together that the code uses in the same places.
     void compareMethods() {
         areWhole = true;
         differInType(
@@ -60,12 +60,12 @@ final class Comparison {
         compare(a.body(), b.body());
     }
 
-    /** The local of the first piece that stands for this one of the second, or -1. */
+    /// The local of the first piece that stands for this one of the second, or -1.
     int counterpart(int localOfB) {
         return localsOfB.getOrDefault(localOfB, -1);
     }
 
-    /** The methods take what belongs together in another order. */
+    /// The methods take what belongs together in another order.
     boolean reordersParameters() {
         var parameters = new TreeMap<>(localsOfA);
         parameters.keySet().removeIf(local -> !a.isParameter(local));
@@ -129,7 +129,7 @@ final class Comparison {
         }
     }
 
-    /** Another method with alike arguments, or another expression altogether: whatever takes less to share. */
+    /// Another method with alike arguments, or another expression altogether: whatever takes less to share.
     private void compareCalls(int x, int y) {
         var need = isOwnMember(x, y) ? Need.OWN_MEMBER : a.isLikeMember(x, b, y) ? Need.LIKE_MEMBER : Need.FUNCTION;
         var trial = new Comparison(a, b, estimates);
@@ -153,7 +153,7 @@ final class Comparison {
         differences.addAll(other.differences.subList(differences.size(), other.differences.size()));
     }
 
-    /** Two classes have a field or method of the same name and type, and each uses its own. */
+    /// Two classes have a field or method of the same name and type, and each uses its own.
     private boolean isOwnMember(int x, int y) {
         return a.isOnThis(x)
                 && b.isOnThis(y)
@@ -236,7 +236,7 @@ final class Comparison {
         }
     }
 
-    /** One expression stands where the other has something else. */
+    /// One expression stands where the other has something else.
     private void differ(int x, int y) {
         var typeA = a.node(x).type();
         var typeB = b.node(y).type();
@@ -265,7 +265,7 @@ final class Comparison {
         }
     }
 
-    /** The code changes a local, which a function that the caller passes cannot do. */
+    /// The code changes a local, which a function that the caller passes cannot do.
     private static boolean changesLocal(Code code, int at) {
         for (var i = at; i < code.end(at); i++) {
             if (code.isWritten(i) && (i == at || code.isLocal(i))) {
@@ -275,7 +275,7 @@ final class Comparison {
         return false;
     }
 
-    /** One type parameter serves {@code List<A>} and {@code A[]} against {@code List<B>} and {@code B[]}. */
+    /// One type parameter serves `List<A>` and `A[]` against `List<B>` and `B[]`.
     private void differInType(int x, int y, String typeA, String typeB) {
         if (typeA.equals(typeB)) {
             return;
@@ -324,7 +324,7 @@ final class Comparison {
         }
     }
 
-    /** {@code &&} and {@code ||} leave out the second operand, which no function of two values does. */
+    /// `&&` and `||` leave out the second operand, which no function of two values does.
     private static boolean isLazy(String kind) {
         return kind.startsWith("CONDITIONAL_");
     }
@@ -337,7 +337,7 @@ final class Comparison {
         return code.node(call).size() > 1 && code.node(call + 1).label().equals("super");
     }
 
-    /** The pairs of statements that belong together, by their places in the lists. */
+    /// The pairs of statements that belong together, by their places in the lists.
     List<int[]> align(List<Integer> xs, List<Integer> ys) {
         var best = new int[xs.size() + 1][ys.size() + 1];
         for (var i = xs.size() - 1; i >= 0; i--) {
@@ -361,7 +361,7 @@ final class Comparison {
         return pairs;
     }
 
-    /** The two have more in common than not. */
+    /// The two have more in common than not.
     boolean isAlike(int x, int y) {
         return estimate(x, y)
                 >= a.node(x).size()
@@ -369,7 +369,7 @@ final class Comparison {
                         - Math.min(a.node(x).size(), b.node(y).size());
     }
 
-    /** Two points for each node that is the same in both, one if only its kind is. */
+    /// Two points for each node that is the same in both, one if only its kind is.
     private int estimate(int x, int y) {
         var key = ((long) x << 32) | y;
         var cached = estimates.get(key);

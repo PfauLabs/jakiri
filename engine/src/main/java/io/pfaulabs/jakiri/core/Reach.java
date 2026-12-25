@@ -11,7 +11,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
-/** Which code can call which. */
+/// Which code can call which.
 public final class Reach {
     private final Program program;
     private final Map<String, Set<String>> dependencies;
@@ -23,18 +23,18 @@ public final class Reach {
         this.dependents = computeTransitiveDependentCounts(dependencies);
     }
 
-    /** The code of {@code from} sees the classes of {@code to}. */
+    /// The code of `from` sees the classes of `to`.
     public boolean canUse(UnitFacts from, UnitFacts to) {
         return from.unitId().equals(to.unitId())
                 || dependencies.getOrDefault(from.unitId(), Set.of()).contains(to.unitId());
     }
 
-    /** How many source sets see the classes of {@code unit}. */
+    /// How many source sets see the classes of `unit`.
     public int dependents(UnitFacts unit) {
         return dependents.getOrDefault(unit.unitId(), 0);
     }
 
-    /** A call of {@code target} compiles where {@code caller} is, if their source sets allow it. */
+    /// A call of `target` compiles where `caller` is, if their source sets allow it.
     public boolean canCall(DeclFact caller, DeclFact target) {
         if (!isMemberAccessible(caller, target)) {
             return false;

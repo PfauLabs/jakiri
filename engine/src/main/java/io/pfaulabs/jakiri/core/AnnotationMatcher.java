@@ -18,10 +18,8 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 
-/**
- * Matches direct and meta-annotations against {@link LibraryModels} rules and caches transitive
- * project-defined meta-annotation closures.
- */
+/// Matches direct and meta-annotations against [LibraryModels] rules and caches transitive
+/// project-defined meta-annotation closures.
 @RequiredArgsConstructor
 final class AnnotationMatcher {
     private static final FqMatcher DIAGNOSTIC_IGNORED_ANNOTATIONS = FqMatcher.compile(Set.of(
