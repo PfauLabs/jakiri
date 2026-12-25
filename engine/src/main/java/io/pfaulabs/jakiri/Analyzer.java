@@ -36,6 +36,7 @@ import io.pfaulabs.jakiri.rules.WriteOnlyStateRule;
 import io.pfaulabs.jakiri.rules.bugs.ExactClassKeyRule;
 import io.pfaulabs.jakiri.rules.bugs.ImmutableModifiedRule;
 import io.pfaulabs.jakiri.rules.bugs.ImpossibleConditionRule;
+import io.pfaulabs.jakiri.rules.bugs.IncompleteMappingRule;
 import io.pfaulabs.jakiri.rules.bugs.InconsistentLockRule;
 import io.pfaulabs.jakiri.rules.bugs.LockOrderRule;
 import io.pfaulabs.jakiri.rules.bugs.LogPlaceholderRule;
@@ -122,6 +123,7 @@ final class Analyzer {
         checks.put("stale-flag", StaleFlagRule::check);
         checks.put("log-placeholders", LogPlaceholderRule::check);
         checks.put("wrong-argument-checked", WrongArgumentCheckedRule::check);
+        checks.put("incomplete-mapping", IncompleteMappingRule::check);
         checks.put("silent-exception", SilentExceptionRule::check);
         checks.put("exception-cause-erasure", ExceptionCauseErasureRule::check);
         checks.put("stringly-matched-exception", StringlyMatchedExceptionRule::check);

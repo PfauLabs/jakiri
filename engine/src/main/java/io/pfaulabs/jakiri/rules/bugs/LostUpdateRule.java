@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -137,7 +138,7 @@ public final class LostUpdateRule {
     }
 
     private Finding.Item finding(Instruction read, Instruction write, String field, OccurrenceCounter occurrences) {
-        var name = "`" + CodeFlow.memberName(field) + "`";
+        var name = "`" + Keys.member(field) + "`";
         var isMap = read.args().size() > 1;
         return Finding.Item.builder()
                 .rule(rule)

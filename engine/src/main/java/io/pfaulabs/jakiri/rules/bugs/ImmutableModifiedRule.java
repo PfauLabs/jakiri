@@ -79,8 +79,7 @@ public final class ImmutableModifiedRule {
 
     /** Where the changed collection comes from if that makes the call fail. */
     private @Nullable Origin immutableOrigin(Instruction call, Value collection) {
-        var name = call.symbol()
-                .substring(call.symbol().indexOf('#') + 1, call.symbol().indexOf('('));
+        var name = call.name();
         var isMap = call.symbol().startsWith("java.util.Map#") || call.symbol().contains("Map#");
         for (var origin : collection.origins()) {
             var isEmpty = origin.kind() == Origin.Kind.IMMUTABLE_EMPTY;

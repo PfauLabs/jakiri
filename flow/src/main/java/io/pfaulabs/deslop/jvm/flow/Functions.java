@@ -144,7 +144,7 @@ public final class Functions {
         if (call.op() != Op.CALL) {
             return false;
         }
-        var owner = call.symbol().substring(0, Math.max(0, call.symbol().indexOf('#')));
+        var owner = Keys.owner(call.symbol());
         return owner.startsWith("java.util.function.")
                 || owner.equals("java.lang.Runnable")
                 || owner.equals("java.util.concurrent.Callable");
@@ -152,7 +152,7 @@ public final class Functions {
 
     /** Whether a library method runs the functions it is given before it returns. */
     boolean runsItsArguments(Instruction call) {
-        var owner = call.symbol().substring(0, Math.max(0, call.symbol().indexOf('#')));
+        var owner = Keys.owner(call.symbol());
         var dot = owner.lastIndexOf('.');
         if (dot > 0 && RUNS_NOW.contains(owner.substring(0, dot))) {
             return !COLLECTS_ONLY.contains(owner);

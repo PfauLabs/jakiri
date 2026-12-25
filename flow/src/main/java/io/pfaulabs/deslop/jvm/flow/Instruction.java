@@ -40,8 +40,7 @@ public record Instruction(
 
     /** The bare name of the method that a call runs, or of the field: {@code add} for {@code java.util.List#add(E)}. */
     public String name() {
-        var end = symbol.indexOf('(');
-        return symbol.substring(symbol.indexOf('#') + 1, end < 0 ? symbol.length() : end);
+        return Keys.name(symbol);
     }
 
     public boolean isCall() {

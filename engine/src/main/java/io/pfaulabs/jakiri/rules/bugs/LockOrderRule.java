@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs;
 
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.LockOrder;
 import io.pfaulabs.deslop.jvm.flow.LockOrder.Step;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -44,12 +45,10 @@ public final class LockOrderRule {
                 + flow.posOf(step.method(), step.instruction()).location() + ")";
     }
 
+    /** {@code Bank} for the lock of an object, and {@code Bank.guard} for a lock in a field. */
     private static String name(String lock) {
-        var hash = lock.indexOf('#');
-        return "`"
-                + (hash < 0
-                        ? Program.simpleName(lock)
-                        : Program.simpleName(lock.substring(0, hash)) + "." + lock.substring(hash + 1))
+        var owner = Keys.owner(lock);
+        return "`" + (owner.isEmpty() ? Program.simpleName(lock) : Program.simpleName(owner) + "." + Keys.member(lock))
                 + "`";
     }
 }

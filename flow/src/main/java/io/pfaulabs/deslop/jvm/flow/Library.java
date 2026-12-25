@@ -26,12 +26,11 @@ final class Library {
 
     /** What a call returns, or null if nothing special is known about the method. */
     static @Nullable Value result(Instruction call, Method method, int index) {
-        var hash = call.symbol().indexOf('#');
-        if (hash < 0 || !call.symbol().startsWith("java.")) {
+        if (!call.symbol().startsWith("java.")) {
             return null;
         }
-        var owner = call.symbol().substring(0, hash);
-        var name = call.symbol().substring(hash + 1);
+        var owner = Keys.owner(call.symbol());
+        var name = Keys.member(call.symbol());
         var number = NUMBERS.get(name);
         if (number != null && owner.startsWith("java.")) {
             return Value.UNKNOWN.with(number);

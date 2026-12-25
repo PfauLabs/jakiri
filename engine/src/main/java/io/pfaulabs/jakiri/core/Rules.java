@@ -301,6 +301,12 @@ public final class Rules {
                     "Bugs",
                     "Check of one parameter with a message about another"),
             new Rule(
+                    "incomplete-mapping",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Method that copies an object to another type and misses a property that both have"),
+            new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,

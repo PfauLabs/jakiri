@@ -6,6 +6,7 @@ import io.pfaulabs.deslop.jvm.flow.Exceptions;
 import io.pfaulabs.deslop.jvm.flow.FlowProgram;
 import io.pfaulabs.deslop.jvm.flow.Functions;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Locks;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Resources;
@@ -14,6 +15,7 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -120,8 +122,7 @@ public final class CodeFlow {
             if (origin.to() == register) {
                 return switch (origin.op()) {
                     case MOVE, CAST -> valueName(method, origin.arg(0));
-                    case GET_FIELD ->
-                        "`" + origin.symbol().substring(origin.symbol().indexOf('#') + 1) + "`";
+                    case GET_FIELD -> "`" + Keys.member(origin.symbol()) + "`";
                     case CALL, CALL_EXACT, CALL_STATIC -> "`" + shortName(origin.symbol()) + "()`";
                     case LENGTH -> "the length";
                     default -> "this value";
@@ -147,12 +148,17 @@ public final class CodeFlow {
     }
 
     public static boolean isMap(String methodKey) {
-        return methodKey.substring(0, methodKey.indexOf('#')).endsWith("Map");
+        return Keys.owner(methodKey).endsWith("Map");
     }
 
-    /** {@code items} for {@code com.example.Cart#items}. */
-    public static String memberName(String key) {
-        return key.substring(key.indexOf('#') + 1);
+    /** The lower case name of a property: {@code name} for {@code name}, {@code getName}, {@code isName}, {@code setName} and {@code withName}. */
+    public static String propertyOf(String member) {
+        for (var prefix : List.of("get", "set", "with", "is")) {
+            if (Program.hasBeanPrefix(member, prefix)) {
+                return member.substring(prefix.length()).toLowerCase(Locale.ROOT);
+            }
+        }
+        return member.toLowerCase(Locale.ROOT);
     }
 
     public String callName(Instruction call) {
@@ -227,9 +233,9 @@ public final class CodeFlow {
 
     /** {@code Store.cleanUp} for the key of a method, and {@code Store} for that of a constructor. */
     public static String shortName(String key) {
-        var hash = key.indexOf('#');
-        var name = key.substring(hash + 1, key.indexOf('(', hash));
-        var owner = Program.simpleName(key.substring(0, hash).replaceAll("\\$.*", ""));
+        var name = Keys.name(key);
+        // A class without a name, or one in a method, goes by the class around it.
+        var owner = Program.simpleName(Keys.owner(key).replaceAll("[#$].*", ""));
         return name.startsWith("<") ? owner : owner + "." + name;
     }
 }
