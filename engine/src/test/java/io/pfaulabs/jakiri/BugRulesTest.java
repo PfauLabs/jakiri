@@ -160,7 +160,8 @@ final class BugRulesTest {
         "RequestHeader, HttpSecurity::disable, 0",
         "CookieValue, HttpSecurity::disable, 1",
         "RequestHeader, h -> h.disable(), 0",
-        "RequestHeader, h -> {}, 1"
+        "RequestHeader, h -> {}, 1",
+        "RequestHeader, HttpSecurity::disable).httpBasic(h -> {}, 1"
     })
     void openCorsNeedsSomethingThatTheBrowserSends(String source, String basic, int findings, @TempDir Path dir)
             throws IOException {

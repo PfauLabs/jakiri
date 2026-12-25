@@ -362,7 +362,7 @@ final class Maven4ModelCollector {
         if (!"none".equalsIgnoreCase(procMode)) {
             if (!explicitApCoords.isEmpty()) {
                 var apReqCoords = new ArrayList<ArtifactCoordinates>();
-                var seenAp = new TreeSet<String>();
+                var seenAp = new LinkedHashSet<String>();
                 for (var apCoord : explicitApCoords) {
                     externalArtifacts.add(apCoord.gav());
                     var artCoords = session.createArtifactCoordinates(
@@ -382,12 +382,14 @@ final class Maven4ModelCollector {
                     }
                 }
                 if (!apReqCoords.isEmpty()) {
+                    var processors = new TreeMap<String, Path>();
                     for (var art : session.resolveArtifacts(apReqCoords, remoteRepos)) {
-                        var path = art.getPath().toAbsolutePath().normalize();
-                        if (Files.isRegularFile(path)) {
-                            ap.add(path);
-                        }
+                        processors.put(art.key(), art.getPath().toAbsolutePath().normalize());
                     }
+                    seenAp.stream()
+                            .map(processors::get)
+                            .filter(path -> path != null && Files.isRegularFile(path))
+                            .forEach(ap::add);
                 }
             } else if (ap.isEmpty()) {
                 MavenMetadataExtractor.scanClasspathAnnotationProcessors(cp, apCache, ap);

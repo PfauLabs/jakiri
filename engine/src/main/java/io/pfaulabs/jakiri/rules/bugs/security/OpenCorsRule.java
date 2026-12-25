@@ -80,7 +80,7 @@ public final class OpenCorsRule {
                         functions.givenTo(method, call).stream().flatMap(m -> m.code().stream()),
                         Stream.concat(
                                 method.code().stream().filter(i -> i.op() == Op.CALL && i.arg(0) == call.to()),
-                                call.args().stream().flatMap(a -> functions.origins(method, a).stream())))
+                                call.args().stream().skip(1).flatMap(a -> functions.origins(method, a).stream())))
                 .anyMatch(i -> i.name().equals("disable"));
     }
 

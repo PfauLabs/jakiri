@@ -90,6 +90,7 @@ public final class WeakPasswordHashRule {
     /// Whether the method also uses a slow hash, as one that gives old users a new hash at their next login.
     private static boolean isReplaced(Method method) {
         return method.code().stream()
+                .filter(i -> !Keys.owner(i.symbol()).equals(method.owner()))
                 .anyMatch(i ->
                         i.symbol().contains("PasswordEncoder#") || i.symbol().contains("BCrypt#"));
     }
