@@ -5,7 +5,6 @@ plugins {
 
 dependencies {
     api(libs.deslop.jvm.core)
-    api(projects.flow)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
