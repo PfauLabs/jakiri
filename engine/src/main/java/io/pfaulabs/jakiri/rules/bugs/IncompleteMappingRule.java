@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /** Reports methods that fill one object from another property by property and miss one that both have. */
@@ -167,13 +168,10 @@ public final class IncompleteMappingRule {
         var getter = getters.getOrDefault(mapping.source(), Map.of()).get(property);
         var setter = setters.getOrDefault(mapping.target(), Map.of()).get(property);
         var name = getter == null ? property : displayName(getter.name());
-        var evidence = new ArrayList<String>();
-        for (var each : new Method[] {getter, setter}) {
-            if (each != null) {
-                evidence.add("`" + flow.nameOf(each) + "` ("
-                        + flow.posOf(each, each.start(), each.end()).location() + ")");
-            }
-        }
+        var evidence = Stream.concat(Stream.ofNullable(getter), Stream.ofNullable(setter))
+                .map(m -> "`" + flow.nameOf(m) + "` ("
+                        + flow.posOf(m, m.start(), m.end()).location() + ")")
+                .toList();
         return Finding.Item.builder()
                 .rule(rule)
                 .key(method.key() + "#" + mapping.target() + "#" + property)
