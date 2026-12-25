@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `missing-template` and `missing-message`: a page or a text that the code names and that no file has.
   - `early-exit-comparison`: a key or signature that is compared with `equals`.
   - `endless-token`: a signed token that never expires.
+- `untrusted-format` (experimental): text from a request or from the chat of a Bukkit server that is read as a format string, so that a `%` in it throws.
+- `incomplete-cache-key` also looks at `computeIfAbsent` and at `get` of Caffeine and Guava, and names a caller that gets the value of another one.
 - `query-in-loop` finds lazy JPA relations that a loop loads one by one, be it in a method that it calls.
 - `ineffective-annotation` also looks at `@PreAuthorize`, `@Secured` and the like: rights that nothing checks because `@EnableMethodSecurity` is missing, or because the method is only called on `this`.
 

@@ -702,6 +702,12 @@ public final class Rules {
                     "Bugs",
                     "A signed token has no time at which it ends"),
             new Rule(
+                    "untrusted-format",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "Text from a user is read as a format string, where a `%` breaks the call"),
+            new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,

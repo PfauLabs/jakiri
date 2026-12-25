@@ -47,7 +47,29 @@ public final class CacheKeyRule {
                         .ifPresent(p -> findings.add(check.finding(method, key, p)));
             }
         }
+        for (var missing : new ComputedCacheKeys(check.flow).find()) {
+            findings.add(check.computed(missing));
+        }
         return findings;
+    }
+
+    private Finding.Item computed(ComputedCacheKeys.Missing missing) {
+        var name = flow.valueName(missing.method(), missing.parameter());
+        var key = flow.valueName(missing.method(), missing.lookup().arg(1));
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(missing.method().key() + "#" + name.replace("`", ""))
+                .message("the cache key leaves out " + name + ", so another value gets the cached result")
+                .pos(flow.posOf(missing.method(), missing.lookup()))
+                .evidence(List.of(
+                        "the key is " + key + ", and the function makes the value of " + name + " as well",
+                        "`" + flow.nameOf(missing.from().method()) + "` passes a " + name
+                                + " that the key does not tell"
+                                + flow.at(
+                                        missing.from().method(), missing.from().call())))
+                .fix("make " + name + " a part of the key, for example with a record of both")
+                .legitIf(name + " is always the same for a key — suppress with `" + rule.suppression() + "`")
+                .build();
     }
 
     private static boolean isIn(String expression, ParamFact parameter) {

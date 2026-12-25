@@ -25,6 +25,7 @@ public enum Impact {
             "secret-in-response",
             "xml-external-entities",
             "path-traversal",
+            "untrusted-format",
             "guessable-secret",
             "disabled-certificate-check",
             "weak-password-hash",

@@ -19,6 +19,7 @@ import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -280,6 +281,27 @@ public final class CodeFlow {
                         && i.to() != Instruction.NONE
                         && found.contains(i.arg(0))) {
                     isChanged |= found.add(i.to());
+                }
+            }
+        }
+        return found;
+    }
+
+    /// The registers whose values something made of these, or that something has put them into.
+    public static Set<Integer> madeOf(Method method, Collection<Integer> registers) {
+        var found = new TreeSet<Integer>(registers);
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var i : method.code()) {
+                if (i.args().stream().noneMatch(found::contains)) {
+                    continue;
+                }
+                if (i.to() != Instruction.NONE) {
+                    isChanged |= found.add(i.to());
+                }
+                if ((i.op() == Op.CALL || i.op() == Op.SET_FIELD || i.op() == Op.SET_ELEMENT)
+                        && i.arg(0) != method.self()) {
+                    isChanged |= found.add(i.arg(0));
                 }
             }
         }
