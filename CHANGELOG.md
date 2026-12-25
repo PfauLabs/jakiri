@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
 ### Added
 
 - 15 rules for bugs (experimental). They follow values, exceptions, locks and open files from method to method, and leave out what Error Prone and NullAway already find:
