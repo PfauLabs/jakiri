@@ -1,5 +1,6 @@
 package demo;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -37,89 +38,168 @@ public final class Main {
         record Account(String id, String currency) {
             String getId() { return id; }
             String getCurrency() { return currency; }
+            Kind getKind() { return Kind.BUY; }
         }
 
         record Pair(String product, String currency) {}
 
         interface Client {
             String load(String name);
+            default Locale locale() { return Locale.ROOT; }
         }
 
-        private final Map<Object, String> cache = new ConcurrentHashMap<>();
+        private final Map<Object, Object> cache = new ConcurrentHashMap<>();
         private final Client client;
-        private String prefix = "";
 
         Rates(Client client) {
             this.client = client;
         }
 
-        String rate(String product, String currency) {
+        Object rate(String product, String currency) {
             return cache.computeIfAbsent(product, p -> client.load(p + currency)); // bad
         }
 
-        String both(String product, String currency) {
+        Object both(String product, String currency) {
             return cache.computeIfAbsent(new Pair(product, currency), p -> client.load(product + currency));
         }
 
+        Object text(String product, String currency) {
+            return cache.computeIfAbsent(String.format("%s:%s", product, currency), p -> client.load(product + currency));
+        }
+
+        Object built(String product, String currency) {
+            var key = new StringBuilder();
+            key.append(product);
+            key.append(currency);
+            return cache.computeIfAbsent(key.toString(), p -> client.load(product + currency));
+        }
+
         /** The supplier of the first caller answers for all of them. */
-        String supplied(String product, Supplier<String> source) {
-            return cache.computeIfAbsent(product, p -> source.get()); // bad
+        Object supplied(String key, Supplier<Object> source) {
+            return cache.computeIfAbsent(key, k -> source.get()); // bad
         }
 
-        String first(String user) {
-            return supplied("a", () -> client.load(user));
+        Object ofUser(String user) {
+            return supplied("user", () -> client.load(user));
         }
 
-        String second() {
-            return supplied("a", () -> "none");
+        /** The way that most programs use such a helper. */
+        Object suppliedWell(String key, Supplier<Object> source) {
+            return cache.computeIfAbsent(key, k -> source.get());
+        }
+
+        Object all() {
+            return suppliedWell("all", () -> client.load("all"));
+        }
+
+        Object allAgain() {
+            return suppliedWell("all", () -> client.load("all"));
+        }
+
+        Object user(String id) {
+            return suppliedWell(String.format("user:%s", id), () -> client.load(id));
+        }
+
+        Object render(Account account) {
+            return suppliedWell("account:" + account.getId(), () -> client.load(account.getCurrency()));
+        }
+
+        /** Each of the two asks for another currency. */
+        Object converted(String product, String currency) {
+            return cache.computeIfAbsent(product, p -> client.load(p + currency)); // bad
+        }
+
+        Object euro(String product) {
+            return converted(product, "EUR");
+        }
+
+        Object dollar(String product) {
+            return converted(product, "USD");
         }
 
         /** An account has one currency. */
-        String ofAccount(String id, String currency) {
+        Object ofAccount(String id, String currency) {
             return cache.computeIfAbsent(id, i -> client.load(i + currency));
         }
 
-        String account(Account account) {
+        Object account(Account account) {
             return ofAccount(account.getId(), account.getCurrency());
         }
 
         /** The kind says which text it is. */
-        String ofKind(Kind kind, String text) {
+        Object ofKind(Kind kind, String text) {
             return cache.computeIfAbsent(kind, k -> client.load(k + text));
         }
 
-        String kind(Kind kind) {
+        Object kind(Kind kind) {
             return ofKind(kind, client.load(kind.name()));
         }
 
         /** The map belongs to the caller. */
-        static String through(Map<Object, String> own, String product, Client client) {
-            return own.computeIfAbsent(product, p -> client.load(product));
+        static Object through(Map<Object, Object> own, String product, String currency, Client client) {
+            return own.computeIfAbsent(product, p -> client.load(product + currency));
         }
 
         /** Each caller hands over the same client. */
-        String with(String product, Client other) {
+        Object with(String product, Client other) {
             return cache.computeIfAbsent(product, p -> other.load(product));
         }
 
-        String withOwn(String product) {
+        Object withOwn(String product) {
             return with(product, client);
         }
 
-        String fixed(String product, String suffix) {
-            return cache.computeIfAbsent(product, p -> client.load(p + suffix));
+        /** What is the same every time. */
+        Object fixed(String product, String suffix, Locale locale, long now) {
+            return cache.computeIfAbsent(product, p -> client.load(p + suffix + locale + now));
         }
 
-        String withFixed(String product) {
-            return fixed(product, ".json");
+        Object withFixed(String product) {
+            return fixed(product, ".json", client.locale(), System.currentTimeMillis());
         }
 
         /** Only one currency gets to the cache. */
-        String compared(String product, String currency) {
+        Object compared(String product, String currency) {
             if (!currency.equals("EUR")) {
                 return client.load(product + currency);
             }
             return cache.computeIfAbsent(product, p -> client.load(p + currency));
+        }
+
+        record Counter(String name, String owner) {}
+
+        /** No cache: whoever comes first owns the counter. */
+        Object counter(String name, String owner) {
+            return cache.computeIfAbsent(name, n -> new Counter(name, owner));
+        }
+
+        /** The mode comes from the first call and stays the same. */
+        Object steps(int number, String mode) {
+            return cache.computeIfAbsent(number, n -> client.load(mode + (number > 0 ? steps(number - 1, mode) : "")));
+        }
+
+        Object allSteps(int number) {
+            return steps(number, "fast");
+        }
+
+        /** So many ways to put a text together that nobody can list them. */
+        Object many(String id, Map<String, String> options) {
+            String url = "https://example.com/" + id;
+            if (options.get("a") != null) url += "&a=" + options.get("a");
+            if (options.get("b") != null) url += "&b=" + options.get("b");
+            if (options.get("c") != null) url += "&c=" + options.get("c");
+            if (options.get("d") != null) url += "&d=" + options.get("d");
+            if (options.get("e") != null) url += "&e=" + options.get("e");
+            if (options.get("f") != null) url += "&f=" + options.get("f");
+            if (options.get("g") != null) url += "&g=" + options.get("g");
+            if (options.get("h") != null) url += "&h=" + options.get("h");
+            if (options.get("i") != null) url += "&i=" + options.get("i");
+            if (options.get("j") != null) url += "&j=" + options.get("j");
+            return ofUrl(id, url);
+        }
+
+        private Object ofUrl(String id, String url) {
+            return cache.computeIfAbsent(id, k -> client.load(url));
         }
 
         interface Request {
@@ -127,13 +207,19 @@ public final class Main {
             Account payer();
         }
 
-        /** Only a part of the settings gets into the key, and nothing of the account that they belong to. */
-        String partly(String settings, Account payer) {
-            return cache.computeIfAbsent(settings.isEmpty(), k -> client.load(payer.getCurrency())); // bad
+        record PartKey(String product, boolean isEmpty) {
+            static PartKey of(Request request, String settings) {
+                return new PartKey(request.product(), settings.isEmpty());
+            }
         }
 
-        String pay(Request request) {
-            return partly(settingsOf(request.payer()), request.payer());
+        /** Only a part of the settings gets into the key, and nothing of the account that they belong to. */
+        Object partly(Request request, String settings, Account payer) {
+            return cache.computeIfAbsent(PartKey.of(request, settings), k -> client.load(payer.getCurrency())); // bad
+        }
+
+        Object pay(Request request, Request other) {
+            return partly(request, settingsOf(other.payer()), other.payer());
         }
 
         private String settingsOf(Account account) {
@@ -141,23 +227,32 @@ public final class Main {
         }
 
         /** The settings of an account, under its number. */
-        String token(Account account, String settings) {
+        Object token(Account account, String settings) {
             return cache.computeIfAbsent(account.getId(), k -> client.load(settings));
         }
 
-        String request(Request request) {
+        Object request(Request request) {
             return token(request.payer(), settingsOf(request.payer()));
-        }
-
-        String all(String product, String currency, Account account) {
-            return rate(product, currency) + both(product, currency) + first(currency) + second() + account(account)
-                    + kind(Kind.BUY) + through(cache, product, client) + withOwn(product) + withFixed(product)
-                    + compared(product, currency) + prefix + pay(null) + request(null);
         }
     }
 
+    /** A new one for each text, so that it does not matter that the key leaves out the text. */
+    static class Solver {
+        private final Map<Integer, String> known = new ConcurrentHashMap<>();
+
+        String count(int at, String text) {
+            return known.computeIfAbsent(at, a -> text.substring(at));
+        }
+    }
+
+    static String solve(String text) {
+        return new Solver().count(0, text);
+    }
+
+    private static final Rates RATES = new Rates(n -> n);
+
     public static void main(String[] args) {
-        System.out.println(new Rates(n -> n).all(args[0], args[1], new Rates.Account(args[0], args[1])));
+        System.out.println(RATES);
         var prices = new Prices();
         System.out.println(prices.price("a", "b") + prices.complete("a", "b") + prices.standard("a", "b")
                 + prices.unused("a", "b"));

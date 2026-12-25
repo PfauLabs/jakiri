@@ -1,6 +1,9 @@
 package demo;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import java.io.PrintWriter;
+import java.net.URLEncoder;
 import java.util.Locale;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.springframework.web.bind.annotation.*;
@@ -43,6 +46,32 @@ public final class Main {
         return String.format("Hello " + name.replace("%", "%%") + ", it is %s", "late");
     }
 
+    @GetMapping("/escaped-elsewhere")
+    public String escapedElsewhere(@RequestParam String name) {
+        logPlain(name.replace("%", "%%"));
+        return String.format("Hello " + escape(name) + ", it is %s", "late");
+    }
+
+    private static String escape(String text) {
+        return text.replace("%", "%%");
+    }
+
+    private void logPlain(String message, Object... values) {
+        out.printf(message, values);
+    }
+
+    /** Another text is changed, and `%20` is not the sign on its own. */
+    @GetMapping("/other")
+    public String other(@RequestParam String name, @RequestParam String path) {
+        return String.format("Hello " + name + ", it is %s", path.replace("%20", " ").replace("%", "")); // bad
+    }
+
+    /** The encoder writes `%C3%A9` for an e with an accent. */
+    @GetMapping("/encoded")
+    public String encoded(@RequestParam String name) {
+        return String.format("https://example.com/" + URLEncoder.encode(name, UTF_8) + "?at=%s", 1); // bad
+    }
+
     /** What the server does with a message in the chat. */
     static class Chat {
         private final Texts texts = new Texts();
@@ -54,6 +83,17 @@ public final class Main {
         void onTemplate(AsyncPlayerChatEvent event) {
             String text = texts.get("chat", event.getMessage());
             event.setFormat(text); // bad
+        }
+
+        void onLog(AsyncPlayerChatEvent event) {
+            System.out.printf("[chat] " + event.getMessage() + " from %s", "a"); // bad
+        }
+
+        /** The format has nothing to do with the message. */
+        void onColor(AsyncPlayerChatEvent event) {
+            event.setMessage(event.getMessage().replace('&', '#'));
+            event.setFormat("[" + event.getPlayer().getName() + "] %2$s");
+            event.getPlayer().sendMessage("you said " + event.getMessage());
         }
 
         void onPlain(AsyncPlayerChatEvent event) {

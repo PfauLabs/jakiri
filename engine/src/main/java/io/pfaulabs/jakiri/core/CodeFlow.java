@@ -25,6 +25,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.experimental.Accessors;
@@ -287,8 +288,18 @@ public final class CodeFlow {
         return found;
     }
 
-    /// The registers whose values something made of these, or that something has put them into.
+    /// The registers whose values something made of these, or that hold an object which the method has just made and
+    /// filled with them.
     public static Set<Integer> madeOf(Method method, Collection<Integer> registers) {
+        return madeOf(method, registers, i -> true);
+    }
+
+    /// @param handsOn whether the result of an instruction still counts
+    public static Set<Integer> madeOf(Method method, Collection<Integer> registers, Predicate<Instruction> handsOn) {
+        var created = method.code().stream()
+                .filter(i -> i.op() == Op.NEW || i.op() == Op.NEW_ARRAY)
+                .flatMap(i -> copiesOf(method, i.to()).stream())
+                .collect(Collectors.toCollection(TreeSet::new));
         var found = new TreeSet<Integer>(registers);
         for (var isChanged = true; isChanged; ) {
             isChanged = false;
@@ -296,11 +307,10 @@ public final class CodeFlow {
                 if (i.args().stream().noneMatch(found::contains)) {
                     continue;
                 }
-                if (i.to() != Instruction.NONE) {
+                if (i.to() != Instruction.NONE && handsOn.test(i)) {
                     isChanged |= found.add(i.to());
                 }
-                if ((i.op() == Op.CALL || i.op() == Op.SET_FIELD || i.op() == Op.SET_ELEMENT)
-                        && i.arg(0) != method.self()) {
+                if (Set.of(Op.CALL, Op.SET_FIELD, Op.SET_ELEMENT).contains(i.op()) && created.contains(i.arg(0))) {
                     isChanged |= found.add(i.arg(0));
                 }
             }

@@ -7,8 +7,10 @@ import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -21,35 +23,50 @@ final class ComputedCacheKeys {
     private static final Pattern LOOKUP = Pattern.compile("java\\.util\\..*Map#computeIfAbsent\\(.*"
             + "|com\\.github\\.benmanes\\.caffeine\\.cache\\.Cache#get\\(.*"
             + "|com\\.google\\.common\\.cache\\.Cache#get\\(.*");
+    /// Types whose values say all that there is to them, unlike a service.
     private static final Pattern SIMPLE = Pattern.compile("[a-z]+|java\\.lang\\.(?:String|Integer|Long|Short|Byte"
-            + "|Character|Boolean|Double|Float)|java\\.(?:time|math)\\..*|java\\.util\\.(?:UUID|Locale)");
-    /// The names of what tells one object from the others.
-    private static final Pattern IDENTITY = Pattern.compile("id|key|name|\\w*(?:Id|Key|Uuid|UUID|Name)");
-    private static final Set<Op> TESTS = Set.of(Op.BINARY, Op.CALL, Op.CALL_STATIC);
+            + "|Character|Boolean|Double|Float|Class)|java\\.(?:time|math)\\..*|java\\.util\\.(?:UUID|Locale)");
+
+    private static final Set<Op> CREATIONS = Set.of(Op.NEW, Op.NEW_ARRAY);
     private static final int MAX_CALLS = 4;
     private static final int MAX_WAYS = 64;
-    private static final int MAX_DEPTH = 8;
 
     private final CodeFlow flow;
 
-    /// @param parameter the register of the parameter that the key leaves out
-    /// @param from a call that passes a value which the key says nothing about
-    record Missing(Method method, Instruction lookup, int parameter, Caller from) {}
+    /// @param value the register of what the key leaves out
+    /// @param from a call that passes any value, or null if the method itself gets it from outside
+    record Missing(
+            Method method,
+            Instruction lookup,
+            int value,
+            @Nullable Caller from) {}
 
-    /// Where a value comes from, in words that are the same only for the same value.
+    /// The calls that lead to a method, the nearest one first.
     ///
-    /// @param name the method or field that it comes from
-    /// @param isSimple whether it is a text, a number or the like
-    /// @param isFixed whether it is the same each time
-    /// @param isOwn whether it is a field of the object itself, such as a client or a repository
-    private record Origin(
-            String text, String name, boolean isSimple, boolean isFixed, boolean isOwn, List<Origin> parts) {
-        boolean contains(Origin other) {
-            return text.contains(other.text());
-        }
+    /// @param isCut whether there are more calls before them
+    private record Way(List<Caller> calls, boolean isCut) {}
 
-        Stream<Origin> all() {
-            return Stream.concat(Stream.of(this), parts.stream().flatMap(Origin::all));
+    /// Something that comes from outside of the program: a parameter that no call passes, or what its getter returns.
+    ///
+    /// @param base the parameter
+    /// @param getter the key of the getter, or an empty string
+    /// @param isOfFunction whether a library passes it to a function, such as an element of a list
+    /// @param isRequest whether each request has another one, whose parts have nothing to do with each other
+    private record Input(String base, String getter, boolean isSimple, boolean isOfFunction, boolean isRequest) {
+        String name() {
+            return base + " " + getter;
+        }
+    }
+
+    /// What a value is made of.
+    private static final class Origin {
+        private final Map<String, Input> inputs = new TreeMap<>();
+        private final Set<String> constants = new TreeSet<>();
+        /// Whether nobody knows about something else in it.
+        private boolean isUnknown;
+
+        boolean isFixed() {
+            return !isUnknown && inputs.isEmpty();
         }
     }
 
@@ -57,7 +74,7 @@ final class ComputedCacheKeys {
         var result = new ArrayList<Missing>();
         for (var method : flow.reportableMethods()) {
             for (var i : method.code()) {
-                if (i.op() == Op.CALL && LOOKUP.matcher(i.symbol()).matches() && isOwnField(method, i.arg(0))) {
+                if (i.op() == Op.CALL && LOOKUP.matcher(i.symbol()).matches() && isShared(method, i.arg(0))) {
                     addMissing(method, i, result);
                 }
             }
@@ -65,130 +82,280 @@ final class ComputedCacheKeys {
         return result;
     }
 
-    /// Only a map that stays with the object can hand a value to the next caller.
-    private boolean isOwnField(Method method, int map) {
+    /// Whether the map is a field of something that stays, and not of a helper for one call.
+    private boolean isShared(Method method, int map) {
         var origins = flow.functions().origins(method, map);
-        return !origins.isEmpty() && origins.stream().allMatch(o -> isOwnField(method, o));
+        return !origins.isEmpty()
+                && origins.stream()
+                        .allMatch(o -> o.op() == Op.GET_FIELD
+                                && (o.args().isEmpty()
+                                        || (o.arg(0) == method.self() && !isShortLived(method.owner()))));
     }
 
-    private static boolean isOwnField(Method method, Instruction i) {
-        return i.op() == Op.GET_FIELD && (i.args().isEmpty() || i.arg(0) == method.self());
+    private boolean isShortLived(String type) {
+        return flow.reportableMethods().stream()
+                .anyMatch(m -> m.code().stream()
+                        .filter(i -> i.op() == Op.NEW && i.type().equals(type))
+                        .map(i -> CodeFlow.copiesOf(m, i.to()))
+                        .anyMatch(copies -> m.code().stream()
+                                .noneMatch(i -> i.op() == Op.SET_FIELD && copies.contains(CodeFlow.written(i)))));
     }
 
     private void addMissing(Method method, Instruction lookup, List<Missing> result) {
+        var ways = new ArrayList<Way>();
         for (var function : flow.functions().origins(method, lookup.arg(2))) {
+            // `this::load` only gets the key, and `source` of a caller stands for all that it uses.
             var code = function.op() == Op.LAMBDA ? flow.program().method(function.symbol()) : null;
-            for (var at = 0; code != null && at < function.args().size(); at++) {
-                var index = CodeFlow.parameterIn(method, function.arg(at));
-                if (index < (method.hasReceiver() ? 1 : 0)) {
-                    continue;
-                }
-                var parameter = method.parameters().get(index);
-                if (!madeOf(method, parameter).contains(lookup.arg(1))
-                        && isInResult(code, code.captured().get(at))
-                        && !isCompared(method, parameter)) {
-                    var from = callWithAnyValue(method, lookup.arg(1), parameter);
-                    if (from != null) {
-                        result.add(new Missing(method, lookup, parameter, from));
+            if (code == null || isNewObject(code)) {
+                continue;
+            }
+            if (ways.isEmpty()) {
+                addWays(method, List.of(), ways);
+            }
+            for (var at = 0; at < function.args().size(); at++) {
+                var value = function.arg(at);
+                if (value != method.self() && isUsedIn(code, code.captured().get(at)) && !isCompared(method, value)) {
+                    var found = wayWithAnyValue(method, lookup.arg(1), value, ways);
+                    if (found != null) {
+                        var calls = found.calls();
+                        result.add(new Missing(method, lookup, value, calls.isEmpty() ? null : calls.get(0)));
                     }
                 }
             }
         }
     }
 
-    private static boolean isInResult(Method code, int register) {
-        var made = madeOf(code, register);
-        return code.code().stream()
-                .anyMatch(i -> i.op() == Op.RETURN && !i.args().isEmpty() && made.contains(i.arg(0)));
+    /// Whether the function makes an object of its own for the key, such as a counter. That is no cache.
+    private boolean isNewObject(Method function) {
+        return returned(function).allMatch(r -> {
+            var origins = flow.functions().origins(function, r);
+            return !origins.isEmpty() && origins.stream().allMatch(o -> CREATIONS.contains(o.op()));
+        });
+    }
+
+    private static Stream<Integer> returned(Method method) {
+        return method.code().stream()
+                .filter(i -> i.op() == Op.RETURN && !i.args().isEmpty())
+                .map(i -> i.arg(0));
+    }
+
+    /// Whether the function makes its result of the value, instead of just returning it.
+    private static boolean isUsedIn(Method function, int register) {
+        var made = CodeFlow.madeOf(function, List.of(register));
+        var copies = CodeFlow.copiesOf(function, register);
+        return returned(function).anyMatch(r -> made.contains(r) && !copies.contains(r));
     }
 
     /// Whether the method looks at the value first, as in `if (currency.equals("EUR"))`. A check for null does not
     /// count.
-    private boolean isCompared(Method method, int parameter) {
-        var copies = CodeFlow.copiesOf(method, parameter);
+    private boolean isCompared(Method method, int value) {
+        var index = CodeFlow.parameterIn(method, value);
+        var copies = CodeFlow.copiesOf(
+                method, index < 0 ? value : method.parameters().get(index));
         return method.code().stream()
-                .filter(i -> TESTS.contains(i.op()) && i.args().stream().anyMatch(copies::contains))
+                .filter(i -> i.isCall() || i.op() == Op.BINARY)
+                .filter(i -> i.args().stream().anyMatch(copies::contains))
                 .filter(i ->
                         Set.of("==", "!=", "equals", "equalsIgnoreCase").contains(i.isCall() ? i.name() : i.symbol()))
                 .anyMatch(i -> i.args().stream().noneMatch(a -> flow.isNull(method, a)));
     }
 
-    private static Set<Integer> madeOf(Method method, int register) {
-        return CodeFlow.madeOf(method, List.of(register));
-    }
-
-    /// The first call that passes a value which does not follow from the key. Null if each of them passes what
-    /// belongs to the key, or the same thing every time.
-    private @Nullable Caller callWithAnyValue(Method method, int key, int parameter) {
-        var ways = new ArrayList<List<Caller>>();
-        addWays(method, List.of(), ways);
-        var isWhole = CodeFlow.parameterIn(method, key) >= 0;
-        var fixed = new TreeMap<String, String>();
-        Caller found = null;
+    /// The first way that passes a value which the key says nothing about. Null if there is none.
+    private @Nullable Way wayWithAnyValue(Method method, int key, int value, List<Way> ways) {
+        if (CodeFlow.madeOf(method, List.of(value)).contains(key)) {
+            return null;
+        }
+        var fixed = new TreeMap<String, Set<String>>();
         for (var way : ways) {
-            var value = origin(method, parameter, way, 0);
-            if (value.isOwn()) {
-                return null;
+            var keyOrigin = origin(method, key, way);
+            var valueOrigin = origin(method, value, way);
+            if (isIndependent(keyOrigin, valueOrigin) || isLeftOut(method, key, value, way)) {
+                return way;
             }
-            var used = parametersIn(method, key).stream()
-                    .map(p -> origin(method, p, way, 0))
-                    .toList();
-            if (value.isFixed()) {
-                var before = fixed.putIfAbsent(used.toString(), value.text());
-                if (found == null && before != null && !before.equals(value.text())) {
-                    found = way.get(0);
+            // `rate(product, "EUR")` here and `rate(product, "USD")` there
+            var isAnyKey = !keyOrigin.inputs.isEmpty() && keyOrigin.constants.isEmpty();
+            if (valueOrigin.isFixed()
+                    && !valueOrigin.constants.isEmpty()
+                    && !keyOrigin.isUnknown
+                    && (isAnyKey || keyOrigin.isFixed())) {
+                var others = fixed.putIfAbsent(keyOrigin.constants.toString(), valueOrigin.constants);
+                if (others != null && !others.equals(valueOrigin.constants)) {
+                    return way;
                 }
-            } else if (found == null && !way.isEmpty() && !follows(value, used, isWhole)) {
-                found = way.get(0);
             }
         }
-        return found;
+        return null;
     }
 
-    /// Whether the key says what the value is: the settings of `account` for the key `account.getId()`.
-    private static boolean follows(Origin value, List<Origin> used, boolean isWhole) {
-        var isMadeAlike = value.parts().stream()
-                .flatMap(Origin::all)
-                .anyMatch(o -> used.stream()
-                        .anyMatch(u -> !u.name().isEmpty() && u.name().equals(o.name())));
-        if (isMadeAlike || used.stream().anyMatch(value::contains)) {
-            return true;
-        }
-        if (!isWhole) {
+    private static boolean isIndependent(Origin key, Origin value) {
+        if (key.isUnknown) {
             return false;
         }
-        var telling = value.all().filter(o -> o.isSimple() || isIdentity(o)).toList();
-        return used.stream()
-                .anyMatch(u -> telling.stream().anyMatch(u::contains)
-                        || (isIdentity(u) && u.parts().stream().anyMatch(value::contains)));
+        if (key.inputs.isEmpty()) {
+            return !key.constants.isEmpty()
+                    && value.inputs.values().stream().anyMatch(i -> i.isSimple() || i.isOfFunction());
+        }
+        return key.inputs.values().stream().allMatch(k -> k.isSimple() && !k.isOfFunction())
+                && value.inputs.values().stream()
+                        .anyMatch(v -> v.isSimple()
+                                && !v.isOfFunction()
+                                && key.inputs.values().stream()
+                                        .noneMatch(k -> k.name().equals(v.name())
+                                                || (k.base().equals(v.base()) && !k.isRequest())));
     }
 
-    private static boolean isIdentity(Origin origin) {
-        return IDENTITY.matcher(origin.name()).matches();
+    /// Whether the key is an object of the program that only got something made of the value, as in
+    /// `Key.of(settingsOf(account))` for `account.getCurrency()`.
+    private boolean isLeftOut(Method method, int key, int value, Way way) {
+        var wanted = place(method, value, way, 0);
+        var makers = flow.functions().origins(method, key);
+        if (wanted == null || wanted.getter() == null || isOwnOrFixed(wanted) || makers.size() != 1) {
+            return false;
+        }
+        var maker = makers.get(0);
+        var isOfProgram = (maker.op() == Op.CALL_STATIC || maker.op() == Op.NEW)
+                && flow.program().method(maker.symbol()) != null;
+        return isOfProgram
+                && maker.args().stream().map(a -> place(method, a, way, 0)).noneMatch(p -> p != null && p.isIn(wanted));
     }
 
-    /// The parameters that a value is made of.
-    private static List<Integer> parametersIn(Method method, int register) {
-        return method.parameters().stream()
-                .filter(p -> p != method.self() && madeOf(method, p).contains(register))
+    private boolean isOwnOrFixed(Place place) {
+        return flow.functions().origins(place.method(), place.register()).stream()
+                .anyMatch(o -> o.op() == Op.GET_FIELD || o.op() == Op.CONSTANT);
+    }
+
+    /// Where a value was before anything handed it on.
+    ///
+    /// @param calls how many calls of the way lie behind it
+    /// @param getter what takes the value out of the object in the register, or null for the object itself
+    private record Place(
+            Method method,
+            int register,
+            int calls,
+            @Nullable Instruction getter) {
+        boolean isIn(Place other) {
+            return method.key().equals(other.method().key()) && register == other.register();
+        }
+    }
+
+    /// Null if it may be one of several.
+    private @Nullable Place place(Method method, int register, Way way, int calls) {
+        var passed = passed(method, register, way, calls);
+        if (passed != Instruction.NONE) {
+            return place(way.calls().get(calls).method(), passed, way, calls + 1);
+        }
+        var index = CodeFlow.parameterIn(method, register);
+        if (index >= 0) {
+            return new Place(method, method.parameters().get(index), calls, null);
+        }
+        var origins = flow.functions().origins(method, register);
+        if (origins.size() != 1) {
+            return null;
+        }
+        var origin = origins.get(0);
+        var isGetter = (origin.op() == Op.CALL || origin.op() == Op.GET_FIELD)
+                && origin.args().size() == 1
+                && origin.arg(0) != method.self();
+        if (!isGetter) {
+            return new Place(method, origin.to(), calls, null);
+        }
+        var base = place(method, origin.arg(0), way, calls);
+        return base == null || base.getter() != null
+                ? null
+                : new Place(base.method(), base.register(), base.calls(), origin);
+    }
+
+    /// The parameter from outside, or the getter of one, that a register holds. Null if it is something else.
+    private @Nullable Input input(Method method, int register, Way way, int calls) {
+        var place = place(method, register, way, calls);
+        if (place == null) {
+            return null;
+        }
+        var owner = place.method();
+        var index = owner.parameters().indexOf(place.register());
+        // What a library passes to a function is not in the way, which goes on where the function is written.
+        var isEnd = owner.isFunction() || (place.calls() == way.calls().size() && !way.isCut());
+        if (index < 0 || !isEnd || place.register() == owner.self()) {
+            return null;
+        }
+        var getter = place.getter();
+        return new Input(
+                owner.key() + "@" + index,
+                getter == null ? "" : getter.symbol(),
+                isSimple(getter == null ? flow.typeOf(owner, place.register()) : getter.type()),
+                owner.isFunction(),
+                flow.taint().holds(owner, place.register()));
+    }
+
+    private boolean isSimple(String type) {
+        return SIMPLE.matcher(type).matches() || flow.program().isSubtype(type, "java.lang.Enum");
+    }
+
+    private Origin origin(Method method, int register, Way way) {
+        var result = new Origin();
+        collect(method, register, way, 0, result, new TreeSet<>());
+        return result;
+    }
+
+    private void collect(Method method, int register, Way way, int calls, Origin result, Set<String> seen) {
+        if (register == method.self() || !seen.add(calls + " " + method.key() + " " + register)) {
+            return;
+        }
+        var input = input(method, register, way, calls);
+        if (input != null) {
+            result.inputs.put(input.name(), input);
+            return;
+        }
+        var passed = passed(method, register, way, calls);
+        if (passed != Instruction.NONE) {
+            collect(way.calls().get(calls).method(), passed, way, calls + 1, result, seen);
+            return;
+        }
+        var origins = flow.functions().origins(method, register);
+        // Which one of several it is depends on something that nobody follows here.
+        result.isUnknown |= origins.size() != 1;
+        for (var i : origins) {
+            if (i.op() == Op.CONSTANT || (i.op() == Op.GET_FIELD && i.args().isEmpty())) {
+                result.constants.add(i.symbol());
+            } else if (i.args().isEmpty() && !CREATIONS.contains(i.op()) && i.op() != Op.LAMBDA) {
+                result.isUnknown = true;
+            }
+            i.args().forEach(a -> collect(method, a, way, calls, result, seen));
+            if (CREATIONS.contains(i.op())) {
+                filledWith(method, i.to()).forEach(a -> collect(method, a, way, calls, result, seen));
+            }
+        }
+    }
+
+    /// What the method puts into an array, a list or a builder that it has just made.
+    private static List<Integer> filledWith(Method method, int created) {
+        var copies = CodeFlow.copiesOf(method, created);
+        return method.code().stream()
+                .filter(i -> i.op() == Op.CALL || i.op() == Op.SET_ELEMENT || i.op() == Op.SET_FIELD)
+                .filter(i -> i.args().size() > 1 && copies.contains(i.arg(0)))
+                .flatMap(i -> i.args().stream().skip(1))
                 .toList();
     }
 
-    /// The ways to the method, the nearest call first. A function counts as called where it is written.
-    private void addWays(Method method, List<Caller> way, List<List<Caller>> result) {
-        var next = new ArrayList<Caller>(way.size() < MAX_CALLS ? flow.program().callers(method) : List.of());
+    /// The ways to the method. A function counts as called where it is written.
+    private void addWays(Method method, List<Caller> way, List<Way> result) {
+        var callers = new ArrayList<Caller>(flow.program().callers(method));
         var outer = method.isFunction() && method.enclosing() != null
                 ? flow.program().method(method.enclosing())
                 : null;
-        if (outer != null && way.size() < MAX_CALLS) {
+        if (outer != null) {
             outer.code().stream()
                     .filter(i -> i.op() == Op.LAMBDA && i.symbol().equals(method.key()))
-                    .forEach(i -> next.add(new Caller(outer, i)));
+                    .forEach(i -> callers.add(new Caller(outer, i)));
         }
-        if (next.isEmpty() && result.size() < MAX_WAYS) {
-            result.add(way);
+        // What a method passes to itself came from another call.
+        callers.removeIf(c -> c.method().key().equals(method.key())
+                || way.stream().anyMatch(w -> w.method().key().equals(c.method().key())));
+        var isCut = way.size() == MAX_CALLS && !callers.isEmpty();
+        if ((callers.isEmpty() || isCut) && result.size() < MAX_WAYS) {
+            result.add(new Way(way, isCut));
         }
-        for (var caller : next) {
+        for (var caller : isCut ? List.<Caller>of() : callers) {
             if (result.size() < MAX_WAYS) {
                 addWays(
                         caller.method(),
@@ -198,64 +365,18 @@ final class ComputedCacheKeys {
         }
     }
 
-    private Origin origin(Method method, int register, List<Caller> way, int depth) {
-        var type = flow.typeOf(method, register);
-        var isSimple = SIMPLE.matcher(type).matches() || flow.program().isSubtype(type, "java.lang.Enum");
-        var given = way.isEmpty() ? Instruction.NONE : given(method, register, way.get(0));
-        if (given != Instruction.NONE && depth < MAX_DEPTH) {
-            return origin(way.get(0).method(), given, way.subList(1, way.size()), depth + 1);
+    /// The register that the next call on the way, or the place where a function is written, gives for one of the
+    /// method.
+    private static int passed(Method method, int register, Way way, int calls) {
+        if (calls == way.calls().size()) {
+            return Instruction.NONE;
         }
-        var origins = flow.functions().origins(method, register);
-        if (origins.isEmpty() || depth >= MAX_DEPTH) {
-            var index = CodeFlow.parameterIn(method, register);
-            // An object that nobody in the program passes may be a part of the application, such as a client.
-            return new Origin(
-                    method.key() + "@" + (index >= 0 ? method.parameters().get(index) : register),
-                    "",
-                    isSimple,
-                    false,
-                    !isSimple && !method.isFunction() && index >= 0,
-                    List.of());
-        }
-        var found = origins.stream()
-                .map(i -> origin(method, i, isSimple, way, depth))
-                .toList();
-        return found.size() == 1
-                ? found.get(0)
-                : new Origin(
-                        found.stream().map(Origin::text).toList().toString(),
-                        "",
-                        isSimple,
-                        false,
-                        found.stream().anyMatch(Origin::isOwn),
-                        found);
-    }
-
-    private Origin origin(Method method, Instruction i, boolean isSimple, List<Caller> way, int depth) {
-        var parts = i.args().stream()
-                .filter(a -> a != method.self())
-                .map(a -> origin(method, a, way, depth + 1))
-                .toList();
-        var isFunction = i.op() == Op.LAMBDA || i.op() == Op.METHOD_REFERENCE;
-        return new Origin(
-                i.symbol() + "("
-                        + String.join(", ", parts.stream().map(Origin::text).toList()) + ")",
-                i.op() == Op.CONSTANT ? "" : i.name(),
-                isSimple,
-                i.op() == Op.CONSTANT
-                        || (i.op() == Op.GET_FIELD && i.args().isEmpty())
-                        || (isFunction && parts.stream().allMatch(p -> p.isFixed() || p.isOwn())),
-                i.op() == Op.GET_FIELD && !i.args().isEmpty() && i.arg(0) == method.self(),
-                parts);
-    }
-
-    /// The register that a call, or the place where a function is written, gives for one of the method.
-    private static int given(Method method, int register, Caller caller) {
-        if (caller.call().op() == Op.LAMBDA) {
+        var call = way.calls().get(calls).call();
+        if (call.op() == Op.LAMBDA) {
             var at = method.captured().indexOf(register);
-            return at >= 0 && at < caller.call().args().size() ? caller.call().arg(at) : Instruction.NONE;
+            return at >= 0 && at < call.args().size() ? call.arg(at) : Instruction.NONE;
         }
         var index = CodeFlow.parameterIn(method, register);
-        return index >= 0 ? caller.call().argumentFor(index) : Instruction.NONE;
+        return index >= 0 ? call.argumentFor(index) : Instruction.NONE;
     }
 }
