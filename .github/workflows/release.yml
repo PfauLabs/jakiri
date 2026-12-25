@@ -327,7 +327,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
+          java-version: |
+            25
+            21
       - uses: gradle/actions/setup-gradle@v6
       - name: Publish to Gradle Plugin Portal
         env:

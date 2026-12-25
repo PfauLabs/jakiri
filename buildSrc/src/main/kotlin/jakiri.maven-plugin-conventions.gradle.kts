@@ -42,8 +42,6 @@ tasks.named<Jar>("jar") {
 }
 
 tasks.named<Javadoc>("javadoc") {
-    // Older versions of the tool do not see Markdown comments and write empty pages.
-    javadocTool.set(javaToolchains.javadocToolFor { languageVersion.set(JavaLanguageVersion.of(25)) })
     options.encoding = "UTF-8"
     (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:all,-missing", "-quiet")
 }
