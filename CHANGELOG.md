@@ -26,6 +26,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `log-placeholders`: a log message with more or fewer `{}` than values.
   - `wrong-argument-checked`: a check of one parameter with a message about another.
 
+- 26 rules for the bugs that web applications have (experimental), for Spring, Jakarta EE, Quarkus and Micronaut. They know which methods run for a request, which objects all requests share, and which calls ask a database or another server:
+  - `query-in-loop`: one query for each element of a loop, also through getters.
+  - `missing-timeout`: a request that may wait forever.
+  - `call-in-transaction`: a transaction that waits for another server.
+  - `commit-on-exception`: half of the work stays after a checked exception.
+  - `read-only-write`: a change in a read-only transaction.
+  - `shared-unsafe-object`: a `SimpleDateFormat` or `HashMap` that requests share.
+  - `lost-thread-context`: the logged-in user, asked for in another thread.
+  - `unsubscribed-publisher`: a `Mono` that never runs.
+  - `growing-collection`: a map that requests fill and nothing empties.
+  - `load-all`: a whole table to keep a few rows.
+  - `incomplete-cache-key`: a cached result that goes to the wrong caller.
+  - `sql-injection`: text from a request in an SQL statement.
+  - `path-traversal`: text from a request or an archive decides which file is read or written.
+  - `command-injection`: text from a request in a command or script.
+  - `request-forgery`: text from a request decides which server is asked.
+  - `secret-in-response`: a password in the JSON.
+  - `logged-secret`: a password or key in the log.
+  - `guessable-secret`: a token made with `Random`.
+  - `unguarded-endpoint`: the one handler without `@PreAuthorize`.
+  - `unchecked-constraints`: `@NotNull` without `@Valid`.
+  - `unrounded-division`: `BigDecimal.divide` that throws for 1 / 3.
+  - `never-equal-comparator`: a comparator that never returns 0.
+  - `identity-lookup`: a lookup with a new object of a class without `equals`.
+  - `endless-recursion`: methods that call each other in a circle.
+  - `uninjected-instance`: `new` for a class whose fields the framework fills.
+  - `crossed-mapping`: `setCity(getStreet())`.
+- `jakiri fix` corrects 16 of the bug rules where there is one clear fix, such as `try (...)` for a file that stays open, `volatile` for a flag, or `@Valid` for a request body. It adds the imports, and like all fixes these are only written if the project still compiles. Unlike the other fixes they change what the program does, so look at them before you commit.
+
 ### Changed
 
 - The cache of analyzed sources is about a quarter larger. The first run after the upgrade fills it again.

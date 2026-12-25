@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
@@ -9,6 +9,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -33,7 +34,10 @@ public final class CacheKeyRule {
                 var key = annotation.fqName().equals(CACHEABLE)
                         ? String.join(" ", annotation.attrStrings().getOrDefault("key", List.of()))
                         : "";
-                if (!key.contains("#") || key.contains("#root")) {
+                // A parameter named `cacheKey` holds what the caller has put together.
+                if (!key.contains("#")
+                        || key.contains("#root")
+                        || key.toLowerCase(Locale.ROOT).contains("key")) {
                     continue;
                 }
                 var whole = key + " " + String.join(" ", annotation.stringArgs());

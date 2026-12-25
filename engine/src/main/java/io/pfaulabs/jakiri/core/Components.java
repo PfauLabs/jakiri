@@ -6,6 +6,7 @@ import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
+import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.ArrayDeque;
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
@@ -92,9 +93,12 @@ public final class Components implements Remote.Types {
         return entry != null && entry.decl().annotations().stream().anyMatch(wanted);
     }
 
-    /// The annotation of a method or, without one, of its class, or null.
+    /// The annotation of a method or, without one, of its class, or null. That of the class says nothing about private
+    /// methods, which only the class itself calls.
     public @Nullable AnnotationFact annotation(Method method, Set<String> names) {
-        for (var key : List.of(method.key(), method.owner())) {
+        var declared = declaration(method.key());
+        var isPrivate = declared != null && declared.visibility() == Visibility.PRIVATE;
+        for (var key : isPrivate ? List.of(method.key()) : List.of(method.key(), method.owner())) {
             var entry = program.declsByKey.get(key);
             if (entry != null) {
                 for (var annotation : entry.decl().annotations()) {

@@ -46,7 +46,7 @@ public final class UninjectedInstanceRule {
                     && !field.isStatic()
                     && field.ownerKey() != null
                     && field.annotations().stream().anyMatch(a -> INJECTED.contains(a.fqName()))
-                    && check.flow.functions().writtenTo(field.key()).isEmpty()) {
+                    && !check.flow.functions().isWritten(field.key())) {
                 check.injected
                         .computeIfAbsent(field.ownerKey(), k -> new ArrayList<>())
                         .add(field);

@@ -9,6 +9,7 @@ import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Locks;
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.deslop.jvm.flow.Recursion;
 import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.deslop.jvm.flow.Resources;
@@ -154,6 +155,14 @@ public final class CodeFlow {
     public @Nullable Instruction onlyOrigin(Method method, int register) {
         var origins = functions.origins(method, register);
         return origins.size() == 1 ? origins.get(0) : null;
+    }
+
+    /// Whether a register may hold the literal `null`.
+    public boolean isNull(Method method, int register) {
+        return functions.origins(method, register).stream()
+                .anyMatch(i -> i.op() == Op.CONSTANT
+                        && i.symbol().equals("null")
+                        && !i.type().equals("java.lang.String"));
     }
 
     /// What the source calls the value in a register: a variable, a field or the method that returned it.

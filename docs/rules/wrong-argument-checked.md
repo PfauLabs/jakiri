@@ -19,6 +19,8 @@ Objects.requireNonNull(from, "from must not be null");
 Objects.requireNonNull(to, "to must not be null");
 ```
 
+**Autofix:** `jakiri fix` passes the parameter that the message names.
+
 ## When it stays silent
 
 - The message does not start with the name of a parameter.

@@ -23,6 +23,8 @@ try (var in = Files2.open(path)) {
 }
 ```
 
+**Autofix:** `jakiri fix` puts a variable with a file or stream into `try (...)`, up to the end of its block. Thread pools stay as they are.
+
 ## When it stays silent
 
 - The object goes to a field, a collection, a function or a library other than the JDK, which may close it later.

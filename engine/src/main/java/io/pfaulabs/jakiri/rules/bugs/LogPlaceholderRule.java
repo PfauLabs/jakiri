@@ -24,7 +24,7 @@ public final class LogPlaceholderRule {
     private static final String STRUCTURED = "net.logstash.logback.";
 
     /// Placeholders of other formatters.
-    private static final Pattern FOREIGN = Pattern.compile("\\{:[^{}]*}|%[-.\\d]*[sdf]|\\{\\d}");
+    private static final Pattern FOREIGN = Pattern.compile("\\{[^{} ]+}|%[-.\\d]*[sdf]");
 
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal");
 

@@ -23,6 +23,8 @@ for (var session : new ArrayList<>(sessions)) {
 }
 ```
 
+**Autofix:** `jakiri fix` lets the loop go over a copy.
+
 ## When it stays silent
 
 - The loop goes over a copy, or ends right after the call with `break` or `return`.

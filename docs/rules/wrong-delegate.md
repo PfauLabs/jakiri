@@ -22,6 +22,8 @@ public boolean isShuttingDown() {
 }
 ```
 
+**Autofix:** `jakiri fix` calls the method with the name of the wrapper's.
+
 ## When it stays silent
 
 - Fewer than three methods of the class forward to the field, or more than a quarter of them use other names.

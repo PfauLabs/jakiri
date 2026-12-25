@@ -25,10 +25,26 @@ public final class UnclosedResourceRule {
             }
             var occurrences = new OccurrenceCounter();
             for (var leak : flow.resources().leaks(method)) {
+                if (isPool(leak) && runsOnce(flow, method)) {
+                    continue;
+                }
                 findings.add(finding(flow, rule, method, leak, occurrences));
             }
         }
         return findings;
+    }
+
+    private static boolean isPool(Leak leak) {
+        return leak.type().contains("Executor") || leak.type().endsWith("Pool");
+    }
+
+    /// Whether the framework calls the method at the start, so that its threads live as long as the program.
+    private static boolean runsOnce(CodeFlow flow, Method method) {
+        var declaration = flow.components().declaration(method.key());
+        return declaration != null
+                && declaration.annotations().stream()
+                        .anyMatch(a -> a.simpleName().equals("PostConstruct")
+                                || a.simpleName().equals("Bean"));
     }
 
     private static boolean isInVariable(Method method, Leak leak) {
@@ -41,7 +57,7 @@ public final class UnclosedResourceRule {
     private static Finding.Item finding(
             CodeFlow flow, Rules.Rule rule, Method method, Leak leak, OccurrenceCounter occurrences) {
         var type = Program.simpleName(leak.type());
-        var isPool = type.contains("Executor") || type.endsWith("Pool");
+        var isPool = isPool(leak);
         var evidence = new ArrayList<String>();
         for (var opener : leak.through()) {
             evidence.add("`" + flow.nameOf(opener) + "` opens it and returns it" + flow.at(opener));

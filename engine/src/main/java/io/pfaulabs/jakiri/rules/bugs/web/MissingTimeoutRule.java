@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -74,7 +74,10 @@ public final class MissingTimeoutRule {
 
     /// Whether the address is that of a file in the program itself.
     private boolean isResource(Method method, Instruction made) {
-        if (made.op() != Op.CALL || !made.symbol().startsWith("java.net.URL#")) {
+        if (!made.symbol().startsWith("java.net.URL#")) {
+            return false;
+        }
+        if (made.op() == Op.NEW && made.args().size() == 1) {
             return false;
         }
         var origins = flow.functions().origins(method, made.arg(0));
@@ -82,7 +85,7 @@ public final class MissingTimeoutRule {
         return origins.isEmpty()
                 || origins.stream()
                         .anyMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
-                                || (o.isCall() && !o.args().isEmpty() && isResource(method, o)));
+                                || (!o.args().isEmpty() && isResource(method, o)));
     }
 
     /// Whether something sets a limit: the method, or another one that has the object.

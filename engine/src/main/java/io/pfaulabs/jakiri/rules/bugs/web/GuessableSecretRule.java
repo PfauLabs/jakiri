@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Loop;

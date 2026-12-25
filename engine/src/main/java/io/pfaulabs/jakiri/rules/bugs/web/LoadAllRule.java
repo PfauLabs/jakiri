@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -64,10 +64,18 @@ public final class LoadAllRule {
             return false;
         }
         if (use.symbol().startsWith("java.util.stream.") && PICKS.contains(use.name())) {
-            return source.name().equals("stream") && query.equals(flow.onlyOrigin(method, source.arg(0)));
+            return source.name().equals("stream")
+                    && (use.name().equals("count") || dependsOnRequest(method, use))
+                    && query.equals(flow.onlyOrigin(method, source.arg(0)));
         }
         // A list in a variable is there for more than its size.
         return use.name().equals("size") && use.arg(0) == query.to();
+    }
+
+    /// Whether the condition compares the rows with a value from around it, so that it keeps few of them.
+    private boolean dependsOnRequest(Method method, Instruction pick) {
+        return flow.functions().origins(method, pick.arg(1)).stream()
+                .anyMatch(o -> o.op() == Op.LAMBDA && !o.args().isEmpty());
     }
 
     private Finding.Item finding(Method method, Instruction query, Instruction use, OccurrenceCounter occurrences) {

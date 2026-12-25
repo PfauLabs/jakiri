@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
@@ -19,7 +19,7 @@ import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
-/// Reports loops that ask the database or another server once for each element.
+/// Reports loops that ask the database once for each element.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class QueryInLoopRule {
     /// Steps of a stream that run a function for each element.
@@ -56,14 +56,15 @@ public final class QueryInLoopRule {
 
     private void check(List<Finding.Item> findings) {
         for (var loop : Loop.in(method)) {
-            if (!isShort(loop.collection())) {
+            if (!isShort(loop.collection()) && !isOfComponents(method, loop.element())) {
                 checkCalls(method, loop.element(), loop.from(), loop.to(), findings);
             }
         }
         for (var i : method.code()) {
             if (i.op() == Op.CALL && EACH.contains(i.name()) && isOverMany(i) && !isShort(i.arg(0))) {
                 for (var function : flow.functions().startedBy(method, i)) {
-                    if (function.parameters().size() == 1) {
+                    if (function.parameters().size() == 1
+                            && !isOfComponents(function, function.parameters().get(0))) {
                         checkCalls(
                                 function,
                                 function.parameters().get(0),
@@ -82,6 +83,14 @@ public final class QueryInLoopRule {
                 || call.symbol().startsWith("java.util.Collection#");
     }
 
+    /// Whether the loop goes over the parts of the program itself, such as all implementations of an interface.
+    private boolean isOfComponents(Method in, int element) {
+        return in.code().stream()
+                .filter(i -> i.op() == Op.CALL && Loop.isSame(in, i.arg(0), element))
+                .flatMap(i -> flow.functions().startedBy(in, i).stream())
+                .anyMatch(target -> flow.components().isSingleton(target.owner()));
+    }
+
     /// Whether the collection is written out in the code, or made of the few values of an enum.
     private boolean isShort(int collection) {
         return flow.functions().origins(method, collection).stream()
@@ -95,14 +104,12 @@ public final class QueryInLoopRule {
     /// Reports the first call of a loop that asks somebody, and counts the others.
     private void checkCalls(Method in, int element, int from, int to, List<Finding.Item> findings) {
         var dependents = Loop.dependents(in, element, from, to);
-        for (var kind : Kind.values()) {
-            var calls = in.code().subList(from, to).stream()
-                    .filter(i -> i.isCall() && i.args().stream().anyMatch(dependents::contains))
-                    .filter(i -> isQuery(flow.remote().way(in, kind, i)))
-                    .toList();
-            if (!calls.isEmpty() && calls.stream().allMatch(i -> reported.add(i.start()))) {
-                findings.add(finding(in, calls, kind));
-            }
+        var calls = in.code().subList(from, to).stream()
+                .filter(i -> i.isCall() && i.args().stream().anyMatch(dependents::contains))
+                .filter(i -> isQuery(flow.remote().way(in, Kind.DATABASE, i)))
+                .toList();
+        if (!calls.isEmpty() && calls.stream().allMatch(i -> reported.add(i.start()))) {
+            findings.add(finding(in, calls));
         }
     }
 
@@ -111,10 +118,9 @@ public final class QueryInLoopRule {
         return !way.isEmpty() && !Remote.isWrite(way.subList(way.size() - 1, way.size()));
     }
 
-    private Finding.Item finding(Method in, List<Instruction> calls, Kind kind) {
+    private Finding.Item finding(Method in, List<Instruction> calls) {
         var call = calls.get(0);
-        var way = flow.remote().way(in, kind, call);
-        var isDatabase = kind == Kind.DATABASE;
+        var way = flow.remote().way(in, Kind.DATABASE, call);
         var evidence = new ArrayList<>(flow.describeCalls(way));
         if (calls.size() > 1) {
             evidence.add(calls.size() - 1 + " more calls of the loop do the same");
@@ -122,16 +128,10 @@ public final class QueryInLoopRule {
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.symbol()))
-                .message(
-                        isDatabase
-                                ? "this loop sends one query to the database for each element"
-                                : "this loop waits for another server once for each element")
+                .message("this loop sends one query to the database for each element")
                 .pos(flow.posOf(in, call))
                 .evidence(evidence)
-                .fix(
-                        isDatabase
-                                ? "load all of them with one query before the loop"
-                                : "ask for all of them in one request, or send the requests at the same time")
+                .fix("load all of them with one query before the loop")
                 .legitIf("there are never more than a few elements — suppress with `" + rule.suppression() + "`")
                 .build();
     }

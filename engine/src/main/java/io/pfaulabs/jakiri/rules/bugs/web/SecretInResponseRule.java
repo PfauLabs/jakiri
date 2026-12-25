@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.Op;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SecretInResponseRule {
     private static final Pattern WORD = Pattern.compile("[A-Z]\\w*");
+    /// Secrets that a client asks for: a login returns a token.
+    private static final Pattern HANDED_OUT = Pattern.compile("(?i).*(?:token|jwt|key)");
+
     private static final Set<String> HIDES =
             Set.of("JsonIgnore", "JsonbTransient", "XmlTransient", "JsonBackReference", "Transient");
 
@@ -91,6 +94,7 @@ public final class SecretInResponseRule {
                 if (field.kind() == DeclKind.FIELD
                         && !field.isStatic()
                         && SecretNames.isSecret(field.name())
+                        && !HANDED_OUT.matcher(field.name()).matches()
                         && field.fieldType() != null
                         && field.fieldType().fqName().equals("java.lang.String")
                         && isWritten(owner.decl(), field)) {

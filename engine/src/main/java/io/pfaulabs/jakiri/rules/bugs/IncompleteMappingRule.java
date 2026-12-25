@@ -19,6 +19,22 @@ import org.jspecify.annotations.Nullable;
 
 /// Reports methods that fill one object from another property by property and miss one that both have.
 public final class IncompleteMappingRule {
+    /// Properties that each object has for itself, which the database or its library often fills.
+    private static final Set<String> OF_ITS_OWN = Set.of(
+            "createdat",
+            "createdate",
+            "createdon",
+            "createtime",
+            "creationdate",
+            "deleted",
+            "id",
+            "modifiedat",
+            "updatedat",
+            "updatedate",
+            "updatedon",
+            "updatetime",
+            "version");
+
     private static final int MIN_COPIED = 5;
     private static final double MIN_SHARE = 0.8;
     private static final String TO_BUILDER = "tobuilder";
@@ -119,6 +135,7 @@ public final class IncompleteMappingRule {
         setters.getOrDefault(mapping.target(), Map.of()).forEach((property, setter) -> {
             var getter = readable.get(property);
             if (getter != null
+                    && !OF_ITS_OWN.contains(property)
                     && !used.contains(property)
                     && !flow.isDeprecated(getter.key())
                     && !flow.isDeprecated(setter.key())

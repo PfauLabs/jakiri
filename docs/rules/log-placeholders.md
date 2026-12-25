@@ -20,6 +20,8 @@ Here the message was `"... (lag={}, velocity={:.2f})"`. SLF4J knows only `{}`:
 log.debug("{}:{} (lag={}, velocity={})", group, topic, lag, String.format("%.2f", velocity));
 ```
 
+**Autofix:** `jakiri fix` turns `{:.2f}` or `%s` into `{}`, or adds the missing `{}` at the end of the message. It does not touch messages with too many.
+
 ## When it stays silent
 
 - The last value is an exception, which needs no `{}`.

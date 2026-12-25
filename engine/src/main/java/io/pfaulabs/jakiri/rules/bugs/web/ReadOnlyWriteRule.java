@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -25,7 +25,9 @@ public final class ReadOnlyWriteRule {
             var annotation = method.isFunction() || method.name().startsWith("<")
                     ? null
                     : flow.components().annotation(method, TRANSACTIONAL);
-            if (annotation == null || annotation.settings().stream().noneMatch(ReadOnlyWriteRule::isReadOnly)) {
+            if (annotation == null
+                    || annotation.settings().stream().noneMatch(ReadOnlyWriteRule::isReadOnly)
+                    || method.code().stream().anyMatch(i -> i.symbol().contains(".transaction.support.Transaction"))) {
                 continue;
             }
             method.code().stream()

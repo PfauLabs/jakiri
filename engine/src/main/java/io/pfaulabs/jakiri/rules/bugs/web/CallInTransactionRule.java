@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -17,6 +17,9 @@ import lombok.experimental.UtilityClass;
 /// Reports transactions that wait for another server while they hold a connection and their locks.
 @UtilityClass
 public final class CallInTransactionRule {
+    /// Further away, the request mostly depends on a cache or a failure that the way says nothing about.
+    private static final int MAX_CALLS = 4;
+
     static final Set<String> TRANSACTIONAL = Set.of(
             "org.springframework.transaction.annotation.Transactional",
             "jakarta.transaction.Transactional",
@@ -34,7 +37,7 @@ public final class CallInTransactionRule {
                 continue;
             }
             var way = flow.remote().way(method, Kind.SERVER);
-            if (!way.isEmpty() && !leaves(flow, way)) {
+            if (!way.isEmpty() && way.size() <= MAX_CALLS && !leaves(flow, way)) {
                 var last = way.get(way.size() - 1);
                 byRequest.merge(
                         last.method().key() + " " + last.call().start(),
@@ -56,6 +59,11 @@ public final class CallInTransactionRule {
     /// Whether a method on the way runs without the transaction, or in another thread.
     private static boolean leaves(CodeFlow flow, List<Caller> way) {
         return way.stream().skip(1).anyMatch(step -> {
+            if (step.method().code().stream()
+                    .anyMatch(i -> i.symbol().contains("TransactionSynchronizationManager#"))) {
+                // The method asks for itself whether there is a transaction.
+                return true;
+            }
             var declaration = flow.components().declaration(step.method().key());
             return declaration != null
                     && declaration.annotations().stream()

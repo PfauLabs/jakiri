@@ -19,6 +19,8 @@ warning[stale-flag]: this loop may never see that `isRunning` has changed
 private volatile boolean isRunning = true;
 ```
 
+**Autofix:** `jakiri fix` makes the field `volatile`.
+
 ## When it stays silent
 
 - The loop itself changes the field, or takes a lock on each round.

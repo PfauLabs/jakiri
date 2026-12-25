@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules.bugs;
+package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Taint;
@@ -65,7 +65,8 @@ public final class UntrustedInputRule {
         var occurrences = new OccurrenceCounter();
         var places = new TreeSet<String>();
         for (var found : flow.taint(() -> UntrustedText.sources(program, flow)).flows()) {
-            var place = found.method().key() + " " + found.sink().start();
+            // One check where the text comes in is enough for all the places that it gets to.
+            var place = found.source().method().key() + " " + found.source().register();
             if (found.danger() == danger && flow.isReportable(found.method()) && places.add(place)) {
                 findings.add(finding(found, occurrences));
             }
