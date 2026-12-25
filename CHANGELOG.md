@@ -21,13 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `hardcoded-secret`: a password or key that is written into the code.
   - `weak-password-hash`: a password behind MD5, SHA-1 or SHA-256.
   - `disabled-certificate-check`: code that accepts any TLS certificate.
-- 14 more rules (experimental):
+- 15 more rules (experimental):
   - `lock-before-commit`: a lock or a `synchronized` method that ends before the transaction with its change commits.
   - `rollback-despite-catch`: an exception that the code catches after it has doomed the transaction, so that the commit throws `UnexpectedRollbackException`.
   - `missing-modifying`: an `update` or `delete` in a `@Query` without `@Modifying`. `jakiri fix` adds it.
   - `update-without-transaction`: a call of such a query, or of `deleteBy...`, that no transaction is open for.
   - `in-memory-paging`: a query for one page that also fetches a collection, so that Hibernate loads the whole table.
   - `modified-cache`: a change of an object that a cache hands out to everyone.
+  - `stale-cache`: a cache that nothing empties, although a request changes the data behind it.
   - `endless-relation`: two entities that point at each other and end up in JSON, or in the methods of `@Data`.
   - `leftover-thread-local`: a `ThreadLocal` that keeps the data of one request for the next one.
   - `shared-request-state`: a field of a controller or service that carries the data of a request.

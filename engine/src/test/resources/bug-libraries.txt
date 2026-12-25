@@ -292,3 +292,7 @@ public interface JWTVerifier { com.auth0.jwt.interfaces.DecodedJWT verify(String
 package com.auth0.jwt;
 
 public class JWT { public static com.auth0.jwt.interfaces.DecodedJWT decode(String token) { throw new UnsupportedOperationException(); } }
+// file: org/springframework/cache/annotation/CacheEvict.java
+package org.springframework.cache.annotation;
+
+public @interface CacheEvict { String[] value() default {}; boolean allEntries() default false; }

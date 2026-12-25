@@ -88,6 +88,7 @@ import io.pfaulabs.jakiri.rules.bugs.web.ReadOnlyWriteRule;
 import io.pfaulabs.jakiri.rules.bugs.web.RollbackDespiteCatchRule;
 import io.pfaulabs.jakiri.rules.bugs.web.SharedRequestStateRule;
 import io.pfaulabs.jakiri.rules.bugs.web.SharedUnsafeObjectRule;
+import io.pfaulabs.jakiri.rules.bugs.web.StaleCacheRule;
 import io.pfaulabs.jakiri.rules.bugs.web.UncheckedConstraintRule;
 import io.pfaulabs.jakiri.rules.bugs.web.UnknownConfigKeyRule;
 import io.pfaulabs.jakiri.rules.bugs.web.UnsubscribedPublisherRule;
@@ -217,6 +218,7 @@ final class Analyzer {
         checks.put("unverified-token", UnverifiedTokenRule::check);
         checks.put("xml-external-entities", UntrustedInputRule::xmlEntities);
         checks.put("unsafe-deserialization", UntrustedInputRule::unsafeDeserialization);
+        checks.put("stale-cache", StaleCacheRule::check);
         checks.put("silent-exception", SilentExceptionRule::check);
         checks.put("exception-cause-erasure", ExceptionCauseErasureRule::check);
         checks.put("stringly-matched-exception", StringlyMatchedExceptionRule::check);

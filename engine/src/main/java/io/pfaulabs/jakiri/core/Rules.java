@@ -611,6 +611,12 @@ public final class Rules {
                     "Bugs",
                     "Data from outside chooses which classes are created"),
             new Rule(
+                    "stale-cache",
+                    Profile.EXPERIMENTAL,
+                    Severity.WARNING,
+                    "Bugs",
+                    "A cache that nothing empties keeps old data, although the program changes it"),
+            new Rule(
                     "silent-exception",
                     Profile.EXPERIMENTAL,
                     Severity.ERROR,
