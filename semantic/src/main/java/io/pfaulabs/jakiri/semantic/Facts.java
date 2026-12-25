@@ -1,5 +1,6 @@
 package io.pfaulabs.jakiri.semantic;
 
+import io.pfaulabs.deslop.jvm.flow.CodeUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -106,8 +107,14 @@ public final class Facts {
             List<PackageDepFact> packageDeps,
             List<ThrowFact> throwSites,
             List<MessageMatchFact> messageMatches,
-            List<ClassStructureFact> classStructures) {
+            List<ClassStructureFact> classStructures,
+            CodeUnit flow) {
+        // Lombok @Builder passes null for unset record components
+        @SuppressWarnings({"ConstantValue", "RedundantNullCheck"})
         public UnitFacts {
+            if (flow == null) {
+                flow = CodeUnit.EMPTY;
+            }
             dependencies = immutableList(dependencies);
             externalArtifacts = immutableList(externalArtifacts);
             testSelections = immutableList(testSelections);
@@ -135,10 +142,31 @@ public final class Facts {
             boolean isGenerated,
             boolean isTestFile,
             List<DirectiveFact> directives,
-            List<SuppressAnnotationFact> suppressAnnotations) {
+            List<SuppressAnnotationFact> suppressAnnotations,
+            List<Integer> lineStarts) {
         public FileFact {
+            lineStarts = List.copyOf(lineStarts);
             directives = List.copyOf(directives);
             suppressAnnotations = List.copyOf(suppressAnnotations);
+        }
+
+        /** The place of a part of the source that is given by its offsets. */
+        public Pos posOf(int start, int end) {
+            var startLine = lineOf(start);
+            var endLine = lineOf(end);
+            return new Pos(
+                    path,
+                    start,
+                    end,
+                    startLine + 1,
+                    start - lineStarts.get(startLine) + 1,
+                    endLine + 1,
+                    end - lineStarts.get(endLine) + 1);
+        }
+
+        private int lineOf(int offset) {
+            var found = Collections.binarySearch(lineStarts, offset);
+            return found >= 0 ? found : -found - 2;
         }
     }
 

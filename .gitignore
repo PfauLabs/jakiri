@@ -7,3 +7,4 @@ build/
 out/
 scripts/corpus/work/
 scripts/corpus/results/raw/
+.kotlin/

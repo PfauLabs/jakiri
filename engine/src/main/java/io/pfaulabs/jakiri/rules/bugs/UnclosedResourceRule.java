@@ -1,0 +1,67 @@
+package io.pfaulabs.jakiri.rules.bugs;
+
+import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Resources.Leak;
+import io.pfaulabs.jakiri.core.CodeFlow;
+import io.pfaulabs.jakiri.core.Finding;
+import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.OccurrenceCounter;
+import java.util.ArrayList;
+import java.util.List;
+import lombok.experimental.UtilityClass;
+
+/** Reports files, connections and thread pools that nothing in the program closes. */
+@UtilityClass
+public final class UnclosedResourceRule {
+    public static List<Finding.Item> check(Program program, Rules.Rule rule) {
+        var flow = program.flow();
+        var findings = new ArrayList<Finding.Item>();
+        for (var method : flow.reportableMethods()) {
+            if (method.isStatic() && method.name().equals("main")) {
+                // The end of the program closes everything.
+                continue;
+            }
+            var occurrences = new OccurrenceCounter();
+            for (var leak : flow.resources().leaks(method)) {
+                findings.add(finding(flow, rule, method, leak, occurrences));
+            }
+        }
+        return findings;
+    }
+
+    private static Finding.Item finding(
+            CodeFlow flow, Rules.Rule rule, Method method, Leak leak, OccurrenceCounter occurrences) {
+        var type = Program.simpleName(leak.type());
+        var isPool = type.contains("Executor") || type.endsWith("Pool");
+        var evidence = new ArrayList<String>();
+        for (var opener : leak.through()) {
+            evidence.add("`" + flow.nameOf(opener) + "` opens it and returns it ("
+                    + flow.posOf(opener, opener.start(), opener.end()).location() + ")");
+        }
+        var failure = leak.failure();
+        if (failure != null) {
+            evidence.add("if " + flow.callName(failure) + " throws ("
+                    + flow.posOf(method, failure).location() + "), the `close()` after it does not run");
+        }
+        evidence.add(
+                isPool
+                        ? "its threads keep running, and each call starts new ones"
+                        : "it stays open until the garbage collector happens to find it");
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(occurrences.nextKey(method.key() + "#" + leak.type()))
+                .message(
+                        failure == null
+                                ? "nothing " + (isPool ? "shuts down" : "closes") + " this `" + type + "`"
+                                : "this `" + type + "` stays open when something fails")
+                .pos(flow.posOf(method, leak.opened()))
+                .evidence(evidence)
+                .fix(
+                        isPool
+                                ? "keep one pool in a field and shut it down with the application, or close this one after use"
+                                : "open it in a `try (...)` statement")
+                .legitIf("it has to stay open as long as the program runs — suppress with `" + rule.suppression() + "`")
+                .build();
+    }
+}

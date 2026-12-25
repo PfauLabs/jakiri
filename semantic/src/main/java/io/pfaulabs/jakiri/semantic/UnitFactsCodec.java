@@ -136,6 +136,7 @@ final class UnitFactsCodec {
         w.list(u.throwSites(), UnitFactsCodec::writeThrowFact);
         w.list(u.messageMatches(), UnitFactsCodec::writeMessageMatchFact);
         w.list(u.classStructures(), UnitFactsCodec::writeClassStructureFact);
+        FlowCodec.write(w, u.flow());
     }
 
     private static Facts.UnitFacts readUnitFacts(BodyReader r) throws IOException {
@@ -164,7 +165,8 @@ final class UnitFactsCodec {
                 r.list(UnitFactsCodec::readPackageDepFact),
                 r.list(UnitFactsCodec::readThrowFact),
                 r.list(UnitFactsCodec::readMessageMatchFact),
-                r.list(UnitFactsCodec::readClassStructureFact));
+                r.list(UnitFactsCodec::readClassStructureFact),
+                FlowCodec.read(r));
     }
 
     private static void writePos(BodyWriter w, Facts.@Nullable Pos pos) throws IOException {
@@ -192,6 +194,7 @@ final class UnitFactsCodec {
         w.bools(f.isGenerated(), f.isTestFile());
         w.list(f.directives(), UnitFactsCodec::writeDirectiveFact);
         w.list(f.suppressAnnotations(), UnitFactsCodec::writeSuppressAnnotationFact);
+        w.list(f.lineStarts(), BodyWriter::i32);
     }
 
     private static Facts.FileFact readFileFact(BodyReader r) throws IOException {
@@ -202,7 +205,8 @@ final class UnitFactsCodec {
                 r.bool(),
                 r.bool(),
                 r.list(UnitFactsCodec::readDirectiveFact),
-                r.list(UnitFactsCodec::readSuppressAnnotationFact));
+                r.list(UnitFactsCodec::readSuppressAnnotationFact),
+                r.list(BodyReader::i32));
     }
 
     private static void writeDirectiveFact(BodyWriter w, Facts.DirectiveFact d) throws IOException {
@@ -750,12 +754,12 @@ final class UnitFactsCodec {
     }
 
     @FunctionalInterface
-    private interface ElementWriter<T> {
+    interface ElementWriter<T> {
         void write(BodyWriter w, T item) throws IOException;
     }
 
     @FunctionalInterface
-    private interface ElementReader<T> {
+    interface ElementReader<T> {
         T read(BodyReader r) throws IOException;
     }
 
@@ -780,7 +784,7 @@ final class UnitFactsCodec {
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    private static final class BodyWriter {
+    static final class BodyWriter {
         final DataOutputStream out;
         final List<String> strings = new ArrayList<>();
         private final Map<String, Integer> pool = new HashMap<>();
@@ -840,7 +844,7 @@ final class UnitFactsCodec {
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    private static final class BodyReader {
+    static final class BodyReader {
         final DataInputStream in;
         private final String[] table;
 

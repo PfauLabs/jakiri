@@ -791,7 +791,7 @@ final class JavacExtractorTest {
             // Synthesize an AP-generated MapperImpl referencing UserMapper & UserDto (as MapStruct produces).
             var genPos = new Facts.Pos("generated/demo/UserMapperImpl.java", 1, 1, 1, 1, 0, 1);
             var genFile = new Facts.FileFact(
-                    "generated/demo/UserMapperImpl.java", "demo", 10, true, false, List.of(), List.of());
+                    "generated/demo/UserMapperImpl.java", "demo", 10, true, false, List.of(), List.of(), List.of(0));
             var genDecl = Facts.DeclFact.builder()
                     .key("demo.UserMapperImpl")
                     .kind(Facts.DeclKind.CLASS)

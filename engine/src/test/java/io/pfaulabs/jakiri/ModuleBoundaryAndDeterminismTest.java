@@ -24,6 +24,7 @@ final class ModuleBoundaryAndDeterminismTest {
     void onlySemanticImportsCompilerApis() throws IOException {
         var nonSemanticModules = List.of(
                 "engine-api/src/main/java",
+                "flow/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
                 "gradle-plugin/src/main/java",
@@ -53,6 +54,7 @@ final class ModuleBoundaryAndDeterminismTest {
     void noUnorderedHashCollectionsInMainSources() throws IOException {
         var modules = List.of(
                 "engine-api/src/main/java",
+                "flow/src/main/java",
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",
@@ -84,6 +86,7 @@ final class ModuleBoundaryAndDeterminismTest {
     void everyMainPackageDeclaresNullMarkedPackageInfo() throws IOException {
         var modules = List.of(
                 "engine-api/src/main/java",
+                "flow/src/main/java",
                 "semantic/src/main/java",
                 "engine/src/main/java",
                 "cli/src/main/java",

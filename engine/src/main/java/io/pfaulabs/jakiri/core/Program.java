@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Deterministic, sorted whole-program index built from {@link ProgramFacts}.
@@ -82,6 +83,7 @@ public final class Program {
     private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
     private final Map<String, Boolean> diUnitCache = new HashMap<>();
     private final Map<String, BoilerplateTier> boilerplateTierCache = new HashMap<>();
+    private @Nullable CodeFlow flow;
 
     private Program(
             ProgramFacts facts,
@@ -183,6 +185,13 @@ public final class Program {
         var name = d.name();
         return (name.endsWith("Properties") || name.endsWith("Config") || name.endsWith("Settings"))
                 && hasMatchingAnnotation(d, cfg.namedComponentAnnotations());
+    }
+
+    public CodeFlow flow() {
+        if (flow == null) {
+            flow = new CodeFlow(this);
+        }
+        return flow;
     }
 
     public boolean isInstantiated(String fqName) {

@@ -1,0 +1,63 @@
+package demo;
+
+import java.io.*;
+import java.nio.file.*;
+
+public final class Main {
+    enum Kind { A, B, C }
+
+    static int size(Kind kind) {
+        if (kind == Kind.A) {
+            return 1;
+        }
+        System.out.println(kind);
+        if (kind == Kind.A) { // bad
+            return 2;
+        }
+        return kind == Kind.B ? 3 : 4;
+    }
+
+    static String describe(Exception e) {
+        if (e instanceof IOException) {
+            return "io";
+        }
+        if (e instanceof NoSuchFileException) { // bad
+            return "missing";
+        }
+        return e instanceof IllegalStateException ? "state" : "other";
+    }
+
+    static int nothing(int x) {
+        return 0;
+    }
+
+    static int count;
+
+    static void work() {
+        count++;
+    }
+
+    public static void main(String[] args) {
+        var n = args.length;
+        if (n < 0) { // bad
+            System.out.println("negative");
+        }
+        var delta = nothing(n);
+        if (delta != 0) { // bad
+            System.out.println(delta);
+        }
+        count = 0;
+        work();
+        if (count == 0) {
+            System.out.println("nothing done");
+        }
+        assert n >= 0;
+        while (true) {
+            if (n > 3) {
+                break;
+            }
+            n++;
+        }
+        System.out.println(size(Kind.C) + describe(new IOException()));
+    }
+}

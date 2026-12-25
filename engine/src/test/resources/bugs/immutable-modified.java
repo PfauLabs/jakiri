@@ -1,0 +1,36 @@
+package demo;
+
+import java.util.*;
+import java.util.stream.*;
+
+public final class Main {
+    private static final List<String> NAMES = List.of("a", "b");
+
+    static List<String> names() {
+        return NAMES.stream().filter(n -> !n.isEmpty()).toList();
+    }
+
+    static List<String> copy() {
+        return new ArrayList<>(names());
+    }
+
+    static Map<String, String> settings() {
+        return Map.of("a", "b");
+    }
+
+    static Object mask(Object value) {
+        return value instanceof List<?> list ? list.stream().toList() : new HashMap<>((Map<?, ?>) value);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void main(String[] args) {
+        names().add("c"); // bad
+        copy().add("c");
+        settings().put("c", "d"); // bad
+        var here = args.length > 0 ? List.of("x") : new ArrayList<String>();
+        here.add("y");
+        Collections.<String>emptyList().clear();
+        ((Map<String, Object>) mask(new HashMap<>())).put("a", 1);
+        System.out.println(names().contains("c"));
+    }
+}

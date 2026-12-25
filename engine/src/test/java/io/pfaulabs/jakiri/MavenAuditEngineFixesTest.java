@@ -573,7 +573,7 @@ final class MavenAuditEngineFixesTest {
                 .projectPath(":")
                 .sourceSet("main")
                 .isLibrary(true)
-                .files(List.of(new FileFact("Stub.java", "", 10, false, false, List.of(), List.of())))
+                .files(List.of(new FileFact("Stub.java", "", 10, false, false, List.of(), List.of(), List.of(0))))
                 .declarations(decls)
                 .build();
         var program = Program.build(

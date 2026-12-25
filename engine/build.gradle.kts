@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     api(projects.engineApi)
+    implementation(projects.flow)
     implementation(projects.semantic)
     implementation(libs.deslop.jvm.core)
     testImplementation(platform(libs.junit.bom))

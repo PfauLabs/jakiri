@@ -7,6 +7,7 @@ import io.pfaulabs.jakiri.semantic.Facts.DirectiveKind;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.SuppressAnnotationFact;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -58,6 +59,10 @@ final class DirectiveScanner {
                 offset += lines[i].length() + 1;
             }
             return new LineTable(starts, textLength);
+        }
+
+        List<Integer> starts() {
+            return Arrays.stream(lineStarts).boxed().toList();
         }
 
         private int lineCount() {

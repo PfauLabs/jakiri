@@ -178,7 +178,8 @@ final class AstExtractor {
                 generated,
                 isTestUnit || UnitSourceLoader.isTestPath(relPath),
                 scan.directives(),
-                suppressAnnotations));
+                suppressAnnotations,
+                scan.lineTable().starts()));
     }
 
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)

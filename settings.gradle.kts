@@ -11,6 +11,7 @@ dependencyResolutionManagement {
 
 include(
     ":engine-api",
+    ":flow",
     ":semantic",
     ":engine",
     ":cli",

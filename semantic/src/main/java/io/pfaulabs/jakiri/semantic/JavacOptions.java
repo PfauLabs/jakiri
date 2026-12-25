@@ -1,6 +1,7 @@
 package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.util.Trees;
+import io.pfaulabs.deslop.jvm.flow.CodeUnit;
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import io.pfaulabs.jakiri.semantic.UnitCache.FileMeta;
@@ -661,6 +662,7 @@ final class JavacOptions {
                         removedClassKeys,
                         Facts.ClassStructureFact::classKey,
                         Comparator.comparing(Facts.ClassStructureFact::classKey)))
+                .flow(base.flow().replaceFiles(replacedFiles, partial != null ? partial.flow() : CodeUnit.EMPTY))
                 .build();
     }
 
