@@ -69,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The rules on transactions, caches and access rights also see an annotation such as `@Transactional` on the method of an interface.
 - `request-forgery` and `path-traversal` no longer report an address or path that starts with fixed text and only gets longer in a variable, and `request-forgery` understands a comparison of the host.
 - `inconsistent-lock` no longer takes the locks of a map, one for each key, for a single lock.
+- `install.ps1` no longer replaces variables such as `%JAVA_HOME%` in the user's `PATH` with their current values.
 
 ## [0.9.0] - 2026-12-25
 
