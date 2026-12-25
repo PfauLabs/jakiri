@@ -409,27 +409,21 @@ final class Fix {
         };
     }
 
-    /// The spans of all changes, or none if one of them does not fit the source.
+    /// The spans of the change and its import, or none if one of them does not fit the source.
     private static List<Span> buildRewriteSpans(SourceCache sourceCache, Finding.Rewrite rewrite) throws IOException {
-        var spans = new ArrayList<Span>();
-        for (var change : rewrite.changes()) {
-            var rel = change.at().file();
-            var text = sourceCache.load(rel).lfText();
-            var changed = FixEdits.rewrite(rel, text, change.at(), change.find(), change.replacement());
-            if (changed.isEmpty()) {
-                return List.of();
-            }
-            spans.addAll(changed);
-            for (var name : rewrite.imports()) {
-                if (!ImportAdder.isKnown(text, name)) {
-                    var added = ImportAdder.add(rel, text, name);
-                    if (added == null) {
-                        return List.of();
-                    }
-                    spans.add(added);
-                }
-            }
+        var rel = rewrite.at().file();
+        var text = sourceCache.load(rel).lfText();
+        var changed = FixEdits.rewrite(rel, text, rewrite.at(), rewrite.find(), rewrite.replacement());
+        var type = rewrite.newImport();
+        if (changed.isEmpty() || type == null || ImportAdder.isKnown(text, type)) {
+            return changed;
         }
+        var added = ImportAdder.add(rel, text, type);
+        if (added == null) {
+            return List.of();
+        }
+        var spans = new ArrayList<>(changed);
+        spans.add(added);
         return List.copyOf(spans);
     }
 

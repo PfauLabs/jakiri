@@ -8,7 +8,6 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
-import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -129,10 +128,13 @@ public final class LogPlaceholderRule {
         return flow.program().isSubtype(flow.typeOf(method, register), "java.lang.Throwable");
     }
 
-    /// Turns `{:.2f}` and `%s` into `{}`, or adds the missing `{}` at the end.
-    private static Finding.Autofix correction(Pos literal, String message, int missing) {
-        var others = FOREIGN.matcher(message).results().count();
-        return others == missing
+    /// Turns `{:.2f}` and `%s` into `{}`, or adds the missing `{}` at the end, if the message is written out.
+    private Finding.@Nullable Autofix correction(@Nullable Instruction message, int missing) {
+        if (message == null || message.op() != Op.CONSTANT || message.start() < 0 || missing <= 0) {
+            return null;
+        }
+        var literal = flow.posOf(method, message);
+        return FOREIGN.matcher(message.symbol()).results().count() == missing
                 ? Finding.Rewrite.of(literal, FOREIGN.pattern(), "{}")
                 : Finding.Rewrite.of(literal, "\"\\z", " {}".repeat(missing) + "\"");
     }
@@ -143,9 +145,6 @@ public final class LogPlaceholderRule {
             int placeholders,
             int values,
             OccurrenceCounter occurrences) {
-        var isLiteral = origin != null && origin.op() == Op.CONSTANT && origin.start() >= 0;
-        var text = origin == null ? flow.posOf(method, call) : flow.posOf(method, origin);
-        var message = origin == null ? "" : origin.symbol();
         return Finding.Item.builder()
                 .rule(rule)
                 .key(occurrences.nextKey(method.key() + "#" + call.name()))
@@ -157,7 +156,7 @@ public final class LogPlaceholderRule {
                 .evidence(List.of("the message has " + placeholders + " `{}` and gets " + values
                         + (values == 1 ? " value" : " values")))
                 .fix(placeholders > values ? "pass the missing value" : "add a `{}` for each value")
-                .autofix(isLiteral && placeholders < values ? correction(text, message, values - placeholders) : null)
+                .autofix(correction(origin, values - placeholders))
                 .legitIf("the braces are part of the text — suppress with `" + rule.suppression() + "`")
                 .build();
     }

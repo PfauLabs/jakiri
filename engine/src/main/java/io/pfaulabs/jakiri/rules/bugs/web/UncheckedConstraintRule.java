@@ -5,6 +5,7 @@ import io.pfaulabs.jakiri.core.Components;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
@@ -57,13 +58,16 @@ public final class UncheckedConstraintRule {
         for (var member : program.declsByOwner.getOrDefault(type, List.of())) {
             var field = member.decl();
             if (field.kind() == DeclKind.FIELD
-                    && field.annotations().stream()
-                            .anyMatch(a -> a.fqName().contains(".validation.constraints.")
-                                    || a.fqName().startsWith("org.hibernate.validator.constraints."))) {
+                    && field.annotations().stream().anyMatch(UncheckedConstraintRule::isConstraint)) {
                 return field;
             }
         }
         return null;
+    }
+
+    private static boolean isConstraint(AnnotationFact annotation) {
+        return annotation.fqName().contains(".validation.constraints.")
+                || annotation.fqName().startsWith("org.hibernate.validator.constraints.");
     }
 
     /// Whether the handler calls a validator on its own, itself or in the methods that it calls.
@@ -80,10 +84,10 @@ public final class UncheckedConstraintRule {
 
     private Finding.Item finding(DeclFact handler, ParamFact parameter, DeclFact constrained) {
         var annotation = constrained.annotations().stream()
-                .filter(a -> a.fqName().contains("constraints."))
+                .filter(UncheckedConstraintRule::isConstraint)
                 .findFirst()
                 .map(a -> "`@" + a.simpleName() + "`")
-                .orElse("the constraint");
+                .orElseThrow();
         return Finding.Item.builder()
                 .rule(rule)
                 .key(handler.key() + "#" + parameter.name())
@@ -95,12 +99,13 @@ public final class UncheckedConstraintRule {
                         "a request that breaks it gets through to the code"))
                 .fix("write `@Valid` before the parameter")
                 .autofix(new Finding.Rewrite(
-                        List.of(new Finding.Change(parameter.pos(), "\\A", "@Valid ")),
-                        List.of(
-                                constrained.annotations().stream()
-                                                .anyMatch(a -> a.fqName().startsWith("javax."))
-                                        ? "javax.validation.Valid"
-                                        : "jakarta.validation.Valid")))
+                        parameter.pos(),
+                        "\\A",
+                        "@Valid ",
+                        constrained.annotations().stream()
+                                        .anyMatch(a -> a.fqName().startsWith("javax."))
+                                ? "javax.validation.Valid"
+                                : "jakarta.validation.Valid"))
                 .legitIf("something else checks the object — suppress with `" + rule.suppression() + "`")
                 .build();
     }

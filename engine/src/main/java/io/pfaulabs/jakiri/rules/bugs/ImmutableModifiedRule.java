@@ -143,9 +143,7 @@ public final class ImmutableModifiedRule {
         var type = CodeFlow.isMap(call.symbol())
                 ? "LinkedHashMap"
                 : made.type().equals("java.util.Set") ? "LinkedHashSet" : "ArrayList";
-        return new Finding.Rewrite(
-                List.of(new Finding.Change(flow.posOf(method, made), "\\A.+\\z", "new " + type + "<>($0)")),
-                List.of("java.util." + type));
+        return new Finding.Rewrite(flow.posOf(method, made), "\\A.+\\z", "new " + type + "<>($0)", "java.util." + type);
     }
 
     private Finding.Item finding(Instruction call, Origin origin, OccurrenceCounter occurrences) {

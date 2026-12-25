@@ -25,7 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `exact-class-key`: a map that is asked for `getClass()` and has no entry for a subclass.
   - `log-placeholders`: a log message with more or fewer `{}` than values.
   - `wrong-argument-checked`: a check of one parameter with a message about another.
-
 - 26 rules for the bugs that web applications have (experimental), for Spring, Jakarta EE, Quarkus and Micronaut. They know which methods run for a request, which objects all requests share, and which calls ask a database or another server:
   - `query-in-loop`: one query for each element of a loop, also through getters.
   - `missing-timeout`: a request that may wait forever.

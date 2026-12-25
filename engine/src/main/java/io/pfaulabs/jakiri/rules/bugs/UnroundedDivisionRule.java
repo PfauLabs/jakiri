@@ -59,10 +59,7 @@ public final class UnroundedDivisionRule {
 
     /// The constant that a register holds, or null.
     private @Nullable BigDecimal number(Method method, int register, int steps) {
-        return numberOf(method, flow.onlyOrigin(method, register), steps);
-    }
-
-    private @Nullable BigDecimal numberOf(Method method, @Nullable Instruction origin, int steps) {
+        var origin = flow.onlyOrigin(method, register);
         if (origin == null || steps > MAX_STEPS) {
             return null;
         }
@@ -78,18 +75,18 @@ public final class UnroundedDivisionRule {
             }
             var written = flow.functions().writtenTo(origin.symbol());
             // The arguments belong to the method that writes the field, so only a literal can be read here.
-            return written.size() == 1 ? constantIn(origin.symbol()) : null;
+            return written.size() == 1 ? constantIn(origin.symbol(), steps + 1) : null;
         }
         var isMaking = origin.symbol().startsWith("java.math.BigDecimal#<init>(")
                 || origin.symbol().startsWith("java.math.BigDecimal#valueOf(");
         return isMaking && !origin.args().isEmpty() ? number(method, origin.arg(0), steps + 1) : null;
     }
 
-    private @Nullable BigDecimal constantIn(String field) {
+    private @Nullable BigDecimal constantIn(String field, int steps) {
         for (var writer : flow.program().methods()) {
             for (var i : writer.code()) {
                 if (i.op() == Op.SET_FIELD && i.symbol().equals(field)) {
-                    return number(writer, i.arg(i.args().size() - 1), 1);
+                    return number(writer, i.arg(i.args().size() - 1), steps);
                 }
             }
         }
@@ -119,8 +116,7 @@ public final class UnroundedDivisionRule {
                 .fix(
                         "say how to round: `divide(divisor, 2, RoundingMode.HALF_UP)`, or `MathContext.DECIMAL128` to keep 34 digits")
                 .autofix(new Finding.Rewrite(
-                        List.of(new Finding.Change(flow.posOf(method, call), "\\)\\z", ", MathContext.DECIMAL128)")),
-                        List.of("java.math.MathContext")))
+                        flow.posOf(method, call), "\\)\\z", ", MathContext.DECIMAL128)", "java.math.MathContext"))
                 .legitIf("the result always has an end — suppress with `" + rule.suppression() + "`")
                 .build();
     }

@@ -61,10 +61,7 @@ public final class LostThreadContextRule {
             return findings;
         }
         for (var method : check.flow.reportableMethods()) {
-            var declaration = check.flow.components().declaration(method.key());
-            if (declaration != null
-                    && declaration.annotations().stream()
-                            .anyMatch(a -> a.simpleName().equals("Async"))) {
+            if (check.flow.components().has(method.key(), a -> a.simpleName().equals("Async"))) {
                 check.add(method, null, findings);
             }
             for (var i : method.code()) {
@@ -84,8 +81,8 @@ public final class LostThreadContextRule {
         var owner = Keys.owner(call.symbol());
         var name = call.name();
         return (call.isCall() || call.op() == Op.NEW)
-                && ((owner.endsWith("Executor") && (name.equals("execute") || name.equals("submit")))
-                        || (owner.endsWith("ExecutorService") && (name.equals("execute") || name.equals("submit")))
+                && (((owner.endsWith("Executor") || owner.endsWith("ExecutorService"))
+                                && (name.equals("execute") || name.equals("submit")))
                         || (owner.equals("java.util.concurrent.CompletableFuture")
                                 && (name.equals("runAsync") || name.equals("supplyAsync")))
                         || owner.equals("java.lang.Thread"));
@@ -93,7 +90,7 @@ public final class LostThreadContextRule {
 
     private void add(Method task, @Nullable Caller start, List<Finding.Item> findings) {
         var way = wayToContext(task);
-        if (!way.isEmpty() && (start == null || flow.isReportable(start.method()))) {
+        if (!way.isEmpty()) {
             findings.add(finding(task, start, way));
         }
     }

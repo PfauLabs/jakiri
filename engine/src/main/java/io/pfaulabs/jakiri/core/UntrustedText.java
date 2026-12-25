@@ -1,11 +1,9 @@
-package io.pfaulabs.jakiri.rules.bugs.web;
+package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Taint.Danger;
 import io.pfaulabs.deslop.jvm.flow.Taint.Source;
-import io.pfaulabs.jakiri.core.CodeFlow;
-import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
 import java.util.ArrayList;
@@ -48,19 +46,6 @@ final class UntrustedText {
             "org.jboss.resteasy.reactive.",
             "org.springframework.web.bind.annotation.");
 
-    private static final Set<String> HANDLERS = Set.of(
-            "DeleteMapping",
-            "GetMapping",
-            "PatchMapping",
-            "PostMapping",
-            "PutMapping",
-            "RequestMapping",
-            "DELETE",
-            "GET",
-            "PATCH",
-            "POST",
-            "PUT");
-
     /// Calls that return what the client sent.
     private static final List<String> REQUEST_READS = List.of(
             "io.vertx.core.http.HttpServerRequest#getHeader(",
@@ -85,12 +70,12 @@ final class UntrustedText {
             "org.apache.commons.compress.archivers.tar.TarArchiveEntry#getName(",
             "org.apache.commons.compress.archivers.zip.ZipArchiveEntry#getName(");
 
-    static List<Source> sources(Program program, CodeFlow flow) {
+    static List<Source> sources(CodeFlow flow) {
         var result = new ArrayList<Source>();
         for (var method : flow.reportableMethods()) {
-            var declaration = program.declsByKey.get(method.key());
+            var declaration = flow.components().declaration(method.key());
             if (declaration != null) {
-                addParameters(method, declaration.decl(), result);
+                addParameters(method, declaration, result);
             }
             for (var at = 0; at < method.code().size(); at++) {
                 var i = method.code().get(at);
@@ -106,7 +91,7 @@ final class UntrustedText {
 
     private static void addParameters(Method method, DeclFact declaration, List<Source> result) {
         var isHandler = declaration.annotations().stream()
-                .anyMatch(a -> isWeb(a.fqName()) && HANDLERS.contains(a.simpleName()));
+                .anyMatch(a -> isWeb(a.fqName()) && Components.HANDLERS.contains(a.simpleName()));
         if (!isHandler) {
             return;
         }

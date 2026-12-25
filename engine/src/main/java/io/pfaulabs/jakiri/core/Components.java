@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.core;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram;
 import io.pfaulabs.deslop.jvm.flow.Functions;
+import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
@@ -23,8 +24,6 @@ public final class Components implements Remote.Types {
             "com.baomidou.mybatisplus.core.mapper.BaseMapper",
             "io.micronaut.data.repository.GenericRepository");
 
-    private static final Set<String> MAPPERS = Set.of("org.apache.ibatis.annotations.Mapper", "org.mapstruct.Mapper");
-
     private static final Set<String> CLIENTS = Set.of(
             "org.springframework.cloud.openfeign.FeignClient",
             "org.springframework.web.service.annotation.HttpExchange",
@@ -32,7 +31,7 @@ public final class Components implements Remote.Types {
             "io.micronaut.http.client.annotation.Client");
 
     /// Annotations of methods that run for a request or a message.
-    private static final Set<String> HANDLERS = Set.of(
+    static final Set<String> HANDLERS = Set.of(
             "DELETE",
             "DeleteMapping",
             "EventListener",
@@ -88,14 +87,18 @@ public final class Components implements Remote.Types {
         findPerRequest(functions);
     }
 
-    private boolean has(String declaration, Predicate<AnnotationFact> wanted) {
+    /// Whether a type or method of the program has an annotation like that.
+    public boolean has(String declaration, Predicate<AnnotationFact> wanted) {
         var entry = program.declsByKey.get(declaration);
         return entry != null && entry.decl().annotations().stream().anyMatch(wanted);
     }
 
     /// The annotation of a method or, without one, of its class, or null. That of the class says nothing about private
-    /// methods, which only the class itself calls.
+    /// methods, which only the class itself calls, and none counts for function literals and initializers.
     public @Nullable AnnotationFact annotation(Method method, Set<String> names) {
+        if (method.isFunction() || method.name().startsWith("<")) {
+            return null;
+        }
         var declared = declaration(method.key());
         var isPrivate = declared != null && declared.visibility() == Visibility.PRIVATE;
         for (var key : isPrivate ? List.of(method.key()) : List.of(method.key(), method.owner())) {
@@ -129,7 +132,9 @@ public final class Components implements Remote.Types {
             return null;
         }
         if (has(type, a -> a.fqName().equals("org.apache.ibatis.annotations.Mapper"))
-                || (scansMappers && type.endsWith("Mapper") && !has(type, a -> MAPPERS.contains(a.fqName())))) {
+                || (scansMappers
+                        && type.endsWith("Mapper")
+                        && !has(type, a -> a.fqName().equals("org.mapstruct.Mapper")))) {
             return Remote.Kind.DATABASE;
         }
         return has(type, a -> CLIENTS.contains(a.fqName())) ? Remote.Kind.SERVER : null;
@@ -140,6 +145,12 @@ public final class Components implements Remote.Types {
         return has(
                 method,
                 a -> a.simpleName().equals("Cacheable") || a.simpleName().equals("CacheResult"));
+    }
+
+    /// Whether all requests share what the field holds.
+    public boolean isShared(String field) {
+        var info = flow.field(field);
+        return info != null && (info.isStatic() || isSingleton(Keys.owner(field)));
     }
 
     /// Whether the framework makes one object of the class, which all threads share.

@@ -28,9 +28,6 @@ public final class CommitOnExceptionRule {
         // Transactions that call each other all end with the same exception.
         Map<String, Finding.Item> byOrigin = new TreeMap<>();
         for (var method : check.flow.reportableMethods()) {
-            if (method.isFunction() || method.name().startsWith("<")) {
-                continue;
-            }
             var annotation = check.flow.components().annotation(method, CallInTransactionRule.TRANSACTIONAL);
             if (annotation == null
                     || annotation.attrStrings().containsKey("rollbackForClassName")
@@ -72,10 +69,10 @@ public final class CommitOnExceptionRule {
     }
 
     private boolean isOnMethod(Method method) {
-        var declaration = flow.components().declaration(method.key());
-        return declaration != null
-                && declaration.annotations().stream()
-                        .anyMatch(a -> a.fqName().equals("org.springframework.transaction.annotation.Transactional")
+        return flow.components()
+                .has(
+                        method.key(),
+                        a -> a.fqName().equals("org.springframework.transaction.annotation.Transactional")
                                 && a.settings().isEmpty()
                                 && a.attrStrings().isEmpty());
     }

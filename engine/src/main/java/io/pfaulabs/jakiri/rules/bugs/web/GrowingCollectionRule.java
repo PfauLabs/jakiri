@@ -30,7 +30,6 @@ public final class GrowingCollectionRule {
 
     private record Addition(Method method, Instruction call) {}
 
-    private final Program program;
     private final CodeFlow flow;
     private final Rules.Rule rule;
     private final Map<String, List<Addition>> additions = new TreeMap<>();
@@ -38,7 +37,7 @@ public final class GrowingCollectionRule {
     private final Set<String> others = new TreeSet<>();
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
-        var check = new GrowingCollectionRule(program, program.flow(), rule);
+        var check = new GrowingCollectionRule(program.flow(), rule);
         check.flow.program().methods().forEach(check::collect);
         var findings = new ArrayList<Finding.Item>();
         check.additions.forEach((field, places) -> {
@@ -89,10 +88,7 @@ public final class GrowingCollectionRule {
                         || type.endsWith("Collection"))
                 && !type.contains("Weak")
                 && !type.contains("Enum");
-        var field = flow.program().field(origin.symbol());
-        var isShared =
-                field != null && (field.isStatic() || flow.components().isSingleton(Keys.owner(origin.symbol())));
-        return isCollection && isShared ? origin.symbol() : null;
+        return isCollection && flow.components().isShared(origin.symbol()) ? origin.symbol() : null;
     }
 
     private @Nullable Addition perRequest(List<Addition> places) {
@@ -114,7 +110,7 @@ public final class GrowingCollectionRule {
             var origins = flow.functions().origins(place.method(), call.arg(1));
             return origins.isEmpty() || origins.stream().anyMatch(o -> o.op() != Op.CONSTANT);
         }
-        return flow.taint(() -> UntrustedText.sources(program, flow)).holds(place.method(), call.arg(1));
+        return flow.taint().holds(place.method(), call.arg(1));
     }
 
     private Finding.Item finding(String field, Addition place) {

@@ -1,92 +1,70 @@
 // file: org/springframework/web/bind/annotation/GetMapping.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface GetMapping { String[] value() default {}; }
 // file: org/springframework/web/bind/annotation/PostMapping.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface PostMapping { String[] value() default {}; }
 // file: org/springframework/web/bind/annotation/PutMapping.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface PutMapping { String[] value() default {}; }
 // file: org/springframework/web/bind/annotation/DeleteMapping.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface DeleteMapping { String[] value() default {}; }
 // file: org/springframework/web/bind/annotation/RequestParam.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface RequestParam { String value() default ""; }
 // file: org/springframework/web/bind/annotation/PathVariable.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface PathVariable { String value() default ""; }
 // file: org/springframework/web/bind/annotation/RequestBody.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface RequestBody {}
 // file: org/springframework/web/bind/annotation/RestController.java
 package org.springframework.web.bind.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface RestController {}
 // file: org/springframework/stereotype/Service.java
 package org.springframework.stereotype;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Service {}
-// file: org/springframework/stereotype/Component.java
-package org.springframework.stereotype;
-
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
-public @interface Component {}
 // file: org/springframework/beans/factory/annotation/Autowired.java
 package org.springframework.beans.factory.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Autowired {}
 // file: org/springframework/context/annotation/Bean.java
 package org.springframework.context.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Bean {}
 // file: org/springframework/transaction/annotation/Transactional.java
 package org.springframework.transaction.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Transactional { boolean readOnly() default false; Class<? extends Throwable>[] rollbackFor() default {}; }
 // file: org/springframework/cache/annotation/Cacheable.java
 package org.springframework.cache.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Cacheable { String[] value() default {}; String key() default ""; }
 // file: org/springframework/security/access/prepost/PreAuthorize.java
 package org.springframework.security.access.prepost;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface PreAuthorize { String value(); }
 // file: jakarta/validation/Valid.java
 package jakarta.validation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface Valid {}
 // file: jakarta/validation/constraints/NotNull.java
 package jakarta.validation.constraints;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface NotNull {}
 // file: com/fasterxml/jackson/annotation/JsonIgnore.java
 package com.fasterxml.jackson.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface JsonIgnore {}
 // file: org/springframework/data/repository/Repository.java
 package org.springframework.data.repository;
@@ -152,7 +130,6 @@ public final class LoggerFactory {
 // file: com/fasterxml/jackson/annotation/JsonProperty.java
 package com.fasterxml.jackson.annotation;
 
-@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 public @interface JsonProperty {
     Access access() default Access.AUTO;
 

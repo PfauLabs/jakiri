@@ -40,10 +40,10 @@ public final class UnclosedResourceRule {
 
     /// Whether the framework calls the method at the start, so that its threads live as long as the program.
     private static boolean runsOnce(CodeFlow flow, Method method) {
-        var declaration = flow.components().declaration(method.key());
-        return declaration != null
-                && declaration.annotations().stream()
-                        .anyMatch(a -> a.simpleName().equals("PostConstruct")
+        return flow.components()
+                .has(
+                        method.key(),
+                        a -> a.simpleName().equals("PostConstruct")
                                 || a.simpleName().equals("Bean"));
     }
 

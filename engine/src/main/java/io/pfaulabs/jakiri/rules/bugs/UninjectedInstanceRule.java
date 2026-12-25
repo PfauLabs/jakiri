@@ -66,11 +66,10 @@ public final class UninjectedInstanceRule {
 
     /// Whether the framework gets the object and fills its fields then.
     private boolean isHandedOver(Method method, Instruction made) {
-        var declaration = flow.components().declaration(method.key());
-        var isBean = declaration != null
-                && declaration.annotations().stream()
-                        .anyMatch(a ->
-                                a.simpleName().equals("Bean") || a.simpleName().equals("Produces"));
+        var isBean = flow.components()
+                .has(
+                        method.key(),
+                        a -> a.simpleName().equals("Bean") || a.simpleName().equals("Produces"));
         return isBean
                 || method.code().stream()
                         .anyMatch(i -> HANDED_OVER.contains(i.name())
@@ -84,12 +83,9 @@ public final class UninjectedInstanceRule {
     private boolean isBeanMethodCalling(Method method) {
         var callers = flow.program().callers(method);
         return !callers.isEmpty()
-                && callers.stream().allMatch(c -> {
-                    var declaration = flow.components().declaration(c.method().key());
-                    return declaration != null
-                            && declaration.annotations().stream()
-                                    .anyMatch(a -> a.simpleName().equals("Bean"));
-                });
+                && callers.stream()
+                        .allMatch(c -> flow.components()
+                                .has(c.method().key(), a -> a.simpleName().equals("Bean")));
     }
 
     private Finding.Item finding(Method method, Instruction made, OccurrenceCounter occurrences) {

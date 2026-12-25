@@ -24,7 +24,7 @@ public final class GuessableSecretRule {
 
     private static final Pattern SECRET = Pattern.compile(
             "(?:.*(?:[pP]assword|[sS]ecret|[oO]tp|[aA]uthCode|[vV]erif(?:y|ication)Code|[rR]esetCode|[iI]nviteCode"
-                    + "|[aA]ccessToken|[rR]esetToken|[sS]essionId|[aA]piKey|[sS]alt|[nN]once|[cC]aptcha))|token|.*[a-z]Token");
+                    + "|[sS]essionId|[aA]piKey|[sS]alt|[nN]once|[cC]aptcha))|token|.*[a-z]Token");
 
     private final CodeFlow flow;
     private final Rules.Rule rule;
@@ -93,9 +93,10 @@ public final class GuessableSecretRule {
                                         || !maker.args().isEmpty()
                                 ? null
                                 : new Finding.Rewrite(
-                                        List.of(new Finding.Change(
-                                                flow.posOf(method, maker), "\\bRandom(?=\\s*\\()", "SecureRandom")),
-                                        List.of("java.security.SecureRandom")))
+                                        flow.posOf(method, maker),
+                                        "\\bRandom(?=\\s*\\()",
+                                        "SecureRandom",
+                                        "java.security.SecureRandom"))
                 .legitIf("nothing is protected by the value — suppress with `" + rule.suppression() + "`")
                 .build();
     }

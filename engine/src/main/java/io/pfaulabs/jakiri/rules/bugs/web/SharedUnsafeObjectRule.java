@@ -78,7 +78,7 @@ public final class SharedUnsafeObjectRule {
             var origin = flow.onlyOrigin(method, i.arg(0));
             if (origin == null
                     || origin.op() != Op.GET_FIELD
-                    || !isShared(origin.symbol())
+                    || !flow.components().isShared(origin.symbol())
                     || isLocked(method, origin)) {
                 continue;
             }
@@ -88,11 +88,6 @@ public final class SharedUnsafeObjectRule {
                 findings.add(finding(method, i, origin, isCollection));
             }
         }
-    }
-
-    private boolean isShared(String field) {
-        var info = flow.program().field(field);
-        return info != null && (info.isStatic() || flow.components().isSingleton(Keys.owner(field)));
     }
 
     private boolean isPlainCollection(String field) {

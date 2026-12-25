@@ -20,8 +20,6 @@ import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.function.Supplier;
 import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
@@ -30,8 +28,7 @@ import org.jspecify.annotations.Nullable;
 public final class CodeFlow {
     private static final int MAX_LINES = 5;
 
-    private final Map<String, Program.FileEntry> files;
-    private final Map<String, Program.DeclEntry> declarations;
+    private final Program whole;
 
     @Getter
     @Accessors(fluent = true)
@@ -50,12 +47,9 @@ public final class CodeFlow {
     private @Nullable Recursion recursion;
     private @Nullable Components components;
     private @Nullable Remote remote;
-    private final Program whole;
 
     CodeFlow(Program program) {
         this.whole = program;
-        this.files = program.filesByPath;
-        this.declarations = program.declsByKey;
         this.program = FlowProgram.of(
                 program.facts.units().stream()
                         .filter(u -> !u.isTest())
@@ -101,10 +95,10 @@ public final class CodeFlow {
         return resources;
     }
 
-    /// Where untrusted text ends up. The sources are the same for all rules that ask.
-    public Taint.Result taint(Supplier<List<Taint.Source>> sources) {
+    /// Where untrusted text ends up.
+    public Taint.Result taint() {
         if (taint == null) {
-            taint = new Taint(program, functions).follow(sources.get());
+            taint = new Taint(program, functions).follow(UntrustedText.sources(this));
         }
         return taint;
     }
@@ -227,14 +221,14 @@ public final class CodeFlow {
 
     /// Whether the program says that the method itself, not its class, is not to be used anymore.
     public boolean isDeprecated(String key) {
-        var method = declarations.get(key);
+        var method = whole.declsByKey.get(key);
         return method != null
                 && method.decl().annotations().stream().anyMatch(a -> a.fqName().equals("java.lang.Deprecated"));
     }
 
     /// Whether findings about the method are worth something: people wrote it, and not for tests.
     public boolean isReportable(Method method) {
-        var file = files.get(method.file());
+        var file = whole.filesByPath.get(method.file());
         return file != null && !file.file().isGenerated() && Program.isProductionFile(file);
     }
 
@@ -261,7 +255,7 @@ public final class CodeFlow {
     }
 
     public Pos posOf(Method method, int start, int end) {
-        var file = files.get(method.file());
+        var file = whole.filesByPath.get(method.file());
         return file == null || start < 0
                 ? new Pos(method.file(), 0, 0, 1, 1, 1, 1)
                 : file.file().posOf(start, end);

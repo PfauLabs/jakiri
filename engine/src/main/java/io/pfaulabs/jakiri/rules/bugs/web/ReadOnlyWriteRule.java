@@ -22,9 +22,7 @@ public final class ReadOnlyWriteRule {
         var flow = program.flow();
         var findings = new ArrayList<Finding.Item>();
         for (var method : flow.reportableMethods()) {
-            var annotation = method.isFunction() || method.name().startsWith("<")
-                    ? null
-                    : flow.components().annotation(method, TRANSACTIONAL);
+            var annotation = flow.components().annotation(method, TRANSACTIONAL);
             if (annotation == null
                     || annotation.settings().stream().noneMatch(ReadOnlyWriteRule::isReadOnly)
                     || method.code().stream().anyMatch(i -> i.symbol().contains(".transaction.support.Transaction"))) {
@@ -47,13 +45,13 @@ public final class ReadOnlyWriteRule {
 
     /// Whether a method on the way starts a transaction of its own, or runs in another thread.
     private static boolean hasOwnTransaction(CodeFlow flow, List<Caller> way) {
-        return way.stream().skip(1).anyMatch(step -> {
-            var declaration = flow.components().declaration(step.method().key());
-            return declaration != null
-                    && declaration.annotations().stream()
-                            .anyMatch(a -> a.simpleName().equals("Async")
-                                    || a.settings().stream().anyMatch(s -> s.contains("REQUIRES_NEW")));
-        });
+        return way.stream()
+                .skip(1)
+                .anyMatch(step -> flow.components()
+                        .has(
+                                step.method().key(),
+                                a -> a.simpleName().equals("Async")
+                                        || a.settings().stream().anyMatch(s -> s.contains("REQUIRES_NEW"))));
     }
 
     private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, Method method, List<Caller> way) {

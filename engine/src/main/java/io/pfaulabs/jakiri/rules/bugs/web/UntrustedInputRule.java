@@ -30,7 +30,7 @@ public final class UntrustedInputRule {
                         rule,
                         "%s becomes a part of the SQL statement, so that a caller can change what it does",
                         "pass the value as a parameter (`?` or `:name`); compare names of columns with a fixed list")
-                .check(program, Danger.SQL);
+                .check(Danger.SQL);
     }
 
     public static List<Finding.Item> pathTraversal(Program program, Rules.Rule rule) {
@@ -39,7 +39,7 @@ public final class UntrustedInputRule {
                         rule,
                         "%s decides which file this is, and `../` in it leads out of the folder",
                         "`normalize()` the whole path and check that it still `startsWith` the folder")
-                .check(program, Danger.PATH);
+                .check(Danger.PATH);
     }
 
     public static List<Finding.Item> commandInjection(Program program, Rules.Rule rule) {
@@ -48,7 +48,7 @@ public final class UntrustedInputRule {
                         rule,
                         "%s becomes a part of the code that runs here",
                         "start the program without a shell and pass each argument on its own; compare the program with a fixed list")
-                .check(program, Danger.COMMAND);
+                .check(Danger.COMMAND);
     }
 
     public static List<Finding.Item> requestForgery(Program program, Rules.Rule rule) {
@@ -57,14 +57,14 @@ public final class UntrustedInputRule {
                         rule,
                         "%s decides which server is asked, which may be one inside of your network",
                         "compare the host with a fixed list before the request")
-                .check(program, Danger.REQUEST);
+                .check(Danger.REQUEST);
     }
 
-    private List<Finding.Item> check(Program program, Danger danger) {
+    private List<Finding.Item> check(Danger danger) {
         var findings = new ArrayList<Finding.Item>();
         var occurrences = new OccurrenceCounter();
         var places = new TreeSet<String>();
-        for (var found : flow.taint(() -> UntrustedText.sources(program, flow)).flows()) {
+        for (var found : flow.taint().flows()) {
             // One check where the text comes in is enough for all the places that it gets to.
             var place = found.source().method().key() + " " + found.source().register();
             if (found.danger() == danger && flow.isReportable(found.method()) && places.add(place)) {

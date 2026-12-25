@@ -30,9 +30,7 @@ public final class CallInTransactionRule {
         // A request that several transactions lead to is one thing to fix.
         Map<String, List<Caller>> byRequest = new TreeMap<>();
         for (var method : flow.reportableMethods()) {
-            var annotation = method.isFunction() || method.name().startsWith("<")
-                    ? null
-                    : flow.components().annotation(method, TRANSACTIONAL);
+            var annotation = flow.components().annotation(method, TRANSACTIONAL);
             if (annotation == null || annotation.settings().stream().anyMatch(CallInTransactionRule::isNoTransaction)) {
                 continue;
             }
@@ -64,10 +62,10 @@ public final class CallInTransactionRule {
                 // The method asks for itself whether there is a transaction.
                 return true;
             }
-            var declaration = flow.components().declaration(step.method().key());
-            return declaration != null
-                    && declaration.annotations().stream()
-                            .anyMatch(a -> a.simpleName().equals("Async")
+            return flow.components()
+                    .has(
+                            step.method().key(),
+                            a -> a.simpleName().equals("Async")
                                     || a.simpleName().equals("TransactionalEventListener")
                                     || a.settings().stream().anyMatch(CallInTransactionRule::isNoTransaction));
         });

@@ -26,21 +26,18 @@ public final class Finding {
 
     public record NarrowVisibility(Pos declPos, Visibility targetVisibility) implements Autofix {}
 
-    /// Replaces parts of the source, and imports what the new text needs.
-    public record Rewrite(List<Change> changes, List<String> imports) implements Autofix {
-        public Rewrite {
-            changes = List.copyOf(changes);
-            imports = List.copyOf(imports);
-        }
-
-        /// One change without a new import.
+    /// Replaces each match of a regular expression at a place, where `$1` stands for its first group, and imports the
+    /// type that the new text needs, if any.
+    public record Rewrite(
+            Pos at,
+            String find,
+            String replacement,
+            @Nullable String newImport) implements Autofix {
+        /// A change that needs no import.
         public static Rewrite of(Pos at, String find, String replacement) {
-            return new Rewrite(List.of(new Change(at, find, replacement)), List.of());
+            return new Rewrite(at, find, replacement, null);
         }
     }
-
-    /// Replaces each match of a regular expression at a place, where `$1` stands for its first group.
-    public record Change(Pos at, String find, String replacement) {}
 
     /// Moves what opens a resource, and all that comes after it in the block, into a `try (...)` statement.
     public record WrapInTry(Pos opened) implements Autofix {}
