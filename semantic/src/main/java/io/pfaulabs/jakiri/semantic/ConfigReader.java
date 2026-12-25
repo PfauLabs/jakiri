@@ -1,7 +1,7 @@
 package io.pfaulabs.jakiri.semantic;
 
+import io.pfaulabs.jakiri.semantic.DirectiveScanner.LineTable;
 import io.pfaulabs.jakiri.semantic.Facts.ConfigEntry;
-import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +35,7 @@ final class ConfigReader {
 
     private final String file;
     private final String project;
+    private final LineTable table;
     private final List<ConfigEntry> entries = new ArrayList<>();
     private final List<String> ignored = new ArrayList<>();
 
@@ -54,8 +55,10 @@ final class ConfigReader {
                 for (var file : inOrder) {
                     var name = file.getFileName().toString();
                     if (NAME.matcher(name).matches()) {
-                        var reader = new ConfigReader(relative(root, file), project);
-                        var lines = Files.readString(file).split("\r?\n", -1);
+                        var text = Files.readString(file).replace("\r\n", "\n");
+                        var lines = text.split("\n", -1);
+                        var reader =
+                                new ConfigReader(relative(root, file), project, LineTable.of(lines, text.length()));
                         if (name.endsWith(".properties")) {
                             reader.readProperties(lines);
                         } else {
@@ -150,14 +153,7 @@ final class ConfigReader {
         if (ignored.stream().anyMatch(i -> key.equals(i) || key.startsWith(i + ".") || key.startsWith(i + "[]"))) {
             return;
         }
-        var offset = 0;
-        for (var i = 0; i < number; i++) {
-            offset += lines[i].length() + 1;
-        }
-        entries.add(new ConfigEntry(
-                project,
-                key,
-                value,
-                new Pos(file, offset + from, offset + to, number + 1, from + 1, number + 1, to + 1)));
+        var start = table.starts().get(number);
+        entries.add(new ConfigEntry(project, key, value, table.posOf(file, start + from, start + to)));
     }
 }

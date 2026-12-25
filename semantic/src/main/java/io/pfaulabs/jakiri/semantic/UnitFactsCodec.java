@@ -421,6 +421,7 @@ final class UnitFactsCodec {
         writePos(w, p.pos());
         w.list(p.annotationFqNames(), BodyWriter::str);
         w.list(p.metaAnnotationFqNames(), BodyWriter::str);
+        w.list(p.annotationTexts(), BodyWriter::str);
         w.list(p.branches(), (bw, b) -> {
             bw.enm(b.kind());
             writePos(bw, b.pos());
@@ -433,6 +434,7 @@ final class UnitFactsCodec {
                 r.i32(),
                 readReqTypeFact(r),
                 readReqPos(r),
+                r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 r.list(BodyReader::reqStr),
                 r.list(br -> new Facts.BranchFact(br.enm(Facts.BranchKind.class), readReqPos(br))));

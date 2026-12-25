@@ -2,7 +2,6 @@ package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
-import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
@@ -115,8 +114,7 @@ public final class BlockedEventLoopRule {
     }
 
     private boolean isReactiveClient(Instruction i) {
-        var receiver = i.detail().isEmpty() ? Keys.owner(i.symbol()) : i.detail();
-        return flow.program().supertypes(receiver).stream().anyMatch(t -> t.contains("Reactive"));
+        return flow.program().supertypes(i.receiverType()).stream().anyMatch(t -> t.contains("Reactive"));
     }
 
     private Finding.Item finding(Method start, List<Caller> way) {

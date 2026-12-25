@@ -31,10 +31,6 @@ import org.jspecify.annotations.Nullable;
 public final class LazyOutsideTransactionRule {
     private static final int MAX_CALLS = 6;
     private static final String SPRING_DATA = "org.springframework.data.repository.Repository";
-    private static final Set<String> TRANSACTIONAL = Set.of(
-            "org.springframework.transaction.annotation.Transactional",
-            "jakarta.transaction.Transactional",
-            "javax.transaction.Transactional");
     /// Annotations of methods that run in a thread without a request.
     private static final Set<String> BACKGROUND = Set.of(
             "Async", "JmsListener", "KafkaListener", "RabbitListener", "Scheduled", "SqsListener", "StreamListener");
@@ -84,7 +80,7 @@ public final class LazyOutsideTransactionRule {
             var method = visit.method();
             if (!seen.add(method.key())
                     || visit.way().size() > MAX_CALLS
-                    || flow.components().annotation(method, TRANSACTIONAL) != null) {
+                    || flow.components().annotation(method, CallInTransactionRule.TRANSACTIONAL) != null) {
                 continue;
             }
             checkMethod(start, visit);
@@ -159,8 +155,7 @@ public final class LazyOutsideTransactionRule {
         if (origin == null || origin.op() != Op.CALL) {
             return null;
         }
-        var receiver = origin.detail().isEmpty() ? Keys.owner(origin.symbol()) : origin.detail();
-        if (flow.program().supertypes(receiver).contains(SPRING_DATA)) {
+        if (flow.program().supertypes(origin.receiverType()).contains(SPRING_DATA)) {
             return new Query(method, origin);
         }
         var targets = flow.program().allTargets(origin);

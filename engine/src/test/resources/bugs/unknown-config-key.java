@@ -33,8 +33,12 @@ public final class Main {
     @Value("${app.mail.sender}")
     private String sender = "";
 
+    record Footer(@Value("${app.mail.footer-text}") String text) {
+        static String of(@Value("${app.mail.imprint}") String imprint) { return imprint; }
+    }
+
     public static void main(String[] args) {
-        System.out.println(new MailProperties().text() + new JobProperties(Duration.ZERO, List.of()) + new Main().sender);
+        System.out.println(new MailProperties().text() + new JobProperties(Duration.ZERO, List.of()) + new Main().sender + new Footer(Footer.of("")));
     }
 }
 // file: application.yml
@@ -46,6 +50,8 @@ app:
     retry-cuont: 3 # bad
     retryCount: 3
     sender: me@example.com
+    footer-text: bye
+    imprint: me
     headers:
       X-Anything: "yes: it's fine"
     limits:

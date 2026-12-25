@@ -47,6 +47,8 @@ public final class HardcodedSecretRule {
                     + "|\\[.*]|\\$2[aby]?\\$.*" // a mark, a hash
                     + "|[a-z]+(?:[._:/-][a-z]+)+[._:/-]?|[A-Z]+(?:_[A-Z]+)*|[a-z]+(?:[A-Z][a-z]+)+");
 
+    private static final Pattern NEXT_WORD = Pattern.compile("(?<=.)_+([a-z0-9])");
+
     private final CodeFlow flow;
     private final Rules.Rule rule;
 
@@ -97,18 +99,11 @@ public final class HardcodedSecretRule {
 
     /// `jwtSecret` for `JWT_SECRET`.
     private static String asName(String member) {
-        if (!member.equals(member.toUpperCase(Locale.ROOT))) {
-            return member;
-        }
-        var result = new StringBuilder();
-        for (var part : List.of(member.split("_", -1))) {
-            var word = part.toLowerCase(Locale.ROOT);
-            result.append(
-                    result.isEmpty() || word.isEmpty()
-                            ? word
-                            : Character.toUpperCase(word.charAt(0)) + word.substring(1));
-        }
-        return result.toString();
+        return member.equals(member.toUpperCase(Locale.ROOT))
+                ? NEXT_WORD
+                        .matcher(member.toLowerCase(Locale.ROOT))
+                        .replaceAll(m -> m.group(1).toUpperCase(Locale.ROOT))
+                : member;
     }
 
     private boolean isSecretText(Method method, int register) {

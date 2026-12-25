@@ -32,7 +32,6 @@ public final class WeakPasswordHashRule {
     /// Methods that hash one of their arguments right away.
     private static final Pattern HASHES = Pattern.compile("(?i)(?:.*#)?(?:to)?(?:md5|sha1|sha256|sha512)\\w*\\(.*"
             + "|cn\\.hutool\\.crypto\\.(?:Secure|Digest)Util#(?:md5|sha).*"
-            + "|org\\.springframework\\.util\\.DigestUtils#md5.*"
             + "|org\\.apache\\.commons\\.codec\\.digest\\.DigestUtils#(?:md5|sha).*"
             + "|java\\.security\\.MessageDigest#(?:digest|update)\\(byte\\[].*");
 

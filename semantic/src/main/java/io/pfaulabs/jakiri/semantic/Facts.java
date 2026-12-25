@@ -289,8 +289,10 @@ public final class Facts {
             Pos pos,
             List<String> annotationFqNames,
             List<String> metaAnnotationFqNames,
+            List<String> annotationTexts,
             List<BranchFact> branches) {
         public ParamFact {
+            annotationTexts = immutableList(annotationTexts);
             branches = immutableList(branches);
             annotationFqNames = List.copyOf(annotationFqNames);
             metaAnnotationFqNames = List.copyOf(metaAnnotationFqNames);

@@ -1,7 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs.web;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
-import io.pfaulabs.deslop.jvm.flow.Keys;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
@@ -28,7 +27,7 @@ public final class AfterCommitWriteRule {
         var flow = program.flow();
         var findings = new ArrayList<Finding.Item>();
         for (var method : flow.reportableMethods()) {
-            if (!runsAfterCommit(flow, method) || leaves(flow, method.key()) || leaves(flow, method.owner())) {
+            if (!runsAfterCommit(flow, method) || leaves(flow, method)) {
                 continue;
             }
             method.code().stream()
@@ -36,11 +35,7 @@ public final class AfterCommitWriteRule {
                     .filter(way -> !way.isEmpty()
                             && Remote.isWrite(way.subList(way.size() - 1, way.size()))
                             && isJpa(program, flow, way.get(way.size() - 1))
-                            && way.stream()
-                                    .skip(1)
-                                    .noneMatch(step -> leaves(
-                                                    flow, step.method().key())
-                                            || leaves(flow, step.method().owner())))
+                            && way.stream().skip(1).noneMatch(step -> leaves(flow, step.method())))
                     .findFirst()
                     .ifPresent(way -> findings.add(finding(flow, rule, method, way)));
         }
@@ -56,9 +51,10 @@ public final class AfterCommitWriteRule {
                                         && a.settings().stream().noneMatch(s -> s.contains("BEFORE_COMMIT")));
     }
 
-    /// Whether the method or class gets a transaction of its own, or another thread.
-    private static boolean leaves(CodeFlow flow, String declaration) {
-        return flow.components().has(declaration, AfterCommitWriteRule::leaves);
+    /// Whether the method runs without the transaction of its caller: in one of its own, in none, or in another thread.
+    static boolean leaves(CodeFlow flow, Method method) {
+        return flow.components().has(method.key(), AfterCommitWriteRule::leaves)
+                || flow.components().has(method.owner(), AfterCommitWriteRule::leaves);
     }
 
     private static boolean leaves(AnnotationFact annotation) {
@@ -70,9 +66,7 @@ public final class AfterCommitWriteRule {
     /// Whether the write goes through JPA, which only sends it with a commit. A plain JDBC connection happens to
     /// commit it when it goes back to the pool.
     private static boolean isJpa(Program program, CodeFlow flow, Caller last) {
-        var receiver = last.call().detail().isEmpty()
-                ? Keys.owner(last.call().symbol())
-                : last.call().detail();
+        var receiver = last.call().receiverType();
         if (receiver.contains(".persistence.EntityManager")) {
             return true;
         }

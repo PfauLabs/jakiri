@@ -36,6 +36,7 @@ public final class IneffectiveAnnotationRule {
     private static final String ASYNC = "org.springframework.scheduling.annotation.Async";
     private static final String CACHEABLE = "org.springframework.cache.annotation.Cacheable";
     private static final String RETRYABLE = "org.springframework.retry.annotation.Retryable";
+    /// The start of several names, and any of these annotations will do.
     private static final String METHOD_SECURITY =
             "org.springframework.security.config.annotation.method.configuration.Enable";
     private static final String SECURITY = "org.springframework.security.access.";
@@ -226,19 +227,14 @@ public final class IneffectiveAnnotationRule {
             for (var d : unit.declarations()) {
                 if (Program.isTypeDecl(d.kind())) {
                     for (var a : d.annotations()) {
-                        if (isSame(a.fqName(), annotation)
-                                || a.metaAnnotationFqNames().stream().anyMatch(n -> isSame(n, annotation))) {
+                        if (a.fqName().startsWith(annotation)
+                                || a.metaAnnotationFqNames().stream().anyMatch(n -> n.startsWith(annotation))) {
                             return true;
                         }
                     }
                 }
             }
             return false;
-        }
-
-        /// There are several annotations for the security of methods, and each of them will do.
-        private static boolean isSame(String annotation, String wanted) {
-            return wanted.equals(METHOD_SECURITY) ? annotation.startsWith(wanted) : annotation.equals(wanted);
         }
 
         private static boolean enablesByItself(UnitFacts unit) {

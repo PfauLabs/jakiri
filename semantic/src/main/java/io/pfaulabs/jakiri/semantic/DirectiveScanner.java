@@ -42,7 +42,7 @@ final class DirectiveScanner {
     }
 
     record LineTable(List<Integer> starts, int textLength) {
-        private static LineTable of(String[] lines, int textLength) {
+        static LineTable of(String[] lines, int textLength) {
             var starts = new ArrayList<Integer>(lines.length);
             var offset = 0;
             for (var line : lines) {
