@@ -12,25 +12,25 @@ import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/** Groups of methods that are the same but for a few places, so that one method with parameters can replace them. */
+/// Groups of methods that are the same but for a few places, so that one method with parameters can replace them.
 @UtilityClass
 final class Families {
     private static final int MIN_WEIGHT = 14;
     private static final int MIN_LOGIC = 5;
 
-    /** Two copies need this much shared code for each point of cost. Three or more save more, and so need less. */
+    /// Two copies need this much shared code for each point of cost. Three or more save more, and so need less.
     private static final int PAIR_WEIGHT_PER_COST = 6;
 
     private static final int GROUP_WEIGHT_PER_COST = 4;
-    /** The code that goes away when the copies become calls. */
+    /// The code that goes away when the copies become calls.
     private static final int MIN_GAIN = 6;
 
     static final int MAX_PARAMETERS = 7;
 
-    /** A method and what it has where the first of its family has something else. */
+    /// A method and what it has where the first of its family has something else.
     record Member(Code code, List<Difference> differences, int weight, boolean reordersParameters) {}
 
-    /** @param first the method that the others are compared with */
+    /// @param first the method that the others are compared with
     record Family(Code first, List<Member> others) {
         List<Code> codes() {
             var codes = new ArrayList<Code>();
@@ -93,7 +93,7 @@ final class Families {
                 && b.weight >= GROUP_WEIGHT_PER_COST * Difference.cost(b.differences);
     }
 
-    /** The method with as many of the others as one list of parameters serves. */
+    /// The method with as many of the others as one list of parameters serves.
     private static @Nullable Family gather(Code first, Set<Code> others, Predicate<List<Code>> mayShare) {
         var members = others.stream()
                 .map(other -> compare(first, other))
@@ -140,7 +140,7 @@ final class Families {
         }
     }
 
-    /** The places of the first method where any other differs, once each, with the largest need. */
+    /// The places of the first method where any other differs, once each, with the largest need.
     static List<Difference> places(Family family) {
         var places = new TreeMap<Place, Difference>();
         for (var i = 0; i < family.others.size(); i++) {

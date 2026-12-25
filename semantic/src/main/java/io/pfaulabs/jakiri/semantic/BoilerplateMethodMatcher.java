@@ -44,10 +44,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Matches hand-written boilerplate {@code equals}/{@code hashCode}/{@code toString} methods and
- * nested {@code static} {@code *Builder} classes for {@link ClassBoilerplateAnalyzer}.
- */
+/// Matches hand-written boilerplate `equals`/`hashCode`/`toString` methods and
+/// nested `static` `*Builder` classes for [ClassBoilerplateAnalyzer].
 @RequiredArgsConstructor
 final class BoilerplateMethodMatcher {
     private static final Set<String> EQUALS_ALLOWED_METHODS = Set.of("equals", "deepEquals", "compare", "getClass");

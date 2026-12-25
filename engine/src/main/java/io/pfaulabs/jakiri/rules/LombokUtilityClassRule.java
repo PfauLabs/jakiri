@@ -8,10 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports static-only utility classes in Lombok-enabled modules that can be annotated with
- * {@code @UtilityClass}.
- */
+/// Reports static-only utility classes in Lombok-enabled modules that can be annotated with
+/// `@UtilityClass`.
 @UtilityClass
 public final class LombokUtilityClassRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

@@ -21,12 +21,12 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/** Reports code that was copied and then changed, and code that writes out what a method already does. */
+/// Reports code that was copied and then changed, and code that writes out what a method already does.
 public final class RepeatedLogicRule {
     private static final Pattern VERSION = Pattern.compile("(?i)v\\d+(_\\d+)*");
     private static final int MAX_DIFFERENCES = 4;
     private static final int MAX_NAMES = 6;
-    /** Two implementations of a library method have to share this much. */
+    /// Two implementations of a library method have to share this much.
     private static final int MIN_LIBRARY_WEIGHT = 30;
 
     private final Program program;
@@ -34,7 +34,7 @@ public final class RepeatedLogicRule {
     private final Reach reach;
     private final Homes homes;
     private final List<Finding.Item> findings = new ArrayList<>();
-    /** The findings that each method is in already, by number. */
+    /// The findings that each method is in already, by number.
     private final Map<Code, Set<Integer>> told = new HashMap<>();
 
     private int findingCount;
@@ -152,7 +152,7 @@ public final class RepeatedLogicRule {
                 + host.expression(at);
     }
 
-    /** The host could call the helper if it was visible, and the call would run this very code. */
+    /// The host could call the helper if it was visible, and the call would run this very code.
     private boolean canCall(Code host, Code helper) {
         var target = helper.decl();
         var caller = host.decl();
@@ -252,7 +252,7 @@ public final class RepeatedLogicRule {
         return place.code().decl().pos().file() + ":" + place.line() + ": " + lines + " in " + name;
     }
 
-    /** The names of the methods, with the types of their parameters where two have the same name. */
+    /// The names of the methods, with the types of their parameters where two have the same name.
     private static List<String> names(List<Code> codes) {
         return codes.stream()
                 .map(code -> {
@@ -283,7 +283,7 @@ public final class RepeatedLogicRule {
         codes.forEach(code -> told.computeIfAbsent(code, k -> new HashSet<>()).add(findingCount));
     }
 
-    /** One method can take the place of all of them without breaking what keeps them apart. */
+    /// One method can take the place of all of them without breaking what keeps them apart.
     private boolean mayShare(List<Code> codes) {
         var last = codes.getLast();
         return codes.subList(0, codes.size() - 1).stream().allMatch(code -> mayShare(code, last))
@@ -297,13 +297,13 @@ public final class RepeatedLogicRule {
                 && !areVersions(a.decl().fqName(), b.decl().fqName());
     }
 
-    /** A library asks for both, so they are alike to begin with. */
+    /// A library asks for both, so they are alike to begin with.
     private boolean implementTheSameLibraryMethod(Code a, Code b) {
         return a.decl().overriddenKeys().stream()
                 .anyMatch(key -> b.decl().overriddenKeys().contains(key) && !program.declsByKey.containsKey(key));
     }
 
-    /** {@code api.v1.Parser.parse} next to {@code api.v2.Parser.parse}. */
+    /// `api.v1.Parser.parse` next to `api.v2.Parser.parse`.
     private static boolean areVersions(String a, String b) {
         return !a.equals(b)
                 && VERSION.matcher(a).replaceAll("v").equals(VERSION.matcher(b).replaceAll("v"));
@@ -348,7 +348,7 @@ public final class RepeatedLogicRule {
         return text.isEmpty() ? "other code at line " + node.line() : "`" + text + "`";
     }
 
-    /** What the shared method would take for the places where the copies differ. */
+    /// What the shared method would take for the places where the copies differ.
     private static String parameters(Families.Family family, List<Difference> places, String home) {
         var a = family.first();
         var texts = new LinkedHashSet<String>();

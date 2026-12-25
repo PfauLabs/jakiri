@@ -16,10 +16,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports checks of one parameter whose message speaks of another one that nothing checks. */
+/// Reports checks of one parameter whose message speaks of another one that nothing checks.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WrongArgumentCheckedRule {
-    /** What methods that check an argument are called, such as {@code requireNonNull} and {@code notBlank}. */
+    /// What methods that check an argument are called, such as `requireNonNull` and `notBlank`.
     private static final Pattern CHECK = Pattern.compile("^(require|check|assert|ensure|verify|validate|not|has|is)");
 
     private static final Pattern FIRST_WORD = Pattern.compile("^\\W*(\\w+)");
@@ -68,7 +68,7 @@ public final class WrongArgumentCheckedRule {
                 .orElse(null);
     }
 
-    /** The parameter that a message starts with. */
+    /// The parameter that a message starts with.
     private @Nullable Local named(int register) {
         var origin = flow.onlyOrigin(method, register);
         if (origin == null || origin.op() != Op.CONSTANT || !origin.type().equals("java.lang.String")) {

@@ -23,9 +23,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports strongly connected dependency cycles among production packages using iterative Tarjan SCC.
- */
+/// Reports strongly connected dependency cycles among production packages using iterative Tarjan SCC.
 @UtilityClass
 public final class PackageCycleRule {
     private static final Comparator<PackageDepFact> EDGE_ORDER =

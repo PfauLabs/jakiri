@@ -13,10 +13,8 @@ import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/**
- * Core execution pipeline shared by the standalone CLI and the isolated Gradle plugin worker.
- * Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
- */
+/// Core execution pipeline shared by the standalone CLI and the isolated Gradle plugin worker.
+/// Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
 @UtilityClass
 public final class EngineRunner {
     public static final int EXIT_CLEAN = 0;

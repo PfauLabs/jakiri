@@ -17,14 +17,14 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports values that are read from a thread-safe map or variable, changed, and written back in a separate step. */
+/// Reports values that are read from a thread-safe map or variable, changed, and written back in a separate step.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LostUpdateRule {
     private static final Set<String> READS = Set.of("get", "getOrDefault", "getPlain", "getAcquire");
     private static final Set<String> WRITES = Set.of("put", "replace", "set", "lazySet", "getAndSet");
     private static final int MAX_STEPS = 6;
 
-    /** What a variable is changed with when several threads write it. */
+    /// What a variable is changed with when several threads write it.
     private static final Set<String> ATOMIC_UPDATES = Set.of(
             "accumulateAndGet",
             "addAndGet",
@@ -82,7 +82,7 @@ public final class LostUpdateRule {
         }
     }
 
-    /** Two arguments are a comparison with the old value, except in a map. */
+    /// Two arguments are a comparison with the old value, except in a map.
     private static boolean isWrite(Instruction call) {
         var isMap = CodeFlow.isMap(call.symbol());
         return WRITES.contains(call.name()) && call.args().size() == (isMap ? 3 : 2);
@@ -99,7 +99,8 @@ public final class LostUpdateRule {
         return isShared ? origin.symbol() : null;
     }
 
-    /** The read of the same field that the written value is computed from, or null if it is a new value or the old one. */
+    /// The read of the same field that the written value is computed from, or null if it is a new value or the old
+    /// one.
     private @Nullable Instruction readBehind(int value, String field) {
         var pending = new TreeSet<Integer>(Set.of(value));
         for (var step = 0; step < MAX_STEPS && !pending.isEmpty(); step++) {

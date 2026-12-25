@@ -10,16 +10,16 @@ import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/** Finds runs of statements that two methods share and that a method of their own could hold. */
+/// Finds runs of statements that two methods share and that a method of their own could hold.
 @UtilityClass
 final class Blocks {
     private static final int MIN_WEIGHT = 24;
     private static final int MIN_LOGIC = 9;
     private static final int MIN_STATEMENTS = 2;
-    /** The code that a run has to share for each point of cost. */
+    /// The code that a run has to share for each point of cost.
     private static final int WEIGHT_PER_COST = 5;
 
-    /** Statements of one method. */
+    /// Statements of one method.
     record Place(Code code, int first, int last) implements Comparable<Place> {
         int line() {
             return code.node(first).line();
@@ -46,13 +46,13 @@ final class Blocks {
         }
     }
 
-    /** @param inputs how many locals the statements take from the code around them */
+    /// @param inputs how many locals the statements take from the code around them
     record Run(Place a, Place b, int weight, int inputs, Set<Integer> outputs, List<Difference> differences) {
         int gain() {
             return weight - WEIGHT_PER_COST * cost();
         }
 
-        /** One method serves these statements and those of the other runs. */
+        /// One method serves these statements and those of the other runs.
         private boolean fits(List<Run> others) {
             var places = new TreeSet<Integer>();
             var results = new TreeSet<>(outputs);
@@ -69,12 +69,10 @@ final class Blocks {
         }
     }
 
-    /**
-     * The same statements in two or more methods.
-     *
-     * @param runs the statements of the first method against those of each other one, the best first
-     * @param parts places in further methods that have some of the statements
-     */
+    /// The same statements in two or more methods.
+    ///
+    /// @param runs the statements of the first method against those of each other one, the best first
+    /// @param parts places in further methods that have some of the statements
     record Cluster(List<Run> runs, List<Place> parts) {
         Place first() {
             return runs.getFirst().a;
@@ -94,7 +92,7 @@ final class Blocks {
         }
     }
 
-    /** Joins the runs that are about the same code, so that each piece of code is in one finding. */
+    /// Joins the runs that are about the same code, so that each piece of code is in one finding.
     static List<Cluster> cluster(List<Run> runs, Predicate<List<Code>> mayShare) {
         var clusters = new ArrayList<Cluster>();
         var byGain = runs.stream()
@@ -128,7 +126,7 @@ final class Blocks {
         return clusters;
     }
 
-    /** The statements of {@code first} against those in the other method, where {@code from} is known to be {@code to}. */
+    /// The statements of `first` against those in the other method, where `from` is known to be `to`.
     private static @Nullable Run rerun(Place first, Place from, Place to) {
         var ours = first.code.kids(first.code.parent(first.first));
         var theirs = to.code.kids(to.code.parent(to.first));
@@ -145,7 +143,7 @@ final class Blocks {
                         end - start);
     }
 
-    /** The run that brings the most. */
+    /// The run that brings the most.
     static @Nullable Run find(Code a, Code b) {
         Run best = null;
         for (var x = a.body(); x < a.count(); x++) {
@@ -200,7 +198,7 @@ final class Blocks {
         return best;
     }
 
-    /** The best run that starts with the first of the statements and has at least {@code minLength} of them. */
+    /// The best run that starts with the first of the statements and has at least `minLength` of them.
     private static @Nullable Run best(Code a, Code b, List<Integer> xs, List<Integer> ys, int minLength) {
         var comparison = new Comparison(a, b);
         Run best = null;
@@ -234,7 +232,7 @@ final class Blocks {
         return best;
     }
 
-    /** The statement returns from the method, does not let the next one run, or jumps out of a loop around it. */
+    /// The statement returns from the method, does not let the next one run, or jumps out of a loop around it.
     private static boolean leaves(Code code, int statement) {
         return code.has(statement, "RETURN")
                 || code.has(statement, "YIELD")
@@ -263,7 +261,7 @@ final class Blocks {
         return kind.endsWith("_LOOP") || (kind.equals("SWITCH") && jump.equals("BREAK"));
     }
 
-    /** The locals that the statements set for the code after them, or for the next round of a loop around them. */
+    /// The locals that the statements set for the code after them, or for the next round of a loop around them.
     private static Set<Integer> outputs(Place place) {
         var code = place.code;
         var end = code.end(place.last);

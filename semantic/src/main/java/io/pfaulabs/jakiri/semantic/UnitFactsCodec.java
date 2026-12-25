@@ -20,9 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Binary serializer and deserializer for {@link CachedUnit} entries stored by {@link UnitCache}.
- */
+/// Binary serializer and deserializer for [CachedUnit] entries stored by [UnitCache].
 @UtilityClass
 final class UnitFactsCodec {
     private static final int HEADER_MAGIC = 0x4A4B5543; // "JKUC"

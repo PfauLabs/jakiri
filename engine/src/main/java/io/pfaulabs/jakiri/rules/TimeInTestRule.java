@@ -18,10 +18,8 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports {@code Thread.sleep} (outside polling loops and concurrent worker tasks) and uninjected
- * wall-clock reads ({@code Instant.now()}, {@code System.currentTimeMillis()}) inside test assertions.
- */
+/// Reports `Thread.sleep` (outside polling loops and concurrent worker tasks) and uninjected
+/// wall-clock reads (`Instant.now()`, `System.currentTimeMillis()`) inside test assertions.
 @UtilityClass
 public final class TimeInTestRule {
     private static final Set<String> SLOW_SUITE_MARKERS = Set.of(

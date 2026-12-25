@@ -13,10 +13,8 @@ import java.util.Collection;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Shared CSV option splitting and binary {@link Outcome} framing for the Gradle plugin and its
- * isolated worker.
- */
+/// Shared CSV option splitting and binary [Outcome] framing for the Gradle plugin and its
+/// isolated worker.
 @UtilityClass
 final class RuntimeManifest {
     private static final int OUTCOME_MAGIC = 0x4A4B4F55; // "JKOU"

@@ -22,9 +22,7 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Positive and silence-guard tests covering jakiri rules against real javac analysis.
- */
+/// Positive and silence-guard tests covering jakiri rules against real javac analysis.
 final class RulesSuiteTest {
 
     @Test

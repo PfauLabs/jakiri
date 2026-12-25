@@ -30,9 +30,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Regression tests for Maven corpus FP audit fixes in {@code :engine}.
- */
+/// Regression tests for Maven corpus FP audit fixes in `:engine`.
 final class MavenAuditEngineFixesTest {
 
     private static Finding.Report analyze(Path dir, Map<String, String> mainFiles, String... rules) throws IOException {

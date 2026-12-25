@@ -28,9 +28,7 @@ import javax.lang.model.element.TypeElement;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Shared javac AST navigation, unwrapping, and expression-purity helpers.
- */
+/// Shared javac AST navigation, unwrapping, and expression-purity helpers.
 @UtilityClass
 final class AstTrees {
     private static final Set<String> KNOWN_PURE_NEW_TYPES = Set.of(
@@ -164,7 +162,7 @@ final class AstTrees {
                         && (m.equals("emptyList") || m.equals("emptyMap") || m.equals("emptySet")));
     }
 
-    /** {@code load()}, {@code this.load()} or {@code super.load()}. */
+    /// `load()`, `this.load()` or `super.load()`.
     static boolean isCallOnThis(ExpressionTree select) {
         return select instanceof IdentifierTree
                 || (select instanceof MemberSelectTree ms
@@ -177,7 +175,7 @@ final class AstTrees {
         return unwrapParensAndCasts(expr).getKind() == Tree.Kind.NULL_LITERAL;
     }
 
-    /** {@code ++} and {@code --} on either side. */
+    /// `++` and `--` on either side.
     static boolean isStep(UnaryTree unary) {
         return switch (unary.getKind()) {
             case POSTFIX_INCREMENT, POSTFIX_DECREMENT, PREFIX_INCREMENT, PREFIX_DECREMENT -> true;
@@ -239,9 +237,7 @@ final class AstTrees {
         scanner.scan(path, null);
     }
 
-    /**
-     * Short-circuiting AST scanner that stops traversing as soon as a subclass calls {@link #markFound()}.
-     */
+    /// Short-circuiting AST scanner that stops traversing as soon as a subclass calls [#markFound()].
     abstract static class PredicateScanner extends TreeScanner<Void, Void> {
         private boolean found;
 

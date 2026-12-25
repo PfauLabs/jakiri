@@ -23,15 +23,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Content-addressed per-unit disk cache storing {@link UnitFacts}, string literal FQ names,
- * extraction notes, compile-ABI hash, and (for non-leaf units) compiled bytecode.
- *
- * <p>Cache files live strictly outside analyzed projects (under {@code JAKIRI_CACHE_DIR},
- * {@code $XDG_CACHE_HOME/jakiri/units-v1}, {@code ~/.cache/jakiri/units-v1}, or
- * {@code $TMPDIR/jakiri-units-v1}). Disabled when {@code -Djakiri.noCache=true} or
- * {@code JAKIRI_NO_CACHE=1}.
- */
+/// Content-addressed per-unit disk cache storing [UnitFacts], string literal FQ names,
+/// extraction notes, compile-ABI hash, and (for non-leaf units) compiled bytecode.
+///
+/// Cache files live strictly outside analyzed projects (under `JAKIRI_CACHE_DIR`,
+/// `$XDG_CACHE_HOME/jakiri/units-v1`, `~/.cache/jakiri/units-v1`, or
+/// `$TMPDIR/jakiri-units-v1`). Disabled when `-Djakiri.noCache=true` or
+/// `JAKIRI_NO_CACHE=1`.
 final class UnitCache {
     static final int CACHE_FORMAT_VERSION = 25;
     private static final int MAX_CP_DIR_FILES = 2_000;
@@ -114,11 +112,9 @@ final class UnitCache {
         });
     }
 
-    /**
-     * Computes a content-addressed SHA-256 cache key for a unit, or returns {@code null} if the
-     * unit cannot be soundly cached (e.g. a directory on {@code annotationProcessorPath} or an
-     * unreadable/oversized classpath directory).
-     */
+    /// Computes a content-addressed SHA-256 cache key for a unit, or returns `null` if the
+    /// unit cannot be soundly cached (e.g. a directory on `annotationProcessorPath` or an
+    /// unreadable/oversized classpath directory).
     @Nullable String computeKey(
             UnitModel unit,
             List<SourceInput> sources,

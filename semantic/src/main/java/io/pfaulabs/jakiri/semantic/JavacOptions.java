@@ -38,10 +38,8 @@ import javax.tools.JavaFileObject;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Compiler option assembly, annotation-processor selection, classpath trait detection, diagnostic
- * formatting, and stdout redirection shared by {@link JavacBatchRunner}.
- */
+/// Compiler option assembly, annotation-processor selection, classpath trait detection, diagnostic
+/// formatting, and stdout redirection shared by [JavacBatchRunner].
 @UtilityClass
 final class JavacOptions {
     private static final int MAX_REPORTED_ERRORS = 30;
@@ -427,7 +425,7 @@ final class JavacOptions {
         return new ApSelection(hasProcessorPath, apFiltered);
     }
 
-    /** Returns {@code null} if any AP jar could not be inspected. */
+    /// Returns `null` if any AP jar could not be inspected.
     private static @Nullable List<String> collectDeclaredProcessors(List<Path> apJars, RunCaches runCaches) {
         var allProcessors = new ArrayList<String>();
         var seen = new TreeSet<String>();

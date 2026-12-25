@@ -13,10 +13,8 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports concrete, non-API, undecorated classes where at least 3 instance methods and at least 70%
- * of non-private instance methods only forward unchanged arguments to a single internal project field.
- */
+/// Reports concrete, non-API, undecorated classes where at least 3 instance methods and at least 70%
+/// of non-private instance methods only forward unchanged arguments to a single internal project field.
 @UtilityClass
 public final class PassThroughLayerRule {
     private static final int MIN_METHODS = 3;

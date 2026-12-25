@@ -8,9 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports production Java source files exceeding 800 lines of non-comment code.
- */
+/// Reports production Java source files exceeding 800 lines of non-comment code.
 @UtilityClass
 public final class LongFileRule {
     private static final int LIMIT = 800;

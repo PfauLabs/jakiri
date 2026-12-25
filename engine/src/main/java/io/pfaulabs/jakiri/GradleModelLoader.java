@@ -19,11 +19,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Resolves a Gradle build root and loads its {@link BuildModel}, either by invoking Gradle with
- * the bundled {@code jakiri-model.init.gradle} in {@code $TMPDIR} (CLI mode, with external model
- * caching) or by reading pre-generated model JSON files from {@code modelDir} (Gradle plugin mode).
- */
+/// Resolves a Gradle build root and loads its [BuildModel], either by invoking Gradle with
+/// the bundled `jakiri-model.init.gradle` in `$TMPDIR` (CLI mode, with external model
+/// caching) or by reading pre-generated model JSON files from `modelDir` (Gradle plugin mode).
 @UtilityClass
 final class GradleModelLoader {
     private static final String INIT_SCRIPT_RESOURCE = "/io/pfaulabs/jakiri/jakiri-model.init.gradle";

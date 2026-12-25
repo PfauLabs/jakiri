@@ -21,7 +21,7 @@ import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
-/** What the methods of the program do. Each analysis runs when a rule first asks for it. */
+/// What the methods of the program do. Each analysis runs when a rule first asks for it.
 public final class CodeFlow {
     private static final int MAX_LINES = 5;
 
@@ -55,7 +55,7 @@ public final class CodeFlow {
         this.functions = new Functions(this.program);
     }
 
-    /** Whether the users of a library may implement the method. */
+    /// Whether the users of a library may implement the method.
     private static boolean isOverridableOutside(Program program, String key) {
         var method = program.declsByKey.get(key);
         if (method == null || method.decl().isFinal() || method.decl().ownerKey() == null) {
@@ -104,20 +104,20 @@ public final class CodeFlow {
         return summaries;
     }
 
-    /** The methods with code that findings are worth something in, see {@link #isReportable}. */
+    /// The methods with code that findings are worth something in, see [#isReportable].
     public List<Method> reportableMethods() {
         return program.methods().stream()
                 .filter(m -> !m.code().isEmpty() && isReportable(m))
                 .toList();
     }
 
-    /** The instruction that a register gets its value from, or null if it may come from several. */
+    /// The instruction that a register gets its value from, or null if it may come from several.
     public @Nullable Instruction onlyOrigin(Method method, int register) {
         var origins = functions.origins(method, register);
         return origins.size() == 1 ? origins.get(0) : null;
     }
 
-    /** What the source calls the value in a register: a variable, a field or the method that returned it. */
+    /// What the source calls the value in a register: a variable, a field or the method that returned it.
     public String valueName(Method method, int register) {
         for (var local : method.locals()) {
             if (local.register() == register) {
@@ -138,7 +138,7 @@ public final class CodeFlow {
         return "this value";
     }
 
-    /** The static type of the value in a register, or an empty string. */
+    /// The static type of the value in a register, or an empty string.
     public String typeOf(Method method, int register) {
         for (var local : method.locals()) {
             if (local.register() == register) {
@@ -157,7 +157,7 @@ public final class CodeFlow {
         return Keys.owner(methodKey).endsWith("Map");
     }
 
-    /** The lower case name of a property: {@code name} for {@code name}, {@code getName}, {@code isName}, {@code setName} and {@code withName}. */
+    /// The lower case name of a property: `name` for `name`, `getName`, `isName`, `setName` and `withName`.
     public static String propertyOf(String member) {
         for (var prefix : List.of("get", "set", "with", "is")) {
             if (Program.hasBeanPrefix(member, prefix)) {
@@ -171,25 +171,25 @@ public final class CodeFlow {
         return "`" + shortName(call.symbol()) + "`";
     }
 
-    /** Whether the program says that the method itself, not its class, is not to be used anymore. */
+    /// Whether the program says that the method itself, not its class, is not to be used anymore.
     public boolean isDeprecated(String key) {
         var method = declarations.get(key);
         return method != null
                 && method.decl().annotations().stream().anyMatch(a -> a.fqName().equals("java.lang.Deprecated"));
     }
 
-    /** Whether findings about the method are worth something: people wrote it, and not for tests. */
+    /// Whether findings about the method are worth something: people wrote it, and not for tests.
     public boolean isReportable(Method method) {
         var file = files.get(method.file());
         return file != null && !file.file().isGenerated() && Program.isProductionFile(file);
     }
 
-    /** The place of an instruction in parentheses, to go behind a sentence. */
+    /// The place of an instruction in parentheses, to go behind a sentence.
     public String at(Method method, Instruction instruction) {
         return " (" + posOf(method, instruction).location() + ")";
     }
 
-    /** The place of a method in parentheses. */
+    /// The place of a method in parentheses.
     public String at(Method method) {
         return " (" + posOf(method, method.start(), method.end()).location() + ")";
     }
@@ -205,7 +205,7 @@ public final class CodeFlow {
                 : file.file().posOf(start, end);
     }
 
-    /** How an exception gets out, one line for each method on its way. */
+    /// How an exception gets out, one line for each method on its way.
     public List<String> describe(List<Exceptions.Step> path) {
         var lines = new ArrayList<String>();
         for (var step : path) {
@@ -233,7 +233,7 @@ public final class CodeFlow {
         return shown;
     }
 
-    /** A method as people call it: {@code Store.cleanUp}. */
+    /// A method as people call it: `Store.cleanUp`.
     public String nameOf(Method method) {
         var around = method;
         while (around.isFunction() && around.enclosing() != null) {
@@ -246,7 +246,7 @@ public final class CodeFlow {
         return shortName(around.key());
     }
 
-    /** {@code Store.cleanUp} for the key of a method, and {@code Store} for that of a constructor. */
+    /// `Store.cleanUp` for the key of a method, and `Store` for that of a constructor.
     public static String shortName(String key) {
         var name = Keys.name(key);
         // A class without a name, or one in a method, goes by the class around it.

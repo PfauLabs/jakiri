@@ -20,9 +20,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/**
- * Regression tests for corpus audit fixes A1, A2, A3, A7a, A7b, and A11.
- */
+/// Regression tests for corpus audit fixes A1, A2, A3, A7a, A7b, and A11.
 final class AuditLivenessAndApiTest {
     private static final String UNWIRED = "unwired-code";
 

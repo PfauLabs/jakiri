@@ -18,10 +18,8 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports internal interface members that classes implement but no code anywhere calls through the
- * interface contract. When no member of the interface is used through it, reports the interface itself.
- */
+/// Reports internal interface members that classes implement but no code anywhere calls through the
+/// interface contract. When no member of the interface is used through it, reports the interface itself.
 @UtilityClass
 public final class UnusedContractMemberRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

@@ -13,7 +13,7 @@ import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Says where code that several methods share can live. */
+/// Says where code that several methods share can live.
 @RequiredArgsConstructor
 final class Homes {
     static final String SUPERCLASS = "a common superclass";
@@ -21,12 +21,10 @@ final class Homes {
     private final Program program;
     private final Reach reach;
 
-    /**
-     * The closest place that all the methods can call, or null if the build has none.
-     *
-     * @param shared the statements of the first method that go there
-     * @param places where the methods differ
-     */
+    /// The closest place that all the methods can call, or null if the build has none.
+    ///
+    /// @param shared the statements of the first method that go there
+    /// @param places where the methods differ
     @Nullable String of(List<Code> codes, Blocks.Place shared, List<Difference> places) {
         var first = codes.getFirst();
         var hasOwnState = places.stream().anyMatch(d -> d.need() == Need.OWN_STATE);
@@ -78,7 +76,7 @@ final class Homes {
         return isOwn(module, codes) ? name : "a module that all of them can use, such as " + name;
     }
 
-    /** The module that all the methods can use, and that can use the types of the code. */
+    /// The module that all the methods can use, and that can use the types of the code.
     @Nullable UnitFacts module(List<Code> codes) {
         var needed = new TreeSet<String>();
         return program.facts.units().stream()
@@ -102,7 +100,7 @@ final class Homes {
                 .allMatch(type -> type == null || reach.canUse(home, type.unit()));
     }
 
-    /** No class has a superclass that another one lacks, as far as the build shows. */
+    /// No class has a superclass that another one lacks, as far as the build shows.
     private boolean canHaveOneSuperclass(List<Code> codes) {
         var superclasses = new TreeSet<Set<String>>(Comparator.comparing(Object::toString));
         for (var code : codes) {

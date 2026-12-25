@@ -11,10 +11,8 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports catch blocks that silently swallow exceptions (empty catch, log-and-swallow, fallback
- * return without propagating) or catch {@code InterruptedException} without restoring interrupt status.
- */
+/// Reports catch blocks that silently swallow exceptions (empty catch, log-and-swallow, fallback
+/// return without propagating) or catch `InterruptedException` without restoring interrupt status.
 @UtilityClass
 public final class SilentExceptionRule {
     private static final Set<String> BROAD_EXCEPTIONS =

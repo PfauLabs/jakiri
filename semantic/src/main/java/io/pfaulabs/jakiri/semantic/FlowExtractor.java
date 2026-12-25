@@ -37,9 +37,9 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Writes the methods of a module as a {@link CodeUnit} for the analysis of what the program does. */
+/// Writes the methods of a module as a [CodeUnit] for the analysis of what the program does.
 final class FlowExtractor {
-    /** Holds the field initializers and initializer blocks, which every constructor runs first. */
+    /// Holds the field initializers and initializer blocks, which every constructor runs first.
     static final String FIELD_INITIALIZER = "<fields>";
 
     private static final String STATIC_INITIALIZER = "<clinit>";
@@ -55,9 +55,9 @@ final class FlowExtractor {
     private final Map<String, TypeInfo> typeInfos = new TreeMap<>();
     private final Map<String, FieldInfo> fields = new TreeMap<>();
     private final Map<String, LibraryMethod> libraryMethods = new TreeMap<>();
-    /** The names given to classes that have none. */
+    /// The names given to classes that have none.
     private final Map<TypeElement, String> localTypes = new HashMap<>();
-    /** What each function literal takes from the method around it. */
+    /// What each function literal takes from the method around it.
     private final Map<String, List<Element>> capturedByFunction = new TreeMap<>();
 
     FlowExtractor(Trees trees, SymbolKeys symbols, Elements elements, Types types) {
@@ -68,7 +68,7 @@ final class FlowExtractor {
         this.elements = elements;
     }
 
-    /** The file that is being written. */
+    /// The file that is being written.
     String file() {
         return currentFile;
     }
@@ -94,7 +94,7 @@ final class FlowExtractor {
         capturedByFunction.put(function, List.copyOf(captured));
     }
 
-    /** The name of a type without its arguments, and records what is known about the type. */
+    /// The name of a type without its arguments, and records what is known about the type.
     String typeName(@Nullable TypeMirror mirror) {
         if (mirror == null) {
             return "";
@@ -117,12 +117,12 @@ final class FlowExtractor {
         return name;
     }
 
-    /** A name for a class without one, which is unique because of the place of the class. */
+    /// A name for a class without one, which is unique because of the place of the class.
     String anonymousTypeName(TypeElement type, TypeElement outer, CodeEmitter.Span at) {
         return localTypes.computeIfAbsent(type, t -> typeName(outer) + "$" + t.getSimpleName() + "@" + at.start());
     }
 
-    /** The {@code close()} that a try with a resource of the type calls. */
+    /// The `close()` that a try with a resource of the type calls.
     String closeMethod(@Nullable TypeMirror resource) {
         if (resource instanceof DeclaredType declared && declared.asElement() instanceof TypeElement type) {
             for (var member : elements.getAllMembers(type)) {
@@ -149,7 +149,7 @@ final class FlowExtractor {
         typeInfos.put(name, new TypeInfo(name, supertypes, type.getKind().isInterface(), declaredIn));
     }
 
-    /** The key of a field that is read or written, and records what is known about the field. */
+    /// The key of a field that is read or written, and records what is known about the field.
     String field(VariableElement field) {
         var key = field.getEnclosingElement() instanceof TypeElement owner
                 ? typeName(owner) + "#" + field.getSimpleName()
@@ -169,7 +169,7 @@ final class FlowExtractor {
         return key;
     }
 
-    /** The key of a method that is called, and records which exceptions it declares. */
+    /// The key of a method that is called, and records which exceptions it declares.
     String callee(ExecutableElement method) {
         var key = keyOf(method);
         if (!libraryMethods.containsKey(key)) {
@@ -182,7 +182,7 @@ final class FlowExtractor {
         return key;
     }
 
-    /** Like {@link SymbolKeys#executableKey}, but with a name for the owner even if the source gives it none. */
+    /// Like [SymbolKeys#executableKey], but with a name for the owner even if the source gives it none.
     String keyOf(ExecutableElement method) {
         var key = symbols.executableKey(method);
         return method.getEnclosingElement() instanceof TypeElement owner && key.startsWith("#")
@@ -203,11 +203,11 @@ final class FlowExtractor {
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private final class Walker extends TreePathScanner<Void, Void> {
         private final CompilationUnitTree cu;
-        /** The classes around the current node, the innermost first. */
+        /// The classes around the current node, the innermost first.
         private final Deque<TypeElement> classes = new ArrayDeque<>();
-        /** The method around the current node, for the classes declared in it. */
+        /// The method around the current node, for the classes declared in it.
         private final Deque<String> around = new ArrayDeque<>();
-        /** Whether each of the classes around has a {@link #FIELD_INITIALIZER}. */
+        /// Whether each of the classes around has a [#FIELD_INITIALIZER].
         private final Deque<Boolean> hasFieldInitializer = new ArrayDeque<>();
 
         @Override

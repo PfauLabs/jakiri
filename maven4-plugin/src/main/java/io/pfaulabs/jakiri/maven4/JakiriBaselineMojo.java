@@ -5,9 +5,7 @@ import org.apache.maven.api.plugin.annotations.Mojo;
 import org.apache.maven.api.plugin.annotations.Parameter;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Records current jakiri findings into a baseline file for gradual adoption.
- */
+/// Records current jakiri findings into a baseline file for gradual adoption.
 @Mojo(name = "baseline", aggregator = true)
 public class JakiriBaselineMojo extends BaseJakiriMojo {
     @Parameter(property = "jakiri.writeBaseline", defaultValue = "jakiri-baseline.json")

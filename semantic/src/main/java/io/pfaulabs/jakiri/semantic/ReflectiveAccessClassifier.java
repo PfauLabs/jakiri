@@ -29,10 +29,8 @@ import javax.lang.model.type.DeclaredType;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Pure AST helpers for reflective class, annotation, field, and method lookup detection
- * in {@link AstExtractor}.
- */
+/// Pure AST helpers for reflective class, annotation, field, and method lookup detection
+/// in [AstExtractor].
 @UtilityClass
 final class ReflectiveAccessClassifier {
     private static final Set<String> REFLECTIVE_ANNOTATION_QUERY_METHODS = Set.of(
@@ -85,7 +83,7 @@ final class ReflectiveAccessClassifier {
         return null;
     }
 
-    /** A getter handle reads the field, a setter handle writes it, and any other handle may do both. */
+    /// A getter handle reads the field, a setter handle writes it, and any other handle may do both.
     static List<RefFact> detectReflectiveFieldAccess(
             MethodInvocationTree node,
             TreePath callPath,
@@ -463,7 +461,7 @@ final class ReflectiveAccessClassifier {
         return found.isEmpty() ? null : found.getFirst();
     }
 
-    /** Walks superclasses then superinterfaces in deterministic order, stopping early when {@code stopOn} returns true. */
+    /// Walks superclasses then superinterfaces in deterministic order, stopping early when `stopOn` returns true.
     private static void forEachTypeInHierarchy(
             TypeElement start, boolean walkInterfaces, Predicate<TypeElement> stopOn) {
         var visited = new TreeSet<String>();

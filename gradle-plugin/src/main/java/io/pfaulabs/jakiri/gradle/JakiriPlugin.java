@@ -19,13 +19,11 @@ import org.gradle.api.initialization.Settings;
 import org.gradle.api.tasks.Delete;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Gradle Settings plugin ({@code id("io.pfaulabs.jakiri")}) applied in
- * {@code settings.gradle(.kts)}. Fully compatible with Configuration Cache, Isolated Projects,
- * and offline builds: unpacks both the bundled {@code jakiri-model.init.gradle} and the
- * embedded zero-dependency engine JARs via {@link BundledRuntimeSource}, discovers project paths
- * from {@link ProjectDescriptor}, and wires tasks via {@code gradle.lifecycle.beforeProject}.
- */
+/// Gradle Settings plugin (`id("io.pfaulabs.jakiri")`) applied in
+/// `settings.gradle(.kts)`. Fully compatible with Configuration Cache, Isolated Projects,
+/// and offline builds: unpacks both the bundled `jakiri-model.init.gradle` and the
+/// embedded zero-dependency engine JARs via [BundledRuntimeSource], discovers project paths
+/// from [ProjectDescriptor], and wires tasks via `gradle.lifecycle.beforeProject`.
 public final class JakiriPlugin implements Plugin<Settings> {
     private static final String PROPS_RESOURCE = "/io/pfaulabs/jakiri/jakiri.properties";
 

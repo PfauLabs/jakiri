@@ -4,7 +4,6 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.WriteOnlyStateRule;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.RefFact;
@@ -13,11 +12,9 @@ import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports fields that production code reads while nothing in the build assigns them anything but {@code null}: every
- * read sees the default value, and the code that depends on another one cannot run. The mirror image of
- * {@link WriteOnlyStateRule}.
- */
+/// Reports fields that production code reads while nothing in the build assigns them anything but `null`: every
+/// read sees the default value, and the code that depends on another one cannot run. The mirror image of
+/// [WriteOnlyStateRule][io.pfaulabs.jakiri.rules.WriteOnlyStateRule].
 @UtilityClass
 public final class NeverAssignedFieldRule {
     private static final int MAX_SHOWN = 4;
@@ -72,7 +69,7 @@ public final class NeverAssignedFieldRule {
                 && (d.isStatic() || isBuiltByProject(program, owner.decl()));
     }
 
-    /** Injection, configuration and mapping annotations fill a field; nullness and suppression ones do not. */
+    /// Injection, configuration and mapping annotations fill a field; nullness and suppression ones do not.
     private static boolean isMeaningful(String annotation) {
         var name = Program.simpleName(annotation);
         return !name.endsWith("Nullable")

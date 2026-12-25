@@ -38,10 +38,8 @@ import javax.lang.model.element.VariableElement;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Follows constants into calls: which constants a call passes, and where a method branches on a parameter it
- * never reassigns.
- */
+/// Follows constants into calls: which constants a call passes, and where a method branches on a parameter it
+/// never reassigns.
 @RequiredArgsConstructor
 final class ConstantFlowAnalyzer {
     private static final Set<String> EMPTINESS_TESTS = Set.of("isEmpty", "isBlank", "isPresent");
@@ -49,7 +47,7 @@ final class ConstantFlowAnalyzer {
     private final Trees trees;
     private final SymbolKeys symbols;
 
-    /** The branches of each parameter of {@code node}, and the parameters it assigns, which are no longer the caller's. */
+    /// The branches of each parameter of `node`, and the parameters it assigns, which are no longer the caller's.
     record ParamFlow(List<List<BranchFact>> branches, Set<Element> reassigned) {
         static final ParamFlow NONE = new ParamFlow(List.of(), Set.of());
 
@@ -73,7 +71,7 @@ final class ConstantFlowAnalyzer {
         return new ParamFlow(perParam, scanner.reassigned);
     }
 
-    /** One value per argument, or an empty list if the call passes nothing the caller's code settles. */
+    /// One value per argument, or an empty list if the call passes nothing the caller's code settles.
     List<ArgValue> argValues(
             List<? extends ExpressionTree> args,
             TreePath callPath,
@@ -123,7 +121,7 @@ final class ConstantFlowAnalyzer {
         return index >= 0 ? ArgValue.forwarded(index) : ArgValue.OTHER;
     }
 
-    /** {@code flag ? 1 : 0} turns the value into another one; no code of its own hangs on it. */
+    /// `flag ? 1 : 0` turns the value into another one; no code of its own hangs on it.
     private static boolean isConversion(ConditionalExpressionTree choice) {
         return AstTrees.unwrapParens(choice.getTrueExpression()) instanceof LiteralTree
                 && AstTrees.unwrapParens(choice.getFalseExpression()) instanceof LiteralTree;
@@ -212,7 +210,7 @@ final class ConstantFlowAnalyzer {
             return isCondition(conditionPath.getParentPath(), conditionPath.getLeaf());
         }
 
-        /** {@code use} decides, alone or as an operand of {@code !}, {@code &&} and {@code ||}, what runs next. */
+        /// `use` decides, alone or as an operand of `!`, `&&` and `||`, what runs next.
         private static boolean isCondition(TreePath parentPath, Tree use) {
             var child = use;
             for (var cur = parentPath; cur != null; cur = cur.getParentPath()) {

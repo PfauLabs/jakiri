@@ -15,7 +15,7 @@ import java.util.List;
 import javax.lang.model.element.VariableElement;
 import lombok.RequiredArgsConstructor;
 
-/** Rewrites patterns and the labels of a {@code switch} as tests and jumps. */
+/// Rewrites patterns and the labels of a `switch` as tests and jumps.
 @RequiredArgsConstructor
 final class PatternLowering {
     private static final String MATCH_EXCEPTION = "java.lang.MatchException";
@@ -23,7 +23,7 @@ final class PatternLowering {
     private final MethodLowering method;
     private final CodeEmitter out;
 
-    /** Goes to {@code yes} with the variables of the pattern set, or to {@code no}. */
+    /// Goes to `yes` with the variables of the pattern set, or to `no`.
     void match(TreePath pattern, int value, Label yes, Label no, Span span) {
         switch (pattern.getLeaf()) {
             case BindingPatternTree binding -> {
@@ -59,7 +59,7 @@ final class PatternLowering {
         }
     }
 
-    /** Tests the labels of the cases in turn and returns where the body of each case starts. */
+    /// Tests the labels of the cases in turn and returns where the body of each case starts.
     List<Label> dispatch(TreePath path, int value, List<? extends CaseTree> cases, Label end, boolean isExpression) {
         var bodies = new ArrayList<Label>();
         Label otherwise = null;

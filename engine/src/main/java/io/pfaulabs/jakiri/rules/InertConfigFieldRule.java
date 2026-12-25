@@ -19,10 +19,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports fields on configuration classes/records ({@code @ConfigurationProperties}, {@code @Value},
- * {@code @ConfigMapping}, etc.) that are populated/bound but never read anywhere in the build.
- */
+/// Reports fields on configuration classes/records (`@ConfigurationProperties`, `@Value`,
+/// `@ConfigMapping`, etc.) that are populated/bound but never read anywhere in the build.
 @UtilityClass
 public final class InertConfigFieldRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

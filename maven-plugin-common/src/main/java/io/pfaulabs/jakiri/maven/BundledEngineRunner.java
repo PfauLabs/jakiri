@@ -11,11 +11,9 @@ import java.util.Map;
 import java.util.Properties;
 import lombok.experimental.UtilityClass;
 
-/**
- * Unpacks the bundled jakiri engine JARs and executes {@code io.pfaulabs.jakiri.GradleEngine}
- * in-process behind an API-only parent classloader so engine classes stay completely isolated
- * from Maven's plugin realm.
- */
+/// Unpacks the bundled jakiri engine JARs and executes `io.pfaulabs.jakiri.GradleEngine`
+/// in-process behind an API-only parent classloader so engine classes stay completely isolated
+/// from Maven's plugin realm.
 @UtilityClass
 public final class BundledEngineRunner {
     private static final String PROPERTIES_RESOURCE = "/io/pfaulabs/jakiri/jakiri.properties";

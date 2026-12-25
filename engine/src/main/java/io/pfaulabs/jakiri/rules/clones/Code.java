@@ -24,7 +24,7 @@ import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
-/** The code of one method, with what the rules on repeated code ask about it. Nodes go by their index. */
+/// The code of one method, with what the rules on repeated code ask about it. Nodes go by their index.
 @Accessors(fluent = true)
 final class Code implements Comparable<Code> {
     static final int ROOT = 0;
@@ -33,10 +33,10 @@ final class Code implements Comparable<Code> {
 
     static final Pattern TYPE_NAME = Pattern.compile("[\\w.$]+");
 
-    /** The label of a constant, which has its value: {@code MAX=int:40}. */
+    /// The label of a constant, which has its value: `MAX=int:40`.
     private static final Pattern CONSTANT = Pattern.compile("\\w+=");
 
-    /** What only holds other code together, and so does not count as code. */
+    /// What only holds other code together, and so does not count as code.
     private static final Set<String> GLUE =
             Set.of("METHOD", "PARAMETER", "BLOCK", "EXPRESSION_STATEMENT", "TYPE", "THIS");
 
@@ -104,7 +104,7 @@ final class Code implements Comparable<Code> {
         }
     }
 
-    /** The methods that people wrote and that run in production, in the order of the program. */
+    /// The methods that people wrote and that run in production, in the order of the program.
     static List<Code> of(Program program) {
         var codes = new ArrayList<Code>();
         var originals = new TreeMap<String, String>();
@@ -130,28 +130,26 @@ final class Code implements Comparable<Code> {
         return fact.nodes().get(at);
     }
 
-    /** The label of the node, which is the same for calls of copies of one method. */
+    /// The label of the node, which is the same for calls of copies of one method.
     String label(int at) {
         var label = node(at).label();
         return originals.getOrDefault(label, label);
     }
 
-    /** The node calls this very method, so a copy of the whole method calls itself there. */
+    /// The node calls this very method, so a copy of the whole method calls itself there.
     boolean isRecursion(int at) {
         return node(at).label().equals(decl.key()) && !isOverridden();
     }
 
-    /** A call may run other code than that of this method. */
+    /// A call may run other code than that of this method.
     boolean isOverridden() {
         return !program.overridesBySuperKey.getOrDefault(decl.key(), Set.of()).isEmpty();
     }
 
-    /**
-     * Makes calls of this method count as calls of {@code original}. A method that a subclass can override may run
-     * other code, so it stays what it is.
-     *
-     * @return whether that is news
-     */
+    /// Makes calls of this method count as calls of `original`. A method that a subclass can override may run
+    /// other code, so it stays what it is.
+    ///
+    /// @return whether that is news
     boolean copies(Code original) {
         return (decl().isStatic() || decl().visibility() == Visibility.PRIVATE)
                 && originals.putIfAbsent(decl().key(), original.decl().key()) == null;
@@ -161,7 +159,7 @@ final class Code implements Comparable<Code> {
         return node(at).kind();
     }
 
-    /** The index after the last node of the subtree. */
+    /// The index after the last node of the subtree.
     int end(int at) {
         return at + node(at).size();
     }
@@ -178,7 +176,7 @@ final class Code implements Comparable<Code> {
         return weights[at];
     }
 
-    /** How much of the subtree calls, computes or decides something. */
+    /// How much of the subtree calls, computes or decides something.
     int logic(int at) {
         return logic[at];
     }
@@ -248,7 +246,7 @@ final class Code implements Comparable<Code> {
         return node(at).local() != NO_LOCAL;
     }
 
-    /** The block that is the body of the method. */
+    /// The block that is the body of the method.
     int body() {
         return kids(ROOT).getLast();
     }
@@ -257,7 +255,7 @@ final class Code implements Comparable<Code> {
         return local < body() - 1;
     }
 
-    /** Whether the subtree has a node of the kind outside of lambdas and classes in it. */
+    /// Whether the subtree has a node of the kind outside of lambdas and classes in it.
     boolean has(int at, String kind) {
         for (var i = at; i < end(at); i++) {
             if (kind(i).equals(kind)) {
@@ -274,7 +272,7 @@ final class Code implements Comparable<Code> {
         return node(ROOT).type();
     }
 
-    /** Nothing of the method runs after the block. */
+    /// Nothing of the method runs after the block.
     boolean isLastThing(int block) {
         for (var at = block; at != body(); at = parent(at)) {
             var above = parent(at);
@@ -286,14 +284,14 @@ final class Code implements Comparable<Code> {
         return true;
     }
 
-    /** The other method is in a class that this one declares. */
+    /// The other method is in a class that this one declares.
     boolean contains(Code other) {
         return other.decl().pos().file().equals(decl.pos().file())
                 && other.decl().pos().line() > node(ROOT).line()
                 && other.decl().pos().line() < node(ROOT).endLine();
     }
 
-    /** The code never reaches what comes after the statement. */
+    /// The code never reaches what comes after the statement.
     boolean endsWithJump(int at) {
         return switch (kind(at)) {
             case "RETURN", "THROW" -> true;
@@ -304,13 +302,13 @@ final class Code implements Comparable<Code> {
         };
     }
 
-    /** The type that a value in this place gets: that of the variable it is for, or its own. */
+    /// The type that a value in this place gets: that of the variable it is for, or its own.
     String targetType(int at) {
         var above = parent(at);
         return kind(above).equals("VARIABLE") ? node(above).type() : node(at).type();
     }
 
-    /** The keys of the types of the build that the code needs. */
+    /// The keys of the types of the build that the code needs.
     Set<String> projectTypes() {
         if (projectTypes == null) {
             var types = new TreeSet<String>();
@@ -329,14 +327,14 @@ final class Code implements Comparable<Code> {
         return projectTypes;
     }
 
-    /** The node is a field or a call of a method that the code takes from its {@code this}. */
+    /// The node is a field or a call of a method that the code takes from its `this`.
     boolean isOnThis(int at) {
         return node(at).size() > 1
                 && node(at + 1).label().equals("this")
                 && kind(at + 1).equals("THIS");
     }
 
-    /** Two classes of the build have methods of the same name, called on an object: {@code order.getId()}. */
+    /// Two classes of the build have methods of the same name, called on an object: `order.getId()`.
     boolean isLikeMember(int at, Code other, int otherAt) {
         return node(at).size() > 1
                 && kind(at).equals("METHOD_INVOCATION")
@@ -351,13 +349,13 @@ final class Code implements Comparable<Code> {
         return target != null && !target.decl().isStatic();
     }
 
-    /** The node is what an assignment, {@code ++} or {@code --} changes. */
+    /// The node is what an assignment, `++` or `--` changes.
     boolean isWritten(int at) {
         var above = kind(parent(at));
         return at == parent(at) + 1 && (above.endsWith("ASSIGNMENT") || above.endsWith("CREMENT"));
     }
 
-    /** The method assigns the field that the node names, there or elsewhere. */
+    /// The method assigns the field that the node names, there or elsewhere.
     boolean changesMember(int at) {
         var member = node(at).label();
         return IntStream.range(0, count()).anyMatch(i -> node(i).label().equals(member) && isWritten(i));
@@ -372,10 +370,8 @@ final class Code implements Comparable<Code> {
         return false;
     }
 
-    /**
-     * An expression that has the same value wherever in the method it is computed: a literal, a constant, a final
-     * field of the object itself, or a parameter that the method leaves alone.
-     */
+    /// An expression that has the same value wherever in the method it is computed: a literal, a constant, a final
+    /// field of the object itself, or a parameter that the method leaves alone.
     boolean isFixed(int at) {
         var node = node(at);
         return switch (node.kind()) {
@@ -401,7 +397,7 @@ final class Code implements Comparable<Code> {
                         || field.decl().kind() == DeclKind.RECORD_COMPONENT;
     }
 
-    /** The classes of the build whose members the code uses on {@code this}. A library class is an empty string. */
+    /// The classes of the build whose members the code uses on `this`. A library class is an empty string.
     Set<String> ownersOfThis(int first, int end) {
         var owners = new TreeSet<String>();
         for (var at = first; at < end; at++) {
@@ -420,7 +416,7 @@ final class Code implements Comparable<Code> {
         return kind(at).endsWith("_LITERAL") && !kind(at).equals("CLASS_LITERAL");
     }
 
-    /** The subtree as a comparable list, with locals by number. */
+    /// The subtree as a comparable list, with locals by number.
     List<String> tokens(int at) {
         var tokens = new ArrayList<String>();
         for (var i = at; i < end(at); i++) {
@@ -429,7 +425,7 @@ final class Code implements Comparable<Code> {
         return tokens;
     }
 
-    /** The code of a short expression, or {@code fallback}. */
+    /// The code of a short expression, or `fallback`.
     String text(int at, String fallback) {
         var text = text(at);
         return text == null || text.length() > MAX_TEXT ? fallback : text;
@@ -465,7 +461,7 @@ final class Code implements Comparable<Code> {
                 .replace("\"", "\\\"");
     }
 
-    /** The code of an argument, with receivers and arguments of its own. */
+    /// The code of an argument, with receivers and arguments of its own.
     String expression(int at) {
         var kids = kids(at);
         return switch (kind(at)) {
@@ -486,7 +482,7 @@ final class Code implements Comparable<Code> {
         };
     }
 
-    /** What the code calls the variable, member or type of the node. */
+    /// What the code calls the variable, member or type of the node.
     String name(int at) {
         var node = node(at);
         if (node.kind().equals("NEW_CLASS")) {
@@ -501,7 +497,7 @@ final class Code implements Comparable<Code> {
         return label.substring(from, to < 0 ? label.length() : to);
     }
 
-    /** The class of the member that the node names, or an empty string. */
+    /// The class of the member that the node names, or an empty string.
     String owner(int at) {
         var label = node(at).label();
         return label.contains("#") && !CONSTANT.matcher(label).lookingAt()

@@ -8,9 +8,7 @@ import java.util.TreeSet;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Normalized whole-build model passed from the Gradle loader to the JavacTask semantic extractor.
- */
+/// Normalized whole-build model passed from the Gradle loader to the JavacTask semantic extractor.
 public record BuildModel(
         Path rootDir,
         List<UnitModel> units,

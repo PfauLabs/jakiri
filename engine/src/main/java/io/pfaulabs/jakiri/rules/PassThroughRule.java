@@ -16,10 +16,8 @@ import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports non-API, non-override methods that simply forward their arguments unchanged to another
- * method without adding validation, translation, logging, or framework behavior.
- */
+/// Reports non-API, non-override methods that simply forward their arguments unchanged to another
+/// method without adding validation, translation, logging, or framework behavior.
 @UtilityClass
 public final class PassThroughRule {
 

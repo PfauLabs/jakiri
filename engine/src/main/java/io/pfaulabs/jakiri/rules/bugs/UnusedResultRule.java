@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** Reports calls of methods that only compute a result, where nothing uses it. */
+/// Reports calls of methods that only compute a result, where nothing uses it.
 @UtilityClass
 public final class UnusedResultRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -38,13 +38,13 @@ public final class UnusedResultRule {
         return findings;
     }
 
-    /** Whether something catches what the call throws, which may be all that the call is for. */
+    /// Whether something catches what the call throws, which may be all that the call is for.
     private static boolean isTried(Method method, int index) {
         return method.regions().stream()
                 .anyMatch(r -> r.from() <= index && index < r.to() && !r.types().isEmpty());
     }
 
-    /** Whether the method makes a new value. One that hands back {@code this} or null does nothing yet, on purpose. */
+    /// Whether the method makes a new value. One that hands back `this` or null does nothing yet, on purpose.
     private static boolean isComputation(CodeFlow flow, Method method) {
         // What a library asks of a method is a protocol, as with `next()` of an iterator.
         var isProtocol =

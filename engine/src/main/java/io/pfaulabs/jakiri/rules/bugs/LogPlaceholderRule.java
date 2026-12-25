@@ -15,10 +15,10 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** Reports log messages that have more or fewer placeholders than values. */
+/// Reports log messages that have more or fewer placeholders than values.
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LogPlaceholderRule {
-    /** Values that a JSON log gets as fields of their own, without a place in the message. */
+    /// Values that a JSON log gets as fields of their own, without a place in the message.
     private static final String STRUCTURED = "net.logstash.logback.";
 
     private static final Set<String> LEVELS = Set.of("trace", "debug", "info", "warn", "error", "fatal");
@@ -85,7 +85,8 @@ public final class LogPlaceholderRule {
         return null;
     }
 
-    /** The registers of the values, also those that go into an array of variable arguments, or null if it is not known. */
+    /// The registers of the values, also those that go into an array of variable arguments, or null if it is not
+    /// known.
     private @Nullable List<Integer> values(List<Integer> args) {
         if (args.size() != 1) {
             return args;

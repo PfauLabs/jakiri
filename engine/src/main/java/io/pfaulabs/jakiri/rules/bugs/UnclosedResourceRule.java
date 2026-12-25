@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** Reports files, connections and thread pools that nothing in the program closes. */
+/// Reports files, connections and thread pools that nothing in the program closes.
 @UtilityClass
 public final class UnclosedResourceRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {

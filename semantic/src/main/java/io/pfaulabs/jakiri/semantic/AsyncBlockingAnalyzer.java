@@ -36,11 +36,9 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Classifies async contexts and blocking calls (with Java 21+ Virtual Threads, reactive scheduler,
- * and {@code CompletableFuture.allOf} awareness) for {@code blocking-in-async}, driven declaratively
- * by {@link SemanticModels}.
- */
+/// Classifies async contexts and blocking calls (with Java 21+ Virtual Threads, reactive scheduler,
+/// and `CompletableFuture.allOf` awareness) for `blocking-in-async`, driven declaratively
+/// by [SemanticModels].
 final class AsyncBlockingAnalyzer {
     private static final Set<String> DOWNSTREAM_SCHEDULER_METHODS = Set.of("publishOn", "observeOn", "emitOn");
     private static final Set<String> EXECUTOR_SUBMIT_METHODS = Set.of("submit", "execute", "invokeAll", "invokeAny");
@@ -200,11 +198,9 @@ final class AsyncBlockingAnalyzer {
                 || (unwrapped instanceof NewClassTree nc && nc.getClassBody() != null);
     }
 
-    /**
-     * Per-file traversal state tracking active async contexts, blocking-scheduler offload depth,
-     * virtual-thread execution depth, virtual-thread executor variables (keyed by {@link Element}
-     * to avoid variable-name shadowing bugs), and per-method {@code CompletableFuture.allOf} presence.
-     */
+    /// Per-file traversal state tracking active async contexts, blocking-scheduler offload depth,
+    /// virtual-thread execution depth, virtual-thread executor variables (keyed by [Element]
+    /// to avoid variable-name shadowing bugs), and per-method `CompletableFuture.allOf` presence.
     final class AsyncWalkState {
         private final Deque<AsyncContext> asyncStack = new ArrayDeque<>();
         private final Set<Element> virtualThreadExecutors = new HashSet<>();

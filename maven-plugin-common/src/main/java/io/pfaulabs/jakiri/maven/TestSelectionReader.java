@@ -16,10 +16,8 @@ import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reads which test classes Surefire and Failsafe run in a module, one {@code includes|excludes} line per execution. An
- * empty result means that the build decides it in a way this reader does not follow, not that no test runs.
- */
+/// Reads which test classes Surefire and Failsafe run in a module, one `includes|excludes` line per execution. An
+/// empty result means that the build decides it in a way this reader does not follow, not that no test runs.
 @UtilityClass
 public final class TestSelectionReader {
     private static final String SUREFIRE = "maven-surefire-plugin";
@@ -49,7 +47,7 @@ public final class TestSelectionReader {
         return List.copyOf(selections);
     }
 
-    /** Tests that a GitHub workflow starts by name, such as {@code mvn test -Dtest=NightlyFuzz}. */
+    /// Tests that a GitHub workflow starts by name, such as `mvn test -Dtest=NightlyFuzz`.
     private static List<String> selectedByWorkflows(Path rootDir) {
         var dir = rootDir.resolve(".github").resolve("workflows");
         if (!Files.isDirectory(dir)) {
@@ -69,7 +67,7 @@ public final class TestSelectionReader {
         return List.copyOf(selections);
     }
 
-    /** Returns false if the configuration holds something that cannot be told from the pom. */
+    /// Returns false if the configuration holds something that cannot be told from the pom.
     private static boolean addSelections(
             @Nullable PluginData plugin, String goal, List<String> defaults, boolean isBound, List<String> out) {
         var shared = plugin == null ? null : plugin.configuration();

@@ -4,9 +4,7 @@ import java.util.List;
 import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Normalized configuration options shared across the Maven 3 and Maven 4 jakiri plugins.
- */
+/// Normalized configuration options shared across the Maven 3 and Maven 4 jakiri plugins.
 @Builder
 public record MavenPluginConfig(
         String format,

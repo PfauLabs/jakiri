@@ -9,10 +9,8 @@ import java.util.List;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports hand-written boilerplate {@code equals}/{@code hashCode} and {@code toString} methods
- * in Lombok-enabled modules (grouped per class).
- */
+/// Reports hand-written boilerplate `equals`/`hashCode` and `toString` methods
+/// in Lombok-enabled modules (grouped per class).
 @UtilityClass
 public final class LombokStandardMethodsRule {
     private static final Set<String> EQ_HASH_ANNOS = Set.of("EqualsAndHashCode", "Data", "Value");

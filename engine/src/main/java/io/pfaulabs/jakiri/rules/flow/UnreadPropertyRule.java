@@ -14,11 +14,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports record components and Lombok-backed fields that production code fills in and never reads: the value is
- * computed, passed along and lost. {@code unwired-code} keeps the components of a live record alive, and
- * {@code write-only-state} takes the generated getter of a Lombok class for a read.
- */
+/// Reports record components and Lombok-backed fields that production code fills in and never reads: the value is
+/// computed, passed along and lost. `unwired-code` keeps the components of a live record alive, and
+/// `write-only-state` takes the generated getter of a Lombok class for a read.
 @UtilityClass
 public final class UnreadPropertyRule {
     private static final int MAX_SHOWN = 3;
@@ -78,7 +76,7 @@ public final class UnreadPropertyRule {
         return false;
     }
 
-    /** Compiled Kotlin or Groovy calls the accessor, or it implements a method of a project interface. */
+    /// Compiled Kotlin or Groovy calls the accessor, or it implements a method of a project interface.
     private static boolean isAccessorUsedElsewhere(Program program, DeclFact property) {
         for (var accessor : accessorKeys(property)) {
             if (program.facts.externalRefs().bytecodeMethods().contains(accessor)
@@ -125,7 +123,7 @@ public final class UnreadPropertyRule {
         return reads;
     }
 
-    /** Where production code builds the owner or sets the field. */
+    /// Where production code builds the owner or sets the field.
     private static List<RefFact> fills(Program program, DeclFact property, DeclFact owner) {
         var fills = new ArrayList<RefFact>();
         for (var ref : program.refsByTarget.getOrDefault(property.key(), List.of())) {
@@ -145,7 +143,7 @@ public final class UnreadPropertyRule {
         return fills;
     }
 
-    /** The assignment in a constructor runs only where somebody calls the constructor. */
+    /// The assignment in a constructor runs only where somebody calls the constructor.
     private static boolean isConstructorOf(Program program, DeclFact owner, RefFact ref) {
         var from = ref.fromDeclKey() == null ? null : program.declsByKey.get(ref.fromDeclKey());
         return from != null

@@ -6,13 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/** Groups of methods with the same signature and body. */
+/// Groups of methods with the same signature and body.
 @UtilityClass
 final class ExactCopies {
-    /**
-     * Copies may call copies of each other's helpers, so each round takes the copies found so far for one method, until
-     * a round finds no more.
-     */
+    /// Copies may call copies of each other's helpers, so each round takes the copies found so far for one method,
+    /// until a round finds no more.
     static List<List<Code>> find(List<Code> codes) {
         while (true) {
             var groups = new LinkedHashMap<List<String>, List<Code>>();

@@ -34,12 +34,10 @@ import lombok.Getter;
 import lombok.experimental.Accessors;
 import org.jspecify.annotations.Nullable;
 
-/**
- * In-memory {@link javax.tools.JavaFileManager} that keeps compiled {@code .class} outputs and
- * annotation-processor generated {@code .java} files in memory so jakiri never writes into
- * the analyzed project's build directory, while exposing upstream workspace units' bytecode to
- * downstream units via O(1) package-indexed {@link UnitIndex} tables.
- */
+/// In-memory [javax.tools.JavaFileManager] that keeps compiled `.class` outputs and
+/// annotation-processor generated `.java` files in memory so jakiri never writes into
+/// the analyzed project's build directory, while exposing upstream workspace units' bytecode to
+/// downstream units via O(1) package-indexed [UnitIndex] tables.
 final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFileManager> {
     private static final String GENERATED_URI_PREFIX = "/jakiri-mem/generated/";
 
@@ -55,10 +53,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         this.closeDelegate = closeDelegate;
     }
 
-    /**
-     * Immutable, thread-safe package-indexed view of a single compiled unit's bytecode.
-     * Each {@link ReadOnlyClassFile} is created once and safely shared across downstream units.
-     */
+    /// Immutable, thread-safe package-indexed view of a single compiled unit's bytecode.
+    /// Each [ReadOnlyClassFile] is created once and safely shared across downstream units.
     static final class UnitIndex {
         static final UnitIndex EMPTY = new UnitIndex(Map.of());
 
@@ -480,10 +476,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
         }
     }
 
-    /**
-     * Per-thread pool of {@link StandardJavaFileManager} instances keyed by {@code (release, encoding)}
-     * so parallel javac compilations reuse open JDK platform/ZIP caches safely within a batch.
-     */
+    /// Per-thread pool of [StandardJavaFileManager] instances keyed by `(release, encoding)`
+    /// so parallel javac compilations reuse open JDK platform/ZIP caches safely within a batch.
     static final class Pool implements AutoCloseable {
         record Key(@Nullable Integer releaseFlag, String encoding) {}
 

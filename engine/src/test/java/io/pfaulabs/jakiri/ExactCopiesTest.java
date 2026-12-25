@@ -13,7 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** What {@code semantic-clone} takes for the same code. */
+/// What `semantic-clone` takes for the same code.
 final class ExactCopiesTest {
     private static List<Finding.Item> check(Path dir, String a, String b) throws IOException {
         var code = "package demo;\nimport java.util.*;\npublic class %s {\n%s\n}\n";

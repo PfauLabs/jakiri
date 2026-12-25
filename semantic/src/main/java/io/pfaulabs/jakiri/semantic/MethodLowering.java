@@ -53,14 +53,14 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import org.jspecify.annotations.Nullable;
 
-/** Rewrites the statements and expressions of one method or function literal as {@link Instruction}s. */
+/// Rewrites the statements and expressions of one method or function literal as [Instruction]s.
 final class MethodLowering {
     private static final String BOOLEAN = "boolean";
     private static final String INT = "int";
 
     private final FlowExtractor extractor;
     private final CompilationUnitTree cu;
-    /** The classes around the code, the innermost first. */
+    /// The classes around the code, the innermost first.
     private final List<TypeElement> classes;
 
     private final @Nullable MethodLowering outer;
@@ -74,7 +74,7 @@ final class MethodLowering {
     private final List<Integer> capturedRegisters = new ArrayList<>();
     private final List<Element> capturedElements = new ArrayList<>();
     private int thisRegister = Instruction.NONE;
-    /** Whether the condition being lowered is that of an {@code assert}, which is meant to be always true. */
+    /// Whether the condition being lowered is that of an `assert`, which is meant to be always true.
     private boolean isAssertion;
 
     MethodLowering(
@@ -207,7 +207,7 @@ final class MethodLowering {
 
     // --- names
 
-    /** The register of a local variable or parameter, which a function literal takes over from around it. */
+    /// The register of a local variable or parameter, which a function literal takes over from around it.
     int local(VariableElement variable) {
         var known = registers.get(variable);
         if (known != null) {
@@ -225,7 +225,7 @@ final class MethodLowering {
         capturedRegisters.add(register);
     }
 
-    /** The object that code in {@code type}, or in a class inside of it, means by {@code this}. */
+    /// The object that code in `type`, or in a class inside of it, means by `this`.
     private int thisOf(TypeElement type) {
         var self = thisRegister();
         for (var i = 0; i < classes.size(); i++) {
@@ -285,7 +285,7 @@ final class MethodLowering {
         };
     }
 
-    /** The object that a member is taken from, or null for a static one. */
+    /// The object that a member is taken from, or null for a static one.
     private @Nullable Integer receiver(TreePath path, Element member, @Nullable ExpressionTree qualifier) {
         if (member.getModifiers().contains(Modifier.STATIC)) {
             if (qualifier != null
@@ -409,7 +409,7 @@ final class MethodLowering {
         };
     }
 
-    /** A condition as a value: true on one way and false on the other. */
+    /// A condition as a value: true on one way and false on the other.
     private int condition(TreePath path, Span span) {
         var result = out.newRegister();
         var yes = new Label();
@@ -425,7 +425,7 @@ final class MethodLowering {
         return result;
     }
 
-    /** Goes to {@code yes} or to {@code no}, and has to be followed by one of them. */
+    /// Goes to `yes` or to `no`, and has to be followed by one of them.
     void condition(TreePath path, Label yes, Label no) {
         var tree = path.getLeaf();
         switch (tree) {
@@ -467,7 +467,7 @@ final class MethodLowering {
         }
     }
 
-    /** The condition of an {@code assert}. */
+    /// The condition of an `assert`.
     void assertion(TreePath path, Label holds, Label fails) {
         isAssertion = true;
         condition(path, holds, fails);
@@ -524,7 +524,7 @@ final class MethodLowering {
                 span);
     }
 
-    /** The type in which two values are compared: that of a number if one of them is one. */
+    /// The type in which two values are compared: that of a number if one of them is one.
     private String operandType(@Nullable TypeMirror left, @Nullable TypeMirror right) {
         if (left instanceof PrimitiveType a && right instanceof PrimitiveType b) {
             return a.getKind().compareTo(b.getKind()) >= 0 ? extractor.typeName(a) : extractor.typeName(b);
@@ -557,9 +557,9 @@ final class MethodLowering {
         };
     }
 
-    /** Something that can be assigned. Its parts are computed once, however often it is read or written. */
+    /// Something that can be assigned. Its parts are computed once, however often it is read or written.
     private record Place(IntSupplier getter, Setter setter) {
-        /** Writes the value in a register. */
+        /// Writes the value in a register.
         interface Setter {
             void set(int value, Span at);
         }
@@ -630,7 +630,7 @@ final class MethodLowering {
         return result;
     }
 
-    /** What a method with {@code <X extends Throwable> ... throws X} throws is up to the call: {@code orElseThrow}. */
+    /// What a method with `<X extends Throwable> ... throws X` throws is up to the call: `orElseThrow`.
     private void throwChosenException(ExecutableElement method, @Nullable TypeMirror called, Span span) {
         if (!(called instanceof ExecutableType type)
                 || method.getThrownTypes().stream().noneMatch(TypeVariable.class::isInstance)) {
@@ -731,7 +731,7 @@ final class MethodLowering {
         return object;
     }
 
-    /** Shows the variables that a class without a name uses as what they are: hidden fields of its object. */
+    /// Shows the variables that a class without a name uses as what they are: hidden fields of its object.
     private void keepCaptured(TreePath body, int object, String type) {
         var used = new LinkedHashSet<VariableElement>();
         new TreePathScanner<@Nullable Void, @Nullable Void>() {

@@ -14,10 +14,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Manages the temporary exploded-class directory needed for javac's {@code --module-path} when any
- * unit in a batch contains a {@code module-info.java}, cleaning it up on {@link #close()}.
- */
+/// Manages the temporary exploded-class directory needed for javac's `--module-path` when any
+/// unit in a batch contains a `module-info.java`, cleaning it up on [#close()].
 record JpmsScratch(Path rootDir) implements AutoCloseable {
     record UpstreamClassDir(String unitId, Path dir) {}
 

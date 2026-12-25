@@ -4,7 +4,6 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Program.DeclEntry;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.OverwideContractRule;
 import io.pfaulabs.jakiri.semantic.Facts.ArgValue;
 import io.pfaulabs.jakiri.semantic.Facts.BranchFact;
 import io.pfaulabs.jakiri.semantic.Facts.BranchKind;
@@ -18,11 +17,10 @@ import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reports parameters that have the same constant value at every call in the build, tests included, while the method
- * branches on them: one side of the branch never runs. {@link OverwideContractRule} finds the parameter that is never
- * null; this is the one that always is, or the flag nobody turns on.
- */
+/// Reports parameters that have the same constant value at every call in the build, tests included, while the method
+/// branches on them: one side of the branch never runs.
+/// [OverwideContractRule][io.pfaulabs.jakiri.rules.OverwideContractRule] finds the parameter that is never
+/// null; this is the one that always is, or the flag nobody turns on.
 @UtilityClass
 public final class ConstantParameterRule {
     private static final int MAX_SHOWN_CALLS = 4;
@@ -61,7 +59,7 @@ public final class ConstantParameterRule {
         return findings;
     }
 
-    /** Every call of a method whose callers are all in the build, or nothing if one may be outside it. */
+    /// Every call of a method whose callers are all in the build, or nothing if one may be outside it.
     private static List<CallFact> tellingCalls(Program program, DeclEntry entry) {
         var d = entry.decl();
         if ((d.kind() != DeclKind.METHOD && d.kind() != DeclKind.CONSTRUCTOR)
@@ -135,7 +133,7 @@ public final class ConstantParameterRule {
         return declKey + "@" + index;
     }
 
-    /** {@code Mode.FAST} for an enum constant, and any other constant as it is written. */
+    /// `Mode.FAST` for an enum constant, and any other constant as it is written.
     private static String shown(String value) {
         var hash = value.indexOf('#');
         return hash > 0 ? Program.simpleName(value.substring(0, hash)) + "." + value.substring(hash + 1) : value;

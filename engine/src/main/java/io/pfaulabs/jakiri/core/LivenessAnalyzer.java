@@ -16,10 +16,8 @@ import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Closed-world whole-program reachability BFS from entry roots, tracking framework bindings,
- * GraphQL schema fields, reflective interface projections, and annotation/SpEL references.
- */
+/// Closed-world whole-program reachability BFS from entry roots, tracking framework bindings,
+/// GraphQL schema fields, reflective interface projections, and annotation/SpEL references.
 final class LivenessAnalyzer {
 
     record Result(Set<String> rootKeys, Set<String> liveKeys) {}
@@ -49,7 +47,7 @@ final class LivenessAnalyzer {
         return new LivenessAnalyzer(program, initialRoots, refsBySourceDecl, true).run();
     }
 
-    /** What is reachable without running any test. */
+    /// What is reachable without running any test.
     static Set<String> computeProductionLive(
             Program program, Set<String> roots, Map<String, List<RefFact>> refsBySourceDecl) {
         var productionRoots = new LinkedHashSet<String>();

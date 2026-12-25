@@ -8,10 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import lombok.experimental.UtilityClass;
 
-/**
- * Reports immutable data-carrier classes with 0 subclasses in the whole program (on Java 16+)
- * that can be replaced with a Java {@code record}.
- */
+/// Reports immutable data-carrier classes with 0 subclasses in the whole program (on Java 16+)
+/// that can be replaced with a Java `record`.
 @UtilityClass
 public final class ClassCouldBeRecordRule {
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
