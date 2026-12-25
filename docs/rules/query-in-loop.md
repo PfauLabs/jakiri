@@ -4,7 +4,7 @@
 
 A loop that sends one query to the database for each element, also known as N+1. With ten rows nobody notices, with ten thousand the page takes minutes.
 
-The query is often several methods away. jakiri looks into the methods that the loop calls, including getters that load something. It reports loops that run for a request or a message.
+The query is often several methods away. jakiri looks into the methods that the loop calls, including getters that load something. A lazy JPA relation counts too: `order.getItems()` in a loop over orders sends one query for each order. It reports loops that run for a request or a message.
 
 ```text
 warning[query-in-loop]: this loop sends one query to the database for each element
@@ -25,6 +25,8 @@ for (var order : orders) {
 }
 ```
 
+For a lazy relation, fetch it with the entities (`join fetch` or `@EntityGraph`), or put `@BatchSize` on it.
+
 ## When it stays silent
 
 - The query changes data. Each change is mostly a statement of its own anyway.
@@ -32,6 +34,7 @@ for (var order : orders) {
 - The collection is written out in the code or made of the values of an enum.
 - The loop goes over the parts of the program itself, such as all implementations of an interface.
 - The method called has `@Cacheable`.
+- The relation is fetched with the entities (`join fetch`, `@EntityGraph`), or has `@BatchSize`.
 - The loop runs at the start or by the clock.
 
 ## Suppression
