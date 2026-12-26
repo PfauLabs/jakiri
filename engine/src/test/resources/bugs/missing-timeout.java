@@ -104,10 +104,43 @@ public final class Main {
         return mixed.url().openStream(); // bad
     }
 
+    record Even(URL url) {}
+
+    record Odd(URL url) {}
+
+    /** The two call each other, and one of them gets an address of someone else. */
+    static void even(URL url, int n) throws IOException {
+        loadEven(new Even(url));
+        if (n > 0) {
+            odd(url, n - 1);
+        }
+    }
+
+    static void odd(URL url, int n) throws IOException {
+        loadOdd(new Odd(url));
+        if (n > 0) {
+            even(url, n - 1);
+        }
+    }
+
+    static InputStream loadEven(Even even) throws IOException {
+        return even.url().openStream(); // bad
+    }
+
+    static InputStream loadOdd(Odd odd) throws IOException {
+        return odd.url().openStream(); // bad
+    }
+
     static void useGiven(String url) throws IOException {
         loadGiven(found(Main.class.getResource("a.txt")));
         loadMixed(mixed(Main.class.getResource("a.txt")));
         loadMixed(mixed(URI.create(url).toURL()));
+        odd(Main.class.getResource("a.txt"), 3);
+        zeroth(url);
+    }
+
+    static void zeroth(String url) throws IOException {
+        even(URI.create(url).toURL(), 3);
     }
 
     static int connect(String url) throws IOException {
