@@ -24,6 +24,7 @@ final class StoppableLoops {
     private static final Set<String> GETTERS = Set.of("get", "getAcquire", "getPlain");
     private static final Set<String> SETTERS = Set.of("set", "compareAndSet", "getAndSet", "lazySet", "setRelease");
     private static final List<String> UNCHECKED = List.of("java.lang.RuntimeException", "java.lang.Error");
+    private static final String THROWABLE = "java.lang.Throwable";
     private static final int MAX_CALLS = 2;
 
     private final CodeFlow flow;
@@ -89,25 +90,24 @@ final class StoppableLoops {
     private Way wayOf(Method method) {
         var next = new ArrayList<List<Integer>>();
         var asking = new BitSet();
-        // Where the instructions begin that lead straight to this one, unless something unexpected happens.
+        // Where the instructions begin that lead straight to this one. An exception that is declared may keep the
+        // code from its flag round after round, as with a server that is down. One that nobody declares does not
+        // count, or `log.info` before the flag would be enough.
         var start = 0;
         for (var at = 0; at < method.code().size(); at++) {
             var i = method.code().get(at);
             var after = following(method, at);
-            var isExpected = false;
-            for (var region : method.handlersAt(at)) {
-                if (throwsInto(i, region)) {
-                    after.add(region.handler());
-                    isExpected = true;
-                } else if (canFailInto(i, region)) {
-                    after.add(region.handler());
-                }
+            var isStraight = after.equals(List.of(at + 1));
+            var expected = handlersOf(method, at, thrownBy(i));
+            after.addAll(expected);
+            if (isRun(i)) {
+                after.addAll(handlersOf(method, at, UNCHECKED));
             }
             next.add(after);
             if (isExit(method, at)) {
                 asking.set(start, at + 1);
             }
-            if (isExpected || !following(method, at).equals(List.of(at + 1))) {
+            if (!isStraight || !expected.isEmpty()) {
                 start = at + 1;
             }
         }
@@ -140,7 +140,7 @@ final class StoppableLoops {
             pending.addAll(following(method, at));
             var i = method.code().get(at);
             if (i.op() == Op.THROW) {
-                method.handlersAt(at).stream().filter(r -> throwsInto(i, r)).forEach(r -> pending.add(r.handler()));
+                pending.addAll(handlersOf(method, at, thrownBy(i)));
             }
         }
         return seen;
@@ -158,24 +158,31 @@ final class StoppableLoops {
         return next;
     }
 
-    /// Whether an exception that the instruction throws or that the method it calls declares may go to a region.
-    private boolean throwsInto(Instruction i, Region region) {
-        if (i.op() == Op.THROW && i.type().isEmpty()) {
-            return true;
+    /// The handlers that exceptions of some types may go to. The first one that catches a type keeps it.
+    private List<Integer> handlersOf(Method method, int at, List<String> thrown) {
+        var left = new ArrayList<>(thrown);
+        var handlers = new ArrayList<Integer>();
+        for (var region : method.handlersAt(at)) {
+            var caught = region.types().isEmpty() ? List.of(THROWABLE) : region.types();
+            if (left.stream().anyMatch(t -> caught.stream().anyMatch(c -> isRelated(t, c)))) {
+                handlers.add(region.handler());
+            }
+            left.removeIf(t -> caught.stream().anyMatch(c -> flow.program().isSubtype(t, c)));
         }
-        var thrown = i.op() == Op.THROW ? List.of(i.type()) : isRun(i) ? declaredBy(i) : List.<String>of();
-        return !thrown.isEmpty()
-                && (region.types().isEmpty()
-                        || region.types().stream()
-                                .anyMatch(caught -> thrown.stream().anyMatch(t -> isRelated(t, caught))));
+        return handlers;
     }
 
-    /// Whether an exception that nothing declares may go to a region.
-    private boolean canFailInto(Instruction i, Region region) {
-        return isRun(i)
-                && (region.types().isEmpty()
-                        || region.types().stream()
-                                .anyMatch(caught -> UNCHECKED.stream().anyMatch(t -> isRelated(t, caught))));
+    /// The exceptions that an instruction throws, or that the method it calls declares.
+    private List<String> thrownBy(Instruction i) {
+        if (i.op() == Op.THROW) {
+            return List.of(i.type().isEmpty() ? THROWABLE : i.type());
+        }
+        if (!isRun(i)) {
+            return List.of();
+        }
+        var method = flow.program().method(i.symbol());
+        var library = flow.program().libraryMethod(i.symbol());
+        return method != null ? method.thrown() : library != null ? library.thrown() : List.of();
     }
 
     private static boolean isRun(Instruction i) {
@@ -184,12 +191,6 @@ final class StoppableLoops {
 
     private boolean isRelated(String type, String other) {
         return flow.program().isSubtype(type, other) || flow.program().isSubtype(other, type);
-    }
-
-    private List<String> declaredBy(Instruction call) {
-        var method = flow.program().method(call.symbol());
-        var library = flow.program().libraryMethod(call.symbol());
-        return method != null ? method.thrown() : library != null ? library.thrown() : List.of();
     }
 
     /// The field with the flag that a condition is, maybe through a getter. Null if it is something else.

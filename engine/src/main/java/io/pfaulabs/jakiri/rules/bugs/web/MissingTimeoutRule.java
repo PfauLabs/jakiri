@@ -102,9 +102,14 @@ public final class MissingTimeoutRule {
         if (origins.isEmpty()) {
             return isResourceGiven(method, CodeFlow.parameterIn(method, register));
         }
+        // `null` stands for no address at all.
+        var addresses = origins.stream()
+                .filter(o -> o.op() != Op.CONSTANT || !o.symbol().equals("null"))
+                .toList();
         return depth < MAX_STEPS
-                && origins.stream()
-                        .anyMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
+                && !addresses.isEmpty()
+                && addresses.stream()
+                        .allMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
                                 || (!o.args().isEmpty() && isResource(method, o))
                                 || (o.isCall()
                                         && o.symbol().startsWith("java.util.")
@@ -122,7 +127,8 @@ public final class MissingTimeoutRule {
             var calls = flow.program().callers(method).stream()
                     .filter(c -> flow.isReportable(c.method()))
                     .toList();
-            return !calls.isEmpty()
+            return !program.hasMethodRef(method.key())
+                    && !calls.isEmpty()
                     && calls.stream().allMatch(c -> {
                         var argument = c.call().argumentFor(parameter);
                         return argument != Instruction.NONE && isFromResource(c.method(), argument, 0);

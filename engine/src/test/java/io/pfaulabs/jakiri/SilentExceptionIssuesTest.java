@@ -516,6 +516,29 @@ final class SilentExceptionIssuesTest {
                             }
                         }
                     }
+                    void catchesInside() {
+                        while (true) {
+                            try {
+                                try {
+                                    connect();
+                                } catch (IOException e) {
+                                    say(e);
+                                }
+                                if (!active.get()) {
+                                    connect();
+                                    return;
+                                }
+                                connect();
+                            } catch (IOException e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException caughtInside) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
                     void sleepsInFinally() {
                         while (active.get()) {
                             try {
@@ -582,7 +605,7 @@ final class SilentExceptionIssuesTest {
                     public static void main(String[] args) {
                         var main = new Main();
                         main.worker.start(); main.withResources(); main.askedInside(); main.failsBeforeItAsks();
-                        main.asksInWideTry(); main.sleepsInFinally(); main.retriesWithoutAsking();
+                        main.asksInWideTry(); main.catchesInside(); main.sleepsInFinally(); main.retriesWithoutAsking();
                         main.catchesItsOwnEnd(); main.once(); main.stop();
                     }
                 }

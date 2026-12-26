@@ -131,12 +131,40 @@ public final class Main {
         return odd.url().openStream(); // bad
     }
 
+    record Referred(URL url) {}
+
+    static Referred referred(URL url) {
+        return new Referred(url);
+    }
+
+    /** Whoever calls the reference may have another address. */
+    static InputStream loadReferred(Referred referred) throws IOException {
+        return referred.url().openStream(); // bad
+    }
+
+    static InputStream fileOrOther(String url) throws IOException {
+        var address = url.isEmpty() ? Main.class.getResource("a.txt") : URI.create(url).toURL();
+        return address.openStream(); // bad
+    }
+
+    static InputStream fileOrNull(String url) throws IOException {
+        URL address = null;
+        if (url.isEmpty()) {
+            address = Main.class.getResource("a.txt");
+        }
+        return address == null ? null : address.openStream();
+    }
+
     static void useGiven(String url) throws IOException {
         loadGiven(found(Main.class.getResource("a.txt")));
         loadMixed(mixed(Main.class.getResource("a.txt")));
         loadMixed(mixed(URI.create(url).toURL()));
         odd(Main.class.getResource("a.txt"), 3);
         zeroth(url);
+        java.util.function.Function<URL, Referred> function = Main::referred;
+        loadReferred(function.apply(URI.create(url).toURL()));
+        loadReferred(referred(Main.class.getResource("a.txt")));
+        System.out.println(fileOrOther(url) + "" + fileOrNull(url));
     }
 
     static void zeroth(String url) throws IOException {
