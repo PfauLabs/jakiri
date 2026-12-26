@@ -3,9 +3,12 @@ package io.pfaulabs.jakiri.rules;
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
+import io.pfaulabs.deslop.jvm.flow.Region;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,11 +23,13 @@ import org.jspecify.annotations.Nullable;
 final class StoppableLoops {
     private static final Set<String> GETTERS = Set.of("get", "getAcquire", "getPlain");
     private static final Set<String> SETTERS = Set.of("set", "compareAndSet", "getAndSet", "lazySet", "setRelease");
+    private static final List<String> UNCHECKED = List.of("java.lang.RuntimeException", "java.lang.Error");
     private static final int MAX_CALLS = 2;
 
     private final CodeFlow flow;
     /// Whether something writes a value into a field and then interrupts a thread, by both.
     private final Map<String, Boolean> stops = new TreeMap<>();
+    private final Map<String, Way> ways = new TreeMap<>();
 
     /// Whether a loop goes on after the exception and asks its flag.
     boolean isAround(CatchFact caught) {
@@ -34,68 +39,157 @@ final class StoppableLoops {
     }
 
     private boolean isLoopAround(Method method, CatchFact caught) {
-        for (var region : method.regions()) {
-            var handler = method.code().get(region.handler());
-            if (region.types().contains("java.lang.InterruptedException")
-                    && caught.pos().startOffset() <= handler.start()
-                    && handler.start() < caught.pos().endOffset()) {
-                return isInLoop(method, region.from(), region.handler(), 0);
-            }
-        }
-        return false;
+        // The code of a `finally` is there several times, and only one of them may go on with the loop.
+        return method.regions().stream()
+                .filter(r -> r.types().contains("java.lang.InterruptedException"))
+                .mapToInt(Region::handler)
+                .distinct()
+                .filter(at -> {
+                    var start = method.code().get(at).start();
+                    return caught.pos().startOffset() <= start
+                            && start < caught.pos().endOffset();
+                })
+                .anyMatch(at -> isInLoop(method, at, 0));
     }
 
-    /// @param before what the loop comes back to
-    /// @param after where the code goes on
-    private boolean isInLoop(Method method, int before, int after, int calls) {
-        var round = reachable(method, List.of(after), Instruction.NONE);
-        if (round.contains(before)) {
-            return round.stream().anyMatch(at -> isExit(method, at, before, after));
+    /// @param at the handler of the exception, or the call that leads to it
+    private boolean isInLoop(Method method, int at, int calls) {
+        var way = ways.computeIfAbsent(method.key(), k -> wayOf(method));
+        if (way.comesBack(at, new BitSet())) {
+            return !way.comesBack(at, way.asking());
         }
         // `while (isActive) pause();`
         var callers = flow.program().callers(method);
         return calls < MAX_CALLS
                 && !callers.isEmpty()
-                && callers.stream().allMatch(c -> {
-                    var at = c.method().code().indexOf(c.call());
-                    return isInLoop(c.method(), at, at + 1, calls + 1);
-                });
+                && callers.stream()
+                        .allMatch(c -> isInLoop(c.method(), c.method().code().indexOf(c.call()), calls + 1));
     }
 
-    /// Whether each round asks a flag here, and the value that stops the thread leads out of the loop.
-    private boolean isExit(Method method, int at, int before, int after) {
-        var jump = method.code().get(at);
-        if (jump.op() != Op.JUMP_IF || reachable(method, List.of(after), at).contains(before)) {
-            return false;
+    /// How the code of a method goes on.
+    ///
+    /// @param next the instructions that can come right after each one, also in the handlers of what it throws
+    /// @param asking those that lead straight to a flag whose value ends the loop when the thread is stopped
+    private record Way(List<List<Integer>> next, BitSet asking) {
+        /// Whether the code can come from `at` to it again without some instructions.
+        private boolean comesBack(int at, BitSet without) {
+            var seen = new BitSet();
+            var pending = new ArrayDeque<>(next.get(at));
+            while (!pending.isEmpty()) {
+                int i = pending.remove();
+                if (i < next.size() && !without.get(i) && !seen.get(i)) {
+                    seen.set(i);
+                    pending.addAll(next.get(i));
+                }
+            }
+            return seen.get(at);
         }
-        var flag = flagIn(method, jump.arg(0), 0);
+    }
+
+    private Way wayOf(Method method) {
+        var next = new ArrayList<List<Integer>>();
+        var asking = new BitSet();
+        // Where the instructions begin that lead straight to this one, unless something unexpected happens.
+        var start = 0;
+        for (var at = 0; at < method.code().size(); at++) {
+            var i = method.code().get(at);
+            var after = following(method, at);
+            var isExpected = false;
+            for (var region : method.handlersAt(at)) {
+                if (throwsInto(i, region)) {
+                    after.add(region.handler());
+                    isExpected = true;
+                } else if (canFailInto(i, region)) {
+                    after.add(region.handler());
+                }
+            }
+            next.add(after);
+            if (isExit(method, at)) {
+                asking.set(start, at + 1);
+            }
+            if (isExpected || !following(method, at).equals(List.of(at + 1))) {
+                start = at + 1;
+            }
+        }
+        return new Way(next, asking);
+    }
+
+    private boolean isExit(Method method, int asked) {
+        var jump = method.code().get(asked);
+        var flag = jump.op() == Op.JUMP_IF ? flagIn(method, jump.arg(0), 0) : null;
         return flag != null
-                && ((isWayOut(method, jump.target(), before) && isStop(flag, true))
-                        || (isWayOut(method, at + 1, before) && isStop(flag, false)));
+                && ((isStop(flag, true) && isWayOut(method, jump.target(), asked))
+                        || (isStop(flag, false) && isWayOut(method, asked + 1, asked)));
     }
 
-    private static boolean isWayOut(Method method, int next, int before) {
-        return !reachable(method, List.of(next), Instruction.NONE).contains(before);
+    /// Whether the code never comes back to the flag. A call that fails on the way does not count.
+    private boolean isWayOut(Method method, int from, int asked) {
+        return !reachable(method, List.of(from)).get(asked);
     }
 
-    /// The instructions that can come after some others without the one to leave out.
-    private static Set<Integer> reachable(Method method, List<Integer> from, int without) {
-        var seen = new TreeSet<Integer>();
+    /// The instructions that can come after some others, if no call fails.
+    private BitSet reachable(Method method, List<Integer> from) {
+        var seen = new BitSet();
         var pending = new ArrayDeque<>(from);
         while (!pending.isEmpty()) {
             int at = pending.remove();
-            if (at == without || at >= method.code().size() || !seen.add(at)) {
+            if (at >= method.code().size() || seen.get(at)) {
                 continue;
             }
+            seen.set(at);
+            pending.addAll(following(method, at));
             var i = method.code().get(at);
-            if (i.op() != Op.JUMP && i.op() != Op.RETURN && i.op() != Op.THROW) {
-                pending.add(at + 1);
-            }
-            if (i.target() != Instruction.NONE) {
-                pending.add(i.target());
+            if (i.op() == Op.THROW) {
+                method.handlersAt(at).stream().filter(r -> throwsInto(i, r)).forEach(r -> pending.add(r.handler()));
             }
         }
         return seen;
+    }
+
+    private static List<Integer> following(Method method, int at) {
+        var i = method.code().get(at);
+        var next = new ArrayList<Integer>();
+        if (i.op() != Op.JUMP && i.op() != Op.RETURN && i.op() != Op.THROW) {
+            next.add(at + 1);
+        }
+        if (i.target() != Instruction.NONE) {
+            next.add(i.target());
+        }
+        return next;
+    }
+
+    /// Whether an exception that the instruction throws or that the method it calls declares may go to a region.
+    private boolean throwsInto(Instruction i, Region region) {
+        if (i.op() == Op.THROW && i.type().isEmpty()) {
+            return true;
+        }
+        var thrown = i.op() == Op.THROW ? List.of(i.type()) : isRun(i) ? declaredBy(i) : List.<String>of();
+        return !thrown.isEmpty()
+                && (region.types().isEmpty()
+                        || region.types().stream()
+                                .anyMatch(caught -> thrown.stream().anyMatch(t -> isRelated(t, caught))));
+    }
+
+    /// Whether an exception that nothing declares may go to a region.
+    private boolean canFailInto(Instruction i, Region region) {
+        return isRun(i)
+                && (region.types().isEmpty()
+                        || region.types().stream()
+                                .anyMatch(caught -> UNCHECKED.stream().anyMatch(t -> isRelated(t, caught))));
+    }
+
+    private static boolean isRun(Instruction i) {
+        return i.isCall() || i.op() == Op.NEW;
+    }
+
+    private boolean isRelated(String type, String other) {
+        return flow.program().isSubtype(type, other) || flow.program().isSubtype(other, type);
+    }
+
+    private List<String> declaredBy(Instruction call) {
+        var method = flow.program().method(call.symbol());
+        var library = flow.program().libraryMethod(call.symbol());
+        return method != null ? method.thrown() : library != null ? library.thrown() : List.of();
     }
 
     /// The field with the flag that a condition is, maybe through a getter. Null if it is something else.
@@ -142,7 +236,7 @@ final class StoppableLoops {
             }
         }
         return !after.isEmpty()
-                && reachable(method, List.copyOf(after), Instruction.NONE).stream()
+                && reachable(method, List.copyOf(after)).stream()
                         .anyMatch(at -> interrupts(method, method.code().get(at), 0, new TreeSet<>()));
     }
 

@@ -407,6 +407,193 @@ final class SilentExceptionIssuesTest {
                         "} catch (InterruptedException forever) {");
     }
 
+    /// The way back to the pause goes through the `catch` of another exception.
+    @Test
+    void issue107InterruptedInTheHandlerOfAStoppableLoop(@TempDir Path dir) throws IOException {
+        assertThat(linesOf(dir, """
+                package demo;
+                import java.io.IOException;
+                import java.util.concurrent.atomic.AtomicBoolean;
+                public class Main {
+                    private final AtomicBoolean active = new AtomicBoolean(true);
+                    private Thread worker = new Thread(this::connectLoop);
+                    void stop() {
+                        active.set(false);
+                        worker.interrupt();
+                    }
+                    static void connect() throws IOException {
+                        throw new IOException("no connection");
+                    }
+                    static AutoCloseable open() throws IOException {
+                        throw new IOException("no connection");
+                    }
+                    static void say(Exception e) {
+                        System.out.println("failed: " + e);
+                    }
+                    void connectLoop() {
+                        while (active.get()) {
+                            try {
+                                connect();
+                            } catch (IOException e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException inHandler) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void withResources() {
+                        while (active.get()) {
+                            try (var connection = open()) {
+                                System.out.println(connection);
+                            } catch (IOException e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException behindResources) {
+                                    System.out.println("interrupted");
+                                }
+                            } catch (Exception e) {
+                                say(e);
+                                pause();
+                            }
+                        }
+                    }
+                    static void pause() {
+                        try {
+                            Thread.sleep(250);
+                        } catch (InterruptedException calledFromHandler) {
+                            System.out.println("interrupted");
+                        }
+                    }
+                    void askedInside() {
+                        while (true) {
+                            try {
+                                if (!active.get()) {
+                                    System.out.println("stopped");
+                                    return;
+                                }
+                                Thread.sleep(250);
+                            } catch (InterruptedException askedInside) {
+                                System.out.println("interrupted");
+                            }
+                        }
+                    }
+                    void failsBeforeItAsks() {
+                        while (true) {
+                            try {
+                                connect();
+                                if (!active.get()) {
+                                    return;
+                                }
+                            } catch (Exception e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException failsBefore) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void asksInWideTry() {
+                        while (true) {
+                            try {
+                                System.out.println("next round");
+                                if (!active.get()) {
+                                    return;
+                                }
+                                connect();
+                            } catch (Exception e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException wideTry) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void sleepsInFinally() {
+                        while (active.get()) {
+                            try {
+                                connect();
+                            } catch (IOException e) {
+                                say(e);
+                            } finally {
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException inFinally) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void retriesWithoutAsking() {
+                        while (active.get()) {
+                            while (true) {
+                                try {
+                                    connect();
+                                    break;
+                                } catch (IOException e) {
+                                    say(e);
+                                    try {
+                                        Thread.sleep(250);
+                                    } catch (InterruptedException neverAsked) {
+                                        System.out.println("interrupted");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    void catchesItsOwnEnd() {
+                        while (true) {
+                            try {
+                                if (!active.get()) {
+                                    throw new IOException("stopped");
+                                }
+                                connect();
+                            } catch (IOException e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException neverEnds) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void once() {
+                        if (active.get()) {
+                            try {
+                                connect();
+                            } catch (IOException e) {
+                                say(e);
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException noLoop) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    public static void main(String[] args) {
+                        var main = new Main();
+                        main.worker.start(); main.withResources(); main.askedInside(); main.failsBeforeItAsks();
+                        main.asksInWideTry(); main.sleepsInFinally(); main.retriesWithoutAsking();
+                        main.catchesItsOwnEnd(); main.once(); main.stop();
+                    }
+                }
+                """))
+                .containsExactly(
+                        "} catch (InterruptedException failsBefore) {",
+                        "} catch (InterruptedException neverAsked) {",
+                        "} catch (InterruptedException neverEnds) {",
+                        "} catch (InterruptedException noLoop) {");
+    }
+
     @Test
     void issue103AnExceptionThatReportsItselfIsNotSwallowed(@TempDir Path dir) throws IOException {
         assertThat(linesOf(dir, """

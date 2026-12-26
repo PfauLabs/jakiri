@@ -60,7 +60,7 @@ public final class MissingTimeoutRule {
     private final Program program;
     private final CodeFlow flow;
     private final Rules.Rule rule;
-    /// Whether a component of a record always holds such an address, by the names of both.
+    /// Whether a component of a record or a parameter always holds such an address, by the names of both.
     private final Map<String, Boolean> resources = new TreeMap<>();
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
@@ -96,8 +96,12 @@ public final class MissingTimeoutRule {
 
     /// Follows an address through `getResources().nextElement()` and through the records of the program that hold it.
     private boolean isFromResource(Method method, int register, int depth) {
+        var origins = flow.functions().origins(method, register);
+        if (origins.isEmpty()) {
+            return isResourceGiven(method, CodeFlow.parameterIn(method, register));
+        }
         return depth < MAX_STEPS
-                && flow.functions().origins(method, register).stream()
+                && origins.stream()
                         .anyMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
                                 || (!o.args().isEmpty() && isResource(method, o))
                                 || (o.isCall()
@@ -105,6 +109,30 @@ public final class MissingTimeoutRule {
                                         && !o.args().isEmpty()
                                         && isFromResource(method, o.arg(0), depth + 1))
                                 || (o.args().size() == 1 && o.type().equals(URL) && isResourceIn(o)));
+    }
+
+    /// Whether all the calls of a method give it the address of such a file.
+    private boolean isResourceGiven(Method method, int parameter) {
+        if (parameter < 0) {
+            return false;
+        }
+        var key = method.key() + " " + parameter;
+        var known = resources.get(key);
+        if (known != null) {
+            return known;
+        }
+        // A method that calls itself says nothing new.
+        resources.put(key, true);
+        var calls = flow.program().callers(method).stream()
+                .filter(c -> flow.isReportable(c.method()))
+                .toList();
+        var result = !calls.isEmpty()
+                && calls.stream().allMatch(c -> {
+                    var argument = c.call().argumentFor(parameter);
+                    return argument != Instruction.NONE && isFromResource(c.method(), argument, 0);
+                });
+        resources.put(key, result);
+        return result;
     }
 
     /// Whether all the records that the program makes hold the address of such a file where this one is read.

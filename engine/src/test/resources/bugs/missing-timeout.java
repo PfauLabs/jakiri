@@ -79,6 +79,37 @@ public final class Main {
         return source.url().openStream(); // bad
     }
 
+    record Given(URL url) {}
+
+    static Given given(URL url) {
+        return new Given(url);
+    }
+
+    static Given found(URL url) {
+        return given(url);
+    }
+
+    static InputStream loadGiven(Given given) throws IOException {
+        return given.url().openStream();
+    }
+
+    /** One of the calls gives an address of someone else. */
+    record Mixed(URL url) {}
+
+    static Mixed mixed(URL url) {
+        return new Mixed(url);
+    }
+
+    static InputStream loadMixed(Mixed mixed) throws IOException {
+        return mixed.url().openStream(); // bad
+    }
+
+    static void useGiven(String url) throws IOException {
+        loadGiven(found(Main.class.getResource("a.txt")));
+        loadMixed(mixed(Main.class.getResource("a.txt")));
+        loadMixed(mixed(URI.create(url).toURL()));
+    }
+
     static int connect(String url) throws IOException {
         var connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
         connection.setReadTimeout(5000);
@@ -86,6 +117,7 @@ public final class Main {
     }
 
     public static void main(String[] args) throws IOException {
+        useGiven("a");
         System.out.println(forever("a") + "" + limited("a") + given(HttpRequest.newBuilder()) + client()
                 + limitedClient("") + open("a") + resource() + connect("a") + resources() + load(origin()) + home(endpoint("a")) + logo(endpoint("a")) + either("a"));
     }
