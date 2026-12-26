@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-26
+
 ### Changed
 
 - Repeated runs are faster in projects such as JUnit, whose build writes the time into its jars. The cache now looks at what is in these jars, and not at when they were built.
