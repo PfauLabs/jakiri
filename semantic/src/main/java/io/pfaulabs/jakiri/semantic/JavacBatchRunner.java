@@ -550,7 +550,8 @@ final class JavacBatchRunner {
                 req.env().fullApMode(),
                 req.env().semanticModelsFingerprint(),
                 upstream.abiHashes(),
-                req.env().runCaches().fileMeta);
+                req.env().normRootDir(),
+                req.env().runCaches());
     }
 
     private CompiledOutcome buildUnitOutcome(

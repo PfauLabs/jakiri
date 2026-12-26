@@ -9,12 +9,12 @@ import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import io.pfaulabs.jakiri.semantic.Facts.ParamFact;
 import java.util.ArrayDeque;
 import java.util.Collections;
-import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 
@@ -62,7 +62,7 @@ final class AnnotationMatcher {
 
     private final LibraryModels models;
     private final Map<String, DeclEntry> declsByKey;
-    private final Map<String, Set<String>> projectMetaCache = new HashMap<>();
+    private final Map<String, Set<String>> projectMetaCache = new ConcurrentHashMap<>();
 
     boolean hasMatchingAnnotation(DeclFact d, Set<String> targets) {
         if (targets.isEmpty() || d.annotations().isEmpty()) {

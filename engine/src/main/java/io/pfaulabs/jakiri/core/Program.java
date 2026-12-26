@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -75,12 +76,14 @@ public final class Program {
     private final Set<String> liveKeys;
     private final Set<String> productionLiveKeys;
     private final Set<String> testSupportProjects;
-    private final Map<String, Boolean> externalApiCache = new HashMap<>();
-    private final Map<String, Set<String>> supertypeClosureCache = new HashMap<>();
-    private final Map<String, String> topLevelOwnerCache = new HashMap<>();
-    private final Map<String, Boolean> reflectiveUnitCache = new HashMap<>();
-    private final Map<String, Boolean> diUnitCache = new HashMap<>();
-    private final Map<String, BoilerplateTier> boilerplateTierCache = new HashMap<>();
+    // Rules on two threads fill these.
+    private final Map<String, Boolean> externalApiCache = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> supertypeClosureCache = new ConcurrentHashMap<>();
+    private final Map<String, String> topLevelOwnerCache = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> reflectiveUnitCache = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> diUnitCache = new ConcurrentHashMap<>();
+    private final Map<String, BoilerplateTier> boilerplateTierCache = new ConcurrentHashMap<>();
+    private final Thread flowThread = Thread.currentThread();
     private @Nullable CodeFlow flow;
 
     private Program(
@@ -185,7 +188,11 @@ public final class Program {
                 && hasMatchingAnnotation(d, cfg.namedComponentAnnotations());
     }
 
+    /// The analyses fill caches that are not safe for several threads.
     public CodeFlow flow() {
+        if (Thread.currentThread() != flowThread) {
+            throw new IllegalStateException("only the thread that built the program may follow its code");
+        }
         if (flow == null) {
             flow = new CodeFlow(this);
         }

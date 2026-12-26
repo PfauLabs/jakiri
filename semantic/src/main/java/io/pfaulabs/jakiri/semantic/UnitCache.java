@@ -2,6 +2,7 @@ package io.pfaulabs.jakiri.semantic;
 
 import io.pfaulabs.jakiri.semantic.BuildModel.UnitModel;
 import io.pfaulabs.jakiri.semantic.Facts.UnitFacts;
+import io.pfaulabs.jakiri.semantic.JavacOptions.RunCaches;
 import io.pfaulabs.jakiri.semantic.hash.Sha256Writer;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -122,18 +123,19 @@ final class UnitCache {
             boolean fullApMode,
             String semanticModelsFingerprint,
             Map<String, String> upstreamAbis,
-            ConcurrentHashMap<Path, FileMeta> fileMetaCache) {
+            Path buildRoot,
+            RunCaches runCaches) {
         if (!isEnabled()) {
             return null;
         }
         var h = new Sha256Writer();
         hashUnitMetadata(unit, needBytecode, fullApMode, semanticModelsFingerprint, h);
         hashSources(sources, h);
-        if (!hashPathEntries(unit.classpath(), true, fileMetaCache, h)) {
+        if (!hashPathEntries(unit.classpath(), true, buildRoot, runCaches, h)) {
             return null;
         }
         // Skip cache if any existing annotation-processor path entry is a directory
-        if (!hashPathEntries(unit.annotationProcessorPath(), false, fileMetaCache, h)) {
+        if (!hashPathEntries(unit.annotationProcessorPath(), false, buildRoot, runCaches, h)) {
             return null;
         }
         hashUpstreamAbis(upstreamAbis, h);
@@ -185,15 +187,12 @@ final class UnitCache {
     }
 
     private static boolean hashPathEntries(
-            List<Path> paths,
-            boolean allowDirectories,
-            ConcurrentHashMap<Path, FileMeta> fileMetaCache,
-            Sha256Writer h) {
+            List<Path> paths, boolean allowDirectories, Path buildRoot, RunCaches runCaches, Sha256Writer h) {
         h.writeInt(paths.size());
         for (var p : paths) {
             var abs = p.toAbsolutePath().normalize();
             h.writeString(abs.toString());
-            var meta = statCached(abs, fileMetaCache);
+            var meta = runCaches.stat(abs);
             if (!meta.exists()) {
                 h.writeByte((byte) 0);
             } else if (meta.isDirectory()) {
@@ -205,9 +204,16 @@ final class UnitCache {
                     return false;
                 }
             } else {
-                h.writeByte((byte) 1);
-                h.writeLong(meta.size());
-                h.writeLong(meta.lastModifiedMillis());
+                // Gradle may build the jars of the project again for each run, while those of libraries never change.
+                var content = abs.startsWith(buildRoot) ? runCaches.jarContent(abs) : null;
+                if (content != null) {
+                    h.writeByte((byte) 3);
+                    h.writeString(content);
+                } else {
+                    h.writeByte((byte) 1);
+                    h.writeLong(meta.size());
+                    h.writeLong(meta.lastModifiedMillis());
+                }
             }
         }
         return true;

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Repeated runs are faster in projects such as JUnit, whose build writes the time into its jars. The cache now looks at what is in these jars, and not at when they were built.
+- Large projects are checked faster: four of the slowest rules run next to the others.
+
 ### Fixed
 
 - `write-after-commit`, `read-only-write`, `stale-cache` and `commit-on-exception` no longer take a read for a write because the method around it is called `created` or `updateReport`. They recognize a `@Modifying` query under any name, and a change that comes after a read ([#95](https://github.com/PfauLabs/jakiri/issues/95)).
