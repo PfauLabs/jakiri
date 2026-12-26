@@ -79,6 +79,98 @@ public final class Main {
         return source.url().openStream(); // bad
     }
 
+    record Given(URL url) {}
+
+    static Given given(URL url) {
+        return new Given(url);
+    }
+
+    static Given found(URL url) {
+        return given(url);
+    }
+
+    static InputStream loadGiven(Given given) throws IOException {
+        return given.url().openStream();
+    }
+
+    /** One of the calls gives an address of someone else. */
+    record Mixed(URL url) {}
+
+    static Mixed mixed(URL url) {
+        return new Mixed(url);
+    }
+
+    static InputStream loadMixed(Mixed mixed) throws IOException {
+        return mixed.url().openStream(); // bad
+    }
+
+    record Even(URL url) {}
+
+    record Odd(URL url) {}
+
+    /** The two call each other, and one of them gets an address of someone else. */
+    static void even(URL url, int n) throws IOException {
+        loadEven(new Even(url));
+        if (n > 0) {
+            odd(url, n - 1);
+        }
+    }
+
+    static void odd(URL url, int n) throws IOException {
+        loadOdd(new Odd(url));
+        if (n > 0) {
+            even(url, n - 1);
+        }
+    }
+
+    static InputStream loadEven(Even even) throws IOException {
+        return even.url().openStream(); // bad
+    }
+
+    static InputStream loadOdd(Odd odd) throws IOException {
+        return odd.url().openStream(); // bad
+    }
+
+    record Referred(URL url) {}
+
+    static Referred referred(URL url) {
+        return new Referred(url);
+    }
+
+    /** Whoever calls the reference may have another address. */
+    static InputStream loadReferred(Referred referred) throws IOException {
+        return referred.url().openStream(); // bad
+    }
+
+    static InputStream fileOrOther(String url) throws IOException {
+        var address = url.isEmpty() ? Main.class.getResource("a.txt") : URI.create(url).toURL();
+        return address.openStream(); // bad
+    }
+
+    static InputStream fileOrNull(String url) throws IOException {
+        URL address = null;
+        if (url.isEmpty()) {
+            address = Main.class.getResource("a.txt");
+        }
+        return address == null ? null : address.openStream();
+    }
+
+    static void useGiven(String url) throws IOException {
+        loadGiven(found(Main.class.getResource("a.txt")));
+        loadMixed(mixed(Main.class.getResource("a.txt")));
+        loadMixed(mixed(URI.create(url).toURL()));
+        odd(Main.class.getResource("a.txt"), 3);
+        zeroth(url);
+        java.util.function.Function<URL, Referred> function = Main::referred;
+        loadReferred(function.apply(URI.create(url).toURL()));
+        loadReferred(referred(Main.class.getResource("a.txt")));
+        System.out.println(fileOrOther(url) + "" + fileOrNull(url));
+    }
+
+    static void zeroth(String url) throws IOException {
+        even(URI.create(url).toURL(), 3);
+    }
+
     static int connect(String url) throws IOException {
         var connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
         connection.setReadTimeout(5000);
@@ -86,6 +178,7 @@ public final class Main {
     }
 
     public static void main(String[] args) throws IOException {
+        useGiven("a");
         System.out.println(forever("a") + "" + limited("a") + given(HttpRequest.newBuilder()) + client()
                 + limitedClient("") + open("a") + resource() + connect("a") + resources() + load(origin()) + home(endpoint("a")) + logo(endpoint("a")) + either("a"));
     }

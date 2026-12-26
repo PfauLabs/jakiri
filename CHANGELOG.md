@@ -21,8 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `lombok-standard-methods` leaves a `toString` alone that masks or omits a field, which `@ToString` would print ([#98](https://github.com/PfauLabs/jakiri/issues/98)).
 - `lost-thread-context` leaves out a fallback under `if (user == null)` if the task passes a new object ([#99](https://github.com/PfauLabs/jakiri/issues/99)).
 - `secret-in-response` accepts classes that show a new secret once, such as `ApiTokenCreated` or `ApiTokenWithSecret` ([#100](https://github.com/PfauLabs/jakiri/issues/100)).
-- `missing-timeout` recognizes files of the program that come from `getResources` or from an object that holds their address ([#101](https://github.com/PfauLabs/jakiri/issues/101)).
-- `silent-exception` accepts an `InterruptedException` in a loop that a flag stops, where the old advice led to a loop without a pause ([#102](https://github.com/PfauLabs/jakiri/issues/102)), and an exception that reports itself, as in `e.printError(environment)` ([#103](https://github.com/PfauLabs/jakiri/issues/103)).
+- `missing-timeout` recognizes files of the program that come from `getResources` or from an object that holds their address ([#101](https://github.com/PfauLabs/jakiri/issues/101)), also if it gets there through the parameter of a method ([#106](https://github.com/PfauLabs/jakiri/issues/106)).
+- `silent-exception` accepts an `InterruptedException` in a loop that a flag stops, where the old advice led to a loop without a pause ([#102](https://github.com/PfauLabs/jakiri/issues/102)), also if the pause is in another `catch` of the loop ([#107](https://github.com/PfauLabs/jakiri/issues/107)), and an exception that reports itself, as in `e.printError(environment)` ([#103](https://github.com/PfauLabs/jakiri/issues/103)).
 
 ## [0.10.0] - 2026-12-25
 

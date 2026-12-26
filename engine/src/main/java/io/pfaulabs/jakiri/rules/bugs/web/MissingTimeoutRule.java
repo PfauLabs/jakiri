@@ -13,9 +13,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
@@ -60,8 +60,10 @@ public final class MissingTimeoutRule {
     private final Program program;
     private final CodeFlow flow;
     private final Rules.Rule rule;
-    /// Whether a component of a record always holds such an address, by the names of both.
-    private final Map<String, Boolean> resources = new TreeMap<>();
+    /// The parameters and the components of records that always hold such an address, in the order they were asked
+    /// about. Those that are still being looked at are in it too.
+    private final List<String> resources = new ArrayList<>();
+    private final Set<String> others = new TreeSet<>();
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var check = new MissingTimeoutRule(program, program.flow(), rule);
@@ -96,9 +98,18 @@ public final class MissingTimeoutRule {
 
     /// Follows an address through `getResources().nextElement()` and through the records of the program that hold it.
     private boolean isFromResource(Method method, int register, int depth) {
+        var origins = flow.functions().origins(method, register);
+        if (origins.isEmpty()) {
+            return isResourceGiven(method, CodeFlow.parameterIn(method, register));
+        }
+        // `null` stands for no address at all.
+        var addresses = origins.stream()
+                .filter(o -> o.op() != Op.CONSTANT || !o.symbol().equals("null"))
+                .toList();
         return depth < MAX_STEPS
-                && flow.functions().origins(method, register).stream()
-                        .anyMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
+                && !addresses.isEmpty()
+                && addresses.stream()
+                        .allMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
                                 || (!o.args().isEmpty() && isResource(method, o))
                                 || (o.isCall()
                                         && o.symbol().startsWith("java.util.")
@@ -107,22 +118,54 @@ public final class MissingTimeoutRule {
                                 || (o.args().size() == 1 && o.type().equals(URL) && isResourceIn(o)));
     }
 
+    /// Whether all the calls of a method give it the address of such a file.
+    private boolean isResourceGiven(Method method, int parameter) {
+        if (parameter < 0) {
+            return false;
+        }
+        return isAlwaysResource(method.key() + " " + parameter, () -> {
+            var calls = flow.program().callers(method).stream()
+                    .filter(c -> flow.isReportable(c.method()))
+                    .toList();
+            return !program.hasMethodRef(method.key())
+                    && !calls.isEmpty()
+                    && calls.stream().allMatch(c -> {
+                        var argument = c.call().argumentFor(parameter);
+                        return argument != Instruction.NONE && isFromResource(c.method(), argument, 0);
+                    });
+        });
+    }
+
+    /// Remembers the answer for a parameter or a component. One that leads back to itself says nothing new.
+    private boolean isAlwaysResource(String key, BooleanSupplier check) {
+        if (resources.contains(key) || others.contains(key)) {
+            return !others.contains(key);
+        }
+        var known = resources.size();
+        resources.add(key);
+        if (check.getAsBoolean()) {
+            return true;
+        }
+        // What came after it may rest on it.
+        resources.subList(known, resources.size()).clear();
+        others.add(key);
+        return false;
+    }
+
     /// Whether all the records that the program makes hold the address of such a file where this one is read.
     private boolean isResourceIn(Instruction read) {
         var type = read.receiverType();
-        var known = resources.get(type + " " + read.name());
-        if (known != null) {
-            return known;
-        }
-        // One that is made of another one of the same class says nothing new.
-        resources.put(type + " " + read.name(), true);
+        return isAlwaysResource(type + " " + read.name(), () -> isAlwaysMadeWithResource(type, read.name()));
+    }
+
+    private boolean isAlwaysMadeWithResource(String type, String component) {
         var components = program.declsByOwner.getOrDefault(type, List.of()).stream()
                 .filter(m -> m.decl().isInstanceField())
                 .sorted(Comparator.comparing(m -> m.decl().pos()))
                 .map(m -> m.decl().name())
                 .toList();
         var owner = program.declsByKey.get(type);
-        var index = owner != null && owner.decl().kind() == DeclKind.RECORD ? components.indexOf(read.name()) : -1;
+        var index = owner != null && owner.decl().kind() == DeclKind.RECORD ? components.indexOf(component) : -1;
         var made = new ArrayList<Boolean>();
         for (var method : flow.reportableMethods()) {
             for (var i : method.code()) {
@@ -131,9 +174,7 @@ public final class MissingTimeoutRule {
                 }
             }
         }
-        var result = !made.isEmpty() && !made.contains(false);
-        resources.put(type + " " + read.name(), result);
-        return result;
+        return !made.isEmpty() && !made.contains(false);
     }
 
     /// Whether something sets a limit: the method, or another one that has the object.
