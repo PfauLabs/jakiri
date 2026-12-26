@@ -256,4 +256,226 @@ final class SilentExceptionIssuesTest {
                 .anySatisfy(k -> assertThat(k).contains("badTrailingTodoComment"))
                 .anySatisfy(k -> assertThat(k).contains("badNextLineComment"));
     }
+
+    private static List<String> linesOf(Path dir, String code) throws IOException {
+        var lines = code.lines().toList();
+        var found = TestModels.analyzeSingleProject(
+                        dir, Map.of("demo/Main.java", code), Map.of(), false, "silent-exception")
+                .findings();
+        return found.stream().map(f -> lines.get(f.pos().line() - 1).strip()).toList();
+    }
+
+    /// One stray interrupt that is restored would turn the pause of the loop into none at all.
+    @Test
+    void issue102InterruptedInALoopThatAFlagStops(@TempDir Path dir) throws IOException {
+        assertThat(linesOf(dir, """
+                package demo;
+                import java.util.concurrent.*;
+                import java.util.concurrent.atomic.AtomicBoolean;
+                public class Main {
+                    private final AtomicBoolean active = new AtomicBoolean(true);
+                    private volatile boolean isStopped;
+                    private volatile boolean isPaused;
+                    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+                    void start() {
+                        executor.execute(() -> {
+                            while (active.get()) {
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException inLoop) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        });
+                        executor.execute(this::poll);
+                    }
+                    private void poll() {
+                        while (!isStopped) {
+                            pause();
+                        }
+                    }
+                    private void pause() {
+                        try {
+                            Thread.sleep(250);
+                        } catch (InterruptedException calledFromLoop) {
+                            System.out.println("interrupted");
+                        }
+                    }
+                    void stop() {
+                        active.set(false);
+                        isStopped = true;
+                        executor.shutdownNow();
+                    }
+                    void pauseAll() {
+                        isPaused = true;
+                    }
+                    void otherFlag() {
+                        while (isPaused) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException otherFlag) {
+                                System.out.println("interrupted");
+                            }
+                        }
+                    }
+                    private volatile boolean isClosed;
+                    private volatile boolean isRunning;
+                    private Thread worker;
+                    void close() {
+                        isClosed = true;
+                        worker.interrupt();
+                    }
+                    void onlySays() {
+                        while (true) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException doesNotLeave) {
+                                System.out.println("interrupted");
+                            }
+                            if (isClosed) {
+                                System.out.println("closing");
+                            }
+                        }
+                    }
+                    void leaves() {
+                        while (true) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException leaves) {
+                                System.out.println("interrupted");
+                            }
+                            if (isClosed) {
+                                break;
+                            }
+                        }
+                    }
+                    void restart() {
+                        isRunning = true;
+                        worker.interrupt();
+                    }
+                    void onlyStarted() {
+                        while (isRunning) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException onlyStarted) {
+                                System.out.println("interrupted");
+                            }
+                        }
+                    }
+                    void manyRounds() {
+                        while (active.get()) {
+                            for (int i = 0; i < 1000; i++) {
+                                try {
+                                    Thread.sleep(250);
+                                } catch (InterruptedException innerLoop) {
+                                    System.out.println("interrupted");
+                                }
+                            }
+                        }
+                    }
+                    void once() {
+                        if (active.get()) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException noLoop) {
+                                System.out.println("interrupted");
+                            }
+                        }
+                    }
+                    void forever() {
+                        while (true) {
+                            try {
+                                Thread.sleep(250);
+                            } catch (InterruptedException forever) {
+                                System.out.println("interrupted");
+                            }
+                        }
+                    }
+                    public static void main(String[] args) {
+                        var main = new Main();
+                        main.start(); main.stop(); main.pauseAll(); main.otherFlag(); main.once(); main.forever(); main.close();
+                        main.onlySays(); main.leaves(); main.restart(); main.onlyStarted(); main.manyRounds();
+                    }
+                }
+                """))
+                .containsExactly(
+                        "} catch (InterruptedException otherFlag) {",
+                        "} catch (InterruptedException doesNotLeave) {",
+                        "} catch (InterruptedException onlyStarted) {",
+                        "} catch (InterruptedException innerLoop) {",
+                        "} catch (InterruptedException noLoop) {",
+                        "} catch (InterruptedException forever) {");
+    }
+
+    @Test
+    void issue103AnExceptionThatReportsItselfIsNotSwallowed(@TempDir Path dir) throws IOException {
+        assertThat(linesOf(dir, """
+                package demo;
+                public class Main {
+                    static final class CheckException extends RuntimeException {
+                        private String note = "";
+                        void printError(StringBuilder out) {
+                            out.append(getMessage());
+                        }
+                        void setNote(String note) {
+                            this.note = note;
+                        }
+                        void addNote(String more) {
+                            note = note.concat(more);
+                        }
+                        String note() {
+                            return note;
+                        }
+                    }
+                    static void check(String name) {
+                        if (name.isEmpty()) throw new CheckException();
+                    }
+                    static void reports(String name, StringBuilder out) {
+                        try {
+                            check(name);
+                        } catch (CheckException reported) {
+                            reported.printError(out);
+                            return;
+                        }
+                        out.append(name);
+                    }
+                    static void onlySets(String name, StringBuilder out) {
+                        try {
+                            check(name);
+                        } catch (CheckException changed) {
+                            changed.setNote("a");
+                            changed.addNote("b");
+                            return;
+                        }
+                        out.append(name);
+                    }
+                    static void onlyReads(String name, StringBuilder out) {
+                        try {
+                            check(name);
+                        } catch (CheckException read) {
+                            read.note();
+                            return;
+                        }
+                        out.append(name);
+                    }
+                    static void suppresses(String name, StringBuilder out) {
+                        try {
+                            check(name);
+                        } catch (CheckException suppressed) {
+                            suppressed.addSuppressed(new RuntimeException());
+                            return;
+                        }
+                        out.append(name);
+                    }
+                    public static void main(String[] args) {
+                        var out = new StringBuilder();
+                        reports("a", out); onlySets("a", out); onlyReads("a", out); suppresses("a", out);
+                    }
+                }
+                """))
+                .containsExactly(
+                        "} catch (CheckException changed) {",
+                        "} catch (CheckException read) {",
+                        "} catch (CheckException suppressed) {");
+    }
 }

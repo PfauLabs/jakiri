@@ -1,10 +1,15 @@
 package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
+import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
+import io.pfaulabs.deslop.jvm.flow.Op;
+import io.pfaulabs.deslop.jvm.flow.Remote;
+import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Components;
 import io.pfaulabs.jakiri.core.Program;
+import io.pfaulabs.jakiri.semantic.Facts.AnnotationFact;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +17,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -27,6 +33,10 @@ public final class Transactions {
 
     private static final Pattern OTHER_STORES =
             Pattern.compile(".*\\.(?:mongodb|redis|elasticsearch|cassandra|neo4j|r2dbc|jdbc)\\..*");
+
+    /// The names of calls that change a database, as in [Remote#isWrite].
+    private static final Pattern WRITE = Pattern.compile(
+            "(?:add|batchUpdate|create|delete|insert|merge|persist|remove|save|store|update|upload|upsert|executeUpdate).*");
 
     /// A method, and the calls that lead to it.
     record Visit(Method method, List<Caller> way) {}
@@ -88,6 +98,53 @@ public final class Transactions {
                 }
             }
         }
+    }
+
+    /// The calls from one of a method to the nearest change of the database, or an empty list if it leads to none.
+    static List<Caller> wayToChange(CodeFlow flow, Method method, Instruction call) {
+        if (flow.remote().way(method, Kind.DATABASE, call).isEmpty()) {
+            return List.of();
+        }
+        var seen = new TreeSet<String>();
+        var pending = new ArrayDeque<List<Caller>>();
+        pending.add(List.of(new Caller(method, call)));
+        while (!pending.isEmpty()) {
+            var way = pending.remove();
+            var last = way.get(way.size() - 1);
+            if (flow.remote().kindOf(last.call()) == Kind.DATABASE) {
+                if (isChange(flow, way)) {
+                    return way;
+                }
+            } else if (way.size() < MAX_CALLS) {
+                for (var target : flow.functions().startedBy(last.method(), last.call())) {
+                    if (seen.add(target.key())) {
+                        target.code().stream()
+                                .filter(i -> i.isCall() || i.op() == Op.NEW)
+                                .map(i -> Stream.concat(way.stream(), Stream.of(new Caller(target, i)))
+                                        .toList())
+                                .forEach(pending::add);
+                    }
+                }
+            }
+        }
+        return List.of();
+    }
+
+    /// Whether a way to the database ends in a change of what it holds. A listener called `created` may only read, so
+    /// the names of the methods on the way count only if the call itself runs any statement.
+    public static boolean isChange(CodeFlow flow, List<Caller> way) {
+        var call = way.get(way.size() - 1).call();
+        var declaration = flow.components().declaration(call.symbol());
+        var annotations = declaration == null ? List.<AnnotationFact>of() : declaration.annotations();
+        if (annotations.stream().anyMatch(a -> a.simpleName().equals("Modifying"))) {
+            return true;
+        }
+        if (annotations.stream().anyMatch(a -> a.fqName().equals(UpdateQueryRule.QUERY))) {
+            return annotations.stream().anyMatch(UpdateQueryRule::changes);
+        }
+        return WRITE.matcher(call.name()).matches()
+                || (call.name().startsWith("execute")
+                        && Remote.isWrite(way.subList(way.size() > 1 ? 1 : 0, way.size())));
     }
 
     /// Whether the type is a Spring Data repository on top of JPA, or its `EntityManager`.

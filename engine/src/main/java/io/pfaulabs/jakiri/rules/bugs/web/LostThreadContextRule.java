@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -98,12 +99,13 @@ public final class LostThreadContextRule {
     /// The calls from the task to one that reads the context, or an empty list.
     private List<Caller> wayToContext(Method task) {
         var seen = new TreeSet<String>();
-        var pending = new ArrayDeque<List<Caller>>();
+        var pending = new ArrayDeque<Step>();
         var reads = new ArrayList<List<Caller>>();
         var calls = new TreeSet<String>();
-        pending.add(List.of());
+        pending.add(new Step(List.of(), Set.of()));
         while (!pending.isEmpty()) {
-            var way = pending.remove();
+            var step = pending.remove();
+            var way = step.way();
             var methods = way.isEmpty()
                     ? List.of(task)
                     : flow.functions()
@@ -111,17 +113,24 @@ public final class LostThreadContextRule {
                                     way.get(way.size() - 1).method(),
                                     way.get(way.size() - 1).call());
             for (var method : methods) {
-                if (!seen.add(method.key())) {
+                var given = way.isEmpty() ? Set.<Integer>of() : given(step, method);
+                if (!seen.add(method.key() + " " + given)) {
                     continue;
                 }
-                for (var i : method.code()) {
-                    var next = new ArrayList<>(way);
-                    next.add(new Caller(method, i));
+                var notNull = CodeFlow.notNull(method, given);
+                // `if (user == null)` does not run for a task that brings a user along.
+                for (var at : flow.reachableWith(method, notNull)) {
+                    var i = method.code().get(at);
+                    if (!i.isCall() && i.op() != Op.NEW) {
+                        continue;
+                    }
+                    var next = Stream.concat(way.stream(), Stream.of(new Caller(method, i)))
+                            .toList();
                     calls.add(i.symbol());
                     if (i.isCall() && settersOf(method, i) != null) {
-                        reads.add(List.copyOf(next));
-                    } else if (next.size() < MAX_CALLS && (i.isCall() || i.op() == Op.NEW)) {
-                        pending.add(List.copyOf(next));
+                        reads.add(next);
+                    } else if (next.size() < MAX_CALLS) {
+                        pending.add(new Step(next, notNull));
                     }
                 }
             }
@@ -131,6 +140,21 @@ public final class LostThreadContextRule {
                 .findFirst()
                 .orElse(List.of());
     }
+
+    /// The parameters of a method for which a call passes something that is not null.
+    private static Set<Integer> given(Step step, Method method) {
+        var last = step.way().get(step.way().size() - 1);
+        var result = new TreeSet<Integer>();
+        for (var index = 0; index < method.parameters().size() && !method.isFunction(); index++) {
+            if (step.notNull().contains(last.call().argumentFor(index))) {
+                result.add(method.parameters().get(index));
+            }
+        }
+        return result;
+    }
+
+    /// @param notNull the registers of the last method that never hold null
+    private record Step(List<Caller> way, Set<Integer> notNull) {}
 
     /// What would set the context that a call reads, or null if the call reads none.
     private @Nullable String settersOf(Method method, Instruction call) {

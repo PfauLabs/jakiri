@@ -1,9 +1,6 @@
 package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
-import io.pfaulabs.deslop.jvm.flow.Method;
-import io.pfaulabs.deslop.jvm.flow.Remote;
-import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
@@ -11,6 +8,7 @@ import io.pfaulabs.jakiri.core.Rules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeMap;
 import lombok.experimental.UtilityClass;
 
 /// Reports changes of the database inside of a transaction that is marked as read-only.
@@ -18,9 +16,14 @@ import lombok.experimental.UtilityClass;
 public final class ReadOnlyWriteRule {
     private static final Set<String> TRANSACTIONAL = Set.of("org.springframework.transaction.annotation.Transactional");
 
+    private static final String EFFECT =
+            "in a read-only transaction Hibernate does not write changes, and some databases refuse them";
+    private static final int MAX_EACH = 3;
+
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
         var flow = program.flow();
-        var findings = new ArrayList<Finding.Item>();
+        // The ways to each change, by its place.
+        var ways = new TreeMap<String, List<List<Caller>>>();
         for (var method : flow.reportableMethods()) {
             var annotation = flow.components().annotation(method, TRANSACTIONAL);
             if (annotation == null
@@ -29,12 +32,25 @@ public final class ReadOnlyWriteRule {
                 continue;
             }
             method.code().stream()
-                    .map(i -> flow.remote().way(method, Kind.DATABASE, i))
-                    .filter(way -> !way.isEmpty()
-                            && Remote.isWrite(way.subList(way.size() - 1, way.size()))
-                            && !hasOwnTransaction(flow, way))
+                    .map(i -> Transactions.wayToChange(flow, method, i))
+                    .filter(way -> !way.isEmpty() && !hasOwnTransaction(flow, way))
                     .findFirst()
-                    .ifPresent(way -> findings.add(finding(flow, rule, method, way)));
+                    .ifPresent(way -> {
+                        var change = way.get(way.size() - 1);
+                        ways.computeIfAbsent(
+                                        change.method().key() + " "
+                                                + change.call().start(),
+                                        k -> new ArrayList<>())
+                                .add(way);
+                    });
+        }
+        var findings = new ArrayList<Finding.Item>();
+        for (var same : ways.values()) {
+            if (same.size() > MAX_EACH) {
+                findings.add(shared(flow, rule, same));
+            } else {
+                same.forEach(way -> findings.add(finding(flow, rule, way)));
+            }
         }
         return findings;
     }
@@ -52,9 +68,30 @@ public final class ReadOnlyWriteRule {
                         !step.method().owner().equals(owner) && AfterCommitWriteRule.leaves(flow, step.method()));
     }
 
-    private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, Method method, List<Caller> way) {
+    /// One finding for a change that many methods lead to, which has to be corrected where it is made.
+    private static Finding.Item shared(CodeFlow flow, Rules.Rule rule, List<List<Caller>> ways) {
+        var way = ways.get(0);
+        var change = way.get(way.size() - 1);
         var evidence = new ArrayList<>(flow.describeCalls(way));
-        evidence.add("in a read-only transaction Hibernate does not write changes, and some databases refuse them");
+        evidence.add("`" + flow.nameOf(way.get(0).method()) + "` and " + (ways.size() - 1)
+                + " more methods with `readOnly = true` lead here");
+        evidence.add(EFFECT);
+        return Finding.Item.builder()
+                .rule(rule)
+                .key(change.method().key() + "#shared")
+                .message("`" + flow.nameOf(change.method()) + "` loses its change if a read-only transaction calls it")
+                .pos(flow.posOf(change.method(), change.call()))
+                .evidence(evidence)
+                .fix(
+                        "put `@Transactional(propagation = Propagation.REQUIRES_NEW)` on the method that writes, or call it before the transaction")
+                .legitIf("the change is meant to be dropped — suppress with `" + rule.suppression() + "`")
+                .build();
+    }
+
+    private static Finding.Item finding(CodeFlow flow, Rules.Rule rule, List<Caller> way) {
+        var method = way.get(0).method();
+        var evidence = new ArrayList<>(flow.describeCalls(way));
+        evidence.add(EFFECT);
         return Finding.Item.builder()
                 .rule(rule)
                 .key(method.key())

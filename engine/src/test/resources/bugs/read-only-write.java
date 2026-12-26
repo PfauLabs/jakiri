@@ -39,10 +39,49 @@ public final class Main {
         }
     }
 
+    /** Many methods lead to the change, which is one thing to correct. */
+    @Service
+    static class Settings {
+        private final JdbcTemplate jdbc = new JdbcTemplate();
+
+        String user(String name) {
+            jdbc.update("insert into settings values (?)", name); // bad
+            return name;
+        }
+    }
+
+    @Service
+    @Transactional(readOnly = true)
+    static class Pages {
+        private final Settings settings;
+
+        Pages(Settings settings) {
+            this.settings = settings;
+        }
+
+        public String first() {
+            return settings.user("a");
+        }
+
+        public String second() {
+            return settings.user("b");
+        }
+
+        public String third() {
+            return settings.user("c");
+        }
+
+        public String fourth() {
+            return settings.user("d");
+        }
+    }
+
     public static void main(String[] args) {
         var users = new Users();
         users.rename(users.count(), "a");
         users.remove(1);
         new Reports().refresh();
+        var pages = new Pages(new Settings());
+        System.out.println(pages.first() + pages.second() + pages.third() + pages.fourth());
     }
 }

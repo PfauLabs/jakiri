@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `write-after-commit`, `read-only-write`, `stale-cache` and `commit-on-exception` no longer take a read for a write because the method around it is called `created` or `updateReport`. They recognize a `@Modifying` query under any name, and a change that comes after a read ([#95](https://github.com/PfauLabs/jakiri/issues/95)).
+- On Windows, reads in generated code such as that of MapStruct are no longer lost, which led to false findings of `unread-property` ([#96](https://github.com/PfauLabs/jakiri/issues/96)).
+- `read-only-write` reports a change that many read-only methods lead to once, where it is made.
+- `unread-property` knows that a handler which returns `List<?>` or `Map<String, ?>` sends the objects in it ([#97](https://github.com/PfauLabs/jakiri/issues/97)).
+- `lombok-standard-methods` leaves a `toString` alone that masks or omits a field, which `@ToString` would print ([#98](https://github.com/PfauLabs/jakiri/issues/98)).
+- `lost-thread-context` leaves out a fallback under `if (user == null)` if the task passes a new object ([#99](https://github.com/PfauLabs/jakiri/issues/99)).
+- `secret-in-response` accepts classes that show a new secret once, such as `ApiTokenCreated` or `ApiTokenWithSecret` ([#100](https://github.com/PfauLabs/jakiri/issues/100)).
+- `missing-timeout` recognizes files of the program that come from `getResources` or from an object that holds their address ([#101](https://github.com/PfauLabs/jakiri/issues/101)).
+- `silent-exception` accepts an `InterruptedException` in a loop that a flag stops, where the old advice led to a loop without a pause ([#102](https://github.com/PfauLabs/jakiri/issues/102)), and an exception that reports itself, as in `e.printError(environment)` ([#103](https://github.com/PfauLabs/jakiri/issues/103)).
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

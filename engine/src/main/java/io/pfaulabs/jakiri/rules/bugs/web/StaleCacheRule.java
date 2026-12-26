@@ -3,12 +3,12 @@ package io.pfaulabs.jakiri.rules.bugs.web;
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
 import io.pfaulabs.deslop.jvm.flow.Op;
-import io.pfaulabs.deslop.jvm.flow.Remote;
 import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.bugs.data.Transactions;
 import io.pfaulabs.jakiri.semantic.Facts.DeclFact;
 import java.util.ArrayList;
 import java.util.List;
@@ -101,7 +101,7 @@ public final class StaleCacheRule {
                     if (i.op() == Op.CALL
                             && i.receiverType().equals(store)
                             && flow.remote().kindOf(i) == Kind.DATABASE
-                            && Remote.isWrite(List.of(step))) {
+                            && Transactions.isChange(flow, List.of(step))) {
                         return step;
                     }
                 }

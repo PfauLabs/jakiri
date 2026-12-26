@@ -171,4 +171,58 @@ final class UnreadPropertyRuleTest {
                         .findings())
                 .isEmpty();
     }
+
+    /// `List<?>` says nothing about what is in the list, so the handler itself has to.
+    @Test
+    void whatAHandlerReturnsBehindAWildcardIsSerialized(@TempDir Path dir) throws IOException {
+        var sources = Map.of(
+                "org/springframework/web/bind/annotation/GetMapping.java",
+                "package org.springframework.web.bind.annotation;\npublic @interface GetMapping {}",
+                "demo/Main.java",
+                """
+                package demo;
+                import java.util.*;
+                import org.springframework.web.bind.annotation.GetMapping;
+                public final class Main {
+                    record Item(String name) { }
+                    record Tool(String title) { }
+                    record Deep(String text) { }
+                    record Lost(String word, int size) { }
+                    @GetMapping
+                    public List<?> items(boolean verbose) {
+                        List<String> names = List.of("a");
+                        return verbose ? names : names.stream().map(Item::new).toList();
+                    }
+                    @GetMapping
+                    public Map<String, ?> tools() {
+                        var row = new Lost("a", 1);
+                        var rows = List.of(row).stream().map(r -> r.word()).toList();
+                        return Map.of("a", new Tool("a"), "b", deep(), "c", rows, "d", List.of(row).size() + row.word());
+                    }
+                    record Kept(String text) { }
+                    record Filled(String text) { }
+                    private final List<Kept> kept = List.of(new Kept("a"));
+                    @GetMapping
+                    public List<? extends Object> kept() {
+                        return kept;
+                    }
+                    @GetMapping
+                    public Collection<?> filled() {
+                        var result = new ArrayList<Object>();
+                        List.of("a").forEach(n -> result.add(new Filled(n)));
+                        return result;
+                    }
+                    private static Deep deep() {
+                        return new Deep("a");
+                    }
+                    public static void main(String[] args) {
+                        System.out.println(new Main().items(true) + "" + new Main().tools() + new Main().kept() + new Main().filled());
+                    }
+                }
+                """);
+        assertThat(TestModels.analyzeSingleProject(dir, sources, Map.of(), false, "unread-property")
+                        .findings())
+                .extracting(f -> f.message())
+                .containsExactly("production code fills in `Lost.size` but never reads it");
+    }
 }

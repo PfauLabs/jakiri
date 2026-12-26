@@ -20,6 +20,13 @@ warning[read-only-write]: `Users.rename` changes the database in a read-only tra
 public void rename(long id, String name) {
 ```
 
+If more than three such methods lead to the same change, jakiri reports it once, where it is made. A method that is there to write then needs a transaction of its own:
+
+```java
+@Transactional(propagation = Propagation.REQUIRES_NEW)
+public void ensureDefaults(User user) {
+```
+
 ## When it stays silent
 
 - The method has an annotation of its own without `readOnly`.

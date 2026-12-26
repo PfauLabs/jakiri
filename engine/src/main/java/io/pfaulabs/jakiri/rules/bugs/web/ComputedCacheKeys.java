@@ -162,7 +162,7 @@ final class ComputedCacheKeys {
                             && Stream.concat(
                                             o.args().stream().skip(isOnCreation ? 1 : 0),
                                             o.op() == Op.NEW_ARRAY
-                                                    ? filledWith(function, o.to()).stream()
+                                                    ? CodeFlow.filledWith(function, o.to()).stream()
                                                     : Stream.of())
                                     .allMatch(a -> isPlain(function, a) || isCreation(function, a, depth + 1));
                 });
@@ -370,19 +370,9 @@ final class ComputedCacheKeys {
             }
             i.args().forEach(a -> collect(method, a, way, calls, result, seen));
             if (CREATIONS.contains(i.op())) {
-                filledWith(method, i.to()).forEach(a -> collect(method, a, way, calls, result, seen));
+                CodeFlow.filledWith(method, i.to()).forEach(a -> collect(method, a, way, calls, result, seen));
             }
         }
-    }
-
-    /// What the method puts into an array, a list or a builder that it has just made.
-    private static List<Integer> filledWith(Method method, int created) {
-        var copies = CodeFlow.copiesOf(method, created);
-        return method.code().stream()
-                .filter(i -> i.op() == Op.CALL || i.op() == Op.SET_ELEMENT || i.op() == Op.SET_FIELD)
-                .filter(i -> i.args().size() > 1 && copies.contains(i.arg(0)))
-                .flatMap(i -> i.args().stream().skip(1))
-                .toList();
     }
 
     /// The ways to the method. A function counts as called where it is written.

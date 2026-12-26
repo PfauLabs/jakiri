@@ -2,8 +2,6 @@ package io.pfaulabs.jakiri.rules.bugs.data;
 
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
-import io.pfaulabs.deslop.jvm.flow.Remote;
-import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
@@ -28,9 +26,8 @@ public final class AfterCommitWriteRule {
                 continue;
             }
             method.code().stream()
-                    .map(i -> flow.remote().way(method, Kind.DATABASE, i))
+                    .map(i -> Transactions.wayToChange(flow, method, i))
                     .filter(way -> !way.isEmpty()
-                            && Remote.isWrite(way.subList(way.size() - 1, way.size()))
                             // JPA only sends the change with a commit. A plain JDBC connection happens to commit it
                             // when it goes back to the pool.
                             && Transactions.isJpa(

@@ -22,9 +22,12 @@ import org.jspecify.annotations.Nullable;
 public final class SecretInResponseRule {
     /// Secrets that a client asks for: a login returns a token.
     private static final Pattern HANDED_OUT = Pattern.compile("(?i).*(?:token|jwt|key)");
-    /// A class that is there to show a new password once, such as `PasswordResetResult`.
-    private static final Pattern SHOWS_SECRET =
-            Pattern.compile("(?i).*(?:(?:generated|initial|new|temporary|with)password|passwordreset).*");
+    /// A class that is there to show a new secret once, such as `PasswordResetResult` or `ApiTokenCreated`.
+    private static final Pattern SHOWS_SECRET = Pattern.compile(
+            ".*(?:(?:Created|Generated|Initial|Issued|New|Rotated|Temporary|With)(?:Access|Api|App|Client|User)*"
+                    + "(?:Password|Secret)"
+                    + "|(?:Created|Generated|Issued|New|Rotated)(?:Access|Api|App|Client|User)*(?:Token|Key|Credentials?)"
+                    + "|(?:Password|Secret|Token|Key|Credentials?)(?:Created|Creation|Generated|Issued|Reset|Rotat)).*");
 
     private final Program program;
     private final CodeFlow flow;

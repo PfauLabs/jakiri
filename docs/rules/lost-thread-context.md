@@ -24,6 +24,7 @@ pool.submit(() -> log(text, user));
 ## When it stays silent
 
 - The task sets the value itself first.
+- The read is a fallback for a parameter that is null (`if (user == null)`), and the task passes a new object.
 - The `ThreadLocal` has an initial value, so each thread has its own.
 - The program uses something that carries the context over, such as `DelegatingSecurityContextExecutor` or a `TaskDecorator`.
 

@@ -77,6 +77,50 @@ public final class Main {
         return new PasswordReset("a", "b");
     }
 
+    /** Each of them shows a new secret once. */
+    record ApiTokenCreated(long id, String secret) {}
+
+    record ApiTokenWithSecret(long id, String secret) {}
+
+    record NewClientSecretResponse(long id, String secret) {}
+
+    record RotatedClientSecret(long id, String secret) {}
+
+    record ConfigWithDatabaseSecret(long id, String secret) {} // bad
+
+    @PostMapping("/clients/rotate")
+    public RotatedClientSecret rotateClient() {
+        return new RotatedClientSecret(1, "a");
+    }
+
+    @GetMapping("/config")
+    public ConfigWithDatabaseSecret config() {
+        return new ConfigWithDatabaseSecret(1, "a");
+    }
+
+    /** The secret has been there before. */
+    record WebhookCreated(long id, String secret) {} // bad
+
+    @PostMapping("/tokens")
+    public ApiTokenCreated createToken() {
+        return new ApiTokenCreated(1, "a");
+    }
+
+    @PostMapping("/tokens/rotate")
+    public ApiTokenWithSecret rotate() {
+        return new ApiTokenWithSecret(1, "a");
+    }
+
+    @PostMapping("/clients")
+    public NewClientSecretResponse client() {
+        return new NewClientSecretResponse(1, "a");
+    }
+
+    @PostMapping("/hooks")
+    public WebhookCreated hook() {
+        return new WebhookCreated(1, "a");
+    }
+
     @PostMapping("/login")
     public String login(@RequestBody Login login) {
         return login.name() + login.password().length();

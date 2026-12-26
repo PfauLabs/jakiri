@@ -3,8 +3,6 @@ package io.pfaulabs.jakiri.rules.bugs.data;
 import io.pfaulabs.deslop.jvm.flow.Exceptions.Escape;
 import io.pfaulabs.deslop.jvm.flow.FlowProgram.Caller;
 import io.pfaulabs.deslop.jvm.flow.Method;
-import io.pfaulabs.deslop.jvm.flow.Remote;
-import io.pfaulabs.deslop.jvm.flow.Remote.Kind;
 import io.pfaulabs.jakiri.core.CodeFlow;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
@@ -60,8 +58,8 @@ public final class CommitOnExceptionRule {
             if (i.start() >= escape.at().start()) {
                 return null;
             }
-            var way = flow.remote().way(method, Kind.DATABASE, i);
-            if (Remote.isWrite(way.stream().skip(way.size() > 1 ? 1 : 0).toList())) {
+            var way = Transactions.wayToChange(flow, method, i);
+            if (!way.isEmpty()) {
                 return way;
             }
         }

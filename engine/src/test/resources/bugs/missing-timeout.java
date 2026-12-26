@@ -38,6 +38,47 @@ public final class Main {
         return Main.class.getResource("a.txt").openStream();
     }
 
+    static InputStream resources() throws IOException {
+        var urls = Main.class.getClassLoader().getResources("a.txt");
+        InputStream last = null;
+        while (urls.hasMoreElements()) {
+            last = urls.nextElement().openConnection().getInputStream();
+        }
+        return last;
+    }
+
+    record Origin(URL url) {}
+
+    static Origin origin() {
+        return new Origin(Main.class.getResource("a.txt"));
+    }
+
+    static InputStream load(Origin origin) throws IOException {
+        return origin.url().openConnection().getInputStream();
+    }
+
+    /** One of the two is a file, and only this one is read safely. */
+    record Endpoint(URL home, URL logo) {}
+
+    static Endpoint endpoint(String url) throws IOException {
+        return new Endpoint(URI.create(url).toURL(), Main.class.getResource("logo.png"));
+    }
+
+    static InputStream home(Endpoint endpoint) throws IOException {
+        return endpoint.home().openStream(); // bad
+    }
+
+    static InputStream logo(Endpoint endpoint) throws IOException {
+        return endpoint.logo().openStream();
+    }
+
+    record Source(URL url) {}
+
+    static InputStream either(String url) throws IOException {
+        var source = url.isEmpty() ? new Source(Main.class.getResource("a.txt")) : new Source(URI.create(url).toURL());
+        return source.url().openStream(); // bad
+    }
+
     static int connect(String url) throws IOException {
         var connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
         connection.setReadTimeout(5000);
@@ -46,6 +87,6 @@ public final class Main {
 
     public static void main(String[] args) throws IOException {
         System.out.println(forever("a") + "" + limited("a") + given(HttpRequest.newBuilder()) + client()
-                + limitedClient("") + open("a") + resource() + connect("a"));
+                + limitedClient("") + open("a") + resource() + connect("a") + resources() + load(origin()) + home(endpoint("a")) + logo(endpoint("a")) + either("a"));
     }
 }

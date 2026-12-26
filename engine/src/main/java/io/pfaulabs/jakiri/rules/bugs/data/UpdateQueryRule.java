@@ -22,6 +22,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UpdateQueryRule {
     private static final String PACKAGE = "org.springframework.data.jpa.repository.";
+    static final String QUERY = PACKAGE + "Query";
     private static final Pattern CHANGE =
             Pattern.compile("\\s*(?:update|delete|insert)\\b.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern RETURNING =
@@ -48,10 +49,20 @@ public final class UpdateQueryRule {
     }
 
     private static boolean isChange(AnnotationFact annotation) {
-        return annotation.fqName().equals(PACKAGE + "Query")
-                && annotation.attrStrings().getOrDefault("value", List.of()).stream()
-                        .anyMatch(q -> CHANGE.matcher(q).matches()
-                                && !RETURNING.matcher(q).matches());
+        // One that returns rows runs like a `select`.
+        return changes(annotation)
+                && textOf(annotation).stream()
+                        .noneMatch(q -> RETURNING.matcher(q).matches());
+    }
+
+    static boolean changes(AnnotationFact annotation) {
+        return textOf(annotation).stream().anyMatch(q -> CHANGE.matcher(q).matches());
+    }
+
+    private static List<String> textOf(AnnotationFact annotation) {
+        return annotation.fqName().equals(QUERY)
+                ? annotation.attrStrings().getOrDefault("value", List.of())
+                : List.of();
     }
 
     private static Finding.Item unmarked(Rules.Rule rule, DeclFact method) {
@@ -95,7 +106,7 @@ public final class UpdateQueryRule {
         if (declared == null) {
             return false;
         }
-        var isQuery = declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Query"));
+        var isQuery = declared.annotations().stream().anyMatch(a -> a.fqName().equals(QUERY));
         var isUpdate = declared.annotations().stream().anyMatch(a -> a.fqName().equals(PACKAGE + "Modifying"));
         var isDelete = !isQuery && DERIVED_DELETE.matcher(call.name()).matches();
         return (isUpdate || isDelete)

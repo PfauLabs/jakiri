@@ -12,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.UtilityClass;
@@ -22,6 +23,11 @@ import org.jspecify.annotations.Nullable;
 /// argument of a library type, or passed to a method a framework calls, and whatever such types hold.
 @UtilityClass
 final class MaterializedTypes {
+    /// `List<?>`, `Map<String, Object>` or a plain `List`, which do not say what is in them.
+    private static final Pattern OPEN =
+            Pattern.compile("(?s).*[<,]\\s*(?:\\?|(?:\\?\\s*extends\\s+)?(?:java\\.lang\\.)?Object)\\s*[,>].*"
+                    + "|(?:java\\.util\\.)?(?:Collection|List|Map|Set)");
+
     static Set<String> find(Program program) {
         return closureOver(program).run();
     }
@@ -81,6 +87,10 @@ final class MaterializedTypes {
             }
             if (isCalledByFramework(program, d)) {
                 closure.addTypesIn(d.returnType());
+                if (d.returnType() != null
+                        && OPEN.matcher(d.returnType().rawText()).matches()) {
+                    new ReturnedTypes(program).in(d.key()).forEach(closure::add);
+                }
                 for (var param : d.params()) {
                     closure.addTypesIn(param.type());
                 }

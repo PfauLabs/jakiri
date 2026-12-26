@@ -35,6 +35,63 @@ public final class Main {
         return CompletableFuture.supplyAsync(() -> BUFFER.get().length());
     }
 
+    record Actor(String login) {}
+
+    /** The given one, or else the one of the request. */
+    static String login(Actor actor) {
+        if (actor == null) {
+            return user();
+        }
+        return actor.login();
+    }
+
+    static void write(String text, Actor actor) {
+        System.out.println(text + login(actor));
+    }
+
+    void actors(String name) {
+        pool.submit(() -> write("a", new Actor(name)));
+        pool.submit(() -> {
+            var actor = new Actor(name);
+            write("b", actor);
+        });
+        pool.submit(() -> write("c", null)); // bad
+        pool.submit(() -> write("d", find(name))); // bad
+    }
+
+    static Actor find(String name) {
+        return name.isEmpty() ? null : new Actor(name);
+    }
+
+    static String unless(Actor actor) {
+        if (actor != null && !actor.login().isEmpty()) {
+            return actor.login();
+        }
+        return user();
+    }
+
+    void empty(String name) {
+        pool.submit(() -> System.out.println(unless(new Actor(name)))); // bad
+    }
+
+    static String again(Actor actor) {
+        actor = find(actor.login());
+        return actor == null ? user() : actor.login();
+    }
+
+    static String maybe(Actor given, boolean isTrusted) {
+        Actor actor = null;
+        if (isTrusted) {
+            actor = given;
+        }
+        return actor == null ? user() : actor.login();
+    }
+
+    void others(String name) {
+        pool.submit(() -> System.out.println(again(new Actor(name)))); // bad
+        pool.submit(() -> System.out.println(maybe(new Actor(name), name.isEmpty()))); // bad
+    }
+
     public static void main(String[] args) {
         var main = new Main();
         main.audit("a");
