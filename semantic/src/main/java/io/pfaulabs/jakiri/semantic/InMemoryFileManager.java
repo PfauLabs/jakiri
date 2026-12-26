@@ -221,7 +221,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
     @Override
     public JavaFileObject getJavaFileForOutput(
-            Location location, String className, JavaFileObject.Kind kind, FileObject sibling) throws IOException {
+            Location location, String className, JavaFileObject.Kind kind, @Nullable FileObject sibling)
+            throws IOException {
         if (location == StandardLocation.CLASS_OUTPUT && kind == JavaFileObject.Kind.CLASS) {
             var file = new MemoryFile(
                     fakeFileUri("classes", className.replace('.', '/') + JavaFileObject.Kind.CLASS.extension),
@@ -464,7 +465,8 @@ final class InMemoryFileManager extends ForwardingJavaFileManager<StandardJavaFi
 
         @Override
         public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return out.toString(StandardCharsets.UTF_8);
+            // The offsets of javac have to fit the text that the rules read, also if a processor writes `\\r\\n`.
+            return UnitSourceLoader.normalizeContent(out.toString(StandardCharsets.UTF_8));
         }
     }
 

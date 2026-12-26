@@ -24,7 +24,7 @@ Read the value where it was meant to matter, or remove it together with the code
 ## When it stays silent
 
 - Reachable production code reads it through the accessor, the field, a method reference or a record pattern.
-- A value of the type is used as a whole: concatenated or printed, compared, put into a `Set` or used as a `Map` key, or handed to code that takes an `Object` or any `T` (a logger, a serializer, a template model). The same goes for types that hold it, and for exceptions with a `toString` of their own, which whoever logs them prints.
+- A value of the type is used as a whole: concatenated or printed, compared, put into a `Set` or used as a `Map` key, or handed to code that takes an `Object` or any `T` (a logger, a serializer, a template model). That includes what a handler returns as `List<?>` or `Map<String, ?>`. The same goes for types that hold it, and for exceptions with a `toString` of their own, which whoever logs them prints.
 - A framework, serializer, ORM or configuration binder creates or reads the type.
 - The accessor implements an interface method, the type is published API, or the project exists for tests.
 - Plain classes with written getters, which `unwired-code` and `write-only-state` cover, and configuration classes, which [`inert-config-field`](inert-config-field.md) covers.

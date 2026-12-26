@@ -10,6 +10,7 @@ import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
+import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
@@ -46,6 +47,29 @@ import org.jspecify.annotations.Nullable;
 /// Analyzes [CatchTree] blocks for `silent-exception` and `exception-cause-erasure`.
 @RequiredArgsConstructor
 final class CatchAnalyzer {
+    /// What a method of an exception calls to get its own text.
+    private static final Set<String> OWN_MESSAGE =
+            Set.of("getMessage", "getLocalizedMessage", "getCause", "getStackTrace", "toString");
+
+    /// Looks for `this` and for the message of an exception in its own code.
+    private static final class OwnMessageScanner extends AstTrees.PredicateScanner {
+        @Override
+        public Void visitIdentifier(IdentifierTree name, Void p) {
+            var isOwn = name.getName().contentEquals("this")
+                    || OWN_MESSAGE.contains(name.getName().toString());
+            return isOwn ? markFound() : super.visitIdentifier(name, p);
+        }
+
+        @Override
+        public Void visitMemberSelect(MemberSelectTree select, Void p) {
+            if (OWN_MESSAGE.contains(select.getIdentifier().toString())) {
+                return markFound();
+            }
+            // `this.element` alone is no message.
+            return select.getExpression() instanceof IdentifierTree ? null : super.visitMemberSelect(select, p);
+        }
+    }
+
     private record CaughtTypes(List<String> names, boolean isInterrupted, boolean allUnchecked) {}
 
     private final Trees trees;
@@ -367,6 +391,9 @@ final class CatchAnalyzer {
             } else if (CatchAstMatchers.isPureStaticFactoryCall(mi)) {
                 return false;
             }
+            if (isReportOfItself(methodSelect, new TreePath(miPath, methodSelect), miPath)) {
+                return true;
+            }
             if (methodSelect instanceof MemberSelectTree ms
                     && !hasObservableReceiver(new TreePath(new TreePath(miPath, ms), ms.getExpression()))) {
                 return false;
@@ -397,6 +424,39 @@ final class CatchAnalyzer {
                 }
             }
             return hasErrorReportingArg(mi.getArguments(), miPath);
+        }
+
+        /// `e.printError(environment)`: a method of the exception itself that hands its message on.
+        private boolean isReportOfItself(ExpressionTree methodSelect, TreePath selectPath, TreePath miPath) {
+            if (!(methodSelect instanceof MemberSelectTree select)
+                    || !(AstTrees.unwrapParensPath(new TreePath(selectPath, select.getExpression()))
+                                    .getLeaf()
+                            instanceof IdentifierTree receiver)
+                    || !caughtVarSet.matchesIdent(new TreePath(selectPath, receiver), receiver)
+                    || !(trees.getElement(miPath) instanceof ExecutableElement method)
+                    || !Set.of(TypeKind.VOID, TypeKind.BOOLEAN)
+                            .contains(method.getReturnType().getKind())
+                    || SymbolKeys.enclosingTypeFq(method).startsWith("java.")) {
+                return false;
+            }
+            var source = trees.getTree(method);
+            // Without a source, another module has compiled it.
+            return (source != null && source.getBody() != null)
+                    ? handsItselfOn(source)
+                    : CatchAstMatchers.isErrorReportingMethodName(
+                            method.getSimpleName().toString());
+        }
+
+        /// Whether a method of an exception passes the exception or its message to another call.
+        private static boolean handsItselfOn(MethodTree method) {
+            return new AstTrees.PredicateScanner() {
+                @Override
+                public Void visitMethodInvocation(MethodInvocationTree call, Void p) {
+                    return new OwnMessageScanner().matchesAny(call.getArguments())
+                            ? markFound()
+                            : super.visitMethodInvocation(call, p);
+                }
+            }.matches(method.getBody());
         }
 
         private boolean hasErrorReportingArg(List<? extends ExpressionTree> args, TreePath miPath) {

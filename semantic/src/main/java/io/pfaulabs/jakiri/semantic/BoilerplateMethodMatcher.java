@@ -1,8 +1,11 @@
 package io.pfaulabs.jakiri.semantic;
 
 import com.sun.source.tree.AssignmentTree;
+import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BindingPatternTree;
 import com.sun.source.tree.ClassTree;
+import com.sun.source.tree.CompoundAssignmentTree;
+import com.sun.source.tree.ConditionalExpressionTree;
 import com.sun.source.tree.DoWhileLoopTree;
 import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionStatementTree;
@@ -16,6 +19,7 @@ import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
+import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
@@ -31,6 +35,7 @@ import io.pfaulabs.jakiri.semantic.Facts.FieldStructureFact;
 import java.util.HashMap; // determinism: lookup only
 import java.util.HashSet; // determinism: lookup only
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import javax.lang.model.element.Element;
@@ -122,9 +127,9 @@ final class BoilerplateMethodMatcher {
         AstTrees.scan(scanner, new TreePath(methodPath, mt.getBody()));
         return !scanner.disallowed
                 && scanner.hasClassName
-                && !scanner.referencedFields.isEmpty()
-                && scanner.labeledFields.containsAll(scanner.referencedFields)
-                && scanner.referencedFields.size() >= (expectedFields.size() + 1) / 2;
+                // One that leaves out a field, or part of it, may do so on purpose, since `@ToString` would print it.
+                && scanner.printedFields.containsAll(expectedFields)
+                && scanner.labeledFields.containsAll(scanner.referencedFields);
     }
 
     @Nullable BuilderCandidateFact detectBuilderCandidate(
@@ -349,7 +354,11 @@ final class BoilerplateMethodMatcher {
 
         private void recordField(TreePath path) {
             var ve = ownInstanceFieldAt(path, owner);
-            if (ve != null) referencedFields.add(ve.getSimpleName().toString());
+            if (ve != null) onField(ve.getSimpleName().toString(), path);
+        }
+
+        void onField(String name, TreePath path) {
+            referencedFields.add(name);
         }
     }
 
@@ -408,12 +417,39 @@ final class BoilerplateMethodMatcher {
         private final String simpleName;
         private final Set<String> expectedFields;
         final Set<String> labeledFields = new HashSet<>();
+        final Set<String> printedFields = new HashSet<>();
         boolean hasClassName;
 
         ToStringBodyScanner(TypeElement owner, String simpleName, Set<String> expectedFields) {
             super(owner, false);
             this.simpleName = simpleName;
             this.expectedFields = expectedFields;
+        }
+
+        @Override
+        void onField(String name, TreePath path) {
+            super.onField(name, path);
+            if (isPrinted(path)) printedFields.add(name);
+        }
+
+        /// Whether the text has all of the value, unlike `token != null` or `token.substring(0, 2)`.
+        private static boolean isPrinted(TreePath path) {
+            var value = path.getLeaf();
+            return switch (path.getParentPath().getLeaf()) {
+                case ParenthesizedTree ignored -> isPrinted(path.getParentPath());
+                case ConditionalExpressionTree choice ->
+                    !choice.getCondition().equals(value) && isPrinted(path.getParentPath());
+                case BinaryTree sum -> sum.getKind() == Tree.Kind.PLUS;
+                case CompoundAssignmentTree ignored -> true;
+                case ReturnTree ignored -> true;
+                case MethodInvocationTree call ->
+                    call.getArguments().contains(value)
+                            && !AstTrees.simpleCallName(call)
+                                    .toLowerCase(Locale.ROOT)
+                                    .contains("hashcode");
+                case MemberSelectTree select -> select.getIdentifier().contentEquals("toString");
+                default -> false;
+            };
         }
 
         @Override

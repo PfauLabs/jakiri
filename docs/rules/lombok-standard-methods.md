@@ -26,6 +26,7 @@ Annotate the class with `@EqualsAndHashCode` and/or `@ToString` (specifying `cal
 - Classes handled by `class-could-be-record`, `lombok-utility-class`, or `lombok-data-class`, or already carrying `@EqualsAndHashCode`/`@ToString`/`@Data`/`@Value`.
 - JPA `@Entity`/`@MappedSuperclass`/`@Embeddable` classes.
 - Custom `equals`/`hashCode` comparing a subset of fields or custom `toString` formats (e.g. `host + ":" + port`).
+- A `toString` that leaves out or masks a field, since `@ToString` would print it.
 
 ## Suppression
 

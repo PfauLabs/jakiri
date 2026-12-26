@@ -277,7 +277,7 @@ final class ClassBoilerplateAnalyzer {
         if (acc != null) {
             scan.accessors.add(acc);
         } else if (!fields.nonTransientFieldNames.isEmpty() && mt.getBody() != null) {
-            recordObjectBoilerplate(mt, memberPath, ee, te, fields.nonTransientFieldNames, locator, scan);
+            recordObjectBoilerplate(mt, memberPath, ee, te, fields, locator, scan);
         }
     }
 
@@ -286,18 +286,18 @@ final class ClassBoilerplateAnalyzer {
             TreePath memberPath,
             ExecutableElement ee,
             TypeElement te,
-            Set<String> expectedFields,
+            FieldScan fields,
             SourceLocator locator,
             MemberScan scan) {
         if (methodMatcher.isEqualsSignature(ee)
-                && methodMatcher.isBoilerplateEquals(mt, memberPath, te, expectedFields)) {
+                && methodMatcher.isBoilerplateEquals(mt, memberPath, te, fields.nonTransientFieldNames)) {
             scan.hasBoilerplateEquals = true;
             scan.equalsPos = locator.namePos(mt, "equals");
         } else if (BoilerplateMethodMatcher.isHashCodeSignature(ee)
-                && methodMatcher.isBoilerplateHashCode(mt, memberPath, te, expectedFields)) {
+                && methodMatcher.isBoilerplateHashCode(mt, memberPath, te, fields.nonTransientFieldNames)) {
             scan.hasBoilerplateHashCode = true;
         } else if (methodMatcher.isToStringSignature(ee)
-                && methodMatcher.isBoilerplateToString(mt, memberPath, te, expectedFields)) {
+                && methodMatcher.isBoilerplateToString(mt, memberPath, te, fields.instanceFieldEls.keySet())) {
             scan.hasBoilerplateToString = true;
             scan.toStringPos = locator.namePos(mt, "toString");
         }

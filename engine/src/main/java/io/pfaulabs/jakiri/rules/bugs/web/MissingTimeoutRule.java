@@ -8,10 +8,14 @@ import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
 import io.pfaulabs.jakiri.rules.OccurrenceCounter;
+import io.pfaulabs.jakiri.semantic.Facts.DeclKind;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
@@ -50,11 +54,17 @@ public final class MissingTimeoutRule {
                     Set.of("setSocketTimeout", "setConfig"),
                     "use `HttpClients.custom()` with a `RequestConfig` that has a socket timeout"));
 
+    private static final String URL = "java.net.URL";
+    private static final int MAX_STEPS = 4;
+
+    private final Program program;
     private final CodeFlow flow;
     private final Rules.Rule rule;
+    /// Whether a component of a record always holds such an address, by the names of both.
+    private final Map<String, Boolean> resources = new TreeMap<>();
 
     public static List<Finding.Item> check(Program program, Rules.Rule rule) {
-        var check = new MissingTimeoutRule(program.flow(), rule);
+        var check = new MissingTimeoutRule(program, program.flow(), rule);
         var findings = new ArrayList<Finding.Item>();
         for (var method : check.flow.reportableMethods()) {
             var occurrences = new OccurrenceCounter();
@@ -74,18 +84,56 @@ public final class MissingTimeoutRule {
 
     /// Whether the address is that of a file in the program itself.
     private boolean isResource(Method method, Instruction made) {
-        if (!made.symbol().startsWith("java.net.URL#")) {
+        if (!made.symbol().startsWith(URL + "#")) {
             return false;
         }
         if (made.op() == Op.NEW && made.args().size() == 1) {
             return false;
         }
-        var origins = flow.functions().origins(method, made.arg(0));
         // The caller knows what the address is.
-        return origins.isEmpty()
-                || origins.stream()
+        return flow.functions().origins(method, made.arg(0)).isEmpty() || isFromResource(method, made.arg(0), 0);
+    }
+
+    /// Follows an address through `getResources().nextElement()` and through the records of the program that hold it.
+    private boolean isFromResource(Method method, int register, int depth) {
+        return depth < MAX_STEPS
+                && flow.functions().origins(method, register).stream()
                         .anyMatch(o -> o.name().toLowerCase(Locale.ROOT).contains("resource")
-                                || (!o.args().isEmpty() && isResource(method, o)));
+                                || (!o.args().isEmpty() && isResource(method, o))
+                                || (o.isCall()
+                                        && o.symbol().startsWith("java.util.")
+                                        && !o.args().isEmpty()
+                                        && isFromResource(method, o.arg(0), depth + 1))
+                                || (o.args().size() == 1 && o.type().equals(URL) && isResourceIn(o)));
+    }
+
+    /// Whether all the records that the program makes hold the address of such a file where this one is read.
+    private boolean isResourceIn(Instruction read) {
+        var type = read.receiverType();
+        var known = resources.get(type + " " + read.name());
+        if (known != null) {
+            return known;
+        }
+        // One that is made of another one of the same class says nothing new.
+        resources.put(type + " " + read.name(), true);
+        var components = program.declsByOwner.getOrDefault(type, List.of()).stream()
+                .filter(m -> m.decl().isInstanceField())
+                .sorted(Comparator.comparing(m -> m.decl().pos()))
+                .map(m -> m.decl().name())
+                .toList();
+        var owner = program.declsByKey.get(type);
+        var index = owner != null && owner.decl().kind() == DeclKind.RECORD ? components.indexOf(read.name()) : -1;
+        var made = new ArrayList<Boolean>();
+        for (var method : flow.reportableMethods()) {
+            for (var i : method.code()) {
+                if (i.op() == Op.NEW && i.type().equals(type)) {
+                    made.add(index >= 0 && index < i.args().size() && isFromResource(method, i.arg(index), 0));
+                }
+            }
+        }
+        var result = !made.isEmpty() && !made.contains(false);
+        resources.put(type + " " + read.name(), result);
+        return result;
     }
 
     /// Whether something sets a limit: the method, or another one that has the object.

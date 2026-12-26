@@ -35,8 +35,9 @@ public final class SilentExceptionRule {
 
         var findings = new ArrayList<Finding.Item>();
         var occurrences = new OccurrenceCounter();
+        var loops = new StoppableLoops(program.flow());
         for (var c : catches) {
-            var item = evaluateCatch(program, rule, c, occurrences);
+            var item = evaluateCatch(program, rule, c, loops, occurrences);
             if (item != null) {
                 findings.add(item);
             }
@@ -45,7 +46,7 @@ public final class SilentExceptionRule {
     }
 
     private static Finding.@Nullable Item evaluateCatch(
-            Program program, Rules.Rule rule, CatchFact c, OccurrenceCounter occurrences) {
+            Program program, Rules.Rule rule, CatchFact c, StoppableLoops loops, OccurrenceCounter occurrences) {
         if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
             return null;
         }
@@ -53,6 +54,9 @@ public final class SilentExceptionRule {
         var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
         if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
+            if (loops.isAround(c)) {
+                return null;
+            }
             return interruptedFinding(rule, c, owner, caughtLabel, occurrences);
         }
         if (c.restoresInterrupt() || (!c.isInterruptedException() && c.isIgnoredVarName())) {

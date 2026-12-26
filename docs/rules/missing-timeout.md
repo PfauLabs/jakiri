@@ -25,7 +25,7 @@ HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build();
 
 - Something in the method, or a method that gets the client, sets a limit.
 - The builder comes from somewhere else.
-- The address is that of a file in the program itself, as with `getResource`, or the caller passes a `URL`.
+- The address is that of a file in the program itself, as with `getResource` or `getResources`, also if a record of the program holds it and is never made with another address, or the caller passes a `URL`.
 
 ## Suppression
 

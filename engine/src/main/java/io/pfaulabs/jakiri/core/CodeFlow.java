@@ -23,6 +23,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -267,6 +268,64 @@ public final class CodeFlow {
         return false;
     }
 
+    /// The registers that never hold null if these parameters do not: new objects, and copies of what is not null.
+    public static Set<Integer> notNull(Method method, Set<Integer> parameters) {
+        var writes = new TreeMap<Integer, List<Instruction>>();
+        method.code().stream()
+                .filter(i -> i.to() != Instruction.NONE)
+                .forEach(i ->
+                        writes.computeIfAbsent(i.to(), k -> new ArrayList<>()).add(i));
+        var found = new TreeSet<Integer>();
+        parameters.stream().filter(p -> !writes.containsKey(p)).forEach(found::add);
+        for (var isChanged = true; isChanged; ) {
+            isChanged = false;
+            for (var entry : writes.entrySet()) {
+                if (!found.contains(entry.getKey())
+                        && entry.getValue().stream()
+                                .allMatch(i -> i.op() == Op.NEW
+                                        || ((i.op() == Op.MOVE || i.op() == Op.CAST) && found.contains(i.arg(0))))) {
+                    isChanged |= found.add(entry.getKey());
+                }
+            }
+        }
+        return found;
+    }
+
+    /// The instructions that can run if these registers do not hold null, by their index.
+    public Set<Integer> reachableWith(Method method, Set<Integer> notNull) {
+        var seen = new TreeSet<Integer>();
+        var pending = new ArrayDeque<Integer>(List.of(0));
+        while (!pending.isEmpty()) {
+            int at = pending.remove();
+            if (at >= method.code().size() || !seen.add(at)) {
+                continue;
+            }
+            var i = method.code().get(at);
+            var condition = i.op() == Op.JUMP_IF ? nullCheck(method, i.arg(0), notNull) : null;
+            if (!Set.of(Op.JUMP, Op.RETURN, Op.THROW).contains(i.op()) && (condition == null || !condition)) {
+                pending.add(at + 1);
+            }
+            if (i.target() != Instruction.NONE && (condition == null || condition)) {
+                pending.add(i.target());
+            }
+            method.handlersAt(at).forEach(h -> pending.add(h.handler()));
+        }
+        return seen;
+    }
+
+    /// What `x == null` or `x != null` gives for a register that is not null. Null for any other condition.
+    private @Nullable Boolean nullCheck(Method method, int condition, Set<Integer> notNull) {
+        var origin = onlyOrigin(method, condition);
+        if (origin == null) {
+            return null;
+        }
+        var isCheck = origin.op() == Op.BINARY
+                && Set.of("==", "!=").contains(origin.symbol())
+                && origin.args().stream().anyMatch(notNull::contains)
+                && origin.args().stream().anyMatch(a -> isNull(method, a));
+        return isCheck ? origin.symbol().equals("!=") : null;
+    }
+
     /// The registers that hold the same object as this one, under the names of other variables or as another type.
     public static Set<Integer> copiesOf(Method method, int register) {
         return copiesOf(method, register, i -> false);
@@ -334,6 +393,16 @@ public final class CodeFlow {
     private static boolean isCheck(Instruction i) {
         return i.isCall()
                 && Set.of("orElseThrow", "requireNonNull", "checkNotNull").contains(i.name());
+    }
+
+    /// What the method puts into an array, a list or a builder that it has just made.
+    public static List<Integer> filledWith(Method method, int created) {
+        var copies = copiesOf(method, created);
+        return method.code().stream()
+                .filter(i -> i.op() == Op.CALL || i.op() == Op.SET_ELEMENT || i.op() == Op.SET_FIELD)
+                .filter(i -> i.args().size() > 1 && copies.contains(i.arg(0)))
+                .flatMap(i -> i.args().stream().skip(1))
+                .toList();
     }
 
     /// The method, and those that lead to it in a few calls. A function counts as called where it is written.

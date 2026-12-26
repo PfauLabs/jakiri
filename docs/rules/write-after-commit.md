@@ -23,6 +23,7 @@ public void onPaid(Paid event) {
 
 ## When it stays silent
 
+- The call only reads, whatever the name of the listener says. A `@Query` counts by its text, and one with `@Modifying` is always a change.
 - The listener runs before the commit.
 - A method on the way has a transaction of its own or runs in another thread.
 - The change goes through JDBC, MyBatis or MongoDB, which write it anyway.
