@@ -326,6 +326,52 @@ final class JavacExtractorTest {
             assertThat(recovered).isEqualTo(afterBodyEditUncached);
         }
 
+        @Test
+        void keepsUnitsWhenOnlyTheTimeInAJarOfTheBuildChanges(@TempDir Path root, @TempDir Path cacheDir)
+                throws IOException {
+            var src = SemanticTestFixtures.copyFixture("extractor/unit-cache/core", root.resolve("src/main/java"));
+            var jar = root.resolve("lib/build/libs/lib.jar");
+            Files.createDirectories(jar.getParent());
+            var unit = unitBuilder(":", "main")
+                    .javaDirs(List.of(src))
+                    .classpath(List.of(jar))
+                    .annotationProcessorPath(List.of(jar))
+                    .build();
+            var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
+            var cache = UnitCache.at(cacheDir);
+
+            writeJar(jar, "Build-Time: 10:00", "one", 1_000_000_000_000L);
+            JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            writeJar(jar, "Build-Time: 11:30:15", "one", 1_100_000_000_000L);
+            JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            assertThat(listCacheFiles(cacheDir)).hasSize(1);
+
+            writeJar(jar, "Build-Time: 11:30:15", "two", 1_100_000_000_000L);
+            JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            assertThat(listCacheFiles(cacheDir)).hasSize(2);
+
+            writeJar(jar, "Automatic-Module-Name: lib", "two", 1_100_000_000_000L);
+            JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+            assertThat(listCacheFiles(cacheDir)).hasSize(3);
+        }
+
+        private static void writeJar(Path jar, String attribute, String content, long time) throws IOException {
+            try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
+                for (var file : Map.of(
+                                "META-INF/MANIFEST.MF",
+                                "Manifest-Version: 1.0\r\n" + attribute + "\r\n\r\n",
+                                "lib.txt",
+                                content)
+                        .entrySet()) {
+                    var entry = new ZipEntry(file.getKey());
+                    entry.setTime(time);
+                    out.putNextEntry(entry);
+                    out.write(file.getValue().getBytes(StandardCharsets.UTF_8));
+                    out.closeEntry();
+                }
+            }
+        }
+
         private static List<Path> listCacheFiles(Path cacheDir) throws IOException {
             try (var walk = Files.walk(cacheDir)) {
                 return walk.filter(p -> p.toString().endsWith(".jku")).sorted().toList();

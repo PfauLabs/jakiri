@@ -129,6 +129,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.function.Predicate;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -142,6 +146,12 @@ final class Analyzer {
     private interface RuleCheck {
         List<Finding.Item> check(Program program, Rules.Rule rule);
     }
+
+    /// Rules that run next to the others, on a thread of their own. They must not use [Program#flow].
+    private static final Set<String> SLOW_WITHOUT_FLOW =
+            Set.of("repeated-logic", "test-without-subject", "semantic-clone", "overwide-visibility");
+    /// What the launcher gives the main thread.
+    private static final long RULE_STACK_BYTES = 16L << 20;
 
     private static final Map<String, RuleCheck> RULE_CHECKS = buildRuleChecks();
 
@@ -297,12 +307,7 @@ final class Analyzer {
             @Nullable Set<String> baselineFingerprints) {
         var analyzeStart = System.nanoTime();
         var program = Program.build(facts, models);
-        var raw = new ArrayList<Finding.Item>();
-        for (var rule : Rules.ALL) {
-            if (selectedRules.contains(rule.name())) {
-                raw.addAll(runRule(rule, program));
-            }
-        }
+        var raw = runRules(program, selectedRules);
 
         var isExcluded = Config.pathExcluder(config);
         var inScope = new ArrayList<Finding.Item>(raw.size());
@@ -339,6 +344,41 @@ final class Analyzer {
                 new Finding.Report(active, notes, sup.suppressedCount(), baselined),
                 0,
                 (System.nanoTime() - analyzeStart) / 1_000_000L);
+    }
+
+    private static List<Finding.Item> runRules(Program program, Set<String> selectedRules) {
+        var aside = CompletableFuture.supplyAsync(
+                () -> runRules(program, selectedRules, SLOW_WITHOUT_FLOW::contains), task -> {
+                    var thread = new Thread(null, task, "jakiri-rules", RULE_STACK_BYTES);
+                    thread.setDaemon(true);
+                    thread.start();
+                });
+        var found = runRules(program, selectedRules, name -> !SLOW_WITHOUT_FLOW.contains(name));
+        try {
+            found.putAll(aside.join());
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+            if (e.getCause() instanceof Error cause) {
+                throw cause;
+            }
+            throw e;
+        }
+        return Rules.ALL.stream()
+                .flatMap(rule -> found.getOrDefault(rule.name(), List.of()).stream())
+                .toList();
+    }
+
+    private static Map<String, List<Finding.Item>> runRules(
+            Program program, Set<String> selectedRules, Predicate<String> isMine) {
+        var found = new TreeMap<String, List<Finding.Item>>();
+        for (var rule : Rules.ALL) {
+            if (selectedRules.contains(rule.name()) && isMine.test(rule.name())) {
+                found.put(rule.name(), runRule(rule, program));
+            }
+        }
+        return found;
     }
 
     private static List<Finding.Item> runRule(Rules.Rule rule, Program program) {

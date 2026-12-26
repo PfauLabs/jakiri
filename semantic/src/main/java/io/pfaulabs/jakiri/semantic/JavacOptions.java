@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -98,11 +99,19 @@ final class JavacOptions {
     private record ApSelection(boolean hasProcessorPath, boolean apFiltered) {}
 
     static final class RunCaches {
-        final ConcurrentHashMap<Path, FileMeta> fileMeta = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<Path, FileMeta> fileMeta = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<Path, ApScan> apServices = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<Path, Optional<String>> jarContents = new ConcurrentHashMap<>();
 
         FileMeta stat(Path path) {
             return UnitCache.statCached(path, fileMeta);
+        }
+
+        /// See [JarContent#hash].
+        @Nullable String jarContent(Path jar) {
+            return jarContents
+                    .computeIfAbsent(jar, j -> Optional.ofNullable(JarContent.hash(j)))
+                    .orElse(null);
         }
 
         private ApScan readApServices(Path jarPath) {
