@@ -81,6 +81,20 @@ jobs:
           path: ${{ env.PROJECT }}
           only: time-in-test
 
+      # The old state needs the wrapper too.
+      - name: Commit the project
+        shell: bash
+        run: |
+          git add "${PROJECT}"
+          git -c user.name=ci -c user.email=ci@example.com commit -qm demo
+
+      - name: No new findings
+        uses: ./
+        with:
+          path: ${{ env.PROJECT }}
+          only: write-only-state
+          since: HEAD
+
       - name: An unknown rule
         id: unknown
         continue-on-error: true
