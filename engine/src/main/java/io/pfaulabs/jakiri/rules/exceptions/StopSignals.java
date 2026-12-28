@@ -11,7 +11,7 @@ import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.IntPredicate;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 
 /// Finds handlers of a request to stop that do not lose it: the thread ends there, or the request is made again.
@@ -58,7 +58,7 @@ final class StopSignals {
 
     private boolean nothingWaitsAfter(Handler handler, CatchFact caught) {
         var method = handler.method();
-        return reachable(handler, at -> false).stream().map(method.code()::get).allMatch(i -> {
+        return reachable(handler, i -> false).stream().map(method.code()::get).allMatch(i -> {
             // A `finally` may still count down a latch or release a lock.
             var isKnown = !StoppableLoops.isRun(i)
                     || isWithin(caught, i)
@@ -93,15 +93,21 @@ final class StopSignals {
     private boolean alwaysWakes(Handler handler, CatchFact caught) {
         var method = handler.method();
         var consumers = consumersIn(handler);
-        var after = reachable(handler, at -> {
-            var i = method.code().get(at);
-            return i.op() == Op.CALL
-                    && i.name().equals("wakeup")
-                    && flow.program().isSubtype(i.receiverType(), CONSUMER)
-                    && (consumers.isEmpty() || consumers.stream().anyMatch(c -> isSame(method, c, i.arg(0))));
-        });
-        return after.stream()
-                .map(method.code()::get)
+        // Any of the consumers may have thrown the exception, so each one has to be woken.
+        return consumers.isEmpty()
+                ? alwaysCalls(handler, caught, this::isWakeup)
+                : consumers.stream()
+                        .allMatch(c -> alwaysCalls(handler, caught, i -> isWakeup(i) && isSame(method, c, i.arg(0))));
+    }
+
+    private boolean isWakeup(Instruction i) {
+        return i.op() == Op.CALL && i.name().equals("wakeup") && flow.program().isSubtype(i.receiverType(), CONSUMER);
+    }
+
+    /// Whether the code cannot leave the handler without one of these calls.
+    private boolean alwaysCalls(Handler handler, CatchFact caught, Predicate<Instruction> isCall) {
+        return reachable(handler, isCall).stream()
+                .map(handler.method().code()::get)
                 .noneMatch(i -> i.op() == Op.RETURN || (StoppableLoops.isRun(i) && !isWithin(caught, i)));
     }
 
@@ -143,15 +149,18 @@ final class StopSignals {
                 && i.start() < caught.pos().endOffset();
     }
 
-    /// The instructions that can come after the start of a handler if no call fails, up to those that end the search.
-    private static Set<Integer> reachable(Handler handler, IntPredicate isEnd) {
-        var code = handler.method().code();
+    /// The instructions that can come after the start of a handler, up to those that end the search. Exceptions count
+    /// if they are declared.
+    private Set<Integer> reachable(Handler handler, Predicate<Instruction> isEnd) {
+        var method = handler.method();
         var seen = new TreeSet<Integer>();
         var pending = new ArrayDeque<Integer>(List.of(handler.at()));
         while (!pending.isEmpty()) {
             int at = pending.remove();
-            if (at < code.size() && !isEnd.test(at) && seen.add(at)) {
-                pending.addAll(StoppableLoops.following(handler.method(), at));
+            if (at < method.code().size() && !isEnd.test(method.code().get(at)) && seen.add(at)) {
+                pending.addAll(StoppableLoops.following(method, at));
+                var thrown = StoppableLoops.thrownBy(flow, method.code().get(at));
+                pending.addAll(StoppableLoops.handlersOf(flow, method, at, thrown));
             }
         }
         return seen;

@@ -760,6 +760,25 @@ final class SilentExceptionIssuesTest {
                         }
                         last++;
                     }
+                    void two(Consumer first, Consumer second) {
+                        try {
+                            last = first.position() + second.position();
+                        } catch (WakeupException onlyFirst) {
+                            first.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void both(Consumer first, Consumer second) {
+                        try {
+                            last = first.position() + second.position();
+                        } catch (WakeupException both) {
+                            first.wakeup();
+                            second.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
                     void sometimes(Consumer consumer) {
                         try {
                             last = consumer.position();
@@ -783,7 +802,8 @@ final class SilentExceptionIssuesTest {
                     public static void main(String[] args) {
                         var main = new Main(); var consumer = new KafkaConsumer();
                         main.parameter(consumer); main.field(); main.accessor(new State(consumer)); main.behindCall(1);
-                        main.lost(consumer); main.other(consumer); main.sometimes(consumer); main.another(consumer);
+                        main.lost(consumer); main.other(consumer); main.two(consumer, new KafkaConsumer());
+                        main.both(consumer, new KafkaConsumer()); main.sometimes(consumer); main.another(consumer);
                         System.out.println(main.last);
                     }
                 }
@@ -814,6 +834,7 @@ final class SilentExceptionIssuesTest {
                 .containsExactly(
                         "} catch (WakeupException lost) {",
                         "} catch (WakeupException otherConsumer) {",
+                        "} catch (WakeupException onlyFirst) {",
                         "} catch (WakeupException onlySometimes) {",
                         "} catch (WakeupException | IllegalStateException andAnother) {");
     }
@@ -899,6 +920,24 @@ final class SilentExceptionIssuesTest {
                             return;
                         }
                     }
+                    void failsInside() {
+                        Thread.ofPlatform().start(() -> {
+                            try {
+                                try {
+                                    Thread.sleep(1);
+                                } catch (InterruptedException failsInside) {
+                                    result.completeExceptionally(failsInside);
+                                    fail();
+                                }
+                            } catch (java.io.IOException e) {
+                                e.printStackTrace();
+                                java.util.concurrent.locks.LockSupport.park();
+                            }
+                        });
+                    }
+                    static void fail() throws java.io.IOException {
+                        throw new java.io.IOException("x");
+                    }
                     void tellsNobody(Runnable work) {
                         Thread.ofVirtual().start(() -> {
                             try {
@@ -932,7 +971,7 @@ final class SilentExceptionIssuesTest {
                     public static void main(String[] args) {
                         var main = new Main(); var pool = Executors.newCachedThreadPool();
                         main.worker.start(); main.builder(() -> {}); main.withFinally(); main.goesOn(() -> {});
-                        main.loops(new ArrayBlockingQueue<>(1)); main.waitsInside(); main.tellsNobody(() -> {});
+                        main.loops(new ArrayBlockingQueue<>(1)); main.waitsInside(); main.failsInside(); main.tellsNobody(() -> {});
                         main.inPool(pool); main.alsoInPool(pool);
                     }
                 }
@@ -942,6 +981,7 @@ final class SilentExceptionIssuesTest {
                         "} catch (InterruptedException inLoop) {",
                         "} catch (InterruptedException waitsInside) {",
                         "} catch (InterruptedException inCaller) {",
+                        "} catch (InterruptedException failsInside) {",
                         "} catch (InterruptedException tellsNobody) {",
                         "} catch (InterruptedException inPool) {",
                         "} catch (InterruptedException alsoInPool) {");

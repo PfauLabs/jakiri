@@ -102,10 +102,10 @@ final class StoppableLoops {
             var i = method.code().get(at);
             var after = following(method, at);
             var isStraight = after.equals(List.of(at + 1));
-            var expected = handlersOf(method, at, thrownBy(flow, i));
+            var expected = handlersOf(flow, method, at, thrownBy(flow, i));
             after.addAll(expected);
             if (isRun(i)) {
-                after.addAll(handlersOf(method, at, UNCHECKED));
+                after.addAll(handlersOf(flow, method, at, UNCHECKED));
             }
             next.add(after);
             if (isExit(method, at)) {
@@ -144,7 +144,7 @@ final class StoppableLoops {
             pending.addAll(following(method, at));
             var i = method.code().get(at);
             if (i.op() == Op.THROW) {
-                pending.addAll(handlersOf(method, at, thrownBy(flow, i)));
+                pending.addAll(handlersOf(flow, method, at, thrownBy(flow, i)));
             }
         }
         return seen;
@@ -163,7 +163,7 @@ final class StoppableLoops {
     }
 
     /// The handlers that exceptions of some types may go to. The first one that catches a type keeps it.
-    private List<Integer> handlersOf(Method method, int at, List<String> thrown) {
+    static List<Integer> handlersOf(CodeFlow flow, Method method, int at, List<String> thrown) {
         var left = new ArrayList<>(thrown);
         var handlers = new ArrayList<Integer>();
         for (var region : method.handlersAt(at)) {
