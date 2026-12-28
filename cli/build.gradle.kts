@@ -11,6 +11,10 @@ dependencies {
     testRuntimeOnly(libs.junit.launcher)
 }
 
+tasks.test {
+    systemProperty("jakiri.repoRoot", isolated.rootProject.projectDirectory.asFile.absolutePath)
+}
+
 application {
     mainClass.set("io.pfaulabs.jakiri.cli.Main")
     applicationName = "jakiri"

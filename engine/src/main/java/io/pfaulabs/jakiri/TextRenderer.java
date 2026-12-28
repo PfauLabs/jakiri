@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -148,7 +149,7 @@ final class TextRenderer {
     }
 
     private void appendSummaryLine(Finding.Report report) {
-        var tail = formatCountsTail(report.suppressed(), report.baselined());
+        var tail = formatCountsTail(report);
         if (report.findings().isEmpty()) {
             sb.append("jakiri: no findings").append(tail).append('\n');
             return;
@@ -204,15 +205,12 @@ final class TextRenderer {
         sb.append(" by itself\n");
     }
 
-    private static String formatCountsTail(int suppressed, int baselined) {
-        if (suppressed == 0 && baselined == 0) return "";
-        var tail = new StringBuilder(" (");
-        if (suppressed > 0) tail.append(suppressed).append(" suppressed");
-        if (baselined > 0) {
-            if (suppressed > 0) tail.append(", ");
-            tail.append(baselined).append(" baselined");
-        }
-        return tail.append(')').toString();
+    private static String formatCountsTail(Finding.Report report) {
+        var hidden = new ArrayList<String>();
+        if (report.suppressed() > 0) hidden.add(report.suppressed() + " suppressed");
+        if (report.baselined() > 0) hidden.add(report.baselined() + " baselined");
+        if (report.preexisting() > 0) hidden.add(report.preexisting() + " not new since " + report.since());
+        return hidden.isEmpty() ? "" : " (" + String.join(", ", hidden) + ")";
     }
 
     private @Nullable String formatSnippet(Pos pos, int gutter, String caretColor) {

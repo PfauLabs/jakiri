@@ -191,29 +191,27 @@ final class UnitCache {
         h.writeInt(paths.size());
         for (var p : paths) {
             var abs = p.toAbsolutePath().normalize();
-            h.writeString(abs.toString());
+            // Relative, since `--since` checks the project in another directory each time.
+            h.writeString(UnitSourceLoader.relativePath(buildRoot, abs));
             var meta = runCaches.stat(abs);
             if (!meta.exists()) {
                 h.writeByte((byte) 0);
+                continue;
+            }
+            if (meta.isDirectory() && !allowDirectories) {
+                return false;
+            }
+            // Gradle may build the jars and classes of the project again for each run, while libraries never change.
+            var content = meta.isDirectory() || abs.startsWith(buildRoot) ? runCaches.content(abs) : null;
+            if (content != null) {
+                h.writeByte((byte) 3);
+                h.writeString(content);
             } else if (meta.isDirectory()) {
-                if (!allowDirectories) {
-                    return false;
-                }
-                h.writeByte((byte) 2);
-                if (!hashClasspathDir(abs, h)) {
-                    return false;
-                }
+                return false;
             } else {
-                // Gradle may build the jars of the project again for each run, while those of libraries never change.
-                var content = abs.startsWith(buildRoot) ? runCaches.jarContent(abs) : null;
-                if (content != null) {
-                    h.writeByte((byte) 3);
-                    h.writeString(content);
-                } else {
-                    h.writeByte((byte) 1);
-                    h.writeLong(meta.size());
-                    h.writeLong(meta.lastModifiedMillis());
-                }
+                h.writeByte((byte) 1);
+                h.writeLong(meta.size());
+                h.writeLong(meta.lastModifiedMillis());
             }
         }
         return true;
@@ -228,7 +226,8 @@ final class UnitCache {
         }
     }
 
-    private static boolean hashClasspathDir(Path dir, Sha256Writer h) {
+    /// A hash of the files in the directory, or null if it cannot be read or has too many of them.
+    static @Nullable String dirContent(Path dir) {
         try (Stream<Path> walk = Files.walk(dir)) {
             var files = new ArrayList<Path>();
             var it = walk.iterator();
@@ -237,21 +236,29 @@ final class UnitCache {
                 if (Files.isRegularFile(p)) {
                     files.add(p);
                     if (files.size() > MAX_CP_DIR_FILES) {
-                        return false;
+                        return null;
                     }
                 }
             }
             files.sort(Comparator.naturalOrder());
+            var h = new Sha256Writer();
             h.writeInt(files.size());
             for (Path f : files) {
-                BasicFileAttributes attrs = Files.readAttributes(f, BasicFileAttributes.class);
                 h.writeString(dir.relativize(f).toString().replace('\\', '/'));
+                // Of a source and a class with the same name, `javac` takes the newer one.
+                if (!f.toString().endsWith(".java")) {
+                    var bytes = Files.readAllBytes(f);
+                    h.writeInt(bytes.length);
+                    h.writeRaw(bytes);
+                    continue;
+                }
+                BasicFileAttributes attrs = Files.readAttributes(f, BasicFileAttributes.class);
                 h.writeLong(attrs.size());
                 h.writeLong(attrs.lastModifiedTime().toMillis());
             }
-            return true;
+            return h.hexDigest();
         } catch (IOException ignored) {
-            return false;
+            return null;
         }
     }
 

@@ -42,13 +42,12 @@ final class GradleModelLoader {
         }
         var cur = abs;
         while (cur != null) {
-            if (Files.isRegularFile(cur.resolve("settings.gradle.kts"))
-                    || Files.isRegularFile(cur.resolve("settings.gradle"))) {
+            if (hasSettings(cur)) {
                 return cur;
             }
             cur = cur.getParent();
         }
-        if (Files.isRegularFile(abs.resolve("build.gradle.kts")) || Files.isRegularFile(abs.resolve("build.gradle"))) {
+        if (isBuildRoot(abs)) {
             return abs;
         }
         if (hasPomAtOrAbove(abs)) {
@@ -59,6 +58,17 @@ final class GradleModelLoader {
         }
         throw new ToolError("no Gradle build found at or above " + start
                 + " (expected settings.gradle.kts, settings.gradle, build.gradle.kts, or build.gradle)");
+    }
+
+    static boolean isBuildRoot(Path dir) {
+        return hasSettings(dir)
+                || Files.isRegularFile(dir.resolve("build.gradle.kts"))
+                || Files.isRegularFile(dir.resolve("build.gradle"));
+    }
+
+    private static boolean hasSettings(Path dir) {
+        return Files.isRegularFile(dir.resolve("settings.gradle.kts"))
+                || Files.isRegularFile(dir.resolve("settings.gradle"));
     }
 
     private static boolean hasPomAtOrAbove(Path abs) {
@@ -121,8 +131,19 @@ final class GradleModelLoader {
             }
         }
 
-        var initScript = ensureInitScript(tmpBase);
         var modelDir = tmpBase.resolve("jakiri-model-" + rootHash);
+        writeModel(buildRoot, modelDir, excludedProjects);
+        var loaded = GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects);
+        if (cacheDir != null && fingerprint != null && loaded.cacheable()) {
+            GradleModelCache.saveCachedModel(modelDir, cacheDir, fingerprint);
+        }
+        return loaded.model();
+    }
+
+    /// Lets Gradle write the model to `modelDir`, for [#readModelDir].
+    static void writeModel(Path buildRoot, Path modelDir, Set<String> excludedProjects)
+            throws IOException, InterruptedException {
+        var initScript = ensureInitScript(GradleModelCache.tempBaseDir());
         Files.createDirectories(modelDir);
         GradleModelCache.deleteMatchingFiles(modelDir, ".json");
 
@@ -135,12 +156,6 @@ final class GradleModelLoader {
             throw new ToolError("Gradle model task failed (exit " + run.exitCode() + "):\n"
                     + run.output().trim());
         }
-
-        var loaded = GradleModelParser.readModelDir(buildRoot, modelDir, excludedProjects);
-        if (cacheDir != null && fingerprint != null && loaded.cacheable()) {
-            GradleModelCache.saveCachedModel(modelDir, cacheDir, fingerprint);
-        }
-        return loaded.model();
     }
 
     private static GradleRunResult runGradleModel(
@@ -183,6 +198,7 @@ final class GradleModelLoader {
         pb.redirectErrorStream(true);
         // Never leak jakiri's own env vars into child Gradle processes (case-insensitive for Windows).
         pb.environment().keySet().removeIf(k -> k.toUpperCase(Locale.ROOT).startsWith("JAKIRI_"));
+        pb.environment().keySet().removeAll(Since.GIT_VARIABLES);
 
         var proc = pb.start();
         try {

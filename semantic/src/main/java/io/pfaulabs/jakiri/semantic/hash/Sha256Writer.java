@@ -75,7 +75,7 @@ public final class Sha256Writer {
         writeString(s);
     }
 
-    void writeRaw(byte[] bytes) {
+    public void writeRaw(byte[] bytes) {
         md.update(bytes);
     }
 

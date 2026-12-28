@@ -121,6 +121,29 @@ look at these first:
 
 In the JSON each finding has an `impact`: `high` if data gets lost or into the wrong hands, a feature always fails or the program hangs, `medium` for other bugs, and `low` for the rest.
 
+On a project that already has findings, `--since` reports only the new ones:
+
+```bash
+jakiri check --since origin/main   # what this branch adds
+jakiri check --since HEAD          # what the uncommitted changes add
+```
+
+jakiri checks the whole project a second time as it was, in a temporary directory, and hides the findings of that run. So it also sees that a change in one file leaves code in another one unused. The second run takes what did not change from the cache.
+
+<details>
+<summary><b>What <code>--since</code> compares</b></summary>
+
+- The older state is the commit where `HEAD` left the history of the revision, so later commits on `origin/main` do not matter.
+- Both runs use the `jakiri.toml` of today. Turning a rule on brings no old findings.
+- A finding is known by the rule and the names of the code, as in a baseline. Renaming the code makes it new.
+- Gradle runs in the temporary directory too, and generates sources there again. It has to work for the older state, and the code has to compile. A build that `includeBuild` takes from outside of the repository is not found there.
+- Files that git ignores, such as `local.properties`, are taken as they are today, except for hidden directories, `build`, `target` and `node_modules`. The jars of modules that `--exclude` names are those of today.
+- Files in Git LFS stay pointers in the older state. A build that needs one, such as a jar, does not work there.
+- A shallow clone lacks the older state. In GitHub Actions, `actions/checkout` needs `fetch-depth: 0` for `origin/main`, or `fetch-depth: 2` for `HEAD^` in a pull request.
+- Only the command line has this option. With the Gradle and Maven plugins, use a baseline.
+
+</details>
+
 <details>
 <summary><b>Manual Windows ZIP, CLI flags &amp; exit codes</b></summary>
 
@@ -135,6 +158,7 @@ jakiri check . --ignore-profile lombok,experimental
 jakiri check . --exclude :benchmarks,:samples
 jakiri check . --format json
 jakiri check . --format sarif > jakiri.sarif
+jakiri check . --since origin/main
 jakiri check . --write-baseline jakiri-baseline.json
 jakiri check . --baseline jakiri-baseline.json
 jakiri fix . --allow-dirty
@@ -258,6 +282,7 @@ Without the plugin, add one line to `AGENTS.md` / `CLAUDE.md`:
   #   only: write-only-state,semantic-clone  # run just these rules
   #   ignore: time-in-test                   # skip these rules
   #   baseline: jakiri-baseline.json         # accept the findings in this file
+  #   since: HEAD^                           # only what a pull request adds
   #   sarif: jakiri.sarif                    # a report for github/codeql-action/upload-sarif
   #   fail-on-findings: false                # report without failing the step
 ```
@@ -273,6 +298,8 @@ Findings become annotations on the pull request and fail the step. The action ne
 | Gradle without the plugin | the standalone CLI |
 
 `jakiri.toml` applies where the build sets nothing. `with:` overrides both, except for what the POM configures. Without a version in the build, the tag of the action decides.
+
+`since` works where the standalone CLI runs. In a pull request, use `since: HEAD^` with `fetch-depth: 2` in `actions/checkout`. For the other builds, use `baseline`.
 
 </details>
 

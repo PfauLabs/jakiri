@@ -17,6 +17,7 @@ public record Request(
         List<String> exclude,
         @Nullable String baseline,
         @Nullable String writeBaseline,
+        @Nullable String since,
         @Nullable Configuration dslConfig,
         Fixing fixing,
         boolean timings)

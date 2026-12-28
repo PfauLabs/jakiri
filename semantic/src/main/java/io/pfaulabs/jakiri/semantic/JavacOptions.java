@@ -101,16 +101,18 @@ final class JavacOptions {
     static final class RunCaches {
         private final ConcurrentHashMap<Path, FileMeta> fileMeta = new ConcurrentHashMap<>();
         private final ConcurrentHashMap<Path, ApScan> apServices = new ConcurrentHashMap<>();
-        private final ConcurrentHashMap<Path, Optional<String>> jarContents = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<Path, Optional<String>> contents = new ConcurrentHashMap<>();
 
         FileMeta stat(Path path) {
             return UnitCache.statCached(path, fileMeta);
         }
 
-        /// See [JarContent#hash].
-        @Nullable String jarContent(Path jar) {
-            return jarContents
-                    .computeIfAbsent(jar, j -> Optional.ofNullable(JarContent.hash(j)))
+        /// See [JarContent#hash] and [UnitCache#dirContent].
+        @Nullable String content(Path path) {
+            return contents.computeIfAbsent(
+                            path,
+                            p -> Optional.ofNullable(
+                                    stat(p).isDirectory() ? UnitCache.dirContent(p) : JarContent.hash(p)))
                     .orElse(null);
         }
 

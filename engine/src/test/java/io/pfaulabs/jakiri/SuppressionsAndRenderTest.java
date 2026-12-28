@@ -33,6 +33,7 @@ final class SuppressionsAndRenderTest {
         assertThat(json.intOr("count", -1)).isEqualTo(1);
         assertThat(json.intOr("suppressed", -1)).isEqualTo(2);
         assertThat(json.intOr("baselined", -1)).isZero();
+        assertThat(json.intOr("preexisting", -1)).isZero();
         var f0 = (Json.Obj) json.array("findings").items().get(0);
         assertThat(f0.requireString("rule")).isEqualTo("unwired-code");
         assertThat(f0.requireString("severity")).isEqualTo("error");

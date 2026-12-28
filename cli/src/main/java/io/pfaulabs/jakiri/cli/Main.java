@@ -60,6 +60,7 @@ public final class Main {
         var exclude = new ArrayList<String>();
         String baseline = null;
         String writeBaseline = null;
+        String since = null;
         var dryRun = false;
         var allowDirty = false;
         var timings = false;
@@ -110,6 +111,7 @@ public final class Main {
                 case "--baseline" -> baseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--baseline");
                 case "--write-baseline" ->
                     writeBaseline = inlineVal != null ? inlineVal : nextArg(args, ++i, "--write-baseline");
+                case "--since" -> since = inlineVal != null ? inlineVal : nextArg(args, ++i, "--since");
                 default -> {
                     if (arg.startsWith("-")) {
                         throw new ToolError("unknown option `" + arg + "` (run `jakiri --help` for usage)");
@@ -131,6 +133,9 @@ public final class Main {
         if (!color.equals("auto") && !color.equals("always") && !color.equals("never")) {
             throw new ToolError("invalid --color `" + color + "`; expected auto, always, or never");
         }
+        if (since != null && since.isBlank()) {
+            throw new ToolError("option `--since` requires a value");
+        }
         var request = Request.builder()
                 .projectRoot(targetPath)
                 .modelDir(prebuiltModelDir)
@@ -142,6 +147,7 @@ public final class Main {
                 .exclude(exclude)
                 .baseline(baseline)
                 .writeBaseline(writeBaseline)
+                .since(since)
                 .fixing(new Fixing(isFix, dryRun, allowDirty))
                 .timings(timings)
                 .build();
@@ -218,6 +224,8 @@ public final class Main {
                   --only <rule,...>                   Run only the listed rules
                   --ignore <rule,...>                 Skip the listed rules
                   --exclude <module,...>              Exclude Gradle modules (e.g. :legacy)
+                  --since <revision>                  Report only what is new since the branch left the git
+                                                      revision, e.g. origin/main; HEAD is the last commit
                   --baseline <file>                   Hide findings recorded in baseline
                   --write-baseline <file>             Record current findings to baseline and exit 0
                   --dry-run                           Preview `jakiri fix` without modifying files
