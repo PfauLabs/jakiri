@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `lock-order`, `call-under-lock` and the other rules that follow calls no longer take a task for one that runs at once if it goes to an executor through a function such as `this::schedule` or `executor::execute`, or only into a queue ([#114](https://github.com/PfauLabs/jakiri/issues/114)).
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

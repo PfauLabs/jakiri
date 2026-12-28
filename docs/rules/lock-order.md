@@ -31,6 +31,7 @@ void add(int amount) {
 - The lock is taken with `tryLock`, which gives up.
 - The lock is in a local variable, so that it is not known which one it is.
 - Both objects are of the same class.
+- Another thread takes the second lock, since the code goes to an executor or into a queue, directly or through a function such as `executor::execute`.
 
 ## Suppression
 
