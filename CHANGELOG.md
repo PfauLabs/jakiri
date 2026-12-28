@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-28
+
 ### Added
 
 - `jakiri check --since origin/main` reports only the findings that a branch adds, also those in files that it did not touch. The GitHub Action has the input `since` for Gradle builds without the jakiri plugin. The JSON has the number of hidden findings in `preexisting`.
