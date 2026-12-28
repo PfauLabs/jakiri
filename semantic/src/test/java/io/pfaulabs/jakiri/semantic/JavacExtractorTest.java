@@ -385,6 +385,20 @@ final class JavacExtractorTest {
             }
         }
 
+        /// Same names, sizes and times, and another content. The source beside the class makes its time count.
+        @Test
+        void tellsClassesBesideSourcesApart(@TempDir Path dir) throws IOException {
+            var time = FileTime.fromMillis(1_000_000_000_000L);
+            for (var content : List.of("one", "two")) {
+                var classes = Files.createDirectories(dir.resolve(content));
+                Files.setLastModifiedTime(Files.writeString(classes.resolve("Lib.class"), content), time);
+                Files.setLastModifiedTime(Files.writeString(classes.resolve("Unused.java"), "class Unused {}"), time);
+            }
+            assertThat(UnitCache.dirContent(dir.resolve("one")))
+                    .isNotNull()
+                    .isNotEqualTo(UnitCache.dirContent(dir.resolve("two")));
+        }
+
         private static void writeJar(Path jar, String attribute, String content, long time) throws IOException {
             try (var out = new ZipOutputStream(Files.newOutputStream(jar))) {
                 for (var file : Map.of(

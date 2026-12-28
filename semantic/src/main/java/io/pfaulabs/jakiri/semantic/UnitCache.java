@@ -252,7 +252,6 @@ final class UnitCache {
                 h.writeLong(attrs.size());
                 if (hasSources) {
                     h.writeLong(attrs.lastModifiedTime().toMillis());
-                    continue;
                 }
                 try (var in = Files.newInputStream(f)) {
                     for (var n = in.read(buffer); n >= 0; n = in.read(buffer)) {
