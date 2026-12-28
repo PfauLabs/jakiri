@@ -8,7 +8,7 @@ import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
-import io.pfaulabs.jakiri.rules.SilentExceptionRule;
+import io.pfaulabs.jakiri.rules.exceptions.SilentExceptionRule;
 import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.ExternalRefs;
@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -258,9 +259,14 @@ final class SilentExceptionIssuesTest {
     }
 
     private static List<String> linesOf(Path dir, String code) throws IOException {
+        return linesOf(dir, code, Map.of());
+    }
+
+    private static List<String> linesOf(Path dir, String code, Map<String, String> library) throws IOException {
         var lines = code.lines().toList();
-        var found = TestModels.analyzeSingleProject(
-                        dir, Map.of("demo/Main.java", code), Map.of(), false, "silent-exception")
+        var files = new TreeMap<>(library);
+        files.put("demo/Main.java", code);
+        var found = TestModels.analyzeSingleProject(dir, files, Map.of(), false, "silent-exception")
                 .findings();
         return found.stream().map(f -> lines.get(f.pos().line() - 1).strip()).toList();
     }
@@ -687,5 +693,297 @@ final class SilentExceptionIssuesTest {
                         "} catch (CheckException changed) {",
                         "} catch (CheckException read) {",
                         "} catch (CheckException suppressed) {");
+    }
+
+    @Test
+    void issue109AWakeupThatIsRaisedAgainIsNotSwallowed(@TempDir Path dir) throws IOException {
+        var main = """
+                package demo;
+                import org.apache.kafka.clients.consumer.*;
+                import org.apache.kafka.common.errors.WakeupException;
+                public class Main {
+                    record State(KafkaConsumer consumer) {}
+                    private final Consumer own = new KafkaConsumer();
+                    private long last;
+                    void parameter(Consumer consumer) {
+                        try {
+                            last = consumer.position();
+                        } catch (WakeupException sameParameter) {
+                            consumer.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void field() {
+                        try {
+                            last = own.position();
+                        } catch (WakeupException sameField) {
+                            own.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void accessor(State state) {
+                        try {
+                            last = state.consumer().position();
+                        } catch (WakeupException sameAccessor) {
+                            state.consumer().wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    long behindCall(int tries) {
+                        try {
+                            return read();
+                        } catch (WakeupException behindCall) {
+                            own.wakeup();
+                            return -1;
+                        }
+                    }
+                    private long read() {
+                        return own.position();
+                    }
+                    void lost(Consumer consumer) {
+                        try {
+                            last = consumer.position();
+                        } catch (WakeupException lost) {
+                            return;
+                        }
+                        last++;
+                    }
+                    void other(Consumer consumer) {
+                        try {
+                            last = consumer.position();
+                        } catch (WakeupException otherConsumer) {
+                            own.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void two(Consumer first, Consumer second) {
+                        try {
+                            last = first.position() + second.position();
+                        } catch (WakeupException onlyFirst) {
+                            first.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void both(Consumer first, Consumer second) {
+                        try {
+                            last = first.position() + second.position();
+                        } catch (WakeupException both) {
+                            first.wakeup();
+                            second.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    void sometimes(Consumer consumer) {
+                        try {
+                            last = consumer.position();
+                        } catch (WakeupException onlySometimes) {
+                            if (last > 0) {
+                                consumer.wakeup();
+                            }
+                            return;
+                        }
+                        last++;
+                    }
+                    void another(Consumer consumer) {
+                        try {
+                            last = consumer.position();
+                        } catch (WakeupException | IllegalStateException andAnother) {
+                            consumer.wakeup();
+                            return;
+                        }
+                        last++;
+                    }
+                    public static void main(String[] args) {
+                        var main = new Main(); var consumer = new KafkaConsumer();
+                        main.parameter(consumer); main.field(); main.accessor(new State(consumer)); main.behindCall(1);
+                        main.lost(consumer); main.other(consumer); main.two(consumer, new KafkaConsumer());
+                        main.both(consumer, new KafkaConsumer()); main.sometimes(consumer); main.another(consumer);
+                        System.out.println(main.last);
+                    }
+                }
+                """;
+        var kafka = "org/apache/kafka/clients/consumer/";
+
+        assertThat(
+                        linesOf(
+                                dir,
+                                main,
+                                Map.of(
+                                        kafka + "Consumer.java",
+                                        "package org.apache.kafka.clients.consumer; public interface Consumer { long position(); void wakeup(); }",
+                                        kafka + "KafkaConsumer.java",
+                                        """
+                                package org.apache.kafka.clients.consumer;
+                                public class KafkaConsumer implements Consumer {
+                                    private volatile boolean isWoken;
+                                    public long position() {
+                                        if (isWoken) throw new org.apache.kafka.common.errors.WakeupException();
+                                        return 1;
+                                    }
+                                    public void wakeup() { isWoken = true; }
+                                }
+                                """,
+                                        "org/apache/kafka/common/errors/WakeupException.java",
+                                        "package org.apache.kafka.common.errors; public class WakeupException extends RuntimeException {}")))
+                .containsExactly(
+                        "} catch (WakeupException lost) {",
+                        "} catch (WakeupException otherConsumer) {",
+                        "} catch (WakeupException onlyFirst) {",
+                        "} catch (WakeupException onlySometimes) {",
+                        "} catch (WakeupException | IllegalStateException andAnother) {");
+    }
+
+    @Test
+    void issue110AnInterruptThatEndsTheThreadIsNotLost(@TempDir Path dir) throws IOException {
+        assertThat(linesOf(dir, """
+                package demo;
+                import java.util.concurrent.*;
+                public class Main {
+                    private final CompletableFuture<Void> result = new CompletableFuture<>();
+                    private final CountDownLatch done = new CountDownLatch(1);
+                    private final CyclicBarrier barrier = new CyclicBarrier(1);
+                    private final Thread worker = new Thread(() -> {
+                        try {
+                            Thread.sleep(1);
+                        } catch (InterruptedException inField) {
+                            inField.printStackTrace();
+                            result().completeExceptionally(inField);
+                        }
+                    }, "worker");
+                    CompletableFuture<Void> result() {
+                        return result;
+                    }
+                    void builder(Runnable work) {
+                        Thread.ofVirtual().name("a").start(() -> {
+                            try {
+                                barrier.await();
+                            } catch (InterruptedException | BrokenBarrierException inBuilder) {
+                                result.completeExceptionally(inBuilder);
+                                return;
+                            }
+                            work.run();
+                            result.complete(null);
+                        });
+                    }
+                    void withFinally() {
+                        Thread.startVirtualThread(() -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException beforeFinally) {
+                                result.completeExceptionally(beforeFinally);
+                            } finally {
+                                done.countDown();
+                            }
+                        });
+                    }
+                    void goesOn(Runnable work) {
+                        new Thread(() -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException goesOn) {
+                                result.completeExceptionally(goesOn);
+                            }
+                            work.run();
+                        }).start();
+                    }
+                    void loops(BlockingQueue<String> queue) {
+                        Thread.ofPlatform().start(() -> {
+                            while (true) {
+                                try {
+                                    System.out.println(queue.take());
+                                } catch (InterruptedException inLoop) {
+                                    result.completeExceptionally(inLoop);
+                                }
+                            }
+                        });
+                    }
+                    void waitsInside() {
+                        Thread.ofPlatform().start(() -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException waitsInside) {
+                                result.completeExceptionally(waitsInside);
+                                pause();
+                            }
+                        });
+                    }
+                    static void pause() {
+                        try {
+                            Thread.sleep(10);
+                        } catch (InterruptedException inCaller) {
+                            return;
+                        }
+                    }
+                    void failsInside() {
+                        Thread.ofPlatform().start(() -> {
+                            try {
+                                try {
+                                    Thread.sleep(1);
+                                } catch (InterruptedException failsInside) {
+                                    result.completeExceptionally(failsInside);
+                                    fail();
+                                }
+                            } catch (java.io.IOException e) {
+                                e.printStackTrace();
+                                java.util.concurrent.locks.LockSupport.park();
+                            }
+                        });
+                    }
+                    static void fail() throws java.io.IOException {
+                        throw new java.io.IOException("x");
+                    }
+                    void tellsNobody(Runnable work) {
+                        Thread.ofVirtual().start(() -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException tellsNobody) {
+                                return;
+                            }
+                            work.run();
+                        });
+                    }
+                    void inPool(ExecutorService pool) {
+                        pool.execute(() -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException inPool) {
+                                result.completeExceptionally(inPool);
+                            }
+                        });
+                    }
+                    void alsoInPool(ExecutorService pool) {
+                        Runnable task = () -> {
+                            try {
+                                Thread.sleep(1);
+                            } catch (InterruptedException alsoInPool) {
+                                result.completeExceptionally(alsoInPool);
+                            }
+                        };
+                        new Thread(task).start();
+                        pool.execute(task);
+                    }
+                    public static void main(String[] args) {
+                        var main = new Main(); var pool = Executors.newCachedThreadPool();
+                        main.worker.start(); main.builder(() -> {}); main.withFinally(); main.goesOn(() -> {});
+                        main.loops(new ArrayBlockingQueue<>(1)); main.waitsInside(); main.failsInside(); main.tellsNobody(() -> {});
+                        main.inPool(pool); main.alsoInPool(pool);
+                    }
+                }
+                """))
+                .containsExactly(
+                        "} catch (InterruptedException goesOn) {",
+                        "} catch (InterruptedException inLoop) {",
+                        "} catch (InterruptedException waitsInside) {",
+                        "} catch (InterruptedException inCaller) {",
+                        "} catch (InterruptedException failsInside) {",
+                        "} catch (InterruptedException tellsNobody) {",
+                        "} catch (InterruptedException inPool) {",
+                        "} catch (InterruptedException alsoInPool) {");
     }
 }

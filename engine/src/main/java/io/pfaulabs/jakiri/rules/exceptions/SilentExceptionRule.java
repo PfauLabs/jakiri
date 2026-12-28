@@ -1,8 +1,9 @@
-package io.pfaulabs.jakiri.rules;
+package io.pfaulabs.jakiri.rules.exceptions;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -36,8 +37,9 @@ public final class SilentExceptionRule {
         var findings = new ArrayList<Finding.Item>();
         var occurrences = new OccurrenceCounter();
         var loops = new StoppableLoops(program.flow());
+        var signals = new StopSignals(program.flow());
         for (var c : catches) {
-            var item = evaluateCatch(program, rule, c, loops, occurrences);
+            var item = evaluateCatch(program, rule, c, loops, signals, occurrences);
             if (item != null) {
                 findings.add(item);
             }
@@ -46,7 +48,12 @@ public final class SilentExceptionRule {
     }
 
     private static Finding.@Nullable Item evaluateCatch(
-            Program program, Rules.Rule rule, CatchFact c, StoppableLoops loops, OccurrenceCounter occurrences) {
+            Program program,
+            Rules.Rule rule,
+            CatchFact c,
+            StoppableLoops loops,
+            StopSignals signals,
+            OccurrenceCounter occurrences) {
         if (c.inParseProbeHelper() || isCloneMethodCatch(program, c)) {
             return null;
         }
@@ -54,7 +61,8 @@ public final class SilentExceptionRule {
         var owner = c.fromDeclKey() != null ? c.fromDeclKey() : c.pos().file();
 
         if (c.isInterruptedException() && !c.rethrows() && !c.restoresInterrupt()) {
-            if (loops.isAround(c)) {
+            var isHandedOn = c.hasErrorHandlerCall() || c.logsExceptionObject();
+            if (loops.isAround(c) || (isHandedOn && signals.endsThread(c))) {
                 return null;
             }
             return interruptedFinding(rule, c, owner, caughtLabel, occurrences);
@@ -72,7 +80,7 @@ public final class SilentExceptionRule {
         }
         if (c.returnsFallback() && !c.hasErrorHandlerCall()) {
             if (!c.hasLoggingCall()) {
-                if (c.printsToConsole() && c.inCleanupOrBoundary()) {
+                if ((c.printsToConsole() && c.inCleanupOrBoundary()) || signals.wakesAgain(c)) {
                     return null;
                 }
                 return fallbackSwallowFinding(rule, c, owner, caughtLabel, occurrences);

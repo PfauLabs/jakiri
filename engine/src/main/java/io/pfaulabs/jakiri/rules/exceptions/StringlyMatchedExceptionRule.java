@@ -1,8 +1,9 @@
-package io.pfaulabs.jakiri.rules;
+package io.pfaulabs.jakiri.rules.exceptions;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import io.pfaulabs.jakiri.semantic.Facts.MessageMatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.RefKind;
 import io.pfaulabs.jakiri.semantic.Facts.ThrowFact;

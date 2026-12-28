@@ -1,4 +1,4 @@
-package io.pfaulabs.jakiri.rules;
+package io.pfaulabs.jakiri.rules.exceptions;
 
 import io.pfaulabs.deslop.jvm.flow.Instruction;
 import io.pfaulabs.deslop.jvm.flow.Method;
@@ -34,26 +34,30 @@ final class StoppableLoops {
 
     /// Whether a loop goes on after the exception and asks its flag.
     boolean isAround(CatchFact caught) {
+        // The code of a `finally` is there several times, and only one of them may go on with the loop.
+        return startsOf(flow, caught).stream().anyMatch(h -> isInLoop(h.method(), h.at(), 0));
+    }
+
+    /// Where the code of a `catch` begins.
+    record Handler(Method method, int at) {}
+
+    /// The handlers that a `catch` became. There are several if it is in a `finally`.
+    static List<Handler> startsOf(CodeFlow flow, CatchFact caught) {
         return flow.program().methods().stream()
                 .filter(m -> m.file().equals(caught.pos().file()))
-                .anyMatch(m -> isLoopAround(m, caught));
+                .flatMap(m -> m.regions().stream()
+                        .filter(r -> r.types().stream().anyMatch(caught.caughtTypes()::contains))
+                        .mapToInt(Region::handler)
+                        .distinct()
+                        .filter(at -> {
+                            var start = m.code().get(at).start();
+                            return caught.pos().startOffset() <= start
+                                    && start < caught.pos().endOffset();
+                        })
+                        .mapToObj(at -> new Handler(m, at)))
+                .toList();
     }
 
-    private boolean isLoopAround(Method method, CatchFact caught) {
-        // The code of a `finally` is there several times, and only one of them may go on with the loop.
-        return method.regions().stream()
-                .filter(r -> r.types().contains("java.lang.InterruptedException"))
-                .mapToInt(Region::handler)
-                .distinct()
-                .filter(at -> {
-                    var start = method.code().get(at).start();
-                    return caught.pos().startOffset() <= start
-                            && start < caught.pos().endOffset();
-                })
-                .anyMatch(at -> isInLoop(method, at, 0));
-    }
-
-    /// @param at the handler of the exception, or the call that leads to it
     private boolean isInLoop(Method method, int at, int calls) {
         var way = ways.computeIfAbsent(method.key(), k -> wayOf(method));
         if (way.comesBack(at, new BitSet())) {
@@ -98,10 +102,10 @@ final class StoppableLoops {
             var i = method.code().get(at);
             var after = following(method, at);
             var isStraight = after.equals(List.of(at + 1));
-            var expected = handlersOf(method, at, thrownBy(i));
+            var expected = handlersOf(flow, method, at, thrownBy(flow, i));
             after.addAll(expected);
             if (isRun(i)) {
-                after.addAll(handlersOf(method, at, UNCHECKED));
+                after.addAll(handlersOf(flow, method, at, UNCHECKED));
             }
             next.add(after);
             if (isExit(method, at)) {
@@ -140,13 +144,13 @@ final class StoppableLoops {
             pending.addAll(following(method, at));
             var i = method.code().get(at);
             if (i.op() == Op.THROW) {
-                pending.addAll(handlersOf(method, at, thrownBy(i)));
+                pending.addAll(handlersOf(flow, method, at, thrownBy(flow, i)));
             }
         }
         return seen;
     }
 
-    private static List<Integer> following(Method method, int at) {
+    static List<Integer> following(Method method, int at) {
         var i = method.code().get(at);
         var next = new ArrayList<Integer>();
         if (i.op() != Op.JUMP && i.op() != Op.RETURN && i.op() != Op.THROW) {
@@ -159,12 +163,12 @@ final class StoppableLoops {
     }
 
     /// The handlers that exceptions of some types may go to. The first one that catches a type keeps it.
-    private List<Integer> handlersOf(Method method, int at, List<String> thrown) {
+    static List<Integer> handlersOf(CodeFlow flow, Method method, int at, List<String> thrown) {
         var left = new ArrayList<>(thrown);
         var handlers = new ArrayList<Integer>();
         for (var region : method.handlersAt(at)) {
             var caught = region.types().isEmpty() ? List.of(THROWABLE) : region.types();
-            if (left.stream().anyMatch(t -> caught.stream().anyMatch(c -> isRelated(t, c)))) {
+            if (left.stream().anyMatch(t -> caught.stream().anyMatch(c -> isRelated(flow, t, c)))) {
                 handlers.add(region.handler());
             }
             left.removeIf(t -> caught.stream().anyMatch(c -> flow.program().isSubtype(t, c)));
@@ -173,7 +177,7 @@ final class StoppableLoops {
     }
 
     /// The exceptions that an instruction throws, or that the method it calls declares.
-    private List<String> thrownBy(Instruction i) {
+    static List<String> thrownBy(CodeFlow flow, Instruction i) {
         if (i.op() == Op.THROW) {
             return List.of(i.type().isEmpty() ? THROWABLE : i.type());
         }
@@ -185,11 +189,11 @@ final class StoppableLoops {
         return method != null ? method.thrown() : library != null ? library.thrown() : List.of();
     }
 
-    private static boolean isRun(Instruction i) {
+    static boolean isRun(Instruction i) {
         return i.isCall() || i.op() == Op.NEW;
     }
 
-    private boolean isRelated(String type, String other) {
+    static boolean isRelated(CodeFlow flow, String type, String other) {
         return flow.program().isSubtype(type, other) || flow.program().isSubtype(other, type);
     }
 
