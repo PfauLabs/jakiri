@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `silent-exception` accepts a `catch` of Kafka's `WakeupException` that calls `wakeup()` on the same consumer again ([#109](https://github.com/PfauLabs/jakiri/issues/109)).
+- `silent-exception` no longer asks to restore the interrupt in a lambda that is the whole body of a thread, if the `catch` hands the exception on and the thread then ends ([#110](https://github.com/PfauLabs/jakiri/issues/110)).
+
 ## [0.10.1] - 2026-12-26
 
 ### Changed

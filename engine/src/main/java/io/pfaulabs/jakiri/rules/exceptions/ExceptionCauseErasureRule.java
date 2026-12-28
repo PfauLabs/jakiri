@@ -1,8 +1,9 @@
-package io.pfaulabs.jakiri.rules;
+package io.pfaulabs.jakiri.rules.exceptions;
 
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.Program;
 import io.pfaulabs.jakiri.core.Rules;
+import io.pfaulabs.jakiri.rules.OccurrenceCounter;
 import io.pfaulabs.jakiri.semantic.Facts.CatchFact;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import java.util.ArrayList;
