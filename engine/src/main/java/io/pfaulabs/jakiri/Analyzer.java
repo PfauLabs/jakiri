@@ -130,9 +130,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
 
@@ -299,6 +301,16 @@ final class Analyzer {
         return new AnalysisResult(res.program(), res.report(), extractMs, res.analyzeMs());
     }
 
+    /// The fingerprints of what the rules find in `model`, with the configuration of the project at `configRoot`.
+    static Set<String> fingerprints(
+            BuildModel model, Path configRoot, Configuration config, Set<String> selectedRules) {
+        var models = Config.resolveModels(configRoot, config);
+        var facts = JavacExtractor.extract(model, Map.of(), Set.of(), models.semanticModels());
+        return analyzeFacts(facts, models, config, selectedRules, null).report().findings().stream()
+                .map(Finding.Item::fingerprint)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
     static AnalysisResult analyzeFacts(
             ProgramFacts facts,
             LibraryModels models,
@@ -341,7 +353,7 @@ final class Analyzer {
 
         return new AnalysisResult(
                 program,
-                new Finding.Report(active, notes, sup.suppressedCount(), baselined),
+                new Finding.Report(active, notes, sup.suppressedCount(), baselined, 0, null),
                 0,
                 (System.nanoTime() - analyzeStart) / 1_000_000L);
     }

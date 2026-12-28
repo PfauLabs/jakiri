@@ -1,10 +1,12 @@
 package io.pfaulabs.jakiri;
 
+import io.pfaulabs.jakiri.api.Configuration;
 import io.pfaulabs.jakiri.api.Fixing;
 import io.pfaulabs.jakiri.api.Outcome;
 import io.pfaulabs.jakiri.api.Request;
 import io.pfaulabs.jakiri.core.Finding;
 import io.pfaulabs.jakiri.core.ToolError;
+import io.pfaulabs.jakiri.semantic.BuildModel;
 import io.pfaulabs.jakiri.semantic.CompilationException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
+import org.jspecify.annotations.Nullable;
 
 /// Core execution pipeline shared by the standalone CLI and the isolated Gradle plugin worker.
 /// Exit codes: 0 clean (or info-only), 1 warning/error findings reported, 2 error.
@@ -20,6 +23,9 @@ public final class EngineRunner {
     public static final int EXIT_CLEAN = 0;
     public static final int EXIT_FINDINGS = 1;
     public static final int EXIT_ERROR = 2;
+
+    /// An [Analyzer.AnalysisResult] without the program, which would fill the memory during the check of `--since`.
+    private record Checked(Finding.Report report, long extractMs, long analyzeMs) {}
 
     public static Outcome execute(Request request, boolean useColor, boolean fromPlugin) {
         try {
@@ -36,6 +42,8 @@ public final class EngineRunner {
             var baselineFps = request.baseline() != null
                     ? Baseline.readFingerprints(resolvePath(request.baseline(), buildRoot, fromPlugin))
                     : null;
+            // A wrong revision should not take a whole check to notice.
+            var since = request.since() != null ? Since.find(buildRoot, request.since()) : null;
 
             var modelStart = System.nanoTime();
             var model = request.modelDir() != null
@@ -57,7 +65,7 @@ public final class EngineRunner {
                 return new Outcome(code, Fix.render(summary), stderr);
             }
 
-            var res = Analyzer.analyze(model, config, selectedRules, baselineFps, Map.of(), Set.of());
+            var res = check(model, config, selectedRules, baselineFps);
 
             if (request.writeBaseline() != null) {
                 var outPath = resolvePath(request.writeBaseline(), buildRoot, fromPlugin);
@@ -75,8 +83,14 @@ public final class EngineRunner {
                 return new Outcome(EXIT_CLEAN, "", stderr);
             }
 
+            var report = res.report();
+            if (since != null && !report.findings().isEmpty()) {
+                var known = since.knownFindings(model, config, selectedRules, excludedProjects);
+                report = report.since(since.revision(), known);
+            }
+
             var renderStart = System.nanoTime();
-            var rendered = renderReport(request.format(), res.report(), buildRoot, useColor, fromPlugin);
+            var rendered = renderReport(request.format(), report, buildRoot, useColor, fromPlugin);
             var renderMs = elapsedMs(renderStart);
             var stderr = request.timings()
                     ? formatCheckTimings(
@@ -87,7 +101,7 @@ public final class EngineRunner {
                             elapsedMs(totalStart),
                             model.units().size())
                     : "";
-            var exit = res.report().hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
+            var exit = report.hasFailureFindings() ? EXIT_FINDINGS : EXIT_CLEAN;
             return new Outcome(exit, rendered, stderr);
         } catch (CompilationException ce) {
             return new Outcome(EXIT_ERROR, "", formatCompilationError(ce));
@@ -108,6 +122,12 @@ public final class EngineRunner {
         }
     }
 
+    private static Checked check(
+            BuildModel model, Configuration config, Set<String> selectedRules, @Nullable Set<String> baselineFps) {
+        var res = Analyzer.analyze(model, config, selectedRules, baselineFps, Map.of(), Set.of());
+        return new Checked(res.report(), res.extractMs(), res.analyzeMs());
+    }
+
     private static void validateRequest(Request request, Fixing fixing) {
         if (!request.format().equals("text")
                 && !request.format().equals("json")
@@ -122,6 +142,9 @@ public final class EngineRunner {
         }
         if (request.baseline() != null && request.writeBaseline() != null) {
             throw new ToolError("cannot combine `--baseline` and `--write-baseline`");
+        }
+        if (request.since() != null && (fixing.enabled() || request.writeBaseline() != null)) {
+            throw new ToolError("`--since` only works with a `jakiri check` that reports findings");
         }
         if (!fixing.enabled() && (fixing.dryRun() || fixing.allowDirty())) {
             throw new ToolError("`--dry-run` and `--allow-dirty` are only valid with `jakiri fix`");

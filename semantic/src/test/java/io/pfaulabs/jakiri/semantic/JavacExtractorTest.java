@@ -17,6 +17,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -353,6 +354,49 @@ final class JavacExtractorTest {
             writeJar(jar, "Automatic-Module-Name: lib", "two", 1_100_000_000_000L);
             JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
             assertThat(listCacheFiles(cacheDir)).hasSize(3);
+        }
+
+        @Test
+        void keepsUnitsOfAProjectInAnotherDirectory(@TempDir Path dir, @TempDir Path cacheDir) throws IOException {
+            var cache = UnitCache.at(cacheDir);
+            for (var name : List.of("now", "then")) {
+                var root = dir.resolve(name);
+                var src = SemanticTestFixtures.copyFixture("extractor/unit-cache/core", root.resolve("src/main/java"));
+                var jar = root.resolve("lib/build/libs/lib.jar");
+                Files.createDirectories(jar.getParent());
+                writeJar(jar, "Build-Time: " + name, "one", 1_000_000_000_000L);
+                var classes = root.resolve("lib/build/classes/kotlin/main");
+                Files.createDirectories(classes);
+                var type = Files.writeString(classes.resolve("Lib.class"), "one");
+                Files.setLastModifiedTime(type, FileTime.fromMillis(name.length() * 1_000_000_000L));
+                var unit = unitBuilder(":", "main")
+                        .javaDirs(List.of(src))
+                        .classpath(List.of(jar, classes))
+                        .build();
+                var model = new BuildModel(root, List.of(unit), Set.of(), List.of(), List.of());
+                JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+                assertThat(listCacheFiles(cacheDir)).hasSize(1);
+
+                if (name.equals("then")) {
+                    Files.writeString(type, "two");
+                    JavacExtractor.extractWithCache(model, Map.of(), Set.of(), cache, SLEEP_MODELS);
+                    assertThat(listCacheFiles(cacheDir)).hasSize(2);
+                }
+            }
+        }
+
+        /// Same names, sizes and times, and another content. The source beside the class makes its time count.
+        @Test
+        void tellsClassesBesideSourcesApart(@TempDir Path dir) throws IOException {
+            var time = FileTime.fromMillis(1_000_000_000_000L);
+            for (var content : List.of("one", "two")) {
+                var classes = Files.createDirectories(dir.resolve(content));
+                Files.setLastModifiedTime(Files.writeString(classes.resolve("Lib.class"), content), time);
+                Files.setLastModifiedTime(Files.writeString(classes.resolve("Unused.java"), "class Unused {}"), time);
+            }
+            assertThat(UnitCache.dirContent(dir.resolve("one")))
+                    .isNotNull()
+                    .isNotEqualTo(UnitCache.dirContent(dir.resolve("two")));
         }
 
         private static void writeJar(Path jar, String attribute, String content, long time) throws IOException {

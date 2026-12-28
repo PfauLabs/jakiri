@@ -3,6 +3,7 @@ package io.pfaulabs.jakiri.core;
 import io.pfaulabs.jakiri.semantic.Facts.Pos;
 import io.pfaulabs.jakiri.semantic.Facts.Visibility;
 import java.util.List;
+import java.util.Set;
 import lombok.Builder;
 import lombok.experimental.UtilityClass;
 import org.jspecify.annotations.Nullable;
@@ -81,10 +82,26 @@ public final class Finding {
         }
     }
 
-    public record Report(List<Item> findings, List<Note> notes, int suppressed, int baselined) {
+    /// @param preexisting how many findings `--since` hides
+    /// @param since the revision of `--since`
+    public record Report(
+            List<Item> findings,
+            List<Note> notes,
+            int suppressed,
+            int baselined,
+            int preexisting,
+            @Nullable String since) {
         public Report {
             findings = List.copyOf(findings);
             notes = List.copyOf(notes);
+        }
+
+        /// Hides the findings that were there at `revision`.
+        public Report since(String revision, Set<String> knownFingerprints) {
+            var fresh = findings.stream()
+                    .filter(f -> !knownFingerprints.contains(f.fingerprint()))
+                    .toList();
+            return new Report(fresh, notes, suppressed, baselined, findings.size() - fresh.size(), revision);
         }
 
         public boolean hasFailureFindings() {

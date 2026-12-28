@@ -29,6 +29,7 @@ elif [ -f "$INPUT_PATH/pom.xml" ] && ! compgen -G "$INPUT_PATH/*.gradle*" >/dev/
 fi
 
 if [ "$tool" != cli ]; then
+    [ -z "$INPUT_SINCE" ] || fail "since works only for a Gradle build without the jakiri plugin. Use baseline here."
     # The build tools resolve files against the build, the action against the repository.
     [ -z "$INPUT_BASELINE" ] || INPUT_BASELINE="$(cd "$(dirname "$INPUT_BASELINE")" && pwd)/$(basename "$INPUT_BASELINE")"
     out="$RUNNER_TEMP/jakiri-report"
@@ -113,6 +114,7 @@ esac
 [ -z "$INPUT_ONLY" ] || args+=("${prefix_flag}only=$INPUT_ONLY")
 [ -z "$INPUT_IGNORE" ] || args+=("${prefix_flag}ignore=$INPUT_IGNORE")
 [ -z "$INPUT_BASELINE" ] || args+=("${prefix_flag}baseline=$INPUT_BASELINE")
+[ -z "$INPUT_SINCE" ] || args+=("--since=$INPUT_SINCE")
 
 # jakiri reports paths relative to the project, GitHub wants them relative to the repository.
 prefix=${INPUT_PATH#./}

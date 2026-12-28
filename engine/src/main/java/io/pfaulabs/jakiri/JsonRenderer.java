@@ -49,6 +49,7 @@ final class JsonRenderer {
                 .put("count", report.findings().size())
                 .put("suppressed", report.suppressed())
                 .put("baselined", report.baselined())
+                .put("preexisting", report.preexisting())
                 .put("findings", findingsArr.build())
                 .put("notes", notesArr.build())
                 .build();

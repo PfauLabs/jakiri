@@ -71,7 +71,7 @@ final class ImpactTest {
 
     @Test
     void endsWithTheWorst(@TempDir Path dir) {
-        var text = TextRenderer.render(new Finding.Report(some(), List.of(), 0, 0), dir, false, false);
+        var text = TextRenderer.render(new Finding.Report(some(), List.of(), 0, 0, 0, null), dir, false, false);
 
         assertThat(text).endsWith("""
                 look at these first:

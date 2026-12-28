@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `jakiri check --since origin/main` reports only the findings that a branch adds, also those in files that it did not touch. The GitHub Action has the input `since` for Gradle builds without the jakiri plugin. The JSON has the number of hidden findings in `preexisting`.
+
+### Changed
+
+- Repeated runs are faster in projects with Java and Kotlin or Groovy. The cache now looks at what is in their compiled classes, and not at when they were built. It also works after a project has moved to another directory.
+
 ### Fixed
 
 - `silent-exception` accepts a `catch` of Kafka's `WakeupException` that calls `wakeup()` on the same consumer again ([#109](https://github.com/PfauLabs/jakiri/issues/109)).
