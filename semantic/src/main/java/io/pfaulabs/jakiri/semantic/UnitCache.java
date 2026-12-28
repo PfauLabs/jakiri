@@ -241,20 +241,24 @@ final class UnitCache {
                 }
             }
             files.sort(Comparator.naturalOrder());
+            // Of a source and a class with the same name, `javac` takes the newer one.
+            var hasSources = files.stream().anyMatch(f -> f.toString().endsWith(".java"));
+            var buffer = new byte[1 << 16];
             var h = new Sha256Writer();
             h.writeInt(files.size());
             for (Path f : files) {
                 h.writeString(dir.relativize(f).toString().replace('\\', '/'));
-                // Of a source and a class with the same name, `javac` takes the newer one.
-                if (!f.toString().endsWith(".java")) {
-                    var bytes = Files.readAllBytes(f);
-                    h.writeInt(bytes.length);
-                    h.writeRaw(bytes);
-                    continue;
-                }
                 BasicFileAttributes attrs = Files.readAttributes(f, BasicFileAttributes.class);
                 h.writeLong(attrs.size());
-                h.writeLong(attrs.lastModifiedTime().toMillis());
+                if (hasSources) {
+                    h.writeLong(attrs.lastModifiedTime().toMillis());
+                    continue;
+                }
+                try (var in = Files.newInputStream(f)) {
+                    for (var n = in.read(buffer); n >= 0; n = in.read(buffer)) {
+                        h.writeRaw(buffer, 0, n);
+                    }
+                }
             }
             return h.hexDigest();
         } catch (IOException ignored) {

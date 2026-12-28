@@ -31,7 +31,8 @@ import org.jspecify.annotations.Nullable;
 /// @param top the top directory of the repository
 record Since(String revision, Path top, String commit) {
     /// What a git hook sets for its own repository and index, which would lead astray in another one.
-    static final Set<String> GIT_VARIABLES = Set.of("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX");
+    static final Set<String> GIT_VARIABLES = Set.of(
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY");
 
     /// Paths in directories that the build fills by itself, or that belong to other tools.
     private static final Pattern OUTPUT = Pattern.compile("(.*/)?(\\.[^/]*|build|target|node_modules)/.*");
@@ -165,6 +166,9 @@ record Since(String revision, Path top, String commit) {
     /// leaves out what cannot be read.
     private void copy(Path name, Path tree, boolean withoutOutputs) throws IOException {
         var from = top.resolve(name);
+        if (tree.startsWith(from)) {
+            return; // the directory for temporary files is an ignored one
+        }
         Files.walkFileTree(from, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
