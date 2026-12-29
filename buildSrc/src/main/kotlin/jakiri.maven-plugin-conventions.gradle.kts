@@ -44,6 +44,8 @@ tasks.named<Jar>("jar") {
 tasks.named<Javadoc>("javadoc") {
     options.encoding = "UTF-8"
     (options as StandardJavadocDocletOptions).addStringOption("Xdoclint:all,-missing", "-quiet")
+    // The fonts are 4 MB of each archive on Maven Central, which limits the size of all releases in a month.
+    (options as StandardJavadocDocletOptions).addBooleanOption("-no-fonts", true)
 }
 
 tasks.named("check") {
